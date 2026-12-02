@@ -21,6 +21,25 @@ SOURCES     := src/core src/ctr
 DATA        :=
 INCLUDES    := include
 
+# Optional M2 target smoke build: link one generated ndsrecomp bank so a
+# generated function runs on ARM11 and its digest reaches the report.
+#   make SMOKE_BANK=/tmp/ctr016-exact.XXXX/gen
+# Generated code and the reference headers stay outside the repository.
+SMOKE_BANK    ?=
+NDSRECOMP_DIR ?= references/ndsrecomp
+SMOKE_CFLAGS  :=
+ifneq ($(strip $(SMOKE_BANK)),)
+  ifeq ($(wildcard $(SMOKE_BANK)/arm9_block.c),)
+    $(error SMOKE_BANK does not contain arm9_block.c: $(SMOKE_BANK))
+  endif
+  TARGET       := dqix3ds-smoke
+  BUILD        := build/ctr-smoke
+  SOURCES      += src/m2 $(SMOKE_BANK)
+  INCLUDES     += $(SMOKE_BANK) $(NDSRECOMP_DIR)/recompiler/armv4t \
+                  $(NDSRECOMP_DIR)/external/arm-recomp-core/common
+  SMOKE_CFLAGS := -DDQ_SMOKE_BANK=1 -Wno-error -Wno-unused-variable -Wno-unused-label -Wno-unused-but-set-variable -Wno-unused-parameter
+endif
+
 APP_TITLE       := DQIX-3DS
 APP_DESCRIPTION := Dragon Quest IX native port (prototype)
 APP_AUTHOR      := DQIX-3DS contributors
@@ -43,6 +62,7 @@ CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
                -mword-relocations -ffunction-sections -fdata-sections \
                $(ARCH)
 CFLAGS      += $(INCLUDE) -D__3DS__ -DDQIX3DS_BUILD_ID=\"$(GIT_HASH)\"
+CFLAGS      += $(SMOKE_CFLAGS)
 
 ASFLAGS     := -g $(ARCH)
 # devkitARM's 3dsx.specs aliases __sync_synchronize to its ARMv7-tagged
@@ -62,8 +82,8 @@ ifneq ($(CTR_SUBMAKE),1)
 
 export OUTPUT   := $(CURDIR)/$(TARGET)
 export TOPDIR   := $(CURDIR)
-export VPATH    := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
-                   $(foreach dir,$(DATA),$(CURDIR)/$(dir))
+export VPATH    := $(foreach dir,$(SOURCES),$(abspath $(dir))) \
+                   $(foreach dir,$(DATA),$(abspath $(dir)))
 export DEPSDIR  := $(CURDIR)/$(BUILD)
 
 CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
@@ -82,7 +102,7 @@ export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
 export OFILES       := $(OFILES_BIN) $(OFILES_SOURCES)
 export HFILES       := $(addsuffix .h,$(subst .,_,$(BINFILES)))
 
-export INCLUDE      := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+export INCLUDE      := $(foreach dir,$(INCLUDES),-I$(abspath $(dir))) \
                        $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
                        -I$(CURDIR)/$(BUILD)
 

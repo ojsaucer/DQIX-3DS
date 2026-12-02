@@ -433,6 +433,37 @@ verified-emulator, verified-hardware, accepted, rejected.
   targets remain unfollowed at depth 12), other regions/dumps, or a proven
   `main` symbol. Record: `docs/re/ARM9_ENTRY.md`.
 
+### CTR-047 — Target smoke run of a generated bank
+- Owner: runtime. Status: **implemented-unverified on target**; host twin
+  **verified-host** (2026-12-02). Depends: CTR-043, CTR-044.
+- Goal: first execution of recompiled guest code on ARM11, with a digest the
+  owner returns. This is a smoke test, not game boot.
+- Implementation: `src/m2/smoke_bank.c` supplies exactly the 56 symbols
+  `arm-none-eabi-nm -u` reports undefined for the emitted bank, minus `g_cpu`
+  (owned by `game_runtime.c`) and the two flag helpers the bridge implements,
+  all over `dq_game_runtime` so the run uses the application's real bus, CPU
+  storage and dispatch path. It enters `0x0208D9E8` (the CTR-016 start
+  function) with a synthetic list/records fixture in the zero-filled 4 MiB
+  window and a 200,000-instruction budget, and stops through an explicit
+  caller-return request on `0xFFFF0000` (the startup's own non-RAM `lr`, not a
+  reserved guest address, and not the harness sentinel).
+  `include/dqix3ds/smoke.h` is the libctru-free result type; `src/ctr/smoke.c`
+  reports `not-built` in normal builds so the M1 report is byte-identical;
+  `tools/m2/smoke_host.c` + `scripts/check_m2_smoke.sh` are the host twin;
+  `make SMOKE_BANK=<gen>` links the bank into a separate `dqix3ds-smoke` build
+  (BUILD `build/ctr-smoke`) that prints and reports the digest.
+- Host evidence: `state=returned entry=0x0208D9E8 budget=200000 insns=46
+  dispatches=1 pushes=1 returns=1 misses=0 fault_pc=0xFFFF0000
+  cpsr=0x200000D3 mem_hash=0xB2B50AD4`. The 46 instructions match the recorded
+  CTR-016 start case, so the glue reproduces the replay's semantics without the
+  reference interpreter. The glue compiles standalone under
+  `-Wall -Wextra -Werror` for ARMv6K; the linked ELF (`.text` 381,332 B,
+  `.data` 7,800 B, `.bss` 5,253,960 B) passes `scripts/check_elf_audit.sh`
+  with 0 instruction findings and exports one `g_cpu` plus the emitted table.
+- Not claimed: target execution until the owner runs it and returns the
+  report; the digest is compared offline. No game boot, no ROM or SD access,
+  no MMIO, no interrupts, no rendering, and no timing or performance claim.
+
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
   (resolved).

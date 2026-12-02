@@ -26,7 +26,7 @@ hardware success.
 | Input | touch scaling/clamping, key mapping, analog, 8-way synthesis, hysteresis |
 | Timing | percentiles, misses, on-time ratio, empty histogram |
 | Diag | ring wrap, oldest/newest order, counters |
-| Report | exact keys, p50, truncation failure, summary text |
+| Report | exact keys, p50, truncation failure, summary text; optional `smoke` object present only when a bank ran |
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
 | Guest bus | bounded RAM, overlap/table rejection, MMIO direction/alignment faults, endian/unaligned RAM, counters |
 | Guest CPU | reset, register access, mode banks, FIQ extras, SPSR, CPSR, all conditions |
@@ -52,6 +52,21 @@ hardware success.
   named resolved target outside the bank, printed per case. A negative control
   perturbs the reference first, so the PASS cannot be vacuous. This is host
   execution of one bank, not game boot or target evidence.
+
+### M2 target smoke — `tools/m2/smoke_host.c`
+
+- `scripts/check_m2_smoke.sh --bank DIR` compiles the same generated-code glue
+  the device build uses, with the host compiler, and requires
+  `state=returned`. Its printed digest is the value the device report must
+  reproduce, so a host pass is a precondition for flashing, not a substitute.
+- Observed: `entry=0x0208D9E8 budget=200000 insns=46 dispatches=1 pushes=1
+  returns=1 misses=0 fault_pc=0xFFFF0000 cpsr=0x200000D3 mem_hash=0xB2B50AD4`.
+- Tier 2: `make SMOKE_BANK=...` links `dqix3ds-smoke.3dsx` (407,040 B;
+  `.text` 381,332 B, `.data` 7,800 B, `.bss` 5,253,960 B) and the linked ELF
+  passes `scripts/check_elf_audit.sh` (0 findings). The glue itself compiles
+  under `-Wall -Wextra -Werror` for ARMv6K; the generated bank does not, so it
+  is compiled with warnings off and that exception is scoped to it.
+- Tier 4: not yet run. The report's `smoke` object is the evidence to check.
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
 

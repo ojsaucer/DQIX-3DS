@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "dqix3ds/diag.h"
+#include "dqix3ds/smoke.h"
 #include "dqix3ds/timing.h"
 
 typedef struct dq_device_info {
@@ -49,6 +50,9 @@ typedef struct dq_report {
     uint32_t arena_high_water;
     uint32_t arena_capacity;
     uint32_t asset_entries;
+    /* Optional: emitted only when a generated bank was linked and run, so a
+     * normal build's document is byte-identical to the M1 schema. */
+    const dq_smoke_result *smoke;
     const dq_diag *diag;
 } dq_report;
 

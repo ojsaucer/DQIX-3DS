@@ -17,6 +17,7 @@
 #include "dqix3ds/frame_clock.h"
 #include "dqix3ds/input_map.h"
 #include "dqix3ds/report.h"
+#include "dqix3ds/smoke.h"
 #include "dqix3ds/timing.h"
 #include "dqix3ds/version.h"
 
@@ -164,6 +165,20 @@ int main(int argc, char **argv) {
         asset_entries = read_asset_pack(&diag, dq_sys_now_us());
     }
     printf("assets  %u entries\n", (unsigned)asset_entries);
+
+    /* M2 smoke: one generated bank entry on the real ARM11, before the
+     * presentation loop so it cannot disturb frame timing. A build without a
+     * linked bank reports "not-built" here and omits the report object. */
+    dq_smoke_result smoke;
+    const bool smoke_ran = dq_smoke_run(&smoke);
+    if (smoke_ran) {
+        printf("smoke   %s entry=0x%08X insns=%u disp=%u hash=0x%08X\n",
+               smoke.state ? smoke.state : "unknown", (unsigned)smoke.entry,
+               (unsigned)smoke.insns, (unsigned)smoke.dispatches,
+               (unsigned)smoke.mem_hash);
+    } else {
+        printf("smoke   %s\n", smoke.state ? smoke.state : "unavailable");
+    }
     dq_diag_event(&diag, DQ_DIAG_DISPLAY_READY, 0, dq_sys_now_us());
 
     /* The console has been printing since consoleInit; flush once so the
@@ -266,6 +281,7 @@ int main(int argc, char **argv) {
     report.arena_capacity = 0;
     report.arena_high_water = 0;
     report.asset_entries = asset_entries;
+    report.smoke = smoke_ran ? &smoke : NULL;
     report.diag = &diag;
 
     const bool complete = !aborted && frames >= DQ_BENCH_FRAMES;

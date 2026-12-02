@@ -129,6 +129,10 @@ fixed build's pacing on New 3DS XL.
   (`guest_cpu.c`), the generated-bank bridge (`generated_runtime.c`) and the
   target-side storage that defines the `g_cpu` symbol, 4 MiB main RAM and one
   bound runtime (`game_runtime.c`).
+- `src/m2/` + `include/dqix3ds/smoke.h` — the generated-code ABI glue for the
+  optional target smoke build (`make SMOKE_BANK=<gen>`), which runs one
+  recompiled ARM9 function on the console and records its digest in the report.
+  Normal builds report `not-built` and their document is unchanged.
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
@@ -282,3 +286,15 @@ it — the direct closure saturates at 28 functions and the only in-window hit i
 an excluded extent; and the SB2 record boundary is now enumerated by a
 14-word-prefix fingerprint with 173/173 coverage, 0 false matches and 0
 unexplained gaps, while the body encoding stays unknown.
+
+2026-12-02 target smoke build (CTR-047): `make SMOKE_BANK=<gen>` links one
+generated bank into the app and produces `dqix3ds-smoke.3dsx` (407,040 B;
+`.text` 381,332 B, `.data` 7,800 B, `.bss` 5,253,960 B) with a single `g_cpu`
+and the emitted dispatch table. The host twin (`scripts/check_m2_smoke.sh`)
+prints the digest the device must reproduce: `state=returned
+entry=0x0208D9E8 insns=46 dispatches=1 pushes=1 returns=1 cpsr=0x200000D3
+mem_hash=0xB2B50AD4`, and the 46 instructions match the recorded CTR-016 start
+case. The linked ELF passes `scripts/check_elf_audit.sh` with 0 instruction
+findings. Target execution is **implemented-unverified** until the owner runs
+it and returns the report; the digest is compared offline, and the run is one
+function with a synthetic fixture, not game boot.

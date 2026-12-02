@@ -67,6 +67,34 @@ Old/2DS (30 Hz target). It is measured, not 1000/60, because the panel
 refreshes at 59.83 Hz; a 16.667 ms budget marks every correctly VBlank-locked
 frame as late. The pass threshold is 99% on time either way.
 
+### Optional `smoke` object (M2)
+
+A build made with `make SMOKE_BANK=<gen>` adds one `smoke` object; a normal
+build omits the key entirely, so an M1 document is unchanged and still schema
+1. It records one recompiled ARM9 function run with a synthetic fixture, no
+ROM access:
+
+```json
+"smoke": {
+  "state": "returned", "entry": 34134504, "budget": 200000, "insns": 46,
+  "dispatches": 1, "pushes": 1, "returns": 1, "misses": 0,
+  "fault": 5, "fault_pc": 4294901760, "fault_addr": 0,
+  "r0": 48, "r1": 3, "r2": 3, "r3": 0, "r13": 36699904, "r14": 48,
+  "r15": 4294901760, "cpsr": 536871123, "mem_hash": 2998209236
+}
+```
+
+- `state` is `returned` when the generated function returned through the
+  startup's non-RAM caller marker, `budget` when the instruction budget stopped
+  it, `not-built` when the build linked no bank, and `fault-*` (with `fault`,
+  `fault_pc`, `fault_addr`) when the bridge recorded a bus, dispatch, stack or
+  unimplemented fault. A fault is reported, never hidden.
+- `mem_hash` is FNV-1a over every 16th 32-bit word of the 4 MiB window. The
+  host twin (`scripts/check_m2_smoke.sh`) must print the same digest; a
+  mismatch is the finding, not a passing run.
+- These values are a smoke test, not a performance measurement. Nothing in
+  this object may be quoted as a frame time or throughput figure.
+
 ### Device fields that are easy to misread
 
 - `ticks_per_ms` is the system tick rate. It is ~268.1 MHz in **both** clock

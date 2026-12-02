@@ -357,6 +357,55 @@ TEST_CASE(test_report_writer) {
     CHECK(!dq_report_write(small, sizeof small, &report));
 }
 
+TEST_CASE(test_report_smoke) {
+    char buffer[4096];
+    dq_report report;
+    memset(&report, 0, sizeof report);
+    report.test_id = "unit";
+    report.workload = "ctr016-start";
+    report.result = "pass";
+    report.device.model = "new3ds";
+    report.device.launch = "3dsx";
+    report.device.display_mode = "dual-native";
+
+    /* A build without a linked bank must not gain the key: the M1 document
+     * keeps its exact bytes. */
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"smoke\":{") == NULL);
+
+    dq_smoke_result smoke;
+    memset(&smoke, 0, sizeof smoke);
+    smoke.state = "returned";
+    smoke.entry = 0x0208D9E8u;
+    smoke.budget = 200000u;
+    smoke.insns = 46u;
+    smoke.dispatches = 1u;
+    smoke.pushes = 1u;
+    smoke.returns = 1u;
+    smoke.fault = 5u;
+    smoke.fault_pc = 0xFFFF0000u;
+    smoke.r0 = 0x30u;
+    smoke.r13 = 0x022FFF00u;
+    smoke.r14 = 0x30u;
+    smoke.r15 = 0xFFFF0000u;
+    smoke.cpsr = 0x200000D3u;
+    smoke.mem_hash = 0xB2B50AD4u;
+    report.smoke = &smoke;
+
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"smoke\":{") != NULL);
+    CHECK(strstr(buffer, "\"state\":\"returned\"") != NULL);
+    CHECK(strstr(buffer, "\"entry\":34134504") != NULL);
+    CHECK(strstr(buffer, "\"budget\":200000") != NULL);
+    CHECK(strstr(buffer, "\"insns\":46") != NULL);
+    CHECK(strstr(buffer, "\"fault_pc\":4294901760") != NULL);
+    CHECK(strstr(buffer, "\"cpsr\":536871123") != NULL);
+    CHECK(strstr(buffer, "\"mem_hash\":") != NULL);
+    /* The object closes before the event counters, so the document stays
+     * well-formed. */
+    CHECK(strstr(buffer, "\"events\":{") != NULL);
+}
+
 void test_assets_all(void);
 void test_assets_all(void) {
     test_rom_parse();
@@ -365,4 +414,5 @@ void test_assets_all(void) {
     test_touch_mapping();
     test_input_mapping();
     test_report_writer();
+    test_report_smoke();
 }

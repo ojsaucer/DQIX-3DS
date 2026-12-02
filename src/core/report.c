@@ -66,6 +66,34 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
     dq_json_u32(&json, "asset_entries", report->asset_entries);
     dq_json_obj_end(&json);
 
+    /* Optional M2 target smoke result. Absent from a normal build, so the M1
+     * document keeps its exact bytes. */
+    if (report->smoke) {
+        const dq_smoke_result *smoke = report->smoke;
+        dq_json_obj_begin(&json, "smoke");
+        dq_json_str(&json, "state", smoke->state);
+        dq_json_u32(&json, "entry", smoke->entry);
+        dq_json_u32(&json, "budget", smoke->budget);
+        dq_json_u32(&json, "insns", smoke->insns);
+        dq_json_u32(&json, "dispatches", smoke->dispatches);
+        dq_json_u32(&json, "pushes", smoke->pushes);
+        dq_json_u32(&json, "returns", smoke->returns);
+        dq_json_u32(&json, "misses", smoke->misses);
+        dq_json_u32(&json, "fault", smoke->fault);
+        dq_json_u32(&json, "fault_pc", smoke->fault_pc);
+        dq_json_u32(&json, "fault_addr", smoke->fault_addr);
+        dq_json_u32(&json, "r0", smoke->r0);
+        dq_json_u32(&json, "r1", smoke->r1);
+        dq_json_u32(&json, "r2", smoke->r2);
+        dq_json_u32(&json, "r3", smoke->r3);
+        dq_json_u32(&json, "r13", smoke->r13);
+        dq_json_u32(&json, "r14", smoke->r14);
+        dq_json_u32(&json, "r15", smoke->r15);
+        dq_json_u32(&json, "cpsr", smoke->cpsr);
+        dq_json_u32(&json, "mem_hash", smoke->mem_hash);
+        dq_json_obj_end(&json);
+    }
+
     dq_json_obj_begin(&json, "events");
     if (report->diag) {
         for (unsigned code = 0; code < DQ_DIAG_CODE_MAX; code++) {

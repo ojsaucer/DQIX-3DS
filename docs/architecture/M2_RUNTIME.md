@@ -400,6 +400,41 @@ Three consequences for this bridge:
    and the tail `lr` is `0xFFFF0000`, so a return-based stop cannot be used for
    this entry.
 
+### 2.12 Target smoke run (2026-12-02)
+
+The first execution of recompiled guest code on ARM11, and deliberately not a
+game boot.
+
+- `src/m2/smoke_bank.c` supplies exactly the 56 symbols `arm-none-eabi-nm -u`
+  reports undefined for the emitted bank, minus `g_cpu` (owned by
+  `game_runtime.c`) and the two flag helpers the bridge implements. Every one
+  is defined over `dq_game_runtime`, so the run uses the application's real
+  bus, CPU storage and dispatch path. There is no interpreter fallback.
+- The run enters `0x0208D9E8` (the CTR-016 start function) with a synthetic
+  list/records fixture in the zero-filled 4 MiB window, a 200,000-instruction
+  budget, and a caller-return marker of `0xFFFF0000` — the startup's own
+  non-RAM `lr`, not a reserved guest address and not the harness sentinel. A
+  return to it becomes an explicit stop request, never a dispatch.
+- `include/dqix3ds/smoke.h` is the libctru-free result type, and
+  `src/ctr/smoke.c` reports `not-built` in a normal build, so the shipping
+  report keeps its exact bytes. `make SMOKE_BANK=<gen>` links the bank into a
+  separate `dqix3ds-smoke` build (own `build/ctr-smoke` object tree) that
+  prints the digest and adds a `smoke` object to the report.
+- Host twin: `tools/m2/smoke_host.c` with `scripts/check_m2_smoke.sh` compiles
+  the same glue with the host compiler and requires `state=returned`. Observed:
+  `entry=0x0208D9E8 insns=46 dispatches=1 pushes=1 returns=1 cpsr=0x200000D3
+  mem_hash=0xB2B50AD4`. The 46 instructions match the recorded CTR-016 start
+  case, so the glue reproduces the replay's semantics without the harness.
+- The linked ARM ELF (`.text` 381,332 B, `.data` 7,800 B, `.bss` 5,253,960 B)
+  passes `scripts/check_elf_audit.sh` with 0 instruction findings, and the glue
+  compiles standalone under `-Wall -Wextra -Werror` for ARMv6K. The generated
+  bank itself is not warning-clean and is compiled with warnings off; that
+  exception is scoped to the emitted sources.
+
+Status: **implemented-unverified on target**. The digest has not been observed
+on hardware. It proves one function executes if the owner's report matches; it
+says nothing about game boot, interrupts, MMIO, rendering or performance.
+
 ## 3. Staged acceptance
 
 The bridge should be accepted in this order:

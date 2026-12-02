@@ -87,6 +87,26 @@ clock rate, memory, model and whether the screen and audio paths behaved.
 - **Audio says "unavailable":** that is expected on some consoles; it is
   reported, not an error.
 
+## M2 smoke build (different from the M1 test)
+
+`dqix3ds-smoke.3dsx` is the same app plus one extra step: before the
+benchmark it runs **one recompiled Dragon Quest IX ARM9 function** on the
+console's own CPU and records the result. It still needs no ROM, reads nothing
+from your game and touches no saves.
+
+1. Copy `dqix3ds-smoke.3dsx` into `<SD card>/3ds/` and launch it from the
+   Homebrew Launcher exactly as in steps 1-2 above.
+2. On the top screen, look for one line starting with `smoke`:
+   - `smoke returned entry=0x0208D9E8 ...` is the expected result.
+   - `smoke fault-bus`, `smoke fault-dispatch` or `smoke not-built` is also
+     useful information — send it anyway, do not retry.
+3. Send back `dqix3ds-report.json` as usual. It now has a `smoke` object with
+   the registers and a memory hash. That object is the evidence: I compare it
+   with the value the same code produced on the PC.
+
+Only install one of the two builds at a time if you use the CIA route; the
+`.3dsx` route leaves no trace and is the simplest way to try this one.
+
 ## Install by QR (CIA) — ready
 
 FBI can install an app from a QR code. That package now exists:
