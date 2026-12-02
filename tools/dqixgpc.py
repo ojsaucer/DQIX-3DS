@@ -91,8 +91,7 @@ def parse(data: bytes | memoryview, path: str = "") -> Archive:
         # empty. That is a valid empty archive, not a parse failure.
         return Archive(path=path, entries=[], raw=bool(_u32(data, 0x10) & 0x10000000),
                        data=bytes(data), empty=True)
-    if count_bits & 0xF000:
-        raise GpcError(f"unexpected entry-count flags 0x{count_bits:04x}")
+    # Bits 12-15 are binarySearchStepCount, not flags; they are ignored here.
     if count > 2048:
         raise GpcError(f"implausible entry count {count}")
 
@@ -166,6 +165,7 @@ def extract(archives: list[Archive], out_root: Path,
             manifest_name: str = "manifest.json") -> dict:
     """Write decoded entries under out_root/<archive stem>/<entry name>."""
     out_root = out_root.resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
     records = []
     for archive in archives:
         stem = Path(archive.path).stem or "archive"

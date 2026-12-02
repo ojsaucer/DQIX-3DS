@@ -305,6 +305,12 @@ class GpcTests(unittest.TestCase):
         with self.assertRaises(dqixgpc.GpcError):
             dqixgpc.parse(b"NARC" + b"\x00" * 60)
 
+    def test_accepts_binary_search_step_nibble(self):
+        data = bytearray(gen_fixtures.build_gpc2(raw=True))
+        struct.pack_into("<H", data, 0x04, 3 | 0x9 << 12)
+        archive = dqixgpc.parse(bytes(data))
+        self.assertEqual(len(archive.entries), 3)
+
     def test_empty_archive_is_valid(self):
         archive = dqixgpc.parse(gen_fixtures.build_empty_gpc2(), "empty.gp2")
         self.assertTrue(archive.empty)

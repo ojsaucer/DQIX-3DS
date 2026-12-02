@@ -36,7 +36,8 @@ MIT `l5_archive`):
 
 ```
 0x00  "GPC2"
-0x04  u16  entry count in the low 12 bits
+0x04  u16  entry count in the low 12 bits; bits 12-15 are
+           binarySearchStepCount (valid, not a flag to reject)
 0x06  u16 x 5  header fields (lengths/offsets in words)
 0x10  u32  bit 28: entries stored raw (no per-entry block header)
 0x14  block  entry table, 12 B each: crc, name-offset byte + offset/4, size
