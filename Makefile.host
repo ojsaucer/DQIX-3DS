@@ -3,10 +3,33 @@
 #   make -f Makefile.host test
 #   make -f Makefile.host clean
 CC      ?= cc
-PYTHON  ?= python3
+
+# The Windows Store python3 alias can fail while bootstrapping its manager.
+# On this host, MSYS2's Python is a stable interpreter for the fixture script.
+HOST_PYTHON := $(shell test -x /c/msys64/ucrt64/bin/python.exe && printf '%s' /c/msys64/ucrt64/bin/python.exe)
+PYTHON  ?= $(if $(HOST_PYTHON),$(HOST_PYTHON),python3)
+
+# Git Bash's make can report a POSIX /home path that native Python and the
+# test binary cannot open. `pwd -W` gives the real Windows path; other hosts
+# reject it and fall back to plain pwd.
+NATIVE_CURDIR := $(shell pwd -W 2>/dev/null || pwd)
+
+# `make` defaults CC to a missing `cc` on a plain Git Bash PATH. Prefer the
+# LLVM clang installed with Visual Studio tooling, then MSYS2 GCC; CI and Unix
+# hosts still use their cc.
+HOST_CLANG := $(shell test -x "/c/Program Files/LLVM/bin/clang.exe" && printf '%s' "/c/Program Files/LLVM/bin/clang.exe")
+ifeq ($(origin CC),default)
+  ifeq ($(shell command -v cc 2>/dev/null),)
+    ifneq ($(HOST_CLANG),)
+      CC := $(HOST_CLANG)
+    else ifneq ($(wildcard /c/msys64/ucrt64/bin/gcc.exe),)
+      CC := /c/msys64/ucrt64/bin/gcc.exe
+    endif
+  endif
+endif
 
 WARN    := -Wall -Wextra -Werror -Wpedantic -Wshadow -Wstrict-prototypes
-CFLAGS  := -std=c11 -O2 -g $(WARN) -Iinclude
+CFLAGS  := -std=c11 -O2 -g $(WARN) -Iinclude -D_CRT_SECURE_NO_WARNINGS
 CORE    := $(wildcard src/core/*.c)
 TESTS   := $(wildcard tests/*.c)
 FIXDIR  := build/host/fixtures
@@ -18,13 +41,13 @@ all: test
 
 $(BIN): $(CORE) $(TESTS) | fixtures
 	@mkdir -p build/host
-	$(CC) $(CFLAGS) -DDQ_TEST_FIXTURE_DIR=\"$(CURDIR)/$(FIXDIR)\" \
+	"$(CC)" $(CFLAGS) -DDQ_TEST_FIXTURE_DIR=\"$(NATIVE_CURDIR)/$(FIXDIR)\" \
 		-o $@ $(CORE) $(TESTS)
 
 fixtures: $(FIXDIR)
 
 $(FIXDIR): tests/fixtures/gen_fixtures.py
-	$(PYTHON) tests/fixtures/gen_fixtures.py $(CURDIR)/$(FIXDIR)
+	"$(PYTHON)" tests/fixtures/gen_fixtures.py "$(NATIVE_CURDIR)/$(FIXDIR)"
 
 test: $(BIN)
 	./$(BIN)
