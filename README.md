@@ -63,7 +63,8 @@ src/core/             host-testable modules: arena, frame clock, JSON report,
                       asset package, ROM header, input mapping, timing
 src/ctr/              libctru platform layer: boot, display, input, NDSP, SD
 tools/                dqixrom.py (ROM identity), dqixfs.py (NitroFS/overlay
-                      inventory), dqixpack.py (.dqx3 packages)
+                      inventory), dqixextract.py (byte-exact extraction),
+                      dqixpack.py (.dqx3 packages)
 tests/                host test suite and synthetic fixtures (no game data)
 scripts/              toolchain bootstrap, ARM audit, target build
 docs/re/              reverse-engineering records
