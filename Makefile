@@ -31,8 +31,13 @@ APP_AUTHOR      := DQIX-3DS contributors
 #---------------------------------------------------------------------------------
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft
 
+# Local (zip) builds have no .git; label them "local" instead of a fake hash.
+ifeq ($(shell git rev-parse --git-dir 2>/dev/null),)
+GIT_HASH    := local
+else
 GIT_DIRTY   := $(shell git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null || echo -dirty)
 GIT_HASH    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
+endif
 
 CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
                -mword-relocations -ffunction-sections -fdata-sections \

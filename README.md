@@ -52,6 +52,9 @@ it from the Homebrew Launcher; the report is written to
 FBI's Remote Install ([dist/qr-install.png](dist/qr-install.png)); see
 INSTALL.md for the caveats. Neither route includes game data.
 
+To compile, identify a dump and install entirely on your own PC with no cloud
+service or QR code, follow [LOCAL_SETUP.md](LOCAL_SETUP.md).
+
 ## Layout
 
 ```

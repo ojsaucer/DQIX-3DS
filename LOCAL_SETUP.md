@@ -1,0 +1,106 @@
+# Run everything on your own PC
+
+This is the local-only path: compile the app, identify your own cartridge dump
+and install the result. No cloud service is involved, and the ROM never leaves
+your computer.
+
+Two things still use the internet, both optional after setup:
+
+1. the one-time devkitPro toolchain download;
+2. the optional QR install page (skip it — install from the SD card instead).
+
+Nothing else needs a network connection.
+
+## 1. Install devkitPro (one time)
+
+1. Download the Windows installer from
+   <https://devkitpro.org/wiki/Getting_Started>.
+2. Let it install to the default `C:\devkitPro`.
+3. In the installer's package list, make sure **3DS development** is selected
+   (`devkitARM` + `3ds-dev`). That includes `make`, `smdhtool`, and the 3DS
+   libraries.
+
+macOS/Linux: install the same devkitPro package set; the commands below are
+identical.
+
+## 2. Get this project
+
+Download [dqix3ds-source.zip](dist/dqix3ds-source.zip) and extract it somewhere
+simple, for example `C:\dqix3ds`.
+
+Keep your ROM **outside** this folder. The build does not read it.
+
+## 3. Open the devkitPro shell
+
+Windows Start menu → **MSYS2 MSYS** (installed with devkitPro). Then:
+
+```sh
+cd /c/dqix3ds
+export DEVKITPRO=/opt/devkitpro
+export DEVKITARM=/opt/devkitpro/devkitARM
+make -j2
+```
+
+You should end up with `dqix3ds.3dsx` and `dqix3ds.elf` in `C:\dqix3ds`.
+
+If `make` is missing: `pacman -S make`. If `arm-none-eabi-gcc` is missing, the
+3DS package was not installed; rerun the devkitPro installer.
+
+## 4. Optional: host tests (no 3DS needed)
+
+```sh
+make -f Makefile.host check
+```
+
+This needs a normal computer C compiler (`pacman -S gcc` in MSYS2) and Python 3.
+It runs 192k assertions plus the Python tooling tests.
+
+## 5. Identify your dump (local, no network)
+
+In **PowerShell** or **cmd** (not the devkitPro shell), from the project folder:
+
+```powershell
+python tools\dqixrom.py "C:\path\to\yourdump.nds"
+```
+
+If `python` is not found, install Python from <https://www.python.org/downloads/>
+and tick "Add python.exe to PATH". The script uses only the standard library.
+
+The output is header metadata plus a SHA-1 — safe to send in chat. Do **not**
+send the `.nds` itself.
+
+## 6. Install without the internet
+
+**Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it
+from the Homebrew Launcher. Nothing is installed permanently.
+
+**CIA via FBI (appears on the Home Menu):**
+
+```sh
+sh scripts/fetch_makerom.sh     # one-time download, picks your OS build
+sh scripts/build_cia.sh         # -> dist/dqix3ds.cia
+```
+
+Copy `dist/dqix3ds.cia` to the SD card, then in FBI choose **SD → the .cia →
+Install**. No QR code or server is needed. The package is unsigned homebrew,
+which installs on Luma3DS with signature patches (the default).
+
+## Troubleshooting
+
+- **`make` builds nothing / wrong compiler:** check `echo $DEVKITARM` prints
+  `/opt/devkitpro/devkitARM`.
+- **`smdhtool: command not found`:** the 3DS tools are not installed; rerun the
+  devkitPro installer with 3DS support.
+- **`makerom not found`:** run `sh scripts/fetch_makerom.sh` first, or set
+  `MAKEROM=/path/to/makerom`.
+- **Windows path with spaces:** quote it, and prefer a simple folder such as
+  `C:\dqix3ds`.
+- **Python says no module named …:** not needed; the tool is stdlib-only, so
+  this means the wrong file was run.
+
+## What stays cloud-only
+
+The public preview install page and the QR code are conveniences from earlier
+testing. They are not required by this guide, and the app can be built,
+installed and updated entirely from local files. If you want the page taken
+down, ask.
