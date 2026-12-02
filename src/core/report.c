@@ -49,7 +49,7 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
     dq_json_u32(&json, "app_mem_free_kb", report->device.app_mem_free_kb);
     dq_json_u32(&json, "linear_free_kb", report->device.linear_free_kb);
     dq_json_u32(&json, "ticks_per_ms", report->device.ticks_per_ms);
-    dq_json_u32(&json, "cpu_mhz_estimate", report->device.cpu_mhz_estimate);
+    dq_json_u32(&json, "cpu_mhz_nominal", report->device.cpu_mhz_nominal);
     dq_json_str(&json, "display_mode", report->device.display_mode);
     dq_json_obj_end(&json);
 

@@ -1,9 +1,10 @@
 /* Platform services: environment probe, monotonic time, SD access, reports.
  *
- * Time is measured with svcGetSystemTick calibrated against svcSleepThread,
- * because the tick frequency follows the CPU clock mode (268 MHz stock vs the
- * New 3DS high-speed mode). A hard-coded frequency would silently mis-measure
- * every benchmark on one of the tiers. */
+ * Time is measured with svcGetSystemTick, calibrated against svcSleepThread.
+ * The tick rate is ~268.111856 MHz on both clock modes: on hardware it read
+ * 268164 ticks/ms before and after osSetSpeedupEnable(true). So the tick rate
+ * is measured (it must not be assumed) but it cannot reveal the CPU clock
+ * mode; that is measured separately by timing a fixed integer workload. */
 #ifndef DQIX3DS_CTR_SYS_H
 #define DQIX3DS_CTR_SYS_H
 
@@ -22,10 +23,9 @@ typedef struct dq_env {
     uint32_t app_mem_free_kb;
     uint32_t linear_free_kb;
     bool speedup_requested;
-    bool speedup_enabled;
-    uint32_t ticks_per_ms_before;
+    bool speedup_enabled;      /* measured by work rate, not by tick rate */
     uint32_t ticks_per_ms;
-    uint32_t cpu_mhz_estimate;
+    uint32_t cpu_mhz_nominal;  /* 804 only when the work-rate check passed */
     bool sdmc_available;
     bool dsp_available;
 } dq_env;

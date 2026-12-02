@@ -50,14 +50,21 @@ objects, `crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc
 multilib ships v7-tagged members (e.g. `_sync_dmb.o`). The instruction scan,
 not the merged tag, is the execution gate. Tracked as CTR-030.
 
-Owner-reported hardware observation (chat, 2026-12-02): on a **New 3DS XL**
-the bottom-screen RGB565 test pattern was visible with the progress bar moving.
-Install route (CIA/QR or `.3dsx`) was not stated. This confirms the display
-path and pacing loop ran, but it is not yet the machine-readable packet and is
-not recorded as a passed gate.
+Hardware packet received (2026-12-02, New 3DS XL, launch `cia`, build
+`b78f805`): the app booted, probed the device, presented the bottom screen,
+ran the loop and wrote the report. It **failed the 60 Hz gate**: p50 33.5 ms,
+0% on time, 599/600 missed, 30 Hz effective. The frame body was overrunning
+16.7 ms (per-pixel 64-bit divides in the blit plus a full pattern rebuild), and
+the speedup check compared tick rates even though the tick is fixed at
+~268 MHz. Details and fixes: PERFORMANCE.md.
 
-Not verified: emulator run, the report JSON itself, upright orientation on the
-panel, NDSP playback, SD card write and report retrieval.
+Fixed in source (`dq_fb_blit_rgb565`, prebuilt pattern, selective flush,
+per-model budget, work-rate speedup check). The fixed build has not yet been
+re-measured on hardware; the gate stays failed until it is.
+
+Not verified: emulator run, upright orientation on the panel, NDSP playback
+under sustained load, SD card write on Old models, and the fixed build's
+pacing.
 
 ## What exists
 

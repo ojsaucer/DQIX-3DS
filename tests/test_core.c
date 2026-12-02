@@ -245,6 +245,38 @@ TEST_CASE(test_framebuffer_mapping) {
     CHECK_EQ_INT(filled, 400u * 240u);
 }
 
+TEST_CASE(test_framebuffer_blit) {
+    /* 4x3 landscape into its portrait buffer: index x*3 + (2-y). */
+    static uint16_t src[4 * 3];
+    static uint16_t dst[4 * 3];
+    for (uint32_t y = 0; y < 3; y++) {
+        for (uint32_t x = 0; x < 4; x++) {
+            src[y * 4 + x] = (uint16_t)(y * 16u + x + 1u);
+        }
+    }
+    memset(dst, 0, sizeof dst);
+    dq_fb_blit_rgb565(dst, src, 4, 3, 4, 3);
+    for (uint32_t y = 0; y < 3; y++) {
+        for (uint32_t x = 0; x < 4; x++) {
+            CHECK_EQ_INT(dst[x * 3 + (2 - y)], src[y * 4 + x]);
+        }
+    }
+
+    /* Downsample 4x3 -> 2x1: nearest neighbour picks columns 0 and 2. */
+    static uint16_t small[2];
+    memset(small, 0, sizeof small);
+    dq_fb_blit_rgb565(small, src, 4, 3, 2, 1);
+    CHECK_EQ_INT(small[0], src[0]);
+    CHECK_EQ_INT(small[1], src[2]);
+
+    /* Degenerate arguments must not write. */
+    dq_fb_blit_rgb565(NULL, src, 4, 3, 4, 3);
+    dq_fb_blit_rgb565(dst, NULL, 4, 3, 4, 3);
+    dq_fb_blit_rgb565(dst, src, 0, 3, 4, 3);
+    dq_fb_blit_rgb565(dst, src, 4, 3, 0, 3);
+    dq_fb_blit_rgb565(dst, src, 4, 3, 4, 241);
+}
+
 void test_core_all(void);
 void test_core_all(void) {
     test_arena_basic();
@@ -255,4 +287,5 @@ void test_core_all(void) {
     test_timing();
     test_diag_ring();
     test_framebuffer_mapping();
+    test_framebuffer_blit();
 }

@@ -47,8 +47,40 @@ Current status: unrun on hardware. The report format is verified on host.
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B |
 
 These are image sizes, not timings. They say nothing about frame cost or
-throughput; see the measurement rules above. The first real numbers will come
-from `dqix3ds-report.json` on a console (OA-002).
+throughput; see the measurement rules above.
+
+## First hardware result (2026-12-02) — FAIL, and why
+
+New 3DS XL, launch type `cia`, build `b78f805`, 600 frames:
+
+| Metric | Value | Target |
+|---|---|---|
+| p50 / p95 / p99 | 33.50 / 33.50 / 33.50 ms | 16.667 ms (New) |
+| min / max | 23.69 / 33.45 ms | — |
+| missed | 599 / 600 | 0 |
+| on-time | 0.00% | >= 99% |
+| sim steps | 1200 (2 per frame) | 600 |
+| dropped steps | 0 | 0 |
+| audio underruns | 0 | 0 |
+
+Diagnosis, from the code and the numbers:
+
+1. A 33.4 ms median is two VBlanks. The frame body was overrunning 16.7 ms, so
+   every `gspWaitForVBlank()` landed one VBlank late. The body did a 64-bit
+   multiply and divide **per pixel** in the framebuffer blit (76,800 pixels),
+   plus regenerated the whole test pattern every frame.
+2. `speedup_enabled` was false because it compared tick rates. The tick rate
+   is fixed at ~268.1 MHz in both clock modes (268164 measured), so no tick
+   comparison can ever detect 804 MHz. The field, and the "268 MHz" display,
+   were wrong even if the speedup had applied.
+3. `app_mem_free_kb` and `linear_free_kb` read 0 because the OS reports the
+   application region as assigned to the process; they are not usable metrics.
+
+Fixes applied (source): tiled 16.16 nearest-neighbour blit with no division in
+the pixel loop, a prebuilt static pattern with only the bar/crosshair redrawn,
+a cache flush of only the written framebuffer, a per-model budget, and a
+work-rate measurement for the speedup check. **The fixed build has not been
+re-measured on hardware yet; this failure stays on the record until it is.**
 
 ## Budget bookkeeping (to be filled after profiling)
 

@@ -8,7 +8,7 @@ hardware success.
 | 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no ROM, no emulator) |
-| 4. Hardware | real Old/New 3DS | not run (no console) |
+| 4. Hardware | real Old/New 3DS | **partial**: one New 3DS XL run; display path observed, 60 Hz gate **failed** at 30 Hz (fixed in source, rerun pending) |
 | 5. Differential | guest state/save/render vs oracle | not started |
 
 ## Suites
@@ -54,11 +54,11 @@ console or emulator. Linking itself is now covered (CTR-012).
 | Check | Expected |
 |---|---|
 | Boot | title, model, memory, clock, storage, audio lines visible on top |
-| Bottom screen | upright 4:3 pattern, frame progress bar advancing, no tearing — **owner reports pattern and advancing bar visible on New 3DS XL (2026-12-02)**; uprightness, tearing and the report itself still unconfirmed |
+| Bottom screen | upright 4:3 pattern, frame progress bar advancing, no tearing — **owner reports pattern and advancing bar visible on New 3DS XL (2026-12-02)**; uprightness and tearing not confirmed |
 | Touch | crosshair follows the stylus and stays inside the DS coordinate range |
 | START | aborts the benchmark and still writes a report |
 | Exit | returns to the Homebrew Launcher without a crash (20 s auto-exit) |
-| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **pending** (file not yet returned) |
+| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **received** (`b78f805`, 833 B, schema 1, no personal data) |
 | Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash |
 
 ## Missing test infrastructure

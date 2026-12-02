@@ -34,24 +34,6 @@ void dq_display_enable_top_native(void) {
     s_top_native = true;
 }
 
-static void blit_landscape_rgb565(u8 *framebuffer, uint32_t fb_width,
-                                  const dq_surface *surface, uint32_t out_width,
-                                  uint32_t out_height) {
-    if (!framebuffer || !surface || !surface->pixels || fb_width == 0) {
-        return;
-    }
-    uint16_t *dst = (uint16_t *)framebuffer;
-    for (uint32_t y = 0; y < out_height; y++) {
-        const uint32_t sy = (uint32_t)(((uint64_t)y * surface->height) / out_height);
-        const uint16_t *src_row = surface->pixels + (size_t)sy * surface->width;
-        for (uint32_t x = 0; x < out_width; x++) {
-            const uint32_t sx =
-                (uint32_t)(((uint64_t)x * surface->width) / out_width);
-            dst[dq_fb_offset(x, y, fb_width)] = src_row[sx];
-        }
-    }
-}
-
 static void present(gfxScreen_t screen, const dq_surface *surface,
                     uint32_t out_width, uint32_t out_height) {
     if (!s_initialised || !surface) {
@@ -63,11 +45,15 @@ static void present(gfxScreen_t screen, const dq_surface *surface,
     u16 fb_width = 0;
     u16 fb_height = 0;
     u8 *framebuffer = gfxGetFramebuffer(screen, GFX_LEFT, &fb_width, &fb_height);
-    (void)fb_height;
     if (!framebuffer || fb_width == 0) {
         return;
     }
-    blit_landscape_rgb565(framebuffer, fb_width, surface, out_width, out_height);
+    dq_fb_blit_rgb565((uint16_t *)framebuffer, surface->pixels, surface->width,
+                      surface->height, out_width, out_height);
+    /* Flush only the buffer just written. gfxFlushBuffers() also cleans the
+     * top console buffer, which does not change during the benchmark and cost
+     * a full 1 MiB clean + invalidate per frame. */
+    GSPGPU_FlushDataCache(framebuffer, (u32)((uint32_t)fb_width * fb_height * 2u));
 }
 
 void dq_display_present_bottom(const dq_surface *surface) {
@@ -85,7 +71,8 @@ void dq_display_commit(bool top, bool bottom) {
     if (!s_initialised) {
         return;
     }
-    gfxFlushBuffers();
+    /* Present() already flushed the buffers it wrote. Console text is flushed
+     * by the caller after printing (gfxFlushBuffers). */
     if (top && s_top_native) {
         gfxScreenSwapBuffers(GFX_TOP, false);
     }

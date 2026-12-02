@@ -31,7 +31,8 @@ APP_AUTHOR      := DQIX-3DS contributors
 #---------------------------------------------------------------------------------
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft
 
-GIT_HASH    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+GIT_DIRTY   := $(shell git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null || echo -dirty)
+GIT_HASH    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
 
 CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
                -mword-relocations -ffunction-sections -fdata-sections \

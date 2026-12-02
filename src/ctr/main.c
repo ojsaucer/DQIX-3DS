@@ -21,11 +21,16 @@
 #include "dqix3ds/version.h"
 
 #define DQ_BENCH_FRAMES 600u
-#define DQ_BENCH_BUDGET_US 16667u
+/* Budget follows the model targets: 60 Hz on New, 30 Hz on Old/2DS. */
+#define DQ_BENCH_BUDGET_US_NEW 16667u
+#define DQ_BENCH_BUDGET_US_OLD 33333u
 #define DQ_ASSET_PATH "/3ds/dqix3ds/assets/dqix.dqx3"
 #define DQ_ASSET_MAX_BYTES (512u * 1024u)
 
 static uint16_t s_bottom_pixels[320u * 240u];
+/* Immutable background, built once. Regenerating 76,800 pixels every frame
+ * cost about half the frame budget on hardware. */
+static uint16_t s_pattern[320u * 240u];
 static char s_report_json[8192];
 static uint8_t s_asset_bytes[DQ_ASSET_MAX_BYTES];
 
@@ -49,17 +54,17 @@ static void draw_crosshair(dq_surface *surface, uint32_t x, uint32_t y,
     fill_rect(surface, x, y >= 4 ? y - 4 : 0, 1, 9, color);
 }
 
-static void render_pattern(dq_surface *surface, uint32_t frame,
-                           const dq_input_state *input) {
+/* Builds the static 4:3 test image once. The DS screen is 4:3, as is the
+ * native 320x240 output, so the faithful renderer fills the bottom screen
+ * exactly. */
+static void build_pattern(dq_surface *surface) {
     if (!surface || !surface->pixels) {
         return;
     }
-    /* A 4:3 test image: the DS screen is 4:3, as is the native 320x240 output,
-     * so the faithful renderer fills the bottom screen exactly. */
     for (uint32_t y = 0; y < surface->height; y++) {
         const uint8_t level = (uint8_t)(16 + (y * 120u) / surface->height);
         for (uint32_t x = 0; x < surface->width; x++) {
-            const uint8_t stripe = (uint8_t)(((x + frame * 3u) / 24u) & 1u);
+            const uint8_t stripe = (uint8_t)((x / 24u) & 1u);
             surface->pixels[y * surface->width + x] =
                 rgb565((uint8_t)(level + stripe * 24u),
                        (uint8_t)(level / 2 + stripe * 12u), (uint8_t)(48 + level));
@@ -73,8 +78,14 @@ static void render_pattern(dq_surface *surface, uint32_t frame,
     fill_rect(surface, 0, 0, 2, surface->height, rgb565(240, 240, 240));
     fill_rect(surface, surface->width - 2, 0, 2, surface->height,
               rgb565(240, 240, 240));
+}
 
-    /* Progress bar (frames completed) along the bottom. */
+/* Per-frame overlay: the advancing progress bar and the touch crosshair. */
+static void draw_overlay(dq_surface *surface, uint32_t frame,
+                         const dq_input_state *input) {
+    if (!surface || !surface->pixels) {
+        return;
+    }
     const uint32_t progress =
         (uint32_t)(((uint64_t)frame * 200u) / DQ_BENCH_FRAMES);
     fill_rect(surface, 20, surface->height - 18, 200, 8, rgb565(20, 20, 20));
@@ -134,9 +145,9 @@ int main(int argc, char **argv) {
     printf("memory  app %u MB free %u MB\n",
            (unsigned)(env.app_mem_kb / 1024u),
            (unsigned)(env.app_mem_free_kb / 1024u));
-    printf("clock   %u ticks/ms  ~%u MHz  speedup %s\n",
-           (unsigned)env.ticks_per_ms, (unsigned)env.cpu_mhz_estimate,
-           env.speedup_enabled ? "on" : (env.speedup_requested ? "refused" : "n/a"));
+    printf("clock   %u ticks/ms  %u MHz nominal  speedup %s\n",
+           (unsigned)env.ticks_per_ms, (unsigned)env.cpu_mhz_nominal,
+           env.speedup_enabled ? "on" : (env.speedup_requested ? "not applied" : "n/a"));
     printf("storage %s  audio ", sd_ok ? "ok" : "unavailable");
 
     env.dsp_available = dq_audio_init();
@@ -155,7 +166,13 @@ int main(int argc, char **argv) {
     printf("assets  %u entries\n", (unsigned)asset_entries);
     dq_diag_event(&diag, DQ_DIAG_DISPLAY_READY, 0, dq_sys_now_us());
 
+    /* The console has been printing since consoleInit; flush once so the
+     * startup lines are visible before the benchmark takes the CPU. */
+    gfxFlushBuffers();
+
     dq_surface bottom = {s_bottom_pixels, 320, 240};
+    dq_surface pattern = {s_pattern, 320, 240};
+    build_pattern(&pattern);
     dq_input_mapper mapper;
     dq_input_mapper_init(&mapper);
 
@@ -171,7 +188,9 @@ int main(int argc, char **argv) {
     }
 
     dq_timing timing;
-    dq_timing_init(&timing, DQ_BENCH_BUDGET_US);
+    const uint32_t budget_us =
+        env.is_new3ds ? DQ_BENCH_BUDGET_US_NEW : DQ_BENCH_BUDGET_US_OLD;
+    dq_timing_init(&timing, budget_us);
 
     uint32_t frames = 0;
     uint32_t frames_drawn = 0;
@@ -209,7 +228,8 @@ int main(int argc, char **argv) {
 
         dq_audio_poll();
 
-        render_pattern(&bottom, frames, &input);
+        memcpy(s_bottom_pixels, s_pattern, sizeof s_bottom_pixels);
+        draw_overlay(&bottom, frames, &input);
         dq_display_present_bottom(&bottom);
         dq_display_commit(false, true);
 
@@ -272,6 +292,7 @@ int main(int argc, char **argv) {
         printf("report  NOT WRITTEN\n");
     }
     printf("\nSTART to exit; exits automatically in 20 s.\n");
+    gfxFlushBuffers();
 
     const uint64_t deadline = dq_sys_now_us() + 20000000ull;
     while (aptMainLoop() && dq_sys_now_us() < deadline) {

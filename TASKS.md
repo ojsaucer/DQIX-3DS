@@ -192,12 +192,14 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Blocked
 
 ### CTR-013 — Hardware boot verification
-- Status: **in progress**. Partial evidence: the owner reports the bottom-screen
-test pattern and advancing progress bar on a New 3DS XL (2026-12-02); the
-install route was not stated. No report file yet, so clock, memory, audio and
-exit behaviour remain unverified.
+- Status: **in progress**. Evidence: report `b78f805` from a New 3DS XL via
+  CIA/QR (2026-12-02): boot, probe, display, audio and SD write all worked;
+  audio underruns 0; 124MB application mode; tick 268164/ms.
+- **Gate failed**: p50 33.5 ms, 0% on-time, 599/600 missed (30 Hz). Cause and
+  fixes in PERFORMANCE.md; rerun of the fixed build is required.
 - Acceptance: boot log + report retrieved from both a New and an Old model;
-  report matches the on-screen summary; no crash on exit.
+  report matches the on-screen summary; no crash on exit; on-time >= 99%
+  against the model's budget.
 
 ### CTR-020 — Emulator oracle harness
 - Status: queued/blocked on a lawful ROM and a pinned emulator build.

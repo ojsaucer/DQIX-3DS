@@ -49,8 +49,8 @@ save, credential or identifying data.
     "app_mem_kb": 126976,
     "app_mem_free_kb": 120000,
     "linear_free_kb": 20000,
-    "ticks_per_ms": 804000,
-    "cpu_mhz_estimate": 804,
+    "ticks_per_ms": 268164,
+    "cpu_mhz_nominal": 804,
     "display_mode": "top-console/bottom-rgb565"
   },
   "audio": { "available": true, "channels": 1, "underruns": 0, "sample_rate": 32728 },
@@ -61,6 +61,23 @@ save, credential or identifying data.
 
 Percentiles come from a 0.25 ms histogram and are reported as the bucket's
 upper edge: a conservative deadline that never understates a frame time.
+`budget_us` is 16667 on New models and 33333 on Old/2DS, matching each
+model's presentation target; the pass threshold is 99% on time either way.
+
+### Device fields that are easy to misread
+
+- `ticks_per_ms` is the system tick rate. It is ~268.1 MHz in **both** clock
+  modes; on hardware it read 268164 before and after the speedup request, so
+  it does not indicate CPU clock. It is measured, not hard-coded, because a
+  wrong value would corrupt every microsecond figure.
+- `speedup_enabled` is measured by timing a fixed integer workload before and
+  after `osSetSpeedupEnable(true)`: a >= 1.5x work-rate gain sets it. The API
+  returns `void`, so this inference is the only local evidence.
+- `cpu_mhz_nominal` is 804 only when that check passed, otherwise 268. It is a
+  nominal mode label, not a measurement.
+- `app_mem_free_kb` and `linear_free_kb` can be 0 on a CIA because the OS
+  reports the whole application region as assigned to the process. They are
+  informational, never used as a gate.
 
 `result` for the M1 synthetic run:
 - `incomplete` if aborted before 600 frames or the loop exits (HOME/lid);

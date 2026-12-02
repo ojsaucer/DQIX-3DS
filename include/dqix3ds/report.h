@@ -19,13 +19,13 @@ typedef struct dq_device_info {
     bool is_new3ds;
     bool stereo;
     bool speedup_requested;
-    bool speedup_enabled;
+    bool speedup_enabled;       /* measured work-rate gain, not tick rate */
     bool dsp_available;
     uint32_t app_mem_kb;
     uint32_t app_mem_free_kb;
     uint32_t linear_free_kb;
-    uint32_t ticks_per_ms;      /* measured, 0 when not measured */
-    uint32_t cpu_mhz_estimate;  /* derived from ticks_per_ms; 0 when unknown */
+    uint32_t ticks_per_ms;      /* measured system tick rate (~268 MHz) */
+    uint32_t cpu_mhz_nominal;   /* 804 only if the work-rate check passed */
     const char *display_mode;   /* "dual-native", "top-only" */
 } dq_device_info;
 

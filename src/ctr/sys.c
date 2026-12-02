@@ -14,6 +14,22 @@
 static uint32_t s_ticks_per_ms = 268000;
 static bool s_sdmc;
 
+/* Fixed integer workload used to compare CPU speed before and after requesting
+ * the New 3DS high-speed mode. The tick counter itself does not change rate,
+ * so identical work taking fewer ticks is the only local evidence available. */
+#define DQ_SPEEDUP_WORK_ITERS 262144u
+
+static uint32_t measure_work_ticks(uint32_t iterations) {
+    volatile uint32_t acc = 1u;
+    const uint64_t start = svcGetSystemTick();
+    for (uint32_t i = 0; i < iterations; i++) {
+        acc = acc * 1664525u + 1013904223u;
+    }
+    const uint64_t end = svcGetSystemTick();
+    (void)acc;
+    return (uint32_t)(end - start);
+}
+
 static uint32_t measure_ticks_per_ms(void) {
     const uint64_t start = svcGetSystemTick();
     svcSleepThread(50000000LL); /* 50 ms: long enough to average scheduler jitter */
@@ -68,26 +84,27 @@ void dq_env_probe(dq_env *env) {
     env->app_mem_free_kb = osGetMemRegionFree(MEMREGION_APPLICATION) / 1024u;
     env->linear_free_kb = linearSpaceFree() / 1024u;
 
-    env->ticks_per_ms_before = measure_ticks_per_ms();
-    if (env->is_new3ds) {
-        env->speedup_requested = true;
-        osSetSpeedupEnable(true);
-    }
     env->ticks_per_ms = measure_ticks_per_ms();
-    if (env->ticks_per_ms == 0) {
-        env->ticks_per_ms = env->ticks_per_ms_before;
-    }
     if (env->ticks_per_ms == 0) {
         env->ticks_per_ms = 268000;
     }
     s_ticks_per_ms = env->ticks_per_ms;
-    env->speedup_enabled =
-        env->speedup_requested && env->ticks_per_ms_before != 0 &&
-        env->ticks_per_ms > env->ticks_per_ms_before +
-                               env->ticks_per_ms_before / 2u;
-    /* The system tick follows the CPU clock; this is an estimate, labelled as
-     * such in the report, not a claim about the actual clock. */
-    env->cpu_mhz_estimate = env->ticks_per_ms / 1000u;
+
+    if (env->is_new3ds) {
+        env->speedup_requested = true;
+        (void)measure_work_ticks(DQ_SPEEDUP_WORK_ITERS); /* warm caches */
+        const uint32_t before = measure_work_ticks(DQ_SPEEDUP_WORK_ITERS);
+        osSetSpeedupEnable(true);
+        (void)measure_work_ticks(DQ_SPEEDUP_WORK_ITERS);
+        const uint32_t after = measure_work_ticks(DQ_SPEEDUP_WORK_ITERS);
+        /* Require at least a 1.5x work-rate gain; clock-noise alone cannot get
+         * there, and a silent failure leaves the ratio near 1. */
+        env->speedup_enabled =
+            before != 0 && after != 0 &&
+            (uint64_t)after * 2u < (uint64_t)before * 3u;
+    }
+    env->cpu_mhz_nominal =
+        env->is_new3ds && env->speedup_enabled ? 804u : 268u;
 }
 
 bool dq_sys_init(void) {
@@ -168,6 +185,6 @@ void dq_env_fill_report(const dq_env *env, dq_device_info *out) {
     out->app_mem_free_kb = env->app_mem_free_kb;
     out->linear_free_kb = env->linear_free_kb;
     out->ticks_per_ms = env->ticks_per_ms;
-    out->cpu_mhz_estimate = env->cpu_mhz_estimate;
+    out->cpu_mhz_nominal = env->cpu_mhz_nominal;
     out->display_mode = "top-console/bottom-rgb565";
 }
