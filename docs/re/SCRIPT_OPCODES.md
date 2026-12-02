@@ -33,7 +33,7 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0065` | 170 | `metadata.date` | `date` | **inferred**: Accolades tag table says 0x65 is a date; samples are timestamps |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
 | `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code): 0 map, 1 bookcase, 2 recipe-book flag, 3 book number, 4-6 texts, 7+ recipes |
-| `0x0067` | 6,585 | `message.entry` | `group, message_id, text` (`iis`); `id, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress8, clear, hint` (`issssssssssss`) | **code**: 0x67 string-list handler; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
+| `0x0067` | 6,585 | `message.entry` | `quest, message_id, text` (`iis`); `page, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress8, clear, hint` (`issssssssssss`) | **code**: `btl_qmes` quest filter and message lookup; `str_ol` story page; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
 
 Measured signatures:
 
@@ -72,9 +72,15 @@ set, and tag `0x0066` means different things in each half:
 
 `0x67` payloads differ by table:
 
-- `btl_qmes` — `iis`: `(group, message_id, text)`, e.g. `(152, 15200, …)` and
-  `(33, 3301, …)`. The id embeds the group (15200 = 152 x 100), but ids skip
-  and restart per group, so they are ids, not indices.
+- `btl_qmes` — `iis`: `(quest, message_id, text)`, e.g. `(152, 15200, …)`
+  and `(33, 3301, …)`. Overlay 23's quest-battle end path
+  (`func_ov023_021f2e6c`) fills a filter with the accepted quests, then loads
+  this table through `func_020d7870`. Its `0x67` handler `func_020d7754`
+  keeps only records whose first integer is in that filter and stores the
+  first integer beside the second and the text. `func_020d794c` then looks a
+  message up by the second integer alone, which the quest-battle script
+  supplies. The 975 records are five language copies of 195, with quest
+  numbers in 0-198 and a unique `message_id` in each copy.
 - `cmt*` — `iss`: `(id, male_text, female_text)`. `func_ov008_02185dc0`
   loads the comment file, then calls `LoadStringById_02072928(..., sex)`,
   where the handler skips `sex` strings before taking one. Sex 0 therefore
@@ -83,20 +89,24 @@ set, and tag `0x0066` means different things in each half:
   lines); the 675 that differ mostly swap masculine for feminine forms
   (`un` -> `una`, `ein` -> `eine`, `stato` -> `stata`), with occasional
   localisation rewrites.
-- `str_ol` — `is`: `(id, text)`.
+- `str_ol` — `is`: `(page, text)`. `func_ov004_0216aaec` reads
+  `GetStoryProgress_0201081c` and passes it to `FindStringInList_02072a68`
+  on menu object `0x192`'s string list; the wiki identifies that resource as
+  `str_ol`. The 148 pages are 1-148 (no 137) plus 1000, the multiplayer
+  variant.
 - `questmsg` — `issssssssssss`: `(quest, name, offer, progress1..progress8,
   clear, hint)`. `func_0208d9e8` returns slot 0, `func_0208da00` slot 1,
   `func_0208da18` cases 1-8 return slots 2-9, `func_0208dac4` slot 10 and
   `func_0208dadc` slot 11. `func_0208bf78` uses them as name, offer, progress,
-  clear and hint in that order. The progress slots are named by the accessor
-  argument; the quest log stores progress 0-7, so case 0 has no line.
+  clear and hint in that order. The quest log field is three bits (0-7), and
+  the only caller passes it directly, so cases 1-7 use slots 2-8; case 8
+  (slot 9) is not reached by this path, though it stays named by the accessor
+  argument.
 
 ## Not established
 
-- `btl_qmes` and `str_ol`: no loader was read, so `group`/`message_id` and
-  `id` remain inferred from the payloads.
-- Whether the leading integer is always an id; in `btl_qmes` it acts as a
-  group prefix.
+- Whether the unused `progress8` slot (9) has another caller; only
+  `func_0208bf78` was found.
 - `0x64`/`0x65` remain inferred from Accolades; the `0x66` count is the only
   proven bank-level fact.
 - The `dbg_quest` second string looks like a map id in the inspected samples;

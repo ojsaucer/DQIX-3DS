@@ -677,8 +677,10 @@ class OpcodeTests(unittest.TestCase):
         entry = rows[("0x0067", "message_bank")]
         self.assertEqual(entry["name"], "message.entry")
         self.assertEqual(
-            entry["signatures"][0]["params"], ["group", "message_id", "text"]
+            entry["signatures"][0]["params"], ["quest", "message_id", "text"]
         )
+        _, _, page_params = dqixopcodes.describe("message_bank", 0x0067, "is")
+        self.assertEqual(page_params, ("page", "text"))
 
     def test_bookshelf_names_fields_and_recipes(self):
         name, evidence, params = dqixopcodes.describe(
@@ -704,11 +706,12 @@ class OpcodeTests(unittest.TestCase):
         self.assertEqual(name, "message.entry")
         self.assertEqual(
             params,
-            ("quest", "name", "offer")
-            + tuple(f"progress{i}" for i in range(1, 9))
-            + ("clear", "hint"),
+            ("quest", "name", "offer",
+             "progress1", "progress2", "progress3", "progress4",
+             "progress5", "progress6", "progress7", "progress8",
+             "clear", "hint"),
         )
-        self.assertIn("questmsg slots", evidence)
+        self.assertIn("questmsg accessors", evidence)
 
     def test_comment_records_name_gender_variants(self):
         name, evidence, params = dqixopcodes.describe(

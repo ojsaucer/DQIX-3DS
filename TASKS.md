@@ -107,20 +107,26 @@ verified-emulator, verified-hardware, accepted, rejected.
   `valueN` when a signature does not match.
 - Message tables: in all 135 `message_bank` files the single-int `0x0066`
   equals the `0x67` record count (0 mismatches), so `0x66` is the count and
-  `0x67` holds entries: `group, message_id, text` in `btl_qmes`,
+  `0x67` holds entries: `quest, message_id, text` in `btl_qmes`,
   `id, male_text, female_text` in `cmt*` (3,180/3,855 identical, 675 mostly
-  gendered substitutions), and `quest, name, offer, progress1..progress8,
-  clear, hint` in `questmsg`. The `cmt*` order is confirmed by
+  gendered substitutions), `page, text` in `str_ol`, and `quest, name, offer,
+  progress1..progress8, clear, hint` in `questmsg`. The `btl_qmes` pair is
+  confirmed by overlay 23's quest-battle end path (`func_ov023_021f2e6c` →
+  `func_020d7870`): `func_020d7754` filters on the first integer (the
+  accepted quest) and `func_020d794c` looks up by the second (the message
+  id). `str_ol`'s page is the story progress passed to `FindStringInList` in
+  `func_ov004_0216aaec`. The `cmt*` order is confirmed by
   `func_ov008_02185dc0`, which calls `LoadStringById_02072928(..., sex)` and
   so reads the first string for sex 0 (male) and the second for sex 1
   (female). The `questmsg` slot roles are confirmed by the accessors
-  `func_0208d9e8/da00/da18/dac4/dadc`. The 35 `message_entries` (`htana*`)
+  `func_0208d9e8/da00/da18/dac4/dadc`; the 0-7 log field leaves the last
+  progress slot unreached. The 35 `message_entries` (`htana*`)
   files carry bookshelf `0x66` records: `map, bookcase, book_type (1 recipe/
   0 plain), recipe_book, text0, text1, text2, recipes...` (wiki Bookshelves).
   All 525 seven-word records are plain books; the 290 longer records are
   recipe books whose tails are recipe ids 1-470.
-- Remaining: `btl_qmes`/`str_ol` loaders were not read, so their `group`/
-  `message_id`/`id` names stay inferred; `0x64`/`0x65` remain inferred.
+- Remaining: `0x64`/`0x65` remain inferred; whether `questmsg`'s
+  `progress8` slot has another caller.
 - Record: `docs/re/SCRIPT_OPCODES.md`.
 - Non-goals: executing opcodes, dialogue text.
 

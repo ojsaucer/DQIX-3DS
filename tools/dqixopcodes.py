@@ -47,11 +47,13 @@ def _value_names(types: str) -> tuple[str, ...]:
 
 # func_0208d9e8 returns slot 0, func_0208da00 slot 1, func_0208da18
 # cases 1-8 return slots 2-9, func_0208dac4 slot 10 and func_0208dadc
-# slot 11. The progress slots are named by the accessor argument.
+# slot 11. The quest log field is 0-7, so case 8 is not reached in this path;
+# its slot is still named by the accessor argument.
 _QUESTMSG_PARAMS = (
-    ("quest", "name", "offer")
-    + tuple(f"progress{i}" for i in range(1, 9))
-    + ("clear", "hint")
+    "quest", "name", "offer",
+    "progress1", "progress2", "progress3", "progress4",
+    "progress5", "progress6", "progress7", "progress8",
+    "clear", "hint",
 )
 
 
@@ -125,11 +127,11 @@ TAG_NAMES[("message_bank", 0x0066)] = TagName(
 )
 TAG_NAMES[("message_bank", 0x0067)] = TagName(
     "message.entry",
-    "code: questmsg slots from func_0208d9e8/da00/da18/dac4/dadc; "
-    "cmt* text chosen by sex; btl_qmes/str_ol ids inferred",
+    "code: btl_qmes quest filter/message lookup; cmt* text chosen by sex; "
+    "questmsg accessors; str_ol story page",
     {
-        "iis": ("group", "message_id", "text"),
-        "is": ("id", "text"),
+        "iis": ("quest", "message_id", "text"),
+        "is": ("page", "text"),
         "iss": ("id", "male_text", "female_text"),
         "issssssssssss": _QUESTMSG_PARAMS,
     },

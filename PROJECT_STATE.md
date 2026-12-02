@@ -185,11 +185,14 @@ are named from the wiki's USA-code handlers; `0x0064`/`0x0065` are inferred.
 The 170 message files split into 135 `message_bank` files, where the single-int
 `0x0066` equals the `0x67` record count in every file, and 35
 `message_entries` (`htana*`) bookshelf files. `0x67` is named
-`message.entry`: `(group, message_id, text)` in `btl_qmes`, `(id, male_text,
-female_text)` in `cmt*` (3,180/3,855 identical, 675 mostly gendered
-substitutions; the loader reads the first string for sex 0 and the second for
-sex 1), and `(quest, name, offer, progress1..progress8, clear, hint)` in
-`questmsg` (confirmed by the quest accessors). Bookshelf `0x66` records are
+`message.entry`: `(quest, message_id, text)` in `btl_qmes` (overlay 23's
+quest-battle end path filters on the quest and looks up by the message id),
+`(id, male_text, female_text)` in `cmt*` (3,180/3,855 identical, 675 mostly
+gendered substitutions; the loader reads the first string for sex 0 and the
+second for sex 1), `(page, text)` in `str_ol` (the Story So Far's progress
+number), and `(quest, name, offer, progress1..progress8, clear, hint)` in
+`questmsg` (confirmed by the quest accessors; the 0-7 log field leaves the
+last progress slot unreached). Bookshelf `0x66` records are
 `map, bookcase, book_type, recipe_book, text0, text1, text2` plus recipes;
 all 525 seven-word records are plain books, and the 290 longer records are
 recipe books. The 33 `SB2` files still have no public spec (probe `--ext stb`
