@@ -10,16 +10,16 @@ Repository is local only; nothing has been published or pushed.
 | Host | Ubuntu 24.04.5, x86_64, 2 cores, 8 GB free disk |
 | Host compiler | gcc 13.3.0 |
 | Python | 3.12.3 |
-| ARM compiler (audit) | xpack arm-none-eabi-gcc 15.2.1, sha256 `da6a49ad…1ff6` |
-| devkitARM / libctru / 3ds-tools | **not available** (`pkg.devkitpro.org`, `downloads.devkitpro.org`, `ghcr.io` return 403) |
-| Docker / Podman / crane | not installed |
-| Network | github.com reachable; devkitPro hosts blocked |
+| devkitARM (target link) | GCC 16.1.0, from `devkitpro/devkitarm:latest` on Docker Hub, image digest `sha256:15b79ce7…f0761b`, exported with crane 0.22.1 |
+| libctru / 3ds tools (target link) | as shipped in that image (`libctru.a`, `3dsxtool`, `smdhtool`) |
+| ARM compiler (independent audit) | xpack arm-none-eabi-gcc 15.2.1, sha256 `da6a49ad…1ff6` |
+| Network | github.com and Docker Hub reachable; `pkg/downloads/apt.devkitpro.org` and ghcr.io return 403 |
 
 ## Verified results
 
 ```
 $ make -f Makefile.host test
-192336 checks, 0 failures
+192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
 Ran 6 tests ... OK
@@ -27,46 +27,69 @@ Ran 6 tests ... OK
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
 forbidden instruction scan: clean
-ctr: 5 objects compiled against pinned libctru headers (not linked)
+
+$ make              # devkitARM 16.1.0
+built ... dqix3ds.smdh
+linking dqix3ds.elf
+built ... dqix3ds.3dsx
 ```
 
-Not verified: linked `.3dsx`, emulator run, hardware boot, framebuffer
-orientation on a real panel, NDSP playback, SD write.
+| Artifact | Size | Notes |
+|---|---|---|
+| `dist/dqix3ds.3dsx` | 169,176 B | magic `3DSX`, header size `0x2C`; sha256 `750185a4ea85c4f9f7bd47725747f134fd2829625347dea4dc41fcaae8457d71` |
+| `dqix3ds.elf` | 1,211,904 B | 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
+
+Final-ELF disassembly contains zero `movw`, `movt`, `sdiv`, `udiv`, `dmb`,
+`dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`, `rbit` instructions and no
+Thumb-2 `it` blocks. **Caveat:** the merged ELF attribute reports
+`Tag_CPU_arch: v7` / `Thumb-2` even for a minimal hello-world link. Our
+objects, `crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc
+multilib ships v7-tagged members (e.g. `_sync_dmb.o`). The instruction scan,
+not the merged tag, is the execution gate. Tracked as CTR-030.
+
+Not verified: emulator run, hardware boot, framebuffer orientation on a real
+panel, NDSP playback, SD card write and report retrieval.
 
 ## What exists
 
 - `src/core/` (12 modules) — host-tested, ARMv6K-clean.
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
-  writer. Compiles against pinned libctru headers; unlinked.
+  writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list.
 - `tests/` — 192k assertions, synthetic fixtures only.
+- `dist/` — prebuilt M1 test app and its SHA-256, for the owner to run.
+- `INSTALL.md` — plain-language install and report-return steps.
 - CI definition, toolchain scripts, mandatory records.
 
 ## Blockers
 
-1. **No devkitARM** in this environment → cannot link or produce a `.3dsx`.
-   Impact: CTR-012/013 blocked. Mitigation: ARM compile/audit via xpack; CI
-   job defined for the official container.
-2. **No owner ROM** → no extraction, no recompiler output, no oracle. Impact:
-   M2 blocked. Mitigation: synthetic fixtures, format tooling, platform layer.
-3. **No console** → no hardware evidence. Impact: M1 gate incomplete.
+1. **No owner ROM** → no extraction, no recompiler output, no oracle. Impact:
+   M2 blocked (OA-001). Mitigation: synthetic fixtures, format tooling,
+   platform layer.
+2. **No console** → no hardware evidence. Impact: M1 gate and CTR-013
+   incomplete (OA-002). Mitigation: prebuilt `.3dsx` and a report schema the
+   owner can return.
+3. **libctru is image-provided, not the pinned commit** → artifact reproducible
+   only by image digest. Impact: CTR-025/CTR-030.
 
 ## Exact next commands
 
 ```bash
-# after installing devkitARM (OA-002)
-export DEVKITPRO=/opt/devkitpro DEVKITARM=/opt/devkitpro/devkitARM
-./scripts/build_target.sh
+# rebuild the prebuilt app from the container toolchain
+scripts/fetch_image_toolchain.sh
+export DEVKITPRO=$HOME/devkitpro DEVKITARM=$HOME/devkitpro/devkitARM
+export PATH=$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH
+make
 
 # regression baseline
 make -f Makefile.host check
-./scripts/check_arm.sh
+ARM_GCC=$HOME/toolchains/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gcc \
+  ./scripts/check_arm.sh
 ```
 
 ## Next action
 
-CTR-016 (recompiler retarget spike) is the highest-value task that does not
-require a console, but it requires the owner dump (OA-001). Until then:
-- CTR-014/CTR-020 preparation: document an oracle protocol that does not need
-  game data in the repository.
-- CTR-025 CI pinning.
+The owner runs the M1 packet ([INSTALL.md](INSTALL.md)) and returns
+`dqix3ds-report.json`. In parallel, CTR-016 (recompiler retarget spike) is the
+highest-value unblocked design task but still requires the owner dump (OA-001).

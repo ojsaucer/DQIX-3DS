@@ -28,33 +28,26 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-002 — Toolchain and console for the target gate (blocks CTR-012/013)
+## OA-002 — Run the M1 test build on your console (blocks CTR-013)
 
-- **ID / status:** OA-002 / open.
-- **Reason:** This environment cannot reach devkitPro's package hosts (HTTP
-  403), so it cannot link a `.3dsx`; only compile/instruction audits are
-  possible. Hardware verification also needs a console.
-- **Exact minimum steps (choose one):**
-  - **A. Local build host (preferred):** install devkitPro with `devkitARM`
-    and `3ds-dev` (https://devkitpro.org/wiki/Getting_Started), then run:
-    ```bash
-    export DEVKITPRO=/opt/devkitpro DEVKITARM=$DEVKITPRO/devkitARM
-    ./scripts/build_target.sh
-    ```
-    Attach or report only the last 30 lines of output plus `dqix3ds.3dsx`
-    size.
-  - **B. CI:** allow the included GitHub Actions workflow to run on a private
-    or local runner with the `devkitpro/devkitarm` image. Report the artifact
-    name and build log link; do not upload ROM-derived artifacts.
-  - **C. Hardware packet:** copy the resulting `dqix3ds.3dsx` to
-    `sdmc:/3ds/dqix3ds/`, launch it once, then send
-    `sdmc:/3ds/dqix3ds/dqix3ds-report.json` and one photo of the two screens.
-    The benchmark needs no manual timing.
-- **Estimated burden:** one toolchain install **or** one CI run; one boot for
-  hardware evidence, per model you can test.
-- **Expected output:** `.3dsx` + `.elf`, ARMv6K attributes, object size; on
-  hardware, model / memory / clock fields and frame pacing in the report.
-- **What this unlocks:** CTR-012 (linked build), CTR-013 (hardware boot),
-  confirmation of the framebuffer rotation and of the measured clock mode.
-- **Parallel work meanwhile:** CTR-016 retarget spike (needs OA-001), CTR-025,
-  PICA backend design.
+- **ID / status:** OA-002 / open. The build half is resolved: a linked
+  `.3dsx` now exists at `dist/dqix3ds.3dsx` and is instruction-audited.
+  What remains is hardware evidence.
+- **Reason:** No console is attached to this environment. Framebuffer
+  orientation, NDSP playback, the measured clock mode and the SD report can
+  only be confirmed on real hardware.
+- **Exact minimum steps:**
+  1. Follow [INSTALL.md](INSTALL.md): copy `dist/dqix3ds.3dsx` to
+     `sdmc:/3ds/dqix3ds.3dsx` and launch it from the Homebrew Launcher.
+  2. Wait for it to exit (about 20 seconds; START aborts early).
+  3. Send `sdmc:/3ds/dqix3ds/dqix3ds-report.json` and, if easy, one photo of
+     the two screens.
+- **Optional, only if you want to rebuild yourself:** install devkitPro
+  (`devkitARM` + `3ds-dev`), then `./scripts/build_target.sh` and report the
+  last 30 lines. The prebuilt file above needs no compiler.
+- **Estimated burden:** one file copy, one launch, one file sent back.
+- **Expected output:** model / region / memory / measured clock / speedup
+  fields, frame pacing, display and audio status; confirmation of the rotation.
+- **No ROM is needed for this step.**
+- **What this unlocks:** CTR-013 (hardware boot), and the first real M1 gate
+  evidence. M2 remains blocked on OA-001.

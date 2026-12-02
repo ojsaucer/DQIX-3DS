@@ -38,6 +38,18 @@ path and pacing are stable in isolation; it says nothing about game frame cost.
 
 Current status: unrun on hardware. The report format is verified on host.
 
+## M1 artifact size (not a performance result)
+
+| Artifact | Size |
+|---|---|
+| `dist/dqix3ds.3dsx` | 169,176 B |
+| linked ELF | 1,211,904 B |
+| `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B |
+
+These are image sizes, not timings. They say nothing about frame cost or
+throughput; see the measurement rules above. The first real numbers will come
+from `dqix3ds-report.json` on a console (OA-002).
+
 ## Budget bookkeeping (to be filled after profiling)
 
 | Subsystem | Budget | Measured | Notes |

@@ -39,10 +39,12 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Evidence: 12 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
   `v6K`, `VFPv2`, `VFP registers`; no NEON/Thumb-2/divide instructions found.
 
-### CTR-006 — libctru header compatibility
-- Status: **implemented-unverified**. All five `src/ctr/*.c` compile against
-  pinned libctru headers with `-D__3DS__`; they are not linked.
-- Limitation: xpack newlib is not devkitARM newlib; linking/gating on devkitARM.
+### CTR-006 — libctru compatibility
+- Status: **verified-host** (compiled and linked). All five `src/ctr/*.c`
+  compile against libctru headers, and the target now links against the
+  devkitARM image's `libctru.a`.
+- Limitation: the image's libctru is not the pinned commit `0347d0da`; see
+  TOOLCHAIN.lock and CTR-030.
 
 ### CTR-007 — Device report and owner packet format
 - Status: **verified-host** for serialisation; on-device write unverified.
@@ -70,6 +72,20 @@ verified-emulator, verified-hardware, accepted, rejected.
   unverified.
 - Derivation: portrait 240-wide framebuffer, scanned rotated 90° CCW; landscape
   (x,y) → index `x*240 + (239-y)`. Tested for 320x240 and 400x240.
+
+### CTR-012 — Linked target build
+- Status: **verified-host** (linked and statically audited). Hardware boot is
+  CTR-013.
+- Evidence: `make` with devkitARM 16.1.0 produces `dqix3ds.elf` (1,211,904 B)
+  and `dqix3ds.3dsx` (169,176 B; `3DSX` magic, header `0x2C`). Four undefined
+  symbols remain, all weak (`__register_frame_info`,
+  `__deregister_frame_info`, `userAppInit`, `userAppExit`).
+- Instruction audit of the final ELF: no ARMv7-only mnemonics and no Thumb-2
+  `it` blocks (the merged v7 attribute is tracked in CTR-030).
+- Method: official `devkitpro/devkitarm:latest` image exported from Docker Hub
+  with crane (`scripts/fetch_image_toolchain.sh`); devkitPro package hosts are
+  403 here. Digest recorded in TOOLCHAIN.lock.
+- Artifact shipped for the owner at `dist/dqix3ds.3dsx`.
 
 ## Next (unblocked)
 
@@ -105,7 +121,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Done: checkout/devkitpro actions pinned by commit
   (`11d5960a…`, `a26af69b…`, `ea165f8d…`); token permissions `contents: read`;
   xpack archive verified by sha256 in the workflow.
-- Remaining: pin `devkitpro/devkitarm` by digest when the registry is reachable.
+- Remaining: pin the identified image digest in CI and confirm one real
+  Actions run (the workflow has still never executed remotely).
 - Evidence: `.github/workflows/ci.yml` (never executed remotely).
 
 ## Record maintenance
@@ -136,12 +153,35 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Acceptance: synthetic parser tests plus a verified inventory (counts and
   hashes only) from the owner's dump; no game data committed.
 
-## Blocked
+### CTR-029 — CIA package and QR install path
+- Owner: coordinator. Status: queued, blocked on owner decision and console
+  setup.
+- Context: the owner asked whether a QR code can install the app. A 3DS QR
+  code is only a URL that FBI fetches for a `.cia` file. It cannot install a
+  `.3dsx`, cannot add homebrew to an unmodded console, and cannot host files.
+- Prerequisites: (1) owner's console already runs FBI/CFW; (2) a CIA built with
+  makerom/bannertool (neither ships in the devkitARM image; fetch, pin and
+  record their digests); (3) a public HTTPS URL, i.e. a repository and release
+  the owner explicitly authorises.
+- Non-goals: publishing anything without explicit owner authorisation; putting
+  game data in any package.
+- Acceptance: a CIA that installs and boots, a QR image pointing at the
+  release asset, and a documented uninstall path.
 
-### CTR-012 — Linked target build
-- Status: **blocked** on devkitARM availability (OWNER_ACTIONS OA-002).
-- Acceptance: `scripts/build_target.sh` produces `.3dsx` and `.elf`; ELF has
-  ARMv6K attributes; size and static memory recorded.
+### CTR-030 — Explain and, if possible, remove the v7 ELF attribute
+- Owner: toolchain. Status: queued.
+- Finding: our objects, `crt0.o` and every libctru member are tagged `v6K`, but
+  a minimal hello-world link and the M1 ELF both merge to
+  `Tag_CPU_arch: v7` / `Thumb-2`. devkitARM 16.1's libgcc multilib contains
+  v7-tagged members such as `_sync_dmb.o`.
+- Evidence that the binary is nonetheless ARM11-safe: disassembly of the final
+  ELF contains no `movw/movt/sdiv/udiv/dmb/dsb/isb/clrex/ubfx/sbfx/bfi/bfc/rbit`
+  and no Thumb-2 `it` blocks.
+- Goal: identify the exact linked member(s), test whether building libctru and
+  libgcc from pinned sources yields a `v6K` merge, and document the finding.
+  Keep the instruction scan as the gate regardless.
+
+## Blocked
 
 ### CTR-013 — Hardware boot verification
 - Status: **blocked** on a console (OA-002). Acceptance: boot log + report

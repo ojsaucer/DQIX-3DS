@@ -14,7 +14,8 @@ cartridge; extraction and code generation happen locally and stay git-ignored.
 |---|---|
 | M0 audit, baseline decision, records | Complete |
 | M1 platform foundation (host + ARMv6K compile) | Verified on host and by cross-compile |
-| M1 linked `.3dsx` / hardware boot | **Not verified** — needs devkitARM and a console |
+| M1 linked `.3dsx` | **Built** with devkitARM 16.1; instruction-audited, not yet booted |
+| M1 hardware boot | **Pending** — needs a console (OA-002) |
 | M2 game baseline (recompiled ARM9 + memory bus) | Not started |
 | Native PICA renderer, audio, saves, network | Not started |
 
@@ -42,8 +43,10 @@ export DEVKITARM=$DEVKITPRO/devkitARM
 ./scripts/build_target.sh          # -> dqix3ds.3dsx, dqix3ds.elf
 ```
 
-Install `dqix3ds.3dsx` at `sdmc:/3ds/dqix3ds/dqix3ds.3dsx` and launch it from
-the Homebrew Launcher. The benchmark report is written to
+A prebuilt M1 test build is in [`dist/`](dist). See [INSTALL.md](INSTALL.md)
+for plain-language steps (no compiler needed) and for what the tiny test app
+does. It is installed by copying `dqix3ds.3dsx` to `sdmc:/3ds/` and launching
+it from the Homebrew Launcher; the report is written to
 `sdmc:/3ds/dqix3ds/dqix3ds-report.json`.
 
 ## Layout

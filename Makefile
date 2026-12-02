@@ -45,7 +45,9 @@ LIBS        := -lctru -lm
 LIBDIRS     := $(CTRULIB)
 
 #---------------------------------------------------------------------------------
-ifneq ($(BUILD),$(notdir $(CURDIR)))
+# BUILD is "build/ctr", so the upstream template's "did the sub-make run?"
+# test (BUILD vs notdir(CURDIR)) never becomes true. Use an explicit flag.
+ifneq ($(CTR_SUBMAKE),1)
 
 export OUTPUT   := $(CURDIR)/$(TARGET)
 export TOPDIR   := $(CURDIR)
@@ -81,7 +83,7 @@ export _3DSXFLAGS   += $(if $(NO_SMDH),,--smdh=$(CURDIR)/$(TARGET).smdh)
 .PHONY: all clean
 
 all: $(BUILD)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile CTR_SUBMAKE=1
 
 $(BUILD):
 	@mkdir -p $@

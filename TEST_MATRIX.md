@@ -6,7 +6,7 @@ hardware success.
 | Tier | Meaning | Current status |
 |---|---|---|
 | 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
-| 2. ARM compile | ARMv6K objects, ABI tags, instruction audit | **passing** (12 core + 5 platform objects) |
+| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no ROM, no emulator) |
 | 4. Hardware | real Old/New 3DS | not run (no console) |
 | 5. Differential | guest state/save/render vs oracle | not started |
@@ -37,10 +37,17 @@ hardware success.
 - ELF attributes: `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`,
   `Tag_ABI_VFP_args VFP registers`.
 - Disassembly scan rejects NEON, Thumb-2-only, and ARMv7-only divide mnemonics.
-- Platform sources compile against pinned libctru headers with `-D__3DS__`.
+- Platform sources compile against libctru headers with `-D__3DS__`.
+- The **linked ELF** is scanned after linking: zero `movw`, `movt`, `sdiv`,
+  `udiv`, `dmb`, `dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`, `rbit`,
+  and zero Thumb-2 `it` blocks.
+- Known caveat: the merged ELF attribute reports `v7`/`Thumb-2` because
+  devkitARM 16.1's libgcc multilib ships v7-tagged members. Our objects,
+  `crt0.o` and libctru members are `v6K`; the instruction scan is the gate
+  (CTR-030).
 
-**Not covered:** linking, crt0, libctru/libctro3d behavior, anything that needs
-the real compiler's newlib.
+**Not covered:** runtime behavior of crt0/libctru, and anything that needs a
+console or emulator. Linking itself is now covered (CTR-012).
 
 ### On-device (tier 4) — M1 packet
 

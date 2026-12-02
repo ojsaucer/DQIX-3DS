@@ -79,3 +79,20 @@ floating-point accumulation would make pacing non-reproducible across builds.
 recompiled or explicitly interpreted with bounds checks. Privileged opcodes,
 CP15, MMIO, DMA and exception modes require modeled replacements. This is both
 a correctness and a safety property.
+
+## ADR-008 — Acquire the target toolchain from the container image
+
+**Status:** accepted for the M1 artifact. devkitPro's package hosts return HTTP
+403 from this environment while Docker Hub is reachable, so the official
+`devkitpro/devkitarm:latest` image is exported with crane and its
+`/opt/devkitpro` tree is used unmodified. The image digest is recorded in
+TOOLCHAIN.lock, and `scripts/fetch_image_toolchain.sh` reproduces the export
+and refuses a changed digest without an explicit override.
+
+**Trade-off:** the image's libctru is not the pinned commit, so the artifact is
+reproducible by image digest rather than by source. Building pinned libctru
+from source stays the goal once a non-image toolchain path is available.
+
+**Why not vendor the toolchain:** the exported tree is ~1.5 GB and would blow
+the repository and checkpoint budgets; the script plus digest is the
+repeatable, reviewable form.
