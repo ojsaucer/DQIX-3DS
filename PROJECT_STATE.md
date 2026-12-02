@@ -37,6 +37,8 @@ built ... dqix3ds.3dsx
 | Artifact | Size | Notes |
 |---|---|---|
 | `dist/dqix3ds.3dsx` | 169,176 B | magic `3DSX`, header size `0x2C`; sha256 `750185a4ea85c4f9f7bd47725747f134fd2829625347dea4dc41fcaae8457d71` |
+| `dist/dqix3ds.cia` | 147,904 B | makerom 0.19.0, title `0x000400000F093300`; sha256 `a59a72677dbea75775b51600ac4cd9773c01d4383b69e20136e0ccd1d434b3e6` |
+| `dist/qr-install.png` | 745 B | QR v5/ECC-M of the hosted CIA URL |
 | `dqix3ds.elf` | 1,211,904 B | 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
 
@@ -58,7 +60,12 @@ panel, NDSP playback, SD card write and report retrieval.
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list.
 - `tests/` — 192k assertions, synthetic fixtures only.
-- `dist/` — prebuilt M1 test app and its SHA-256, for the owner to run.
+- `dist/` — prebuilt `.3dsx` and `.cia` plus the FBI QR code, for the owner.
+- `site/` — the public preview install page and its static assets
+  (`site/public/*.cia`/`*.3dsx` are copied from `dist/` at package time and
+  git-ignored; `index.html` is tracked). Hosted at
+  `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site` (preview only,
+  not production).
 - `INSTALL.md` — plain-language install and report-return steps.
 - CI definition, toolchain scripts, mandatory records.
 

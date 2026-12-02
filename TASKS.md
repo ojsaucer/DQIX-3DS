@@ -154,8 +154,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   hashes only) from the owner's dump; no game data committed.
 
 ### CTR-029 — CIA package and QR install path
-- Owner: coordinator. Status: queued, blocked on owner decision and console
-  setup.
+- Owner: coordinator. Status: **implemented-unverified**. The package exists
+  and is hosted; installation on hardware is not yet observed.
 - Context: the owner asked whether a QR code can install the app. A 3DS QR
   code is only a URL that FBI fetches for a `.cia` file. It cannot install a
   `.3dsx`, cannot add homebrew to an unmodded console, and cannot host files.
@@ -165,8 +165,16 @@ verified-emulator, verified-hardware, accepted, rejected.
   the owner explicitly authorises.
 - Non-goals: publishing anything without explicit owner authorisation; putting
   game data in any package.
-- Acceptance: a CIA that installs and boots, a QR image pointing at the
-  release asset, and a documented uninstall path.
+- Evidence: `dist/dqix3ds.cia` (147,904 B, sha256 `a59a7267…b3e6`) built by
+  makerom 0.19.0 from the linked ELF with `packaging/dqix3ds.rsf`; SMDH icon
+  from `packaging/make_icon.py`; QR (version 5, ECC M) at
+  `dist/qr-install.png`; hosted preview at
+  `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia`
+  (verified byte-identical to `dist/`). Title ID `0x000400000F093300`.
+- Remaining: install and boot on hardware; no banner is embedded (no
+  maintained banner tool was reachable: `Steveice10/bannertool` is gone and
+  the host has no root to build one). Acceptance still requires an observed
+  install plus a documented uninstall check.
 
 ### CTR-030 — Explain and, if possible, remove the v7 ELF attribute
 - Owner: toolchain. Status: queued.

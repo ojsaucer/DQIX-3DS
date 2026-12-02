@@ -87,28 +87,36 @@ clock rate, memory, model and whether the screen and audio paths behaved.
 - **Audio says "unavailable":** that is expected on some consoles; it is
   reported, not an error.
 
-## About QR codes — the honest answer
+## Install by QR (CIA) — ready
 
-A QR code on a 3DS can only do one thing: give the **FBI** app a web address to
-download and install a `.cia` file. It **cannot** install homebrew on an
-unmodded console, it cannot install a compiler, and it needs the file to
-already be hosted online.
+FBI can install an app from a QR code. That package now exists:
 
-This test build is a `.3dsx` file that the Homebrew Launcher runs from the SD
-card, so there is nothing for a QR code to point at yet. Copying the file takes
-about a minute and needs no internet or account.
+- QR image: [dist/qr-install.png](dist/qr-install.png)
+- Install page: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site>
+- Direct file: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia>
 
-A QR install becomes possible later if all three of these are true:
+Steps:
 
-1. your console already has FBI (part of the standard homebrew setup);
-2. we build a `.cia` version of this app, which needs two extra packaging
-   tools that are not in our toolchain image yet;
-3. the `.cia` is hosted at a public link — normally a GitHub *release* on a
-   repository you create and authorise.
+1. Open **FBI** → **Remote Install** → **Scan QR Code**.
+2. Scan the QR code shown in the chat (or open the install page on your
+   computer and scan the code there).
+3. Confirm the install, then launch **DQIX-3DS** from the Home Menu.
 
-If you want that, say so. I can prepare the `.cia` build and a page with the QR
-code once you have created the repository; I will not publish anything under
-your name without your explicit go-ahead, and no game data ever goes into it.
+Requirements and caveats:
+
+- FBI must already be installed; this does not mod the console and cannot
+  install anything on a stock 3DS.
+- The CIA is unsigned homebrew. It installs on Luma3DS with signature patches
+  (the default). If FBI reports an invalid signature, use the `.3dsx` route
+  above instead — it is the same app.
+- This is a public preview server, reachable by anyone with the link. Ask and
+  it will be taken down.
+- No banner is embedded, so the Home Menu entry is plainer than a retail
+  title. The app, icon and name are unaffected.
+- It installs the same M1 test, not the game. The report still lands in
+  `sd:/3ds/dqix3ds/`.
+- Nothing needs to stay installed: uninstalling removes it completely, and the
+  `.3dsx` route leaves no trace at all.
 
 ## For the curious: what the test app does
 

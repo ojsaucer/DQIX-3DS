@@ -13,6 +13,8 @@
 | tex3ds | Texture conversion | Build-time tool (M6) | part of devkitPro `3ds-dev` | Planned |
 | sm64ds-3ds | CTR packaging/memory-mode patterns | Documentation only | MIT | Reference only |
 | 3ds-examples | Build template, API usage | Adapted Makefile structure and idioms | no top-level license; verify per file | Adapted, attribution noted |
+| Steveice10/buildtools (homebrew RSF template) | makerom RSF structure | `packaging/dqix3ds.rsf`, values replaced, header credits origin | MIT (template header states MIT, © Steveice10) | Adapted; attribution kept |
+| 3DSGuy/Project_CTR (makerom) | CIA packaging | Build-time tool only; binary not distributed here | GitHub reports no license metadata; verify before redistributing the tool | Build dependency, not shipped |
 | melonDS | GPU/DS behaviour | Oracle only (running the original ROM) | GPL-3.0 | Not linked; no code reuse |
 | Freely available DS format docs (gbatek, ndspy docs) | Format understanding | Extractor design | documentation | Reference |
 

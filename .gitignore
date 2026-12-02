@@ -32,4 +32,10 @@ __pycache__/
 # The prebuilt M1 test app is shipped on purpose so the owner can run it
 # without a compiler. Everything else in dist/ is a convenience copy.
 !dist/dqix3ds.3dsx
+!dist/dqix3ds.cia
 dist/*.zip
+
+# Site assets are copied from dist/ by scripts/build_cia.sh before deploying;
+# keep the deployable binaries out of git to avoid duplicate blobs.
+site/public/*.cia
+site/public/*.3dsx

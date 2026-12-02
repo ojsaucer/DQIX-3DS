@@ -11,6 +11,9 @@ re-benchmark, not an incidental upgrade.
 | libctru | as shipped in that image | same image (`libctru/lib/libctru.a`) | same image; **not** commit `0347d0da` |
 | 3dsxtool / smdhtool | as shipped in that image | same image (`tools/bin`) | same image |
 | crane | 0.22.1 | github.com/google/go-containerregistry release | not hash-pinned |
+| makerom | 0.19.0 (ubuntu_x86_64) | 3DSGuy/Project_CTR release, via `scripts/fetch_makerom.sh` | zip sha256 `287b809dec064e0ad597e3d272c49ecb7eed41693d5ee6fef9d8a8aa24c2497e` |
+| segno (QR only) | 1.6.6 | PyPI wheel, host-only, not a build dependency | not hash-pinned |
+| bannertool | **unavailable** | upstream repository `Steveice10/bannertool` returns 404; no maintained release found; no root to build one | CIA ships without a banner |
 | ARM flags | `-march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft` | this project's Makefile | matches upstream libctru flags |
 | C standard | `gnu11` | this project | |
 
