@@ -24,6 +24,7 @@ class CollectionTests(unittest.TestCase):
     def collect(self, lines, **kwargs):
         kwargs.setdefault("min_selected", 0)
         kwargs.setdefault("max_selected", None)
+        kwargs.setdefault("require_exclusions", False)
         return collector.collect_symbols("\n".join(lines) + "\n", **kwargs)
 
     def test_selects_known_seeds_and_preserves_schema(self):
@@ -65,6 +66,34 @@ class CollectionTests(unittest.TestCase):
         reasons = {r.name: r.reason for r in result.rejections}
         self.assertEqual(reasons["BuildInfo"], "data symbol")
         self.assertEqual(reasons["Bad"], "malformed function")
+
+    def test_excludes_known_data_in_code_extents(self):
+        result = self.collect([
+            *BASE,
+            sym("func_0208ca00", 0x0208CA00, 0x108),
+            sym("func_0208cfcc", 0x0208CFCC, 0x374),
+            sym("func_0208e0c4", 0x0208E0C4, 0x1FC),
+        ], require_exclusions=True)
+        selected = [f.addr for f in result.functions]
+        self.assertEqual(selected, [0x0208D994, 0x0208D9E8, 0x0208DA00])
+        self.assertEqual(
+            [(extent.name, extent.addr) for extent in result.unsupported],
+            [
+                ("func_0208ca00", 0x0208CA00),
+                ("func_0208cfcc", 0x0208CFCC),
+                ("func_0208e0c4", 0x0208E0C4),
+            ],
+        )
+        self.assertEqual(
+            len(result.manifest()["unsupported"]),
+            3,
+        )
+
+    def test_missing_known_exclusion_fails_loudly(self):
+        with self.assertRaisesRegex(
+            collector.CollectionError, "known unsupported extents were not found"
+        ):
+            self.collect(BASE, require_exclusions=True)
 
     def test_rejects_overlap_with_recorded_reason(self):
         result = self.collect([
@@ -108,13 +137,20 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(manifest["source"], collector.SOURCE)
         self.assertEqual(manifest["load_address"], 0x02000000)
         self.assertEqual(manifest["size"], 0x000F4618)
-        self.assertEqual(len(manifest["functions"]), 47)
+        self.assertEqual(len(manifest["functions"]), 44)
         self.assertEqual(manifest["functions"][0]["addr"], 0x0208C9CC)
         self.assertEqual(manifest["functions"][-1]["addr"], 0x0208E7D0)
         self.assertEqual(
             [(f["addr"], f["size"]) for f in manifest["functions"]
              if f["addr"] in (0x0208D994, 0x0208D9E8)],
             [(0x0208D994, 0x54), (0x0208D9E8, 0x18)],
+        )
+        self.assertEqual(
+            [entry["addr"] for entry in manifest["unsupported"]],
+            [0x0208CA00, 0x0208CFCC, 0x0208E0C4],
+        )
+        self.assertNotIn(
+            0x0208CA00, [entry["addr"] for entry in manifest["functions"]]
         )
         for left, right in zip(manifest["functions"], manifest["functions"][1:]):
             self.assertLessEqual(left["addr"] + left["size"], right["addr"])

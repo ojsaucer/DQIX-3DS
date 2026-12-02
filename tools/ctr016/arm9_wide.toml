@@ -23,12 +23,6 @@ size = 0x34
 name = "func_0208c9cc"
 
 [[entry_point]]
-addr = 0x0208ca00
-mode = "arm"
-size = 0x108
-name = "func_0208ca00"
-
-[[entry_point]]
 addr = 0x0208cb08
 mode = "arm"
 size = 0x490
@@ -39,12 +33,6 @@ addr = 0x0208cf98
 mode = "arm"
 size = 0x34
 name = "func_0208cf98"
-
-[[entry_point]]
-addr = 0x0208cfcc
-mode = "arm"
-size = 0x374
-name = "func_0208cfcc"
 
 [[entry_point]]
 addr = 0x0208d340
@@ -237,12 +225,6 @@ addr = 0x0208e0bc
 mode = "arm"
 size = 0x8
 name = "func_0208e0bc"
-
-[[entry_point]]
-addr = 0x0208e0c4
-mode = "arm"
-size = 0x1fc
-name = "func_0208e0c4"
 
 [[entry_point]]
 addr = 0x0208e2c0

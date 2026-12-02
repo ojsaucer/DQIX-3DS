@@ -11,12 +11,6 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208ca00",
-      "addr": 34130432,
-      "size": 264,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208cb08",
       "addr": 34130696,
       "size": 1168,
@@ -26,12 +20,6 @@
       "name": "func_0208cf98",
       "addr": 34131864,
       "size": 52,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208cfcc",
-      "addr": 34131916,
-      "size": 884,
       "mode": "arm"
     },
     {
@@ -227,12 +215,6 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208e0c4",
-      "addr": 34136260,
-      "size": 508,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208e2c0",
       "addr": 34136768,
       "size": 156,
@@ -285,6 +267,26 @@
       "addr": 34138064,
       "size": 84,
       "mode": "arm"
+    }
+  ],
+  "unsupported": [
+    {
+      "name": "func_0208ca00",
+      "addr": 34130432,
+      "size": 264,
+      "reason": "post-return literal pool at 0x0208CAF0/0x0208CAF8 decodes as SWI/coprocessor instructions"
+    },
+    {
+      "name": "func_0208cfcc",
+      "addr": 34131916,
+      "size": 884,
+      "reason": "post-return literal pool at 0x0208D338 decodes as a SWI instruction"
+    },
+    {
+      "name": "func_0208e0c4",
+      "addr": 34136260,
+      "size": 508,
+      "reason": "post-return literal pool at 0x0208E2B0 decodes as a SWI instruction"
     }
   ]
 }

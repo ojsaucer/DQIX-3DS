@@ -32,6 +32,24 @@ KNOWN_SEEDS = {
     0x0208D994: 0x54,
     0x0208D9E8: 0x18,
 }
+# Exact-size extents that are not safe to treat as code. The finder disassembles
+# the whole symbol extent, so post-return literal-pool words become instructions
+# and can pull in SWI/coprocessor hooks. Keep the exclusions explicit and
+# auditable instead of silently emitting a bank that only links with stubs.
+UNSUPPORTED_EXTENTS = {
+    0x0208CA00: (
+        "post-return literal pool at 0x0208CAF0/0x0208CAF8 decodes as "
+        "SWI/coprocessor instructions"
+    ),
+    0x0208CFCC: (
+        "post-return literal pool at 0x0208D338 decodes as a SWI "
+        "instruction"
+    ),
+    0x0208E0C4: (
+        "post-return literal pool at 0x0208E2B0 decodes as a SWI "
+        "instruction"
+    ),
+}
 TARGET_MIN = 32
 TARGET_MAX = 64
 
@@ -75,10 +93,19 @@ class Rejection:
 
 
 @dataclass(frozen=True)
+class Unsupported:
+    name: str
+    addr: int
+    size: int
+    reason: str
+
+
+@dataclass(frozen=True)
 class Collection:
     functions: tuple[Function, ...]
     rejections: tuple[Rejection, ...]
     reason_counts: dict[str, int]
+    unsupported: tuple[Unsupported, ...] = ()
 
     def manifest(self) -> dict:
         return {
@@ -94,6 +121,15 @@ class Collection:
                     "mode": "arm",
                 }
                 for function in self.functions
+            ],
+            "unsupported": [
+                {
+                    "name": extent.name,
+                    "addr": extent.addr,
+                    "size": extent.size,
+                    "reason": extent.reason,
+                }
+                for extent in self.unsupported
             ],
         }
 
@@ -173,8 +209,14 @@ def collect_symbols(
     window_end: int = WINDOW_END,
     min_selected: int | None = TARGET_MIN,
     max_selected: int | None = TARGET_MAX,
+    require_exclusions: bool = True,
 ) -> Collection:
-    """Select a deterministic, non-overlapping exact-size ARM seed window."""
+    """Select a deterministic, non-overlapping exact-size ARM seed window.
+
+    Known data-in-code extents are omitted from the bank and recorded in the
+    manifest. ``require_exclusions`` makes the checked-in seed generation fail
+    loudly if the symbol map changes enough that those extents vanish.
+    """
     if window_end <= window_start:
         raise CollectionError("selection window is empty")
     if min_selected is not None and max_selected is not None:
@@ -186,6 +228,7 @@ def collect_symbols(
     text_ranges = parse_delink_text_ranges(delinks_text)
 
     candidates: list[Function] = []
+    unsupported: list[Unsupported] = []
     for function in parsed:
         if function.mode != "arm":
             rejections.append(Rejection(function.name, function.line, "thumb function"))
@@ -199,10 +242,30 @@ def collect_symbols(
             rejections.append(Rejection(function.name, function.line, "outside ARM9 image"))
         elif not (window_start <= function.addr < window_end):
             rejections.append(Rejection(function.name, function.line, "outside selection window"))
+        elif function.addr in UNSUPPORTED_EXTENTS:
+            unsupported.append(
+                Unsupported(
+                    name=function.name,
+                    addr=function.addr,
+                    size=function.size,
+                    reason=UNSUPPORTED_EXTENTS[function.addr],
+                )
+            )
+            rejections.append(
+                Rejection(function.name, function.line, "unsupported data-in-code")
+            )
         elif not _inside_text_ranges(function, text_ranges):
             rejections.append(Rejection(function.name, function.line, "outside delink .text range"))
         else:
             candidates.append(function)
+
+    found_exclusions = {extent.addr for extent in unsupported}
+    missing_exclusions = sorted(set(UNSUPPORTED_EXTENTS) - found_exclusions)
+    if require_exclusions and missing_exclusions:
+        raise CollectionError(
+            "known unsupported extents were not found: "
+            + ", ".join(f"0x{addr:08X}" for addr in missing_exclusions)
+        )
 
     candidates.sort(key=lambda function: (function.addr, function.size, function.name))
     selected: list[Function] = []
@@ -242,7 +305,12 @@ def collect_symbols(
         )
 
     reasons = Counter(rejection.reason.split(" at ")[0] for rejection in rejections)
-    return Collection(tuple(selected), tuple(rejections), dict(sorted(reasons.items())))
+    return Collection(
+        tuple(selected),
+        tuple(rejections),
+        dict(sorted(reasons.items())),
+        tuple(sorted(unsupported, key=lambda extent: extent.addr)),
+    )
 
 
 def manifest_json(collection: Collection) -> str:
