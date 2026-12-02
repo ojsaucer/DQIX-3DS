@@ -451,7 +451,7 @@ exist, and the map is deliberately narrow.
 
 - **Main-RAM mirrors.** `dq_bus` gained aliases: extra guest windows onto the
   one RAM backing store. `game_runtime.c` attaches `0x02400000`, `0x02800000`
-  and `0x02C00000` at full size with offset 0, so the startup's stacks
+  and `0x02400000` at full size with offset 0, so the startup's stacks
   (`0x027E3FC0`, `0x027E3F7C`, `0x027E3B7C`) are literally the bytes at
   `0x023E3FC0`, `0x023E3F7C`, `0x023E3B7C`. A copy would diverge on the first
   push; an alias cannot. Cached and uncached behaviour is identical by
@@ -476,6 +476,30 @@ exist, and the map is deliberately narrow.
   execution.
 - **Next blocker.** Every address is mapped, so what remains is a generated
   body for the startup itself (CTR-050).
+
+### 2.14 Reset-path bank emission (CTR-050, first result)
+
+`tools/ctr016/arm9_reset_seeds.json` selects four code-only functions of the
+reset path (`Entry`, `func_02000954`, `func_02000a1c`, `func_02000ab0`), and
+`gen_wide_bank.py --entry 0x02000800` renders a config for them. The emitter
+accepts the bank: `functions=4 (arm=4 thumb=0) indirect=4 undefined=0`, one body
+shard, no seed or pointer outside its range.
+
+Coprocessor instructions are lowered, not refused: `mcr p15` becomes
+`runtime_coproc_write` (26 sites, three of them the cache-maintenance writes at
+`0x020008D4`/`D8`/`DC` in `Entry`), `mrc p15` becomes `runtime_coproc_read`
+(2 sites), and `msr cpsr` becomes `runtime_msr_cpsr` (3 sites, with a fast path
+inlined for a same-bank mode change). Those are ndsrecomp runtime symbols the
+CTR bridge does not define yet, so the harness link fails on them; that is the
+next work, and under the owner's directive the MSR becomes a bank switch through
+the existing state container while the cache-maintenance calls become documented
+no-ops.
+
+One emitted instruction is not code at all: `0x02000944` lies in `Entry`'s
+trailing literal pool (`0x027FFF9C`), decodes as `rsbs pc, pc, #0x270` and is
+emitted as `runtime_exception_return`. The bank needs a data-in-code exclusion
+for the pool; shrinking the seed to the code-only size did not prevent the
+emitter from extending to the next entry point.
 
 ## 3. Staged acceptance
 

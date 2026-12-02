@@ -62,10 +62,13 @@ die() {
 
 hash_file() {
     local algorithm=$1 file=$2
+    # Coreutils prefixes the whole line with a backslash (and escapes the
+    # name) when the path contains one, as Windows paths do. The digest is
+    # still the first field, minus that escape marker.
     if command -v "${algorithm}sum" >/dev/null 2>&1; then
-        "${algorithm}sum" "$file" | awk '{print $1}'
+        "${algorithm}sum" "$file" | awk '{print $1}' | tr -d '\\'
     elif command -v shasum >/dev/null 2>&1; then
-        shasum -a "$algorithm" "$file" | awk '{print $1}'
+        shasum -a "$algorithm" "$file" | awk '{print $1}' | tr -d '\\'
     else
         die "no ${algorithm}sum or shasum available"
     fi

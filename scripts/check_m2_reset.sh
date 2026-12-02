@@ -41,7 +41,7 @@ expect() {
     fi
 }
 
-expect "mirrors=3 io=4"
+expect "mirrors=1 io=4"
 expect "first_unmapped=none"
 expect "entry pc=0x02000800 result=dispatch-fault fault_pc=0x02000800"
 expect "ok=10 fault=0"

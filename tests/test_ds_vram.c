@@ -52,26 +52,26 @@ TEST_CASE(test_ds_vram_palette_storage) {
     CHECK(vram.palette_writes >= 2u);
 }
 
-TEST_CASE(test_ds_vram_mirror_is_same_bytes) {
+TEST_CASE(test_ds_vram_window_ends_at_the_store) {
     uint8_t ram[16];
     dq_bus bus;
     dq_ds_vram vram;
     CHECK(attach_vram(&bus, ram, sizeof ram, &vram));
 
+    /* A store is real memory. */
     CHECK(dq_bus_write32(&bus, DQ_DS_PALETTE_BASE + 0x10u, 0xAABBCCDDu));
     uint32_t word = 0;
-    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + 0x410u, &word));
+    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + 0x10u, &word));
     CHECK_EQ_INT(word, 0xAABBCCDDu);
 
-    /* And the other direction: a write through the mirror is the same store. */
-    CHECK(dq_bus_write32(&bus, DQ_DS_PALETTE_BASE + 0x414u, 0x01020304u));
-    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + 0x14u, &word));
-    CHECK_EQ_INT(word, 0x01020304u);
-
-    CHECK(dq_bus_write16(&bus, DQ_DS_OAM_BASE + 0x3FEu, 0xBEEFu));
-    uint16_t half = 0;
-    CHECK(dq_bus_read16(&bus, DQ_DS_OAM_BASE + 0x7FEu, &half));
-    CHECK_EQ_INT(half, 0xBEEFu);
+    /* The DS mirrors the upper kilobyte, but nothing has shown the game needs
+     * that window, so it is not modeled: the access faults rather than being
+     * silently redirected into the store. */
+    const uint32_t faults = bus.fault_count;
+    CHECK(!dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + DQ_DS_VRAM_BYTES + 0x10u,
+                         &word));
+    CHECK(!dq_bus_write32(&bus, DQ_DS_OAM_BASE + DQ_DS_VRAM_BYTES, 0u));
+    CHECK_EQ_INT(bus.fault_count, faults + 2u);
 }
 
 TEST_CASE(test_ds_vram_devices_are_independent) {
@@ -131,7 +131,7 @@ TEST_CASE(test_ds_vram_attach_rejects_second_block) {
 void test_ds_vram_all(void);
 void test_ds_vram_all(void) {
     test_ds_vram_palette_storage();
-    test_ds_vram_mirror_is_same_bytes();
+    test_ds_vram_window_ends_at_the_store();
     test_ds_vram_devices_are_independent();
     test_ds_vram_window_bounds();
     test_ds_vram_attach_rejects_second_block();

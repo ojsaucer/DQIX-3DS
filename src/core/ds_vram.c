@@ -2,29 +2,21 @@
 
 #include <string.h>
 
-/* The mirror is an address wrap, not a copy: 0x05000410 and 0x05000010 are the
- * same byte, so a word access that reaches the end of the 1 KiB store continues
- * into the mirror instead of faulting. */
-static uint32_t store_offset(uint32_t base, uint32_t address) {
-    return (address - base) % DQ_DS_VRAM_BYTES;
-}
-
 static uint32_t store_read(const uint8_t *store, uint32_t base, uint32_t address,
                            unsigned width) {
-    const uint32_t offset = store_offset(base, address);
+    const uint32_t offset = address - base;
     uint32_t value = 0;
     for (unsigned i = 0; i < width; i++) {
-        value |= (uint32_t)store[(offset + i) % DQ_DS_VRAM_BYTES] << (8u * i);
+        value |= (uint32_t)store[offset + i] << (8u * i);
     }
     return value;
 }
 
 static void store_write(uint8_t *store, uint32_t base, uint32_t address,
                         uint32_t value, unsigned width) {
-    const uint32_t offset = store_offset(base, address);
+    const uint32_t offset = address - base;
     for (unsigned i = 0; i < width; i++) {
-        store[(offset + i) % DQ_DS_VRAM_BYTES] =
-            (uint8_t)(value >> (8u * i));
+        store[offset + i] = (uint8_t)(value >> (8u * i));
     }
 }
 

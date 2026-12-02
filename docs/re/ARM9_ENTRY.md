@@ -287,7 +287,7 @@ Other contract facts:
 3. **The bus must map the uncached mirror.** *(Resolved, CTR-048.)* The first
    stack write of the real startup targets `0x027E3FC0`, which is outside the
    `0x02000000` window. `dq_bus` now supports RAM aliases, and the game runtime
-   attaches `0x02400000`, `0x02800000` and `0x02C00000` as windows onto the same
+   attaches `0x02400000` as the one window onto the same
    4 MiB backing store, so `0x027E3FC0` and `0x023E3FC0` are the same bytes and
    cannot diverge. Cache semantics are not modeled: an alias is plain RAM.
 4. **Stop semantics.** The tail `bx` to `0x02000C9C` with `lr = 0xFFFF0000`

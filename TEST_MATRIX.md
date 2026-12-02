@@ -32,7 +32,7 @@ hardware success.
 | Guest CPU | reset, register access, mode banks, FIQ extras, SPSR, CPSR, all conditions |
 | CPU ABI | 45-word/180-byte layout, field offsets, read/write-through, mode-switch visibility, `dq_cpu_bind` rejection |
 | M2 bridge | dispatch + CPSR.T exchange, miss/dispatch fault, return stack and overflow, bus fault, budget, stop, ARM flag helpers, single-bank registration |
-| M2 game runtime | single `g_cpu` object identity, 180-byte layout at the definition, reset contract, 4 MiB read-back and out-of-window fault, three RAM mirrors aliasing one array, DS I/O plus palette/OAM attach and reset, image-load rejection and exact copy, synthetic bank entry, dispatch miss |
+| M2 game runtime | single `g_cpu` object identity, 180-byte layout at the definition, reset contract, 4 MiB read-back and out-of-window fault, the main-RAM mirror aliasing the one array, DS I/O plus palette/OAM attach and reset, image-load rejection and exact copy, synthetic bank entry, dispatch miss |
 | DS I/O block | VCOUNT read-only 0 with ignored writes, IME bit-0 masking and byte lanes, nine unmapped offsets fault (DISPCNT, IE/IF, timers, DMA), duplicate attach refused |
 | Palette RAM / OAM | storage read-back, halfword entries, `+0x400` mirror in both directions, device independence, window bounds, unaligned access faults, duplicate attach refused |
 | Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary and record-enumeration models, ARM9 entry tracing, string extraction, manifest hashes and opcode/tag naming (197 tests) |

@@ -1,13 +1,14 @@
 /* DS palette RAM and OAM, as the startup's first clears need them.
  *
  * The crt0 clears 1 KiB at 0x05000000 (palette RAM) and 1 KiB at 0x07000000
- * (OAM) with a word-fill loop before it calls any function. On the DS each is
- * a 1 KiB store with a second 1 KiB window that mirrors it, so each is modeled
- * as one 2 KiB bus region whose address wraps into the 1 KiB store.
+ * (OAM) with a word-fill loop before it calls any function. Each is modeled as
+ * one 1 KiB store region.
  *
  * The store is real memory, not a discard: a word written at 0x05000000 reads
- * back unchanged, and the same word is visible at 0x05000400. Generated code
- * that builds a palette or an OAM entry therefore sees its own writes.
+ * back unchanged. The DS also mirrors the upper kilobyte at 0x05000400, but
+ * nothing has shown the game needs that window, so it is left out: an access at
+ * or past DQ_DS_VRAM_BYTES faults and names the gap instead of being
+ * silently redirected into the store.
  *
  * Accesses must be naturally aligned, like any I/O region: an unaligned access
  * faults instead of being composed bytewise, which is the stricter and more
@@ -32,9 +33,9 @@ extern "C" {
 #define DQ_DS_PALETTE_BASE 0x05000000u
 #define DQ_DS_OAM_BASE 0x07000000u
 
-/* One store, and the window that covers the store plus its mirror. */
+/* The 1 KiB store. The DS mirrors it; that window is not needed yet. */
 #define DQ_DS_VRAM_BYTES 0x00000400u
-#define DQ_DS_VRAM_WINDOW 0x00000800u
+#define DQ_DS_VRAM_WINDOW DQ_DS_VRAM_BYTES
 
 #define DQ_DS_VRAM_REGION_COUNT 2u
 

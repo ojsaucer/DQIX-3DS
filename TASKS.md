@@ -500,8 +500,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Implementation: `dq_bus` gained RAM aliases (`dq_bus_attach_ram_alias`: one
   backing store, extra guest windows); the IO table stays at 8 regions, which
   covers 2 I/O + 2 VRAM with room for the next device.
-  `src/core/game_runtime.c` attaches `0x02400000`, `0x02800000` and
-  `0x02C00000` as full 4 MiB aliases of the single main-RAM array, so the
+  `src/core/game_runtime.c` attaches `0x02400000`
+  `0x02400000` as full 4 MiB aliases of the single main-RAM array, so the
   startup's SVC/IRQ/System stacks at `0x027E3FC0`/`0x027E3F7C`/`0x027E3B7C`
   *are* `0x023E*` and cannot diverge. `src/core/ds_mmio.c` models exactly the
   two registers the entry uses — VCOUNT (reads 0, writes counted as ignored)
@@ -552,14 +552,42 @@ verified-emulator, verified-hardware, accepted, rejected.
   accepted, because the startup uses a word fill), and LCDC VRAM
   (`0x06000000`), bank mapping and display effects are not modeled.
 
-### CTR-050 — Select a bank from the startup's own call tree
-- Owner: recompilation. Status: **queued**. Depends: CTR-016 tooling, CTR-046.
+### CTR-050 — Emit a reset-path bank
+- Owner: recompilation. Status: **in progress** (bank emitted 2026-12-02;
+  helpers and a data tail remain). Depends: CTR-016 tooling, CTR-046.
 - Goal: give `0x02000800` a generated body so the entry runs instead of
   dispatching to a miss.
-- Acceptance: the 28-function direct closure of `docs/re/ARM9_ENTRY.md` §2 is
-  emitted (or a bounded subset with recorded exclusions), CP15/SWI sites are
-  implemented or fail visibly, and the preflight reports execution rather than
-  `dispatch-fault`.
+- Done: `tools/ctr016/arm9_reset_seeds.json` (4 code-only functions: `Entry`,
+  `func_02000954`, `func_02000a1c`, `func_02000ab0`) and `gen_wide_bank.py
+  --entry`. Emitter result: `[finder] functions=4 (arm=4 thumb=0) indirect=4`,
+  `[emit] bank 'arm9_block': 4 functions (1 body shard)`. Pinned tooling, no
+  seed or pointer out of range reported. The `--config` path is now a tool
+  input, replacing `HARNESS_START` as the only possible entry.
+- **CP15 handling (the question this task asked):** the emitter does not
+  refuse coprocessor instructions and does not inline them. It lowers them to
+  runtime helpers: **26** `runtime_coproc_write` call sites (`mcr p15` — three
+  cache-maintenance ones in `Entry` at `0x020008D4`/`D8`/`DC`, 23 in
+  `func_02000ab0` for CR1/CR6/CR7) and **2** `runtime_coproc_read` sites in
+  `func_02000ab0`. `msr cpsr` becomes **3** `runtime_msr_cpsr` calls, with a
+  same-bank fast path inlined when the target bank is x86-style shared. Because
+  the helpers are ndsrecomp runtime symbols, linking the harness fails with
+  `undefined symbol: runtime_coproc_write/read`, `runtime_msr_cpsr` — expected,
+  the harness supplies none of them.
+- **Recorded defect:** the emitter decoded `Entry`'s trailing literal pool as
+  code. `0x02000944` is the literal `0x027FFF9C`, which decodes as
+  `rsbs pc, pc, #0x270` (S=1, Rd=PC) and is emitted as
+  `runtime_exception_return` plus a dispatch to `0x00000270 - 0x0200094C`.
+  Setting the seed size to the code-only `0x130` did not help: the emitter
+  extends to the next entry point on its own. This needs the same kind of
+  data-in-code exclusion the wide bank records for its 20 post-return extents,
+  not a smaller seed. Until then the emitted bank contains dead pool data and
+  cannot link.
+- Remaining: the data tail exclusion, then the runtime helper policy — under
+  the owner's directive, `runtime_msr_cpsr` is a real bank switch (implement
+  natively via the CTR-042 state container, not hardware emulation), while the
+  `mcr p15` cache-maintenance calls are documented no-ops because they cannot
+  change game-visible bytes; any CP15 write that would change the memory map
+  must fail visibly instead.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

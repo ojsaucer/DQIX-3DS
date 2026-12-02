@@ -19,9 +19,11 @@
  *   - `g_cpu`, the guest-visible CPU state;
  *   - one 4 MiB guest main-RAM array at guest base 0x02000000, wired to one
  *     `dq_bus`;
- *   - the three main-RAM mirrors (0x02400000, 0x02800000, 0x02C00000) as RAM
- *     aliases of that one array, so the startup's uncached stacks at
- *     0x027E3FC0 are the same bytes as 0x023E3FC0 and cannot diverge;
+ *   - the main-RAM mirror the startup uses (0x02400000) as a RAM alias of
+ *     that one array, so its uncached stacks at 0x027E3FC0 are the same bytes
+ *     as 0x023E3FC0 and cannot diverge. The DS also mirrors at 0x02800000 and
+ *     0x02C00000; neither has shown a need, so they are not mapped and an
+ *     access there faults;
  *   - the two DS I/O registers the reset path touches (ds_mmio.h: VCOUNT and
  *     IME);
  *   - palette RAM at 0x05000000 and OAM at 0x07000000, each a 1 KiB store
@@ -58,12 +60,11 @@ extern "C" {
 #define DQ_GAME_RAM_BASE 0x02000000u
 #define DQ_GAME_RAM_SIZE 0x00400000u
 
-/* Main RAM appears four times in the DS address space. The window above is the
- * 0x02000000 view; these are the mirrors the startup points its stacks at. */
+/* The one mirror this path needs: the startup's Supervisor stack at 0x027E3FC0
+ * is the uncached view of 0x023E3FC0. The other two DS mirrors are not
+ * modeled until a run needs them, so their absence is a fault, not a zero. */
 #define DQ_GAME_RAM_MIRROR_0 0x02400000u
-#define DQ_GAME_RAM_MIRROR_1 0x02800000u
-#define DQ_GAME_RAM_MIRROR_2 0x02C00000u
-#define DQ_GAME_RAM_MIRROR_COUNT 3u
+#define DQ_GAME_RAM_MIRROR_COUNT 1u
 
 /* Prepares the CPU, bus and runtime: zero-fills main RAM, attaches the three
  * main-RAM mirrors, the DS I/O block and palette/OAM, then resets the guest

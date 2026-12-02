@@ -1,0 +1,32 @@
+{
+  "source": "references/dqix-decomp/config/usa/arm9/symbols.txt (reset path: docs/re/ARM9_ENTRY.md section 1)",
+  "arm9_sha1": "cfd424453f10115736d2a167e41e5c440a57cd98",
+  "load_address": 33554432,
+  "size": 1000984,
+  "functions": [
+    {
+      "name": "Entry",
+      "addr": 33556480,
+      "size": 340,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02000954",
+      "addr": 33556820,
+      "size": 28,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02000a1c",
+      "addr": 33557020,
+      "size": 144,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02000ab0",
+      "addr": 33557168,
+      "size": 232,
+      "mode": "arm"
+    }
+  ]
+}

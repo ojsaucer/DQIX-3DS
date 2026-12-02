@@ -83,8 +83,8 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 4);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
-    CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 3u);
-    CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_1 - DQ_GAME_RAM_MIRROR_0, DQ_GAME_RAM_SIZE);
+    CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
+    CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_0 - DQ_GAME_RAM_BASE, DQ_GAME_RAM_SIZE);
 }
 
 TEST_CASE(test_game_runtime_ds_bus_map) {
@@ -106,12 +106,12 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
     CHECK(dq_bus_read32(bus, 0x027E3FFCu, &word));
     CHECK_EQ_INT(word, 0x01FF8000u);
 
-    /* The full 4 MiB is reachable through every mirror, not just the stack. */
-    CHECK(dq_bus_write8(bus, 0x02C00000u, 0x7Eu));
+    /* The whole 4 MiB is reachable through the one modeled mirror. */
+    CHECK(dq_bus_write8(bus, DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE - 1u,
+                        0x7Eu));
     uint8_t byte = 0u;
-    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE, &byte));
-    CHECK_EQ_INT(byte, 0x7Eu);
-    CHECK(dq_bus_read8(bus, 0x02800000u, &byte));
+    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE + DQ_GAME_RAM_SIZE - 1u,
+                       &byte));
     CHECK_EQ_INT(byte, 0x7Eu);
 
     /* The two I/O accesses that precede every other instruction in the crt0. */
@@ -124,18 +124,22 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
     /* The startup's first two clears now land in real stores, and the +0x400
      * mirror window is the same bytes rather than a second array. */
     CHECK(dq_bus_write32(bus, 0x05000000u, 0x7C1F7C1Fu));
-    CHECK(dq_bus_read32(bus, 0x05000400u, &word));
+    CHECK(dq_bus_read32(bus, 0x05000000u, &word));
     CHECK_EQ_INT(word, 0x7C1F7C1Fu);
     CHECK(dq_bus_write32(bus, 0x07000000u, 0u));
-    CHECK(dq_bus_read32(bus, 0x070007FCu, &word));
-    CHECK_EQ_INT(word, 0u);
+
+    /* The DS mirrors the upper kilobyte; that window is not modeled yet, so an
+     * access there faults instead of being silently redirected. */
+    CHECK(!dq_bus_read32(bus, 0x05000400u, &word));
+    CHECK(!dq_bus_read32(bus, 0x070007FCu, &word));
 
     /* Still unmapped, and recorded as such: I/O the reset path does not use. */
     const uint32_t faults = bus->fault_count;
     CHECK(!dq_bus_read32(bus, 0x04000000u, &word)); /* DISPCNT */
     CHECK(!dq_bus_read32(bus, 0x04000100u, &word)); /* timers */
     CHECK(!dq_bus_read32(bus, 0x06000000u, &word)); /* LCDC VRAM banks */
-    CHECK_EQ_INT(bus->fault_count, faults + 3u);
+    CHECK(!dq_bus_read8(bus, 0x02800000u, &byte));   /* unmodeled mirror */
+    CHECK_EQ_INT(bus->fault_count, faults + 4u);
 }
 
 TEST_CASE(test_game_runtime_reset_contract) {
@@ -185,10 +189,10 @@ TEST_CASE(test_game_runtime_ram_window) {
     const uint32_t faults = bus->fault_count;
     uint8_t before = byte;
     CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_BASE - 1u, &byte));
-    CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_2 + DQ_GAME_RAM_SIZE, &byte));
+    CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE, &byte));
     CHECK_EQ_INT(byte, before);
     CHECK(bus->fault_count >= faults + 2u);
-    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_2 + DQ_GAME_RAM_SIZE - 1u, &byte));
+    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE - 1u, &byte));
 }
 
 TEST_CASE(test_game_runtime_image_load) {

@@ -306,7 +306,7 @@ with a synthetic fixture, not game boot. The same build re-passed the M1 gate:
 600/600 frames, 0 missed, 100.00% on time, 804 MHz, 0 audio underruns.
 
 2026-12-02 reset-path bus map (CTR-048, CTR-049): the guest bus gained RAM
-aliases, so `0x02400000`, `0x02800000` and `0x02C00000` are windows onto the one
+aliases, so `0x02400000` are windows onto the one
 4 MiB array; `src/core/ds_mmio.c` models just the two registers the entry uses
 (VCOUNT reads 0 and ignores writes, IME keeps bit 0), with every other offset in
 `0x04000000-0x04000FFF` faulting; and `src/core/ds_vram.c` maps palette RAM
