@@ -339,6 +339,43 @@ def _from_rom(path: Path, prefixes: list[str]) -> tuple[list[Script], list[str]]
     return scripts, failures
 
 
+class LoadError(RuntimeError):
+    """A directory, ROM or file list could not be read at all."""
+
+
+def load_scripts(files=(), directory: Path | None = None, rom: str | None = None,
+                 only=()) -> tuple[list[Script], list[str]]:
+    """Parse individual files, a directory tree or a ROM subtree.
+
+    Per-file problems are returned in the failure list; a missing directory or
+    an unreadable ROM raises LoadError. `.nat` files and the extraction
+    `manifest.json` are not scripts and are skipped in a directory scan.
+    """
+    scripts: list[Script] = []
+    failures: list[str] = []
+    try:
+        if rom:
+            scripts, failures = _from_rom(Path(rom), list(only))
+        paths = [Path(name) for name in files]
+        if directory is not None:
+            if not directory.is_dir():
+                raise LoadError(f"{directory} is not a directory")
+            paths.extend(
+                sorted(
+                    p for p in directory.rglob("*")
+                    if p.is_file() and p.suffix not in (".nat", ".json")
+                )
+            )
+        for path in paths:
+            try:
+                scripts.append(parse(path.read_bytes(), str(path)))
+            except (ScriptError, OSError) as exc:
+                failures.append(f"{path.name}: {exc}")
+    except (RomError, dqixfs.FsError, OSError) as exc:
+        raise LoadError(str(exc)) from exc
+    return scripts, failures
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*", help="Script files")
@@ -350,30 +387,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    scripts: list[Script] = []
-    failures: list[str] = []
     try:
-        if args.rom:
-            scripts, failures = _from_rom(Path(args.rom), args.only)
-        paths = [Path(name) for name in args.files]
-        if args.dir is not None:
-            if not args.dir.is_dir():
-                print(f"error: {args.dir} is not a directory", file=sys.stderr)
-                return 2
-            # .json is the extraction manifest dqixgpc --extract writes; .nat
-            # string lists are a different format.
-            paths.extend(
-                sorted(
-                    p for p in args.dir.rglob("*")
-                    if p.is_file() and p.suffix not in (".nat", ".json")
-                )
-            )
-        for file_path in paths:
-            try:
-                scripts.append(parse(file_path.read_bytes(), str(file_path)))
-            except (ScriptError, OSError) as exc:
-                failures.append(f"{file_path.name}: {exc}")
-    except (RomError, dqixfs.FsError, OSError) as exc:
+        scripts, failures = load_scripts(args.files, args.dir, args.rom, args.only)
+    except LoadError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

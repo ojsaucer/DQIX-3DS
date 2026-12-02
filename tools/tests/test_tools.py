@@ -634,25 +634,61 @@ class OpcodeTests(unittest.TestCase):
 
     def test_names_talk_tags_and_parameters(self):
         self.assertEqual(
-            dqixopcodes.describe(0x0001, "iiis"),
+            dqixopcodes.describe("talk", 0x0001, "iiis")[:1]
+            + dqixopcodes.describe("talk", 0x0001, "iiis")[2:],
             ("talk.substage_line", ("stage_lo", "stage_hi", "label", "text")),
         )
         self.assertEqual(
-            dqixopcodes.describe(0x0002, "iiiis"),
-            ("talk.quest_line", ("quest", "state_test", "time", "label", "text")),
+            dqixopcodes.describe("talk_debug_quest", 0x0002, "iiiis")[2],
+            ("quest", "state_test", "time", "label", "text"),
         )
 
     def test_unmatched_arity_falls_back_to_value_names(self):
-        name, params = dqixopcodes.describe(0x0002, "iiiss")
+        name, _, params = dqixopcodes.describe("talk", 0x0002, "iiiss")
         self.assertEqual(name, "talk.quest_line")
         self.assertEqual(
             params, ("value0", "value1", "value2", "value3", "value4")
         )
 
     def test_unknown_tag_is_not_named(self):
-        name, params = dqixopcodes.describe(0x0123, "is")
+        name, evidence, params = dqixopcodes.describe("talk", 0x0123, "is")
         self.assertEqual(name, "unknown")
+        self.assertEqual(evidence, "no reading")
         self.assertEqual(params, ("value0", "value1"))
+
+    def _message_script(self) -> bytes:
+        count = struct.pack("<HBB", 0x0066, 1, 0x01) + struct.pack("<I", 2)
+        entry = (
+            struct.pack("<HBB", 0x0067, 3, 0x05)
+            + struct.pack("<III", 152, 15200, 0)
+        )
+        body = count + entry
+        header = struct.pack("<IIII", 2, 0x10 + len(body), 3, 1)
+        return header + body + b"Hi\x00"
+
+    def test_message_bank_names_count_and_entries(self):
+        script = dqixscript.parse(self._message_script())
+        report = dqixopcodes.summarize([script], [])
+        self.assertEqual(report["families"], {"message_bank": 1})
+        rows = {(row["opcode"], row["family"]): row for row in report["opcodes"]}
+        count = rows[("0x0066", "message_bank")]
+        self.assertEqual(count["name"], "message.count")
+        self.assertEqual(count["signatures"][0]["params"], ["count"])
+        self.assertIn("135/135", count["evidence"])
+        entry = rows[("0x0067", "message_bank")]
+        self.assertEqual(entry["name"], "message.entry")
+        self.assertEqual(
+            entry["signatures"][0]["params"], ["group", "message_id", "text"]
+        )
+
+    def test_message_entry_table_names_group_and_id(self):
+        name, evidence, params = dqixopcodes.describe(
+            "message_entries", 0x0066, "iiiisss"
+        )
+        self.assertEqual(name, "message.entry")
+        self.assertIn("group/id", evidence)
+        self.assertEqual(params[:2], ("group", "id"))
+        self.assertEqual(params[2:4], ("value2", "value3"))
 
     def test_cli_summary_never_prints_text(self):
         result = subprocess.run(
@@ -673,9 +709,17 @@ class OpcodeTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        rows = {row["opcode"]: row for row in report["opcodes"]}
-        self.assertEqual(rows["0x0001"]["name"], "talk.substage_line")
-        self.assertEqual(rows["0x0002"]["signatures"][0]["types"], "s")
+        rows = {(row["opcode"], row["family"]): row for row in report["opcodes"]}
+        self.assertEqual(
+            rows[("0x0001", "talk")]["name"], "talk.substage_line"
+        )
+        self.assertEqual(
+            rows[("0x0002", "talk")]["signatures"][0]["types"], "s"
+        )
+
+    def test_loader_rejects_missing_directory(self):
+        with self.assertRaises(dqixscript.LoadError):
+            dqixscript.load_scripts(directory=self.root / "missing")
 
 
 class PackageTests(unittest.TestCase):

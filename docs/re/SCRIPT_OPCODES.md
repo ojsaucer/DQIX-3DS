@@ -18,7 +18,8 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 |---|---:|---|
 | talk | 42,305 | only tags 1/2/4/5, at most one string each |
 | talk_debug_quest | 920 | same tags, but tag 2 has two strings |
-| message_table | 170 | tags `0x64`-`0x67` |
+| message_bank | 135 | tags `0x64`-`0x67`; `0x66` is one int and `0x67` holds entries |
+| message_entries | 35 | tags `0x64`-`0x66`; `0x66` holds entry records (`htana*`) |
 
 ## Tags
 
@@ -30,8 +31,9 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0005` | 6,250 | `talk.hp_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 5, HP-gated variant of tag 1 |
 | `0x0064` | 170 | `metadata.version` | `version` | **inferred**: Accolades tag table says 0x64 is a version; samples are 6-digit dates |
 | `0x0065` | 170 | `metadata.date` | `date` | **inferred**: Accolades tag table says 0x65 is a date; samples are timestamps |
-| `0x0066` | 950 | `message.record` | `value0..` (arities 1, 7, 10-16, 19) | **inferred**: four integers then text; not read from code |
-| `0x0067` | 6,585 | **unknown** | `value0..` (arities 2, 3, 13) | no reading |
+| `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
+| `0x0066` (entries) | 815 | `message.entry` | `group, id, value2, value3, text, value5, value6` | **inferred**: group/id pairs like `50101/0`, `50102/0`; the two zero words are unread |
+| `0x0067` | 6,585 | `message.entry` | `group, message_id, text` (`iis`); `id, text` (`is`); `id, value1, text` (`iss`); 12-string form unnamed | **inferred** from payload pairing; not read from code |
 
 Measured signatures:
 
@@ -43,20 +45,49 @@ Measured signatures:
 | `0x0005` | `iiis` 5,565 · `iiiis` 685 |
 | `0x0064` | `s` 170 |
 | `0x0065` | `s` 170 |
-| `0x0066` | `iiiisss` 525 · `i` 135 · `iiiisssiiiiii` 110 · `iiiisssiiiii` 80 · seven longer forms |
+| `0x0066` bank | `i` 135 |
+| `0x0066` entries | `iiiisss` 525 · `iiiisssiiiiii` 110 · `iiiisssiiiii` 80 · seven longer forms |
 | `0x0067` | `iss` 3,855 · `issssssssssss` 1,015 · `iis` 975 · `is` 740 |
 
 The `time` slot exists only in the five-value form, where the wiki's tag 1
 and 2 handlers read a third number as "0 = any time, otherwise night".
 
+## Message tables
+
+The 170 files are 34 directories of five language copies. They split by tag
+set, and tag `0x0066` means different things in each half:
+
+- **`message_bank`** (135 files: `btl_qmes`, `cmt*`, `questmsg`, `str_ol`) —
+  `0x64` version, `0x65` date, `0x66` one integer, `0x67` entry records. In
+  all 135 files that integer equals the number of `0x67` records (0
+  mismatches), so it is the record count.
+- **`message_entries`** (35 files: `htanaC/D/H/M/R/S/X`) — no `0x67`; the
+  `0x66` records are `(group, id, 0, 0, text, NULL, NULL)`. All 525 sampled
+  records have zeros in slots 2 and 3; groups repeat and ids restart
+  (`50101/0`, `50101/1`, `50102/0`).
+
+`0x67` payloads differ by table:
+
+- `btl_qmes` — `iis`: `(group, message_id, text)`, e.g. `(152, 15200, …)` and
+  `(33, 3301, …)`. The id embeds the group (15200 = 152 x 100), but ids skip
+  and restart per group, so they are ids, not indices.
+- `cmt*` — `iss`: `(id, value1, text)`; `value1` is a second string (a name or
+  category), not read.
+- `str_ol` — `is`: `(id, text)`.
+- `questmsg` — one int plus 12 strings, most likely a header row of labels;
+  left unnamed.
+
 ## Not established
 
-- `0x0067`: 6,585 uses in several shapes, with no reading. Left `unknown`.
-- `0x0066`: the text payload is observed, but the meaning of the four leading
-  integers is not read.
-- The 170 message-table files (`btl_qmes_*`, `htanaC_*`) have no public
-  writing. The `0x64`/`0x65` names are inferred from another table that uses
-  the same tags, not from these files.
+- `0x67`'s 12-string `questmsg` form and the second string in `cmt*`.
+- `0x66` (`message_entries`) slots 2/3, zero in all 525 sampled records, and
+  the longer trailing forms (arities 10-19).
+- Whether the leading integer is always an id; in `btl_qmes` it acts as a
+  group prefix.
+- No public code reading exists for these tables: the decomp has no handler
+  for them, and the wiki's Battle-Text page covers `.nat` system strings, not
+  these script files. `0x64`/`0x65` remain inferred from Accolades; the count
+  is the only proven fact here.
 - The `dbg_quest` second string looks like a map id in the inspected samples;
   that has not been proven for all 8,730 two-string tag-2 records.
 - Whether any tag outside these eight is used by files not in this slice.
@@ -68,9 +99,10 @@ python tools/dqixopcodes.py --dir <extracted data/scenario>
 python tools/dqixopcodes.py --dir <extracted data/scenario> --json
 ```
 
-The tool records each instruction's type signature in
-`tools/dqixscript.py`, aggregates per tag, and falls back to `value0..` names
-when a signature does not match the family's documented shape.
+`tools/dqixscript.py` records each instruction's type signature and owns the
+shared file/directory/ROM loader used by both CLIs; `tools/dqixopcodes.py`
+aggregates per (family, tag) and falls back to `value0..` names when a
+signature does not match the family's documented shape.
 
 ## References
 

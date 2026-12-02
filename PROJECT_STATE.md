@@ -33,7 +33,7 @@ $ make -f Makefile.host test
 192336 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 62 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script, tags
+Ran 65 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script, tags
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
@@ -49,8 +49,8 @@ bytes        72403374
 
 $ python3 tools/dqixopcodes.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
-families     message_table 170  talk 42305  talk_debug_quest 920
-# tags named from recorded evidence; 0x0067 remains unknown
+families     message_bank 135  message_entries 35  talk 42305  talk_debug_quest 920
+# 0x0067 = message.entry (inferred); 0x0066 = count in banks, entry otherwise
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -181,7 +181,10 @@ reads the NAT files (3,495 entries, 352 KB — supplementary), and
 references. Script reading (CTR-037) and local string extraction (CTR-039) are done:
 43,395/43,395 scripts parse, and the extracted strings' 43,395 manifest hashes
 re-verified with 0 mismatches. CTR-038 is in progress: tags `0x0001`-`0x0005`
-are named from the wiki's USA-code handlers, `0x0064`/`0x0065` are inferred,
-and `0x0067` is left unknown (6,585 uses). Next: the message-table family and
-`0x0066`'s leading integers. The 33 `SB2` files still have no public spec
-(probe `--ext stb` collects evidence).
+are named from the wiki's USA-code handlers; `0x0064`/`0x0065` are inferred.
+The 170 message files split into 135 `message_bank` files, where the single-int
+`0x0066` equals the `0x67` record count in every file, and 35
+`message_entries` (`htana*`) files whose `0x66` records carry `group, id, 0, 0,
+text, NULL, NULL`. `0x67` is named `message.entry` (inferred):
+`(group, message_id, text)` in `btl_qmes`, other shapes per table. The 33 `SB2`
+files still have no public spec (probe `--ext stb` collects evidence).

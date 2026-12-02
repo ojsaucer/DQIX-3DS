@@ -93,18 +93,26 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-038 — Script opcode inventory and semantics
 - Owner: RE. Status: **in progress**. Depends: CTR-037.
-- Implementation: `tools/dqixscript.py` now records every instruction's type
-  signature; `tools/dqixopcodes.py` aggregates per tag and names it from the
-  recorded evidence, scoped to a table family. Unknown tags stay `unknown`.
+- Implementation: `tools/dqixscript.py` records every instruction's type
+  signature and owns the shared file/directory/ROM loader; `tools/dqixopcodes.py`
+  aggregates per (family, tag) and names it from the recorded evidence.
+  Unknown tags stay `unknown`.
 - Evidence (2026-12-02, full extract): 43,395 scripts, 0 failures; 42,305 talk
-  tables, 920 `dbg_quest` tables, 170 message tables. Named from the wiki's
-  USA-code handlers: `0x0001`/`0x0002`/`0x0004`/`0x0005` talk lines; inferred
-  from the Accolades tag table: `0x0064` version, `0x0065` date.
+  tables, 920 `dbg_quest` tables, 135 `message_bank` files, 35
+  `message_entries` files. Named from the wiki's USA-code handlers:
+  `0x0001`/`0x0002`/`0x0004`/`0x0005` talk lines; inferred from the Accolades
+  tag table: `0x0064` version, `0x0065` date.
 - Found on real data: tag `0x0002` carries an extra map-id string in the 920
   `dbg_quest` tables, so parameters are family-scoped; the tool falls back to
   `valueN` when a signature does not match.
-- Remaining: `0x0066`'s four leading integers and `0x0067` (6,585 uses, no
-  reading); the 170-file message-table family has no public documentation.
+- Message tables: in all 135 `message_bank` files the single-int `0x0066`
+  equals the `0x67` record count (0 mismatches), so `0x66` is the count and
+  `0x67` holds entries (`group, message_id, text` in `btl_qmes`; other shapes
+  per table). The 35 `message_entries` (`htana*`) files instead carry `0x66`
+  records `(group, id, 0, 0, text, NULL, NULL)`; the two zero words are
+  unread.
+- Remaining: `0x67`'s 12-string `questmsg` form and `cmt*`'s second string;
+  the `htana*` zero words; no public code reading for either table.
 - Record: `docs/re/SCRIPT_OPCODES.md`.
 - Non-goals: executing opcodes, dialogue text.
 

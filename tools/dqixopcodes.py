@@ -3,16 +3,13 @@
 
 The `.bin` files in `data/scenario` are `Script` command files: a `u16` tag, a
 `u8` parameter count, 2 bits of type per parameter, then the parameters. The
-same container is used for several unrelated tables, and a tag means different
-things in different tables -- the public disassembler says so, and the data
-shows it (tag 2 carries one string in talk files and two in `dbg_quest`).
+same container is used for unrelated tables, and a tag means different things
+in different tables. Names are therefore scoped to a family and carry their
+evidence:
 
-Names below are therefore scoped to a family and carry their evidence:
-
-- `wiki`: read from the game's own handlers in the DQIX wiki
-  (Character-Dialogue, Accolades) or from the MIT disassembler contexts.
-- `inferred`: the payload shape matches a documented tag, but this family was
-  not read in the code.
+- `wiki`: read from the game's own handlers (Character-Dialogue, Accolades).
+- `inferred`: the payload behaviour matches a documented or observed role, but
+  this family was not read in the code.
 - `unknown`: no reading; only the observed signature is reported.
 
 Nothing here prints or decodes a string value; only type letters and counts.
@@ -29,86 +26,100 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import dqixfs
 import dqixscript
-from dqixrom import RomError
 
 TALK = {0x0001, 0x0002, 0x0004, 0x0005}
 MESSAGE = {0x0064, 0x0065, 0x0066, 0x0067}
 
 
 @dataclass(frozen=True)
-class Tag:
+class TagName:
     name: str
-    family: str
     evidence: str
-    # arity -> (expected type letters, parameter names)
-    params: dict[int, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
+    # type signature -> parameter names
+    params: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-TAGS = {
-    0x0001: Tag(
-        "talk.substage_line", "talk",
+TAG_NAMES = {
+    ("talk", 0x0001): TagName(
+        "talk.substage_line",
         "wiki: Character-Dialogue tag 1 handler (USA code)",
         {
-            4: ("iiis", ("stage_lo", "stage_hi", "label", "text")),
-            5: ("iiiis", ("stage_lo", "stage_hi", "time", "label", "text")),
+            "iiis": ("stage_lo", "stage_hi", "label", "text"),
+            "iiiis": ("stage_lo", "stage_hi", "time", "label", "text"),
         },
     ),
-    0x0002: Tag(
-        "talk.quest_line", "talk",
+    ("talk", 0x0002): TagName(
+        "talk.quest_line",
         "wiki: Character-Dialogue tag 2 handler (USA code)",
         {
-            4: ("iiis", ("quest", "state_test", "label", "text")),
-            5: ("iiiis", ("quest", "state_test", "time", "label", "text")),
+            "iiis": ("quest", "state_test", "label", "text"),
+            "iiiis": ("quest", "state_test", "time", "label", "text"),
         },
     ),
-    0x0004: Tag(
-        "talk.multiplayer_line", "talk",
+    ("talk", 0x0004): TagName(
+        "talk.multiplayer_line",
         "wiki: Character-Dialogue tag 4 (multiplayer variant)",
         {
-            4: ("iiis", ("stage_lo", "stage_hi", "label", "text")),
-            5: ("iiiis", ("stage_lo", "stage_hi", "time", "label", "text")),
+            "iiis": ("stage_lo", "stage_hi", "label", "text"),
+            "iiiis": ("stage_lo", "stage_hi", "time", "label", "text"),
         },
     ),
-    0x0005: Tag(
-        "talk.hp_line", "talk",
+    ("talk", 0x0005): TagName(
+        "talk.hp_line",
         "wiki: Character-Dialogue tag 5 (HP-gated variant of tag 1)",
         {
-            4: ("iiis", ("stage_lo", "stage_hi", "label", "text")),
-            5: ("iiiis", ("stage_lo", "stage_hi", "time", "label", "text")),
+            "iiis": ("stage_lo", "stage_hi", "label", "text"),
+            "iiiis": ("stage_lo", "stage_hi", "time", "label", "text"),
         },
-    ),
-    0x0064: Tag(
-        "metadata.version", "message_table",
-        "inferred: Accolades tag 0x64 = a version; samples are 6-digit dates",
-        {1: ("s", ("version",))},
-    ),
-    0x0065: Tag(
-        "metadata.date", "message_table",
-        "inferred: Accolades tag 0x65 = a date; samples are timestamps",
-        {1: ("s", ("date",))},
-    ),
-    0x0066: Tag(
-        "message.record", "message_table",
-        "inferred: four integers then text; not read from code",
-    ),
-    0x0067: Tag(
-        "unknown", "message_table",
-        "no reading; only the observed signatures",
     ),
 }
 
+for _family in ("message_bank", "message_entries"):
+    TAG_NAMES[(_family, 0x0064)] = TagName(
+        "metadata.version",
+        "inferred: Accolades tag 0x64 = a version; samples are 6-digit dates",
+        {"s": ("version",)},
+    )
+    TAG_NAMES[(_family, 0x0065)] = TagName(
+        "metadata.date",
+        "inferred: Accolades tag 0x65 = a date; samples are timestamps",
+        {"s": ("date",)},
+    )
 
-def describe(opcode: int, types: str) -> tuple[str, tuple[str, ...]]:
-    """Return the family-scoped name and parameter names for one signature."""
-    tag = TAGS.get(opcode)
+TAG_NAMES[("message_bank", 0x0066)] = TagName(
+    "message.count",
+    "observed: equals the number of 0x67 entries in 135/135 files",
+    {"i": ("count",)},
+)
+TAG_NAMES[("message_bank", 0x0067)] = TagName(
+    "message.entry",
+    "inferred: group/message-id pairs (152/15200, 33/3301); payloads not read",
+    {
+        "iis": ("group", "message_id", "text"),
+        "is": ("id", "text"),
+        "iss": ("id", "value1", "text"),
+    },
+)
+TAG_NAMES[("message_entries", 0x0066)] = TagName(
+    "message.entry",
+    "inferred: group/id pairs (50101/0, 50102/0); the two zero words are unread",
+    {
+        "iiiisss": (
+            "group", "id", "value2", "value3", "text", "value5", "value6",
+        ),
+    },
+)
+
+
+def describe(family: str, opcode: int, types: str) -> tuple[str, str, tuple[str, ...]]:
+    """Return name, evidence and parameter names for one signature."""
+    lookup = "talk" if family in ("talk", "talk_debug_quest") else family
+    tag = TAG_NAMES.get((lookup, opcode))
+    generic = tuple(f"value{i}" for i in range(len(types)))
     if tag is None:
-        return "unknown", tuple(f"value{i}" for i in range(len(types)))
-    known = tag.params.get(len(types))
-    if known is not None and known[0] == types:
-        return tag.name, known[1]
-    return tag.name, tuple(f"value{i}" for i in range(len(types)))
+        return "unknown", "no reading", generic
+    return tag.name, tag.evidence, tag.params.get(types, generic)
 
 
 def _family(tags: set[int], two_strings: bool) -> str:
@@ -117,44 +128,50 @@ def _family(tags: set[int], two_strings: bool) -> str:
         # the extra string is the only shape that gives them away.
         return "talk_debug_quest" if two_strings else "talk"
     if tags and tags <= MESSAGE:
-        return "message_table"
+        # A count (0x66 as one integer) plus entries (0x67) is a message bank;
+        # the htana tables instead carry entry records directly in 0x66.
+        return "message_bank" if 0x0067 in tags else "message_entries"
     if tags and tags <= TALK | MESSAGE:
         return "mixed"
     return "unknown"
 
 
 def summarize(scripts: list[dqixscript.Script], failures: list[str]) -> dict:
-    opcodes = Counter()
-    signatures: dict[int, Counter] = defaultdict(Counter)
+    counts: Counter = Counter()
+    signatures: dict[tuple[str, int], Counter] = defaultdict(Counter)
     families = Counter()
     for script in scripts:
         tags = set()
         two_strings = False
-        for key, count in script.signatures.items():
+        for key in script.signatures:
             opcode_text, types = key.split(" ", 1)
             opcode = int(opcode_text, 16)
             tags.add(opcode)
-            opcodes[opcode] += count
-            signatures[opcode][types] += count
             if opcode in TALK and types.count("s") > 1:
                 two_strings = True
-        families[_family(tags, two_strings)] += 1
+        family = _family(tags, two_strings)
+        families[family] += 1
+        for key, count in script.signatures.items():
+            opcode_text, types = key.split(" ", 1)
+            opcode = int(opcode_text, 16)
+            counts[(family, opcode)] += count
+            signatures[(family, opcode)][types] += count
     rows = []
-    for opcode in sorted(opcodes):
-        tag = TAGS.get(opcode)
+    for family, opcode in sorted(counts):
+        name, evidence, _ = describe(family, opcode, "")
         rows.append({
             "opcode": f"0x{opcode:04x}",
-            "count": opcodes[opcode],
-            "name": tag.name if tag else "unknown",
-            "family": tag.family if tag else "unknown",
-            "evidence": tag.evidence if tag else "no reading",
+            "family": family,
+            "count": counts[(family, opcode)],
+            "name": name,
+            "evidence": evidence,
             "signatures": [
                 {
                     "types": types,
                     "count": count,
-                    "params": list(describe(opcode, types)[1]),
+                    "params": list(describe(family, opcode, types)[2]),
                 }
-                for types, count in signatures[opcode].most_common()
+                for types, count in signatures[(family, opcode)].most_common()
             ],
         })
     return {
@@ -173,33 +190,32 @@ def format_summary(report: dict) -> str:
             f"{name} {count}" for name, count in sorted(report["families"].items())
         ),
         "",
-        f"{'opcode':7} {'count':>7}  {'name':22} {'signatures':32} evidence",
+        f"{'opcode':7} {'family':16} {'count':>7}  {'name':22} "
+        f"{'signatures':32} evidence",
     ]
     for row in report["opcodes"]:
         sigs = "  ".join(
             f"{sig['types']} x{sig['count']}" for sig in row["signatures"][:4]
         )
         lines.append(
-            f"{row['opcode']:7} {row['count']:7}  {row['name']:22} {sigs:32} "
-            f"{row['evidence']}"
+            f"{row['opcode']:7} {row['family']:16} {row['count']:7}  "
+            f"{row['name']:22} {sigs:32} {row['evidence']}"
         )
     lines.append("")
-    lines.append("parameters by arity")
+    lines.append("parameters by signature")
     unnamed: dict[str, list[str]] = {}
     for row in report["opcodes"]:
+        key = f"{row['opcode']} {row['family']}"
         for sig in row["signatures"]:
             names = sig["params"]
             if names and names[0].startswith("value"):
-                arities = unnamed.setdefault(row["opcode"], [])
-                if str(len(names)) not in arities:
-                    arities.append(str(len(names)))
+                arities = unnamed.setdefault(key, [])
+                if sig["types"] not in arities:
+                    arities.append(sig["types"])
                 continue
-            lines.append(
-                f"  {row['opcode']} {len(names)} {sig['types']}: "
-                f"{', '.join(names)}"
-            )
-    for opcode, arities in unnamed.items():
-        lines.append(f"  {opcode} unnamed arities: {', '.join(arities)}")
+            lines.append(f"  {key} {sig['types']}: {', '.join(names)}")
+    for key, types in unnamed.items():
+        lines.append(f"  {key} unnamed: {', '.join(types)}")
     if report["failures"]:
         lines.append("failures     " + "; ".join(report["failures"][:3]))
     return "\n".join(lines)
@@ -214,28 +230,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    scripts: list[dqixscript.Script] = []
-    failures: list[str] = []
     try:
-        if args.rom:
-            scripts, failures = dqixscript._from_rom(Path(args.rom), args.only)
-        paths = [Path(name) for name in args.files]
-        if args.dir is not None:
-            if not args.dir.is_dir():
-                print(f"error: {args.dir} is not a directory", file=sys.stderr)
-                return 2
-            paths.extend(
-                sorted(
-                    p for p in args.dir.rglob("*")
-                    if p.is_file() and p.suffix not in (".nat", ".json")
-                )
-            )
-        for file_path in paths:
-            try:
-                scripts.append(dqixscript.parse(file_path.read_bytes(), str(file_path)))
-            except (dqixscript.ScriptError, OSError) as exc:
-                failures.append(f"{file_path.name}: {exc}")
-    except (RomError, dqixfs.FsError, dqixscript.ScriptError, OSError) as exc:
+        scripts, failures = dqixscript.load_scripts(
+            args.files, args.dir, args.rom, args.only
+        )
+    except dqixscript.LoadError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
