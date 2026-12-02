@@ -10,7 +10,7 @@
 | Generated guest code | git-ignored `generated/` | never | never |
 | Saves | local only | never | never |
 | `.dqx3` packages | git-ignored | never | never |
-| Benchmark reports | SD card, then this repo only if reviewed | JSON is ROM-free and personal-data-free | synthetic results only |
+| Benchmark reports | SD card / local only | never (git-ignored) | synthetic results only |
 | Screenshots of the game | local | never | never |
 
 `*.nds`, `*.sav`, `assets/`, `generated/`, `*.dqx3` and report JSON are in

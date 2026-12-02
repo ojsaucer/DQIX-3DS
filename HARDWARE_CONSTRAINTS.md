@@ -29,8 +29,8 @@ result is reported; `cpu_mhz_estimate = ticks_per_ms / 1000` is labelled an
 estimate. A speedup request is considered effective only if the measured tick
 rate rises by more than 50% — a request that silently fails must be visible.
 
-M1 learned this the hard way: a hard-coded tick frequency would have
-mis-measured every benchmark on one of the two tiers.
+A hard-coded tick frequency would mis-measure every benchmark on one of the
+two tiers, so the frequency is measured before any timing result is trusted.
 
 ## Display
 

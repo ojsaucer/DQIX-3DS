@@ -108,6 +108,34 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Remaining: pin `devkitpro/devkitarm` by digest when the registry is reachable.
 - Evidence: `.github/workflows/ci.yml` (never executed remotely).
 
+## Record maintenance
+
+### CTR-026 — Resolve libctru license provenance
+- Owner: coordinator. Status: queued.
+- Issue: the pinned libctru checkout has no LICENSE file at repository root or
+  `libctru/`; upstream documentation states zlib. A binary that links libctru
+  must carry its license text.
+- Acceptance: license text recorded in REUSE_MATRIX.md with the exact upstream
+  path/commit, and included in any distribution.
+
+### CTR-027 — Record primary ARM architecture references
+- Owner: RE. Status: queued.
+- Goal: replace the 3dbrew placeholder rows in HARDWARE_CONSTRAINTS.md with
+  primary Arm ARM11 MPCore / ARMv6K / VFPv2 manual revisions, including the
+  exact sections used for ABI and instruction-support claims.
+- Non-goal: citing Cortex-A57/AArch64 manuals as ARM11 guidance.
+
+### CTR-028 — Overlay table parser validated on the owner dump
+- Owner: RE/recompiler. Status: queued, blocked on OA-001.
+- Goal: parse the 32-byte overlay entries referenced by header offset `0x50`,
+  validate bounds/`sinit` ranges, and reconcile the 35-vs-31 count discrepancy
+  in docs/re/FUNCTION_MAP.md.
+- Why not written yet: the format is public, but the port would be acting on
+  unvalidated assumptions about this specific release. It must be checked
+  against the owner's dump rather than guessed.
+- Acceptance: synthetic parser tests plus a verified inventory (counts and
+  hashes only) from the owner's dump; no game data committed.
+
 ## Blocked
 
 ### CTR-012 — Linked target build

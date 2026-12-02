@@ -16,7 +16,7 @@ hypothesis. A README claim is not proof of target performance.
 | devkitPro/citro3d | `9f21cf7b380c` (2023-10-28) | zlib-style (fincs) | Command buffer, render targets, TEV, texture transfer, frame sync. Not yet used. |
 | devkitPro/citro2d | `147b02aae021` (2025-01-26) | zlib-style (fincs) | Sprite/text batching. Candidate for M9 UI. |
 | devkitPro/picasso | `d522455ea59c` (2023-10-11) | MIT-style (fincs) | Preassembled SHBIN; required for M3 shaders. |
-| devkitPro/3ds-examples | `be2001fee08c` (2026-01-30) | no top-level license file | Makefile template pins the flags (`-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft`) and the 3dsx/SMDH flow. The RGB565 camera helper has an off-by-one in its rotation formula; it was not copied. Verify per-file headers before reuse. |
+| devkitPro/3ds-examples | `be2001fee08c` (2026-01-30) | no top-level license file | Makefile template pins the flags (`-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft`) and the 3dsx/SMDH flow. The RGB565 camera helper's rotation index (`240 - y`) does not match our derived mapping and may be one pixel off; it was not used as a source. Verify per-file headers before reuse. |
 | 3dbrew Hardware / Memory layout / GPU | web | community docs | Initial platform facts; primary manuals still to be recorded (CTR-027). |
 
 **Blocked:** `pkg.devkitpro.org`, `downloads.devkitpro.org`, `apt.devkitpro.org`

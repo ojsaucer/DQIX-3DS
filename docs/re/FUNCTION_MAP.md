@@ -22,10 +22,15 @@ owner's copy. `tools/dqixrom.py` prints the header facts; it does not extract.
 | ARM9 ROM offset / entry / load | `0x00004000` / `0x02000800` / `0x02000000` |
 | ARM9 compressed / decompressed | `0x0009BD08` / `0x000F4618` |
 | ARM7 ROM offset / entry / size | `0x001E2400` / `0x02380000` / `0x00028FC4` |
-| ARM9 overlays | 35 |
+| ARM9 overlays | 35 in `game.toml`; the same project's README says 31 banks — see note below |
 | Save | 64 KiB EEPROM, raw image |
 
 Treat as leads: the owner's revision may differ. CTR-015 verifies them.
+
+**Known source disagreement:** DQ9Recompiled's `game.toml` declares
+`overlay_count = 35`, while its README describes "31 overlays" in the
+static-scan bank status. The difference is likely bank grouping versus overlay
+entries. Do not pick a number before reading the owner's overlay table.
 
 ## Known subsystems (from the decompilation tree)
 
