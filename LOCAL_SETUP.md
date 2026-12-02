@@ -25,8 +25,14 @@ identical.
 
 ## 2. Get this project
 
-Download [dqix3ds-source.zip](dist/dqix3ds-source.zip) and extract it somewhere
-simple, for example `C:\dqix3ds`.
+Either clone the repository:
+
+```sh
+git clone https://github.com/ojsaucer/DQ9-Modern-3DS.git C:/dqix3ds
+```
+
+or download [dqix3ds-source.zip](dist/dqix3ds-source.zip) and extract it to
+`C:\dqix3ds`. Both give the same tree.
 
 Keep your ROM **outside** this folder. The build does not read it.
 

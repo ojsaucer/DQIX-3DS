@@ -26,6 +26,17 @@ probes the device, presents a native RGB565 bottom screen, runs a scripted
 [PROJECT_STATE.md](PROJECT_STATE.md) for exactly what has and has not been
 proven.
 
+## Get the source
+
+```bash
+git clone https://github.com/ojsaucer/DQ9-Modern-3DS.git
+git clone https://github.com/ojsaucer/DQ9-Modern-3DS.git dqix3ds
+```
+
+Then follow [LOCAL_SETUP.md](LOCAL_SETUP.md) for the devkitPro install, the
+build, identifying your own dump and installing from the SD card. No ROM or
+game data is in this repository.
+
 ## Build
 
 Host tests need only a C compiler and Python 3:
