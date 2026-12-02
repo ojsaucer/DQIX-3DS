@@ -70,6 +70,7 @@ built ... dqix3ds.3dsx
 | `dist/qr-install.png` | 745 B | QR v5/ECC-M of the hosted CIA URL |
 | `dqix3ds.elf` | 1,211,904 B | 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
+| `dist/dqix3ds-smoke.cia` | 268,736 B | M2 smoke build, title `0x000400000F093300`; sha256 `6b214e6d20867fb2…c552989`; installed on New 3DS XL, digest matched host |
 
 A **current-source local** build (2026-12-02, not the shipped dist artifact) is
 1,212,616 B with sha256 `668e9e…3f2e`; `.text`/`.data`/`.bss` are
@@ -295,6 +296,11 @@ prints the digest the device must reproduce: `state=returned
 entry=0x0208D9E8 insns=46 dispatches=1 pushes=1 returns=1 cpsr=0x200000D3
 mem_hash=0xB2B50AD4`, and the 46 instructions match the recorded CTR-016 start
 case. The linked ELF passes `scripts/check_elf_audit.sh` with 0 instruction
-findings. Target execution is **implemented-unverified** until the owner runs
-it and returns the report; the digest is compared offline, and the run is one
-function with a synthetic fixture, not game boot.
+findings. Target execution is **verified-hardware**: on 2026-12-02 the owner
+installed `dist/dqix3ds-smoke.cia` on a New 3DS XL and the returned report
+reproduced the host digest exactly — `state=returned`, `insns=46`,
+`dispatches=1`, `returns=1`, `cpsr=536871123`, `mem_hash=2998209236`, and the
+same R0-R3/R13-R15. That is the first recompiled DQ9 ARM9 code to run on
+hardware, through the shared `g_cpu` and the 4 MiB bus. It is one function
+with a synthetic fixture, not game boot. The same build re-passed the M1 gate:
+600/600 frames, 0 missed, 100.00% on time, 804 MHz, 0 audio underruns.

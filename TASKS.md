@@ -434,8 +434,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   `main` symbol. Record: `docs/re/ARM9_ENTRY.md`.
 
 ### CTR-047 — Target smoke run of a generated bank
-- Owner: runtime. Status: **implemented-unverified on target**; host twin
-  **verified-host** (2026-12-02). Depends: CTR-043, CTR-044.
+- Owner: runtime. Status: **verified-hardware** (New 3DS XL, 2026-12-02);
+  host twin **verified-host**. Depends: CTR-043, CTR-044.
 - Goal: first execution of recompiled guest code on ARM11, with a digest the
   owner returns. This is a smoke test, not game boot.
 - Implementation: `src/m2/smoke_bank.c` supplies exactly the 56 symbols
@@ -472,9 +472,24 @@ verified-emulator, verified-hardware, accepted, rejected.
   `-Wall -Wextra -Werror` for ARMv6K; the linked ELF (`.text` 381,332 B,
   `.data` 7,800 B, `.bss` 5,253,960 B) passes `scripts/check_elf_audit.sh`
   with 0 instruction findings and exports one `g_cpu` plus the emitted table.
-- Not claimed: target execution until the owner runs it and returns the
-  report; the digest is compared offline. No game boot, no ROM or SD access,
-  no MMIO, no interrupts, no rendering, and no timing or performance claim.
+- Hardware evidence (2026-12-02, New 3DS XL, launch `cia`, build
+  `5fc3bf5-dirty`): the owner installed `dist/dqix3ds-smoke.cia` (sha256
+  `6b214e6d…c552989`) and returned the report. Its `smoke` object is
+  `state=returned entry=34134504 insns=46 dispatches=1 pushes=1 returns=1
+  misses=0 fault=5 fault_pc=4294901760 cpsr=536871123 mem_hash=2998209236`
+  with `r0=48 r1=3 r2=3 r3=0 r13=36699904 r14=48 r15=4294901760` — every
+  field, including CPSR and the 4 MiB memory hash, matches the host twin
+  exactly. That is the first execution of recompiled DQ9 ARM9 code on
+  hardware, and it validates the shared `g_cpu` (CTR-044), the bridge
+  dispatch/return path (CTR-043) and the 4 MiB bus together.
+- The same run re-passed the M1 gate on that binary: 600/600 frames, 0 missed,
+  100.00% on time, mean 16.707 ms, budget 16.750 ms, 804 MHz, 0 audio
+  underruns, `launch: "cia"`. Build id `5fc3bf5-dirty` is what the ELF
+  recorded: it was linked before commit `4cc9351`, so the package identity is
+  the artifact hash, not the source hash.
+- Not claimed: game boot, a second function, interrupts, MMIO, overlay paging,
+  rendering, or any performance figure for guest code. No ROM or SD access
+  happened in the smoke run.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

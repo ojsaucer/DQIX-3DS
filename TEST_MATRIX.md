@@ -8,7 +8,7 @@ hardware success.
 | 1. Host | native build, deterministic fixtures | **passing** (193,011 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (16 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
-| 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS gates deferred until after the first public release |
+| 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`); CTR-047 smoke digest matches the host bit-for-bit (build `5fc3bf5-dirty`). Old/2DS gates deferred until after the first public release |
 | 5. Differential | guest state/save/render vs oracle | not started |
 
 ## Suites
@@ -75,7 +75,11 @@ hardware success.
   installation. The glue itself compiles
   under `-Wall -Wextra -Werror` for ARMv6K; the generated bank does not, so it
   is compiled with warnings off and that exception is scoped to it.
-- Tier 4: not yet run. The report's `smoke` object is the evidence to check.
+- Tier 4: **pass** on New 3DS XL (launch `cia`, build `5fc3bf5-dirty`). The
+  returned `smoke` object reproduces the host twin exactly, including
+  `insns=46`, `cpsr=536871123` (0x200000D3), `mem_hash=2998209236`
+  (0xB2B50AD4) and `state=returned`. The same run passed the M1 gate:
+  600/600 frames, 0 missed, 100.00% on time, 0 audio underruns.
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
 

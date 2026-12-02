@@ -431,9 +431,13 @@ game boot.
   bank itself is not warning-clean and is compiled with warnings off; that
   exception is scoped to the emitted sources.
 
-Status: **implemented-unverified on target**. The digest has not been observed
-on hardware. It proves one function executes if the owner's report matches; it
-says nothing about game boot, interrupts, MMIO, rendering or performance.
+Status: **verified-hardware** (New 3DS XL, launch `cia`, build
+`5fc3bf5-dirty`, 2026-12-02). The returned `smoke` object reproduced the host
+twin exactly — `state=returned`, `insns=46`, `dispatches=1`, `returns=1`,
+`cpsr=536871123`, `mem_hash=2998209236`, same R0-R3/R13-R15 — so the generated
+body, the shared `g_cpu`, the bridge dispatch and the 4 MiB bus behave
+identically on ARM11. It still proves one function with a synthetic fixture,
+and nothing about game boot, interrupts, MMIO, rendering or performance.
 
 ## 3. Staged acceptance
 
