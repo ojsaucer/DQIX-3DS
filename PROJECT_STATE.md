@@ -238,4 +238,8 @@ and slot 9 has no second caller; CTR-030's audit tool is verified-host but the
 shipped ELF is absent, so v7 removal remains open; CTR-016's multi-block bank
 matched the IR interpreter with 7 functions and a 27-entry dispatch table, and
 the exact-size boundary fix now emits the same guest code as two whole
-functions with one runtime dispatch on both 64- and 32-bit hosts.
+functions with one runtime dispatch on both 64- and 32-bit hosts. A 47-function
+wide bank (7,768 entry bytes) now emits, links, matches both host widths and
+compiles for ARMv6K; three extents contain post-return literal-pool data that
+the finder decodes as SWI/coprocessor instructions, and only the known start
+function executes. See `docs/re/CTR016_WIDE_BANK.md`.

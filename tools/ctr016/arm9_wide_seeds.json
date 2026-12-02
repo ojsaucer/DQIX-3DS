@@ -1,0 +1,290 @@
+{
+  "source": "references/dqix-decomp/config/usa/arm9/symbols.txt",
+  "arm9_sha1": "cfd424453f10115736d2a167e41e5c440a57cd98",
+  "load_address": 33554432,
+  "size": 1000984,
+  "functions": [
+    {
+      "name": "func_0208c9cc",
+      "addr": 34130380,
+      "size": 52,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208ca00",
+      "addr": 34130432,
+      "size": 264,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208cb08",
+      "addr": 34130696,
+      "size": 1168,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208cf98",
+      "addr": 34131864,
+      "size": 52,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208cfcc",
+      "addr": 34131916,
+      "size": 884,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d340",
+      "addr": 34132800,
+      "size": 236,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d42c",
+      "addr": 34133036,
+      "size": 240,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d51c",
+      "addr": 34133276,
+      "size": 36,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d540",
+      "addr": 34133312,
+      "size": 8,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d548",
+      "addr": 34133320,
+      "size": 8,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d550",
+      "addr": 34133328,
+      "size": 68,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d594",
+      "addr": 34133396,
+      "size": 664,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d82c",
+      "addr": 34134060,
+      "size": 40,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d854",
+      "addr": 34134100,
+      "size": 12,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d860",
+      "addr": 34134112,
+      "size": 140,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d8ec",
+      "addr": 34134252,
+      "size": 60,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d928",
+      "addr": 34134312,
+      "size": 108,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d994",
+      "addr": 34134420,
+      "size": 84,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208d9e8",
+      "addr": 34134504,
+      "size": 24,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208da00",
+      "addr": 34134528,
+      "size": 24,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208da18",
+      "addr": 34134552,
+      "size": 172,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208dac4",
+      "addr": 34134724,
+      "size": 24,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208dadc",
+      "addr": 34134748,
+      "size": 24,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208daf4",
+      "addr": 34134772,
+      "size": 268,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208dc00",
+      "addr": 34135040,
+      "size": 116,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208dc74",
+      "addr": 34135156,
+      "size": 8,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208dc7c",
+      "addr": 34135164,
+      "size": 8,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208dc84",
+      "addr": 34135172,
+      "size": 652,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208df10",
+      "addr": 34135824,
+      "size": 16,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208df20",
+      "addr": 34135840,
+      "size": 116,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208df94",
+      "addr": 34135956,
+      "size": 108,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e000",
+      "addr": 34136064,
+      "size": 36,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e024",
+      "addr": 34136100,
+      "size": 72,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e06c",
+      "addr": 34136172,
+      "size": 60,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e0a8",
+      "addr": 34136232,
+      "size": 12,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e0b4",
+      "addr": 34136244,
+      "size": 8,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e0bc",
+      "addr": 34136252,
+      "size": 8,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e0c4",
+      "addr": 34136260,
+      "size": 508,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e2c0",
+      "addr": 34136768,
+      "size": 156,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e35c",
+      "addr": 34136924,
+      "size": 232,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e444",
+      "addr": 34137156,
+      "size": 120,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e4bc",
+      "addr": 34137276,
+      "size": 60,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e4f8",
+      "addr": 34137336,
+      "size": 40,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e520",
+      "addr": 34137376,
+      "size": 600,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e778",
+      "addr": 34137976,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e7a4",
+      "addr": 34138020,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0208e7d0",
+      "addr": 34138064,
+      "size": 84,
+      "mode": "arm"
+    }
+  ]
+}

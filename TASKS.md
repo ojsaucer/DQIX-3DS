@@ -198,9 +198,10 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-016 — Recompiler retarget spike
 - Owner: recompiler engineer. Status: **verified-host** for one bounded leaf,
-  one multi-basic-block bank and one authoritative whole-function bank
-  (2026-12-02); scaling still needs real boundary ingestion. Depends:
-  ndsrecomp checkout, owner ROM, CTR-006.
+  one multi-basic-block bank, one authoritative whole-function bank and a
+  47-function exact-size wide bank (2026-12-02). Three wide-bank extents are
+  unsupported data-in-code boundaries; general-bank acceptance remains open.
+  Depends: ndsrecomp checkout, owner ROM, CTR-006.
 - Goal: compile bounded ARM9 banks from ndsrecomp C output for ARMv6K and run
   them on host with matching register/memory state against a reference.
 - Non-goals: full game boot; PICA rendering.
@@ -230,11 +231,22 @@ verified-emulator, verified-hardware, accepted, rejected.
 - The clean-tree gate is `tools/ctr016/check_exact_size_boundary.sh`: it pins
   the source commits and hashes, extracts committed sources to a temp tree,
   applies the patch there, builds the recompiler, and runs the host, 32-bit
-  and ARMv6K checks. `references/` is never modified.
-- Remaining scale work: ingest real symbol/delink boundaries, and compare a
-  wider set of functions before whole-ARM9 claims. The patch is not upstreamed.
-- Acceptance met for the three bounded probes; general-bank acceptance remains
-  open.
+  and ARMv6K checks. `references/` is never modified; `--config` and
+  `--expected-functions` select the wider bank.
+- Wide-bank evidence (2026-12-02): 47 USA exact-size ARM functions, 7,768
+  entry bytes, window `0x0208C9CC`-`0x0208E824`; finder emitted 47/47, one
+  body shard, no undefined or dispatch misses. 64- and 32-bit comparisons
+  passed; ARMv6K `.text` 1,189,232 B plus dispatch 31,076 B, `v6K`, clean
+  mnemonic scan. Three extents (`func_0208ca00`, `func_0208cfcc`,
+  `func_0208e0c4`) contain post-return literal-pool words that the finder
+  decodes as SWI/coprocessor instructions; these are recorded as unsupported
+  boundaries, not executed. Only the known start function has runtime
+  comparison evidence. Record: `docs/re/CTR016_WIDE_BANK.md`.
+- Remaining scale work: reject or repair data-in-code extents, add per-function
+  runtime evidence, and widen beyond this window before whole-ARM9 claims.
+  The patch is not upstreamed.
+- Acceptance met for the bounded probes and the 47-function wide bank; general
+  bank acceptance remains open.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

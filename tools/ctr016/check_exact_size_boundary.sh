@@ -2,10 +2,10 @@
 # CTR-016 exact-size boundary gate.
 #
 # Builds the pinned ndsrecomp recompiler in a disposable tree, applies the
-# tracked exact-size finder patch there, emits the authoritative two-function
-# bank, and compares it with the recompiler's IR interpreter on 64-bit and
-# 32-bit hosts. It also compiles the generated bank for ARMv6K and checks its
-# attributes and mnemonic allowlist.
+# tracked exact-size finder patch there, emits an authoritative bank of
+# exact-size functions, and compares it with the recompiler's IR interpreter on
+# 64-bit and 32-bit hosts. It also compiles the generated bank for ARMv6K and
+# checks its attributes and mnemonic allowlist.
 #
 # The ignored references/ checkout is never modified. The only game input is
 # the owner's decompressed USA ARM9 image, supplied with --arm9 or
@@ -13,7 +13,14 @@
 #
 # Usage:
 #   DQIX_ARM9_BIN=/path/to/arm9.bin \
-#     tools/ctr016/check_exact_size_boundary.sh [--no-32] [--keep]
+#     tools/ctr016/check_exact_size_boundary.sh [--config PATH]
+#       [--expected-functions N] [--no-32] [--keep]
+#
+# Options:
+#   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
+#   --expected-functions N exact-size functions the finder must emit (default: 2)
+#   --no-32                skip the 32-bit host comparison
+#   --keep                 keep the temporary work directory
 #
 # Environment:
 #   DQIX_ARM9_BIN  decompressed ARM9 image
@@ -29,6 +36,7 @@ REF="${NDSRECOMP_DIR:-$REPO_ROOT/references/ndsrecomp}"
 ARM9="${DQIX_ARM9_BIN:-}"
 RUN_32=1
 KEEP=0
+EXPECTED_FUNCTIONS=2
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
 EXPECTED_CORE=90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
@@ -37,7 +45,7 @@ EXPECTED_PATCH_SHA256=5d5d46a3ccb8e801bf7167b56f78da592ece000f82865cf81e565d0374
 EXPECTED_TOML_SHA256=6b5172ad4dd6519aec67b919181fa7a38a2234131e5b2afa232dfe444819783e
 
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,40p' "$0" | sed -n 's/^# \{0,1\}//p'
 }
 
 die() {
@@ -70,6 +78,20 @@ while [ "$#" -gt 0 ]; do
         --arm9)
             [ "$#" -ge 2 ] || die "--arm9 needs a path"
             ARM9=$2
+            shift 2
+            ;;
+        --config)
+            [ "$#" -ge 2 ] || die "--config needs a path"
+            CONFIG=$2
+            shift 2
+            ;;
+        --expected-functions)
+            [ "$#" -ge 2 ] || die "--expected-functions needs a count"
+            case "$2" in
+                ''|*[!0-9]*) die "--expected-functions must be a positive integer" ;;
+            esac
+            [ "$2" -gt 0 ] || die "--expected-functions must be a positive integer"
+            EXPECTED_FUNCTIONS=$2
             shift 2
             ;;
         --no-32)
@@ -286,10 +308,10 @@ if ! NDSRECOMP_NO_RELOC_SCAN=1 "$RECOMPILER" \
     die "bank emission failed"
 fi
 cat "$WORK/recompile.log"
-grep -Fq '[finder] functions=2 ' "$WORK/recompile.log" ||
-    die "expected exactly two discovered functions"
-grep -Fq "bank 'arm9_block': 2 functions" "$WORK/recompile.log" ||
-    die "expected one whole body per function"
+grep -Fq "[finder] functions=$EXPECTED_FUNCTIONS " "$WORK/recompile.log" ||
+    die "expected $EXPECTED_FUNCTIONS discovered functions"
+grep -Fq "bank 'arm9_block': $EXPECTED_FUNCTIONS functions" "$WORK/recompile.log" ||
+    die "expected $EXPECTED_FUNCTIONS whole bodies"
 
 host_common=(
     -O2

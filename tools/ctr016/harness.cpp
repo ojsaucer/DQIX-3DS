@@ -396,6 +396,34 @@ void runtime_unimplemented_op(const char* op_name, uint32_t pc) {
     std::abort();
 }
 
+// Some exact-size symbol extents include literal pools; the finder decodes
+// those data words as SWI/coprocessor instructions. These hooks only make the
+// wider bank link. Execution is a boundary bug, so fail explicitly rather than
+// fabricate a result. The known start function does not reach them.
+void runtime_swi(uint32_t swi_imm) {
+    std::fprintf(stderr, "unsupported SWI 0x%08X in CTR-016 host harness", swi_imm);
+    nl_err();
+    std::abort();
+}
+
+uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                             uint32_t crm, uint32_t op2) {
+    std::fprintf(stderr,
+                 "unsupported coprocessor read p%u,%u,c%u,c%u,%u in CTR-016 host harness",
+                 cp_num, op1, crn, crm, op2);
+    nl_err();
+    std::abort();
+}
+
+void runtime_coproc_cdp(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                        uint32_t crm, uint32_t op2) {
+    std::fprintf(stderr,
+                 "unsupported coprocessor CDP p%u,%u,c%u,c%u,%u in CTR-016 host harness",
+                 cp_num, op1, crn, crm, op2);
+    nl_err();
+    std::abort();
+}
+
 }  // extern "C"
 
 namespace {

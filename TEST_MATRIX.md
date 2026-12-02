@@ -45,6 +45,11 @@ hardware success.
   commits and hashes, disposable archive, patch application, recompiler build,
   64/32-bit comparisons, injected-miss gate and ARMv6K audit. It requires the
   owner’s decompressed ARM9 (SHA-1 pinned) and never edits `references/`.
+- The 47-function wide bank (`arm9_wide.toml`) emits 47/47 ARM functions and
+  passes both host widths plus ARMv6K (`.text` 1,189,232 B, dispatch 31,076 B);
+  three extents contain post-return literal-pool data decoded as SWI/coprocessor
+  instructions and are recorded as unsupported. Only the known start function
+  has runtime comparison evidence. See `docs/re/CTR016_WIDE_BANK.md`.
 - ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
   `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,
   not hardware or cycle evidence.
