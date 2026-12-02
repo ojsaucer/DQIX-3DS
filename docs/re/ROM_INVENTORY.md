@@ -48,13 +48,22 @@ has it).
 `0xa74064`; `spr` 1,300 / `0x2c3b66`; `pac` 126 / `0x237134`; `bin` 162 /
 `0x218cdc`; `stb` 46 / `0x154020`.
 
-## Open anomaly (blocks extraction)
+## Size anomaly resolved (2026-12-02)
 
-Named file bytes exceed the header's `total_used` region by ~26 MiB. Either some
-FAT extents overlap (double-counted) or some entries point into space the header
-does not count. Until the owner re-runs the enhanced summary, the bytes are
-**not** trusted for extraction. The new lines report unique coverage, overlap,
-unnamed FAT entries and how many files end past `total_used`.
+Second owner run: `coverage 0xf233d41 unique, 0x0 overlapped`; `fat 7516
+entries, 35 without a name` (exactly the overlays); `past hdr 62 files beyond
+0xd7e0da1; max end 0xf5f7c3c`, still below the 256 MiB file size.
+
+So the extents are disjoint and inside the image, and the header's `total_used`
+field is simply not authoritative for this dump. Treat `max end` / file size as
+the boundary and `total_used` as a hint only. Extraction may proceed.
+
+## Extraction
+
+`tools/dqixextract.py` writes files byte-exactly to a chosen local directory and
+records a manifest (path, FAT id, ROM offset, size, SHA-256) bound to the dump's
+SHA-1. It never uploads or prints contents. The manifest is the record that lets
+a later step prove it used the same bytes without moving them.
 
 ## Planning notes
 

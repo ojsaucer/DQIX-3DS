@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 16 tests ... OK   # includes NitroFS tree/FAT/overlay/coverage cases
+Ran 20 tests ... OK   # NitroFS tree/FAT/overlay/coverage + extraction
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -117,15 +117,12 @@ ARM_GCC=$HOME/toolchains/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gc
 
 ## Next action
 
-The owner's dump is identified (`YDQE`, SHA-1 `c7c3014c…278`) and the real
-NitroFS tree has been parsed locally: 7,481 files, 23 directories, 35/35
-compressed overlays (`docs/re/ROM_INVENTORY.md`). One anomaly remains — named
-bytes exceed the header's `total_used` by ~26 MiB — so the owner re-runs the
-summary with the new coverage lines:
+The owner's dump is identified (`YDQE`, SHA-1 `c7c3014c…278`) and its tree is
+measured: 7,481 files, 23 directories, 35/35 compressed overlays, zero
+overlapping extents (`docs/re/ROM_INVENTORY.md`). The header's `total_used` is
+stale on this dump; `max end 0xf5f7c3c` is the real boundary.
 
-```powershell
-python tools\dqixfs.py "C:\path\to\dump.nds" --summary
-```
-
-Resolving that (overlapping extents vs a stale `total_used`) is the gate before
-extracting any file. The M1 hardware packet is already closed.
+Extraction is now available locally via `tools/dqixextract.py` (byte-exact, with
+a SHA-256 manifest bound to the dump hash). The next step is a local format
+probe for the first M2 slice (`data/scenario` text tables), reporting magic and
+field layout only — never file contents.

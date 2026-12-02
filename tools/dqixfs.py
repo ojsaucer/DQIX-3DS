@@ -275,7 +275,7 @@ def format_summary(path: Path, info: dict, inv: Inventory, max_depth: int) -> st
         f"{inv.fat_entries - len(inv.files)} without a name"
     )
     lines.append(
-        f"  past used    {past_used} files beyond 0x{info['total_used']:x}; "
+        f"  past hdr     {past_used} files beyond 0x{info['total_used']:x}; "
         f"max end 0x{max_end:x}"
     )
     lines.append(f"  fingerprint  {inv.fingerprint}")

@@ -47,10 +47,12 @@ is defined yet; converters arrive with M3/M6.
 ## Extraction pipeline (M6, planned)
 
 1. Identify the dump (`tools/dqixrom.py`), refuse unknown revisions.
-2. Parse NitroFS/FAT/FNT — **metadata implemented** (`tools/dqixfs.py`, CTR-021)
-   and host-tested; file *contents* are not read. Extraction of bytes arrives
-   with the M6 converters, after the owner-run inventory confirms the tree.
-3. Extract files byte-exactly; record offsets/lengths/hashes.
+2. Parse NitroFS/FAT/FNT — **implemented** (`tools/dqixfs.py`, CTR-021) and
+   verified on the owner's dump: disjoint extents, 35 unnamed overlay entries,
+   real boundary taken from the file rather than the stale `total_used` field.
+3. Extract files byte-exactly — **implemented** (`tools/dqixextract.py`): writes
+   to a local directory plus a manifest of path/offset/size/SHA-256 bound to the
+   dump SHA-1. Contents never leave the owner's machine.
 4. Convert only what has a verified consumer:
    - static meshes → packed vertex/index buffers for PICA;
    - textures → tiled formats chosen by measured fidelity/size (RGBA8, RGB565,

@@ -122,7 +122,7 @@ class NitroFsInventoryTests(unittest.TestCase):
         result = self.run_tool("--summary")
         self.assertIn("coverage", result.stdout)
         self.assertIn("without a name", result.stdout)
-        self.assertIn("past used    0 files", result.stdout)
+        self.assertIn("past hdr     0 files", result.stdout)
 
     def test_rejects_file_beyond_rom(self):
         info = dqixrom.parse(self.rom)
@@ -149,6 +149,54 @@ class NitroFsInventoryTests(unittest.TestCase):
         result = self.run_tool(rom=tampered)
         self.assertEqual(result.returncode, 2)
         self.assertIn("error:", result.stderr)
+
+
+class ExtractTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.rom = self.root / "nitrofs.nds"
+        self.rom.write_bytes(gen_fixtures.build_nitrofs_rom())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixextract.py"), str(self.rom), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_dry_run_lists_without_writing(self):
+        result = self.run_tool("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("3 files", result.stdout)
+        self.assertIn("data/a.bin", result.stdout)
+        self.assertFalse((self.root / "extract").exists())
+
+    def test_extract_subtree_and_manifest(self):
+        out = self.root / "extract"
+        result = self.run_tool("--out", str(out), "--only", "data")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((out / "data" / "a.bin").read_bytes(), b"AAAA")
+        self.assertEqual((out / "data" / "b.bin").read_bytes(), b"BBBBBB")
+        self.assertFalse((out / "root.bin").exists())
+        manifest = json.loads((out / "manifest.json").read_text())
+        self.assertEqual(manifest["file_count"], 2)
+        self.assertEqual(manifest["rom_sha1"], __import__("hashlib").sha1(
+            self.rom.read_bytes()).hexdigest())
+        self.assertEqual(manifest["files"][0]["size"], 4)
+        self.assertEqual(len(manifest["files"][0]["sha256"]), 64)
+
+    def test_no_match_is_an_error(self):
+        result = self.run_tool("--dry-run", "--only", "nope")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no files match", result.stderr)
+
+    def test_out_required_without_dry_run(self):
+        result = self.run_tool("--only", "data")
+        self.assertNotEqual(result.returncode, 0)
 
 
 class PackageTests(unittest.TestCase):

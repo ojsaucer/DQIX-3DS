@@ -105,8 +105,11 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Progress: first owner run (2026-12-02) parsed the real dump: 7,481 files in
   23 directories, 35/35 compressed overlays, fingerprint `670ab88c…f614`.
   Recorded in `docs/re/ROM_INVENTORY.md`; the dump stayed local.
-- Open: named bytes exceed header `total_used` by ~26 MiB; coverage/overlap and
-  past-used diagnostics were added for a second owner run before any extraction.
+- Resolved: second owner run showed `0x0` overlapped, exactly 35 unnamed FAT
+  entries and 62 files past a stale `total_used` (max end `0xf5f7c3c` < 256 MiB).
+  Extents are disjoint and in-image, so extraction is unblocked.
+- Extraction: `tools/dqixextract.py` writes byte-exactly with a SHA-256 manifest
+  bound to the dump hash (host-tested; owner-side only).
 - Acceptance: generated inventory stays local; only counts/hashes in docs.
 
 ### CTR-016 — Recompiler retarget spike
@@ -127,9 +130,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   ids, unknown directory ids, invalid name bytes, cycles and truncated tables.
   `--summary` is safe to share (no names beyond directory level, no contents);
   `--list`/`--json` stay local.
-- Evidence: owner run on the real USA dump parsed the full tree and overlays
-  (fingerprint `670ab88c…f614`), so the parser is no longer guessing. Remaining:
-  resolve the size anomaly in CTR-015 before trusting extents.
+- Evidence: owner runs on the real USA dump parsed the full tree and overlays
+  (fingerprint `670ab88c…f614`) and showed zero overlapping extents, so the
+  parser is no longer guessing and the extents are trusted.
 
 ### CTR-025 — Pin CI inputs
 - Status: **accepted** for actions; devkitARM image digest still open.
