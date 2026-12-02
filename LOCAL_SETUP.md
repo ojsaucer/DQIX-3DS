@@ -69,6 +69,18 @@ and tick "Add python.exe to PATH". The script uses only the standard library.
 The output is header metadata plus a SHA-1 — safe to send in chat. Do **not**
 send the `.nds` itself.
 
+## 5b. Inventory the game files (local, metadata only)
+
+```powershell
+python tools\dqixfs.py "C:\path\to\yourdump.nds" --summary
+```
+
+This reads the file-name and file-allocation tables plus the overlay table and
+prints counts, directory sizes, overlay totals and a structural fingerprint.
+It does not read or write any file contents, so the summary is safe to paste.
+`--list` prints every path (keep that local) and `--json` writes the full
+inventory locally if you want to inspect it.
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it

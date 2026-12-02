@@ -17,7 +17,7 @@ cartridge; extraction and code generation happen locally and stay git-ignored.
 | M1 linked `.3dsx` | **Built and booted** with devkitARM 16.1; instruction-audited |
 | M1 hardware boot | **Verified on New 3DS XL**; 60 Hz gate passed (build `e3626a3`). Old/2DS pending |
 | M1 QR/CIA install | **Verified** — FBI QR install booted and wrote the report |
-| M2 game baseline (recompiled ARM9 + memory bus) | Not started |
+| M2 game baseline (recompiled ARM9 + memory bus) | ROM identified (USA `YDQE`); inventory tooling verified on host |
 | Native PICA renderer, audio, saves, network | Not started |
 
 The current binary is a platform-layer benchmark, not a playable game. It
@@ -62,7 +62,8 @@ include/dqix3ds/      public interfaces (libctru-free core + ctr/ platform)
 src/core/             host-testable modules: arena, frame clock, JSON report,
                       asset package, ROM header, input mapping, timing
 src/ctr/              libctru platform layer: boot, display, input, NDSP, SD
-tools/                dqixrom.py (ROM identity), dqixpack.py (.dqx3 packages)
+tools/                dqixrom.py (ROM identity), dqixfs.py (NitroFS/overlay
+                      inventory), dqixpack.py (.dqx3 packages)
 tests/                host test suite and synthetic fixtures (no game data)
 scripts/              toolchain bootstrap, ARM audit, target build
 docs/re/              reverse-engineering records

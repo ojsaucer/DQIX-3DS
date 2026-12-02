@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 6 tests ... OK
+Ran 13 tests ... OK   # includes NitroFS tree/FAT/overlay cases
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -90,9 +90,10 @@ pacing.
 
 ## Blockers
 
-1. **No owner ROM** → no extraction, no recompiler output, no oracle. Impact:
-   M2 blocked (OA-001). Mitigation: synthetic fixtures, format tooling,
-   platform layer.
+1. **Owner ROM is local-only** → extraction runs on the owner's PC; only text
+   output crosses the boundary. Impact: no server-side ROM reads, so each
+   extraction step is a tool the owner runs. Mitigation: metadata-only tools
+   (`dqixrom.py`, `dqixfs.py`) whose summary output is safe to share.
 2. **No console** → no hardware evidence. Impact: M1 gate and CTR-013
    incomplete (OA-002). Mitigation: prebuilt `.3dsx` and a report schema the
    owner can return.
@@ -116,6 +117,14 @@ ARM_GCC=$HOME/toolchains/xpack-arm-none-eabi-gcc-15.2.1-1.1/bin/arm-none-eabi-gc
 
 ## Next action
 
-The owner runs the M1 packet ([INSTALL.md](INSTALL.md)) and returns
-`dqix3ds-report.json`. In parallel, CTR-016 (recompiler retarget spike) is the
-highest-value unblocked design task but still requires the owner dump (OA-001).
+The owner's dump is identified (`YDQE`, SHA-1 `c7c3014c…278`), so M2 planning
+has a revision. The owner now runs, locally:
+
+```powershell
+python tools\dqixfs.py "C:\path\to\dump.nds" --summary
+```
+
+and pastes the summary: file/directory counts, per-directory sizes, overlay
+count and compression, and the structural fingerprint. That closes CTR-021's
+real-dump check and turns CTR-015 into an inventory we can plan from. The M1
+hardware packet is already closed.

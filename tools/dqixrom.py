@@ -3,8 +3,8 @@
 
 Reads only the 0x200-byte header plus file size, prints identity as JSON or
 text, and refuses dumps whose header does not describe a plausible cartridge.
-NitroFS extraction is deliberately not implemented yet (TASKS.md CTR-021):
-the format parser must be validated against a real owner dump, not guessed.
+The NitroFS tree and overlay table are inventoried by the companion tool
+`tools/dqixfs.py` (metadata only; it never writes file contents).
 
     python3 tools/dqixrom.py dump.nds
     python3 tools/dqixrom.py dump.nds --json

@@ -47,8 +47,9 @@ is defined yet; converters arrive with M3/M6.
 ## Extraction pipeline (M6, planned)
 
 1. Identify the dump (`tools/dqixrom.py`), refuse unknown revisions.
-2. Parse NitroFS/FAT/FNT — **not implemented**; must be validated against the
-   real dump (CTR-021). Do not ship guessed parsing.
+2. Parse NitroFS/FAT/FNT — **metadata implemented** (`tools/dqixfs.py`, CTR-021)
+   and host-tested; file *contents* are not read. Extraction of bytes arrives
+   with the M6 converters, after the owner-run inventory confirms the tree.
 3. Extract files byte-exactly; record offsets/lengths/hashes.
 4. Convert only what has a verified consumer:
    - static meshes → packed vertex/index buffers for PICA;

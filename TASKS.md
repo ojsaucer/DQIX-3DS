@@ -58,7 +58,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Limitation: extraction from a real ROM is not implemented (CTR-021).
 
 ### CTR-009 — ROM identification tool
-- Status: **verified-host** against synthetic fixture; needs owner dump.
+- Status: **accepted**. Verified against synthetic fixtures and against the
+  owner's USA dump (`YDQE`, SHA-1 `c7c3014c…278`, matching the pinned
+  reference).
 - Output: title, game code, region, SHA-1, ARM9/ARM7 layout, known-revision
   match. Rejects implausible headers.
 
@@ -97,9 +99,13 @@ verified-emulator, verified-hardware, accepted, rejected.
   hard-coded cadence before this exists.
 
 ### CTR-015 — Overlay and NitroFS inventory
-- Owner: RE. Status: queued. Depends: OA-001.
+- Owner: RE. Status: **in progress**. Depends: OA-001 (resolved).
 - Goal: enumerate FAT/FNT and 35 overlays from the owner dump; validate overlay
   identity and invalidation rules.
+- Progress: `tools/dqixfs.py` walks the FNT tree, FAT extents and overlay table
+  per GBATEK, with host tests for tree/FAT/ID/name/bounds errors. The owner now
+  runs `--summary` locally; counts, the structural fingerprint and the overlay
+  totals come back as text, never the dump.
 - Acceptance: generated inventory stays local; only counts/hashes in docs.
 
 ### CTR-016 — Recompiler retarget spike
@@ -113,8 +119,14 @@ verified-emulator, verified-hardware, accepted, rejected.
   size and dispatch overhead measured; ARM32-specific hazards listed.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
-- Status: queued. Depends: OA-001. Currently only header identity is parsed;
-  no guessed directory-table parsing is shipped.
+- Status: **implemented-verified-host** (2026-12-02). Depends: OA-001
+  (resolved).
+- Implementation: `tools/dqixfs.py` parses the FNT directory tree, FAT extents
+  and ARM9 overlay table per GBATEK, rejecting overlapping/out-of-range file
+  ids, unknown directory ids, invalid name bytes, cycles and truncated tables.
+  `--summary` is safe to share (no names beyond directory level, no contents);
+  `--list`/`--json` stay local.
+- Remaining: confirm the owner-run summary on the real dump (CTR-015).
 
 ### CTR-025 — Pin CI inputs
 - Status: **accepted** for actions; devkitARM image digest still open.

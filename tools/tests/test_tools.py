@@ -1,4 +1,5 @@
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
 
 import dqx3  # noqa: E402
+import dqixfs  # noqa: E402
+import dqixrom  # noqa: E402
 import gen_fixtures  # noqa: E402
 
 
@@ -53,6 +56,75 @@ class RomIdentifierTests(unittest.TestCase):
         self.assertNotEqual(
             self.run_tool(str(self.rom), "--expect-sha1", "00" * 20).returncode, 0
         )
+
+
+class NitroFsInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.rom = gen_fixtures.build_nitrofs_rom()
+        self.path = Path(self.tmp.name) / "nitrofs.nds"
+        self.path.write_bytes(self.rom)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, *args, rom=None):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixfs.py"), str(rom or self.path), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_tree_and_fat(self):
+        inv = dqixfs.inventory(self.rom)
+        self.assertEqual(
+            {entry.path: entry.size for entry in inv.files},
+            {"root.bin": 4, "data/a.bin": 4, "data/b.bin": 6},
+        )
+        self.assertEqual([entry.file_id for entry in inv.files], [0, 1, 2])
+        self.assertEqual(len(inv.dirs), 2)
+        self.assertEqual(inv.overlays, [])
+        self.assertEqual(len(inv.fingerprint), 64)
+
+    def test_summary_cli(self):
+        result = self.run_tool("--summary")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files        3", result.stdout)
+        self.assertIn("directories  2", result.stdout)
+        self.assertIn("data/a.bin", self.run_tool("--list").stdout)
+
+    def test_json_cli(self):
+        result = self.run_tool("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(len(data["files"]), 3)
+        self.assertEqual(data["fingerprint"], dqixfs.inventory(self.rom).fingerprint)
+
+    def test_rejects_file_beyond_rom(self):
+        info = dqixrom.parse(self.rom)
+        bad = bytearray(self.rom)
+        struct.pack_into("<I", bad, info["fat"]["offset"] + 4, len(bad) + 1)
+        with self.assertRaises(dqixfs.FsError):
+            dqixfs.inventory(bytes(bad))
+
+    def test_rejects_unknown_directory(self):
+        bad = bytearray(self.rom)
+        struct.pack_into("<H", bad, bad.index(b"data") + 4, 0xF0FF)
+        with self.assertRaises(dqixfs.FsError):
+            dqixfs.inventory(bytes(bad))
+
+    def test_rejects_invalid_name(self):
+        bad = bytearray(self.rom)
+        bad[bad.index(b"root.bin")] = ord("/")
+        with self.assertRaises(dqixfs.FsError):
+            dqixfs.inventory(bytes(bad))
+
+    def test_cli_reports_errors(self):
+        tampered = Path(self.tmp.name) / "bad.nds"
+        tampered.write_bytes(b"\x00" * 0x100)
+        result = self.run_tool(rom=tampered)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("error:", result.stderr)
 
 
 class PackageTests(unittest.TestCase):

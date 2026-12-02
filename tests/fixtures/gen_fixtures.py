@@ -49,11 +49,71 @@ def build_rom() -> bytes:
     return bytes(rom)
 
 
+def build_nitrofs_rom() -> bytes:
+    """A synthetic ROM with a real two-directory NitroFS tree and FAT.
+
+    Root holds one file and the sub-directory; the sub-directory holds two
+    files. Layout follows GBATEK: main table 8 bytes per directory, sub-tables
+    terminated by 00h, FAT entries absolute start/end pairs.
+    """
+    arm9_off, arm9 = 0x200, b"\x00" * 0x20
+    arm7_off, arm7 = 0x220, b"\x00" * 0x20
+    fnt_off = 0x240
+
+    root_sub = bytearray()
+    for name in (b"root.bin",):
+        root_sub += bytes([len(name)]) + name
+    root_sub += bytes([0x80 | len(b"data")]) + b"data" + struct.pack("<H", 0xF001)
+    root_sub += b"\x00"
+
+    data_off = 16 + len(root_sub)
+    data_sub = bytearray()
+    for name in (b"a.bin", b"b.bin"):
+        data_sub += bytes([len(name)]) + name
+    data_sub += b"\x00"
+
+    main = struct.pack("<IHH", 16, 0, 2) + struct.pack("<IHH", data_off, 1, 0xF000)
+    fnt = bytes(main) + bytes(root_sub) + bytes(data_sub)
+
+    fat_off = (fnt_off + len(fnt) + 3) & ~3
+    blobs = (b"ROOT", b"AAAA", b"BBBBBB")
+    img = fat_off + 8 * len(blobs)
+    fat = bytearray()
+    cursor = img
+    for blob in blobs:
+        fat += struct.pack("<II", cursor, cursor + len(blob))
+        cursor += len(blob)
+
+    rom = bytearray(b"\xFF" * cursor)
+    rom[0:0x0C] = b"DRAGON QUEST"
+    rom[0x0C:0x10] = b"YDQE"
+    rom[0x10:0x12] = b"YJ"
+    rom[0x14] = 0x0A
+    fields = (
+        (0x20, arm9_off), (0x24, 0x02000800), (0x28, 0x02000000), (0x2C, len(arm9)),
+        (0x30, arm7_off), (0x34, 0x02380000), (0x38, 0x02380000), (0x3C, len(arm7)),
+        (0x40, fnt_off), (0x44, len(fnt)), (0x48, fat_off), (0x4C, len(fat)),
+        (0x50, 0), (0x54, 0), (0x6C, len(rom)), (0x70, 0x200),
+    )
+    for offset, value in fields:
+        struct.pack_into("<I", rom, offset, value)
+    rom[arm9_off:arm9_off + len(arm9)] = arm9
+    rom[arm7_off:arm7_off + len(arm7)] = arm7
+    rom[fnt_off:fnt_off + len(fnt)] = fnt
+    rom[fat_off:fat_off + len(fat)] = fat
+    cursor = img
+    for blob in blobs:
+        rom[cursor:cursor + len(blob)] = blob
+        cursor += len(blob)
+    return bytes(rom)
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "build/host/fixtures")
     out.mkdir(parents=True, exist_ok=True)
     (out / "sample.dqx3").write_bytes(build_pack())
     (out / "synthetic.nds").write_bytes(build_rom())
+    (out / "nitrofs.nds").write_bytes(build_nitrofs_rom())
     print(f"wrote fixtures to {out}")
     return 0
 

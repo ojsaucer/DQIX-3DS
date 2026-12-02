@@ -7,7 +7,12 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-001 — Provide your own Dragon Quest IX dump (blocks M2)
 
-- **ID / status:** OA-001 / open.
+- **ID / status:** OA-001 / **resolved** (2026-12-02). The owner's USA dump
+  was identified locally as `YDQE`, SHA-1
+  `c7c3014c237900c8281289b8bc76a781969b6278`, matching the pinned USA reference
+  in PROVENANCE.md. The ROM stayed on the owner's PC; only the text output was
+  shared. What remains is running the new inventory tool on that dump
+  (`tools/dqixfs.py --summary`), tracked as CTR-015, not a supply blocker.
 - **Reason:** The game runtime cannot be built or validated without the ROM.
   No copyrighted data may be fetched from third parties or committed.
 - **Exact minimum steps:**
