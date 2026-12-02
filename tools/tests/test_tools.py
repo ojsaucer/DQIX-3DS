@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
 
 import dqx3  # noqa: E402
 import dqixfs  # noqa: E402
+import dqixprobe  # noqa: E402
 import dqixrom  # noqa: E402
 import gen_fixtures  # noqa: E402
 
@@ -123,6 +124,8 @@ class NitroFsInventoryTests(unittest.TestCase):
         self.assertIn("coverage", result.stdout)
         self.assertIn("without a name", result.stdout)
         self.assertIn("past hdr     0 files", result.stdout)
+        self.assertIn("not a limit", result.stdout)
+        self.assertNotIn("used", result.stdout.split("header used", 1)[0])
 
     def test_rejects_file_beyond_rom(self):
         info = dqixrom.parse(self.rom)
@@ -197,6 +200,70 @@ class ExtractTests(unittest.TestCase):
     def test_out_required_without_dry_run(self):
         result = self.run_tool("--only", "data")
         self.assertNotEqual(result.returncode, 0)
+
+
+class ProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.root.joinpath("a.evt").write_bytes(
+            b"EVT\x00" + b"TOP-SECRET-DIALOGUE" + b"\x00" * 77
+        )
+        self.root.joinpath("b.evt").write_bytes(
+            b"EVT\x00" + b"\x00" * 96 + b"\x0a\x00\x00\x00"
+        )
+        self.root.joinpath("c.bin").write_bytes(b"BIN\x00" + b"\x11" * 60)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_tool(self, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixprobe.py"), *args],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_dir_report_aggregates_only(self):
+        result = self.run_tool("--dir", str(self.root))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files        3", result.stdout)
+        self.assertIn("0x45565400 'EVT.' x2", result.stdout)
+        # The probe must never echo contents beyond the 4-byte magic.
+        self.assertNotIn("TOP-SECRET", result.stdout)
+
+    def test_field_classification(self):
+        samples = [
+            dqixprobe.Sample("x", 100, b"EVT\x00" + struct.pack("<I", 100), b"\x00" * 4),
+            dqixprobe.Sample("y", 100, b"EVT\x00" + struct.pack("<I", 8), b"\x00" * 4),
+            dqixprobe.Sample("z", 100, b"EVT\x00" + struct.pack("<I", 500), b"\x00" * 4),
+        ]
+        report = dqixprobe.summarize(samples)
+        field = report["fields"][1]
+        self.assertEqual(field["offset"], 0x04)
+        self.assertEqual(field["equal_size"], 1)
+        self.assertEqual(field["within_size"], 1)
+        self.assertEqual(field["beyond_size"], 1)
+
+    def test_rom_mode_with_prefix(self):
+        rom = Path(self.tmp.name) / "nitrofs.nds"
+        rom.write_bytes(gen_fixtures.build_nitrofs_rom())
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixprobe.py"),
+             "--rom", str(rom), "--only", "data"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files        2", result.stdout)
+        self.assertIn("x2", result.stdout)
+
+    def test_empty_directory_errors(self):
+        empty = Path(self.tmp.name) / "empty"
+        empty.mkdir()
+        result = self.run_tool("--dir", str(empty))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no files to probe", result.stderr)
 
 
 class PackageTests(unittest.TestCase):

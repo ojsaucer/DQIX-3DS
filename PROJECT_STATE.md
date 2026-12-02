@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 20 tests ... OK   # NitroFS tree/FAT/overlay/coverage + extraction
+Ran 24 tests ... OK   # NitroFS/coverage, extraction, structure probe
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -122,7 +122,8 @@ measured: 7,481 files, 23 directories, 35/35 compressed overlays, zero
 overlapping extents (`docs/re/ROM_INVENTORY.md`). The header's `total_used` is
 stale on this dump; `max end 0xf5f7c3c` is the real boundary.
 
-Extraction is now available locally via `tools/dqixextract.py` (byte-exact, with
-a SHA-256 manifest bound to the dump hash). The next step is a local format
-probe for the first M2 slice (`data/scenario` text tables), reporting magic and
-field layout only — never file contents.
+Extraction is available locally via `tools/dqixextract.py` (byte-exact, with a
+SHA-256 manifest bound to the dump hash), and `tools/dqixprobe.py` reports the
+first slice's structure (magic, sizes, alignment, field classes) without
+contents. The owner runs the probe on `data/scenario`; its field classes decide
+the first parser.

@@ -134,6 +134,16 @@ verified-emulator, verified-hardware, accepted, rejected.
   (fingerprint `670ab88c…f614`) and showed zero overlapping extents, so the
   parser is no longer guessing and the extents are trusted.
 
+### CTR-032 — Scenario container structure probe
+- Owner: RE. Status: **implemented-verified-host**. Depends: CTR-021.
+- Goal: learn the `data/scenario` container shape without moving content.
+- Implementation: `tools/dqixprobe.py` (directory or ROM subtree) reports
+  count, size distribution, alignment, 4-byte magic/trailer counts and u32
+  field classes; it prints no contents beyond a 4-byte magic. Host tests cover
+  aggregation, field classification, ROM filtering and empty input.
+- Remaining: owner runs it on the extracted scenario slice and pastes the
+  report; the field classes decide the next parser step.
+
 ### CTR-025 — Pin CI inputs
 - Status: **accepted** for actions; devkitARM image digest still open.
 - Done: checkout/devkitpro actions pinned by commit

@@ -258,7 +258,8 @@ def format_summary(path: Path, info: dict, inv: Inventory, max_depth: int) -> st
         f"  sha1         {info.get('sha1', '?')}",
         f"  files        {len(inv.files)}",
         f"  directories  {len(inv.dirs)}",
-        f"  named bytes  0x{sum(f.size for f in inv.files):x} of 0x{info['total_used']:x} used",
+        f"  named bytes  0x{sum(f.size for f in inv.files):x}",
+        f"  header used  0x{info['total_used']:x} (field only, not a limit)",
     ]
     ram = sum(o["ram_size"] + o["bss_size"] for o in inv.overlays)
     compressed = sum(1 for o in inv.overlays if o["compressed"])

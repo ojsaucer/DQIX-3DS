@@ -16,6 +16,18 @@ The extractor will need to understand at least:
 No proprietary converter is used. Format understanding comes from public
 documentation and the owner's dump; conversions happen on the host.
 
+## Structure probe (implemented)
+
+`tools/dqixprobe.py` reports a file set's *shape* before any parser is guessed:
+count, size min/median/max, 4/16-byte alignment, leading and trailing 4-byte
+magics, extension counts, and for the first four u32 fields how often each is
+within / equal to / beyond the file size, 4-aligned, or count-like (1..10000).
+It accepts an extracted directory or a ROM subtree (`--rom … --only …`).
+
+Only 4-byte magics are printed; file contents are never echoed or exported.
+Host tests cover aggregation, field classification, ROM prefix filtering and
+empty input. Results are pasted into chat; the data stays local.
+
 ## `.dqx3` container (implemented)
 
 `tools/dqx3.py` writes, `src/core/assetpack.c` reads, tests cross-check them.

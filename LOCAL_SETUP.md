@@ -81,6 +81,22 @@ It does not read or write any file contents, so the summary is safe to paste.
 `--list` prints every path (keep that local) and `--json` writes the full
 inventory locally if you want to inspect it.
 
+## 5c. Probe a data folder (metadata only)
+
+After extracting a slice, for example `data/scenario`:
+
+```powershell
+python tools\dqixprobe.py --dir "C:\Users\johnn\dqix-extract\data\scenario"
+```
+
+It prints counts, size ranges, alignment, 4-byte magics and header-field
+classes. No file contents are shown, so that report is safe to paste. You can
+skip the extraction and point it at the ROM instead:
+
+```powershell
+python tools\dqixprobe.py --rom "C:\path\to\yourdump.nds" --only data/scenario
+```
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it
