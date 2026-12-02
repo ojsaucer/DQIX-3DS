@@ -70,8 +70,8 @@ a later step prove it used the same bytes without moving them.
 | Format | Files | Notes |
 |---|---:|---|
 | `GPC2` (`.gp2`) | 791 | Level-5 archive; table + names are compressed blocks |
-| `NARC` | 76 | standard Nitro archive (BTAF/BTNF/GMIF) |
-| `SB2\0` (`.stb`) | 33 | script/text container, not documented yet |
+| `NARC` | 76 | standard Nitro archive; reader implemented (`dqixnarc.py`) |
+| `SB2\0` (`.stb`) | 33 | no public spec; probe-only until evidence arrives |
 | small `.bin` / `.npc` | 83 + 74 | first u32 is count-like (83/83 for `.bin`) |
 
 All 983 files are 4-byte aligned; median size `0x27d0`, max `0x81044`. The
@@ -87,6 +87,14 @@ raw-entry archives.
 RLE and Huffman8 against real data. `D06G0.gp2` and `X04P0.gp2` are `0x1C`-byte
 archives with a zero count and empty table/name blocks: valid empty archives,
 not parse errors.
+
+## NARC and SB2 status
+
+`tools/dqixnarc.py` reads the 76 NARCs (BTAF/BTNF/GMIF, FNT tree with numeric
+fallback) and reports entries, sizes and named coverage; the owner's aggregate
+run is pending. The 33 `SB2\0` files remain unparsed: no public specification
+exists for this container, so `dqixprobe.py --ext stb` gathers size and header
+field classes first. Guessing fields is explicitly out of scope.
 
 ## Planning notes
 

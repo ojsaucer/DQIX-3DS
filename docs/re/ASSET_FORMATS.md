@@ -60,6 +60,28 @@ entry with 0 failures, so all three methods hold on real data; two 0x1C-byte
 archives are legitimately empty. `--extract DIR` writes decoded entries locally
 with a SHA-256 manifest for the next format step.
 
+## NARC archives (implemented)
+
+Standard DS container: `NARC` header (`0xFFFE` BOM, declared size, chunk count),
+then `BTAF` (file count + start/end pairs relative to the `GMIF` data start),
+`BTNF` (Nitro FNT tree with directory ids as indices), `GMIF` (file data).
+
+`tools/dqixnarc.py` validates the header, chunk sizes, FAT extents, directory
+ids, cycles and names, falls back to numeric names when the tree is empty, and
+reports counts/sizes/named coverage. `--rom … --only …` aggregates a subtree.
+Host tests use a synthetic archive with a sub-directory.
+
+## SB2 scripts (`.stb`, blocked)
+
+33 `data/scenario` files start with `SB2\0`. There is **no public specification**
+for this DQIX container: the only documented Level-5 `.stb` belongs to a
+different engine, and the decompilation's `Script::FileHeader` does not carry
+this magic. No parser is shipped rather than guessing fields.
+
+Evidence step: `tools/dqixprobe.py --rom … --only data/scenario --ext stb`
+reports those files' sizes, alignment, magic and u32 field classes. Those
+numbers decide whether a header parser can be written safely.
+
 ## `.dqx3` container (implemented)
 
 `tools/dqx3.py` writes, `src/core/assetpack.c` reads, tests cross-check them.

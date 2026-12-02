@@ -175,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--dir", type=Path, help="directory of extracted files")
     source.add_argument("--rom", help="ROM path (use with --only)")
     parser.add_argument("--only", action="append", default=[], help="ROM path prefix; repeatable")
+    parser.add_argument("--ext", action="append", default=[],
+                        help="only files with this extension; repeatable")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -193,6 +195,11 @@ def main(argv: list[str] | None = None) -> int:
     except (RomError, dqixfs.FsError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+
+    suffixes = {ext.lower().lstrip(".") for ext in args.ext}
+    if suffixes:
+        samples = [sample for sample in samples
+                   if sample.name.rsplit(".", 1)[-1].lower() in suffixes]
 
     if not samples:
         print("error: no files to probe", file=sys.stderr)

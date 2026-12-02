@@ -165,6 +165,45 @@ def build_empty_gpc2() -> bytes:
     return bytes(header) + _block(b"") + _block(b"")
 
 
+def build_narc() -> bytes:
+    """A synthetic NARC with one root file and one file in a sub-directory."""
+    files = (("a.bin", b"AAAA"), ("sub/b.bin", b"BBBBBB"))
+
+    root_sub = bytearray()
+    root_sub += bytes([len(b"a.bin")]) + b"a.bin"
+    root_sub += bytes([0x80 | len(b"sub")]) + b"sub" + struct.pack("<H", 1)
+    root_sub += b"\x00"
+
+    sub_off = 16 + len(root_sub)
+    sub_sub = bytearray()
+    sub_sub += bytes([len(b"b.bin")]) + b"b.bin"
+    sub_sub += b"\x00"
+
+    main = struct.pack("<IHH", 16, 0, 2) + struct.pack("<IHH", sub_off, 1, 0)
+    fnt = bytes(main) + bytes(root_sub) + bytes(sub_sub)
+
+    btaf_size = 12 + 8 * len(files)
+    btfn_size = 8 + len(fnt)
+    data = b"".join(blob for _, blob in files)
+    gmif_size = 8 + len(data)
+    total = 0x10 + btaf_size + btfn_size + gmif_size
+
+    header = bytearray(0x10)
+    header[0:4] = b"NARC"
+    struct.pack_into("<HHIHH", header, 0x04, 0xFFFE, 0x0100, total, 0x10, 3)
+
+    btaf = bytearray(b"BTAF")
+    btaf += struct.pack("<IHH", btaf_size, len(files), 0)
+    cursor = 0
+    for _, blob in files:
+        btaf += struct.pack("<II", cursor, cursor + len(blob))
+        cursor += len(blob)
+
+    btfn = b"BTNF" + struct.pack("<I", btfn_size) + fnt
+    gmif = b"GMIF" + struct.pack("<I", gmif_size) + data
+    return bytes(header) + bytes(btaf) + btfn + gmif
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "build/host/fixtures")
     out.mkdir(parents=True, exist_ok=True)
@@ -174,6 +213,7 @@ def main() -> int:
     (out / "sample.gp2").write_bytes(build_gpc2(raw=True))
     (out / "sample-blocked.gp2").write_bytes(build_gpc2(raw=False))
     (out / "empty.gp2").write_bytes(build_empty_gpc2())
+    (out / "sample.narc").write_bytes(build_narc())
     print(f"wrote fixtures to {out}")
     return 0
 

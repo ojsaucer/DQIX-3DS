@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
 import dqx3  # noqa: E402
 import dqixfs  # noqa: E402
 import dqixgpc  # noqa: E402
+import dqixnarc  # noqa: E402
 import dqixprobe  # noqa: E402
 import l5compress  # noqa: E402
 import dqixrom  # noqa: E402
@@ -260,6 +261,12 @@ class ProbeTests(unittest.TestCase):
         self.assertIn("files        2", result.stdout)
         self.assertIn("x2", result.stdout)
 
+    def test_extension_filter(self):
+        self.root.joinpath("d.stb").write_bytes(b"SB2\x00" + b"\x11" * 60)
+        result = self.run_tool("--dir", str(self.root), "--ext", "stb")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files        1", result.stdout)
+
     def test_empty_directory_errors(self):
         empty = Path(self.tmp.name) / "empty"
         empty.mkdir()
@@ -313,7 +320,6 @@ class GpcTests(unittest.TestCase):
 
     def test_empty_archive_is_valid(self):
         archive = dqixgpc.parse(gen_fixtures.build_empty_gpc2(), "empty.gp2")
-        self.assertTrue(archive.empty)
         self.assertEqual(archive.entries, [])
 
     def test_extract_writes_entries_and_manifest(self):
@@ -369,6 +375,46 @@ class GpcTests(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertIn("sub/c.bin", listing.stdout)
+
+
+class NarcTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.narc = self.root / "sample.narc"
+        self.narc.write_bytes(gen_fixtures.build_narc())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_tree_and_fat(self):
+        archive = dqixnarc.parse(self.narc.read_bytes())
+        self.assertTrue(archive.named)
+        self.assertEqual(
+            {entry.path: entry.size for entry in archive.entries},
+            {"a.bin": 4, "sub/b.bin": 6},
+        )
+        first = archive.entries[0]
+        self.assertEqual(self.narc.read_bytes()[first.offset:first.offset + first.size], b"AAAA")
+
+    def test_rejects_non_narc(self):
+        with self.assertRaises(dqixnarc.NarcError):
+            dqixnarc.parse(b"GPC2" + b"\x00" * 60)
+
+    def test_cli_summary_and_list(self):
+        summary = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixnarc.py"), str(self.narc)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertIn("archives     1 (0 failed)", summary.stdout)
+        self.assertIn("entries      2", summary.stdout)
+        self.assertIn("named        1/1 archives", summary.stdout)
+        listing = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixnarc.py"), str(self.narc), "--list"],
+            capture_output=True, text=True,
+        )
+        self.assertIn("sub/b.bin", listing.stdout)
 
 
 class PackageTests(unittest.TestCase):

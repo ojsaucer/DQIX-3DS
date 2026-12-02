@@ -149,6 +149,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   are counted as empty, not failed.
 - Extraction: `--extract DIR` writes decoded entries under
   `DIR/<archive stem>/<entry name>` with a SHA-256 manifest, locally only.
+- Review: dropped the redundant `empty` field (an archive with no entries is
+  already empty), the unused longest-name stat and a needless local.
+
+### CTR-034 — NARC archive reader
+- Owner: RE. Status: **implemented-verified-host**. Depends: CTR-032.
+- Implementation: `tools/dqixnarc.py` parses the header and BTAF/BTNF/GMIF
+  chunks, walks the FNT tree (numeric fallback), validates extents/ids/cycles/
+  names, and offers summary, `--list` and `--json`. Host tests cover a synthetic
+  archive with a sub-directory, rejection and the CLI.
+- Remaining: owner runs the aggregate over the 76 NARCs in `data/scenario`.
+
+### CTR-035 — SB2 (`.stb`) reader
+- Owner: RE. Status: **blocked — no evidence**. 33 scenario files use `SB2\0`,
+  but no public spec exists for this container (the documented Level-5 `.stb` is
+  a different engine's bytecode; `Script::FileHeader` has no such magic).
+- Shipped instead: `dqixprobe.py --ext stb`, so the owner's run provides size,
+  alignment and header-field classes. A parser is written from that, not before.
 
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-021.

@@ -116,6 +116,17 @@ python tools\dqixgpc.py --rom "C:\path\to\yourdump.nds" --only data/scenario --e
 python tools\dqixprobe.py --dir "C:\Users\johnn\dqix-gp2"
 ```
 
+## 5e. Inspect the NARC archives and the SB2 files (metadata only)
+
+```powershell
+python tools\dqixnarc.py --rom "C:\path\to\yourdump.nds" --only data/scenario
+python tools\dqixprobe.py --rom "C:\path\to\yourdump.nds" --only data/scenario --ext stb
+```
+
+The first reports entry counts, sizes and name coverage for the 76 NARCs. The
+second reports the structure of the 33 `SB2` files, whose format is not yet
+documented; no contents are printed.
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it

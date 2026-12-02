@@ -62,7 +62,6 @@ class Archive:
     entries: list[Entry] = field(default_factory=list)
     raw: bool = False
     data: bytes = b""
-    empty: bool = False
 
 
 def _u16(data, pos: int) -> int:
@@ -84,13 +83,12 @@ def _align4(value: int) -> int:
 def parse(data: bytes | memoryview, path: str = "") -> Archive:
     if len(data) < 0x14 or bytes(data[:4]) != MAGIC:
         raise GpcError("not a GPC2 archive")
-    count_bits = _u16(data, 0x04)
-    count = count_bits & 0x0FFF
+    count = _u16(data, 0x04) & 0x0FFF
     if count == 0:
         # Seen in the real dump: a 0x1C-byte GPC2 whose table and name blocks are
         # empty. That is a valid empty archive, not a parse failure.
-        return Archive(path=path, entries=[], raw=bool(_u32(data, 0x10) & 0x10000000),
-                       data=bytes(data), empty=True)
+        return Archive(path=path, entries=[],
+                       raw=bool(_u32(data, 0x10) & 0x10000000), data=bytes(data))
     # Bits 12-15 are binarySearchStepCount, not flags; they are ignored here.
     if count > 2048:
         raise GpcError(f"implausible entry count {count}")
@@ -223,10 +221,9 @@ def summarize(archives: list[Archive], failures: list[str],
         "ratio": (stored / total) if total else 0.0,
         "methods": dict(methods),
         "raw_archives": sum(1 for archive in archives if archive.raw),
-        "empty_archives": sum(1 for archive in archives if archive.empty),
+        "empty_archives": sum(1 for archive in archives if not archive.entries),
         "names": {
             "max_length": max((len(entry.name) for entry in entries), default=0),
-            "longest": max((entry.name for entry in entries), key=len, default=""),
         },
         "failures": failures,
         "verified": None if verified is None else {
