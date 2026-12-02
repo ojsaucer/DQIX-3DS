@@ -457,6 +457,13 @@ verified-emulator, verified-hardware, accepted, rejected.
   using makerom 0.19.0 from `scripts/fetch_makerom.sh`. It reuses the M1 title
   ID `0x000400000F093300`, so installing it replaces that Home Menu entry; the
   tracked M1 `dist/dqix3ds.cia` and `SHA256SUMS` are not touched.
+  QR install: `scripts/make_qr.py` (segno, error correction M) writes
+  `dist/qr-smoke.png` (QR v5, 76 chars) for the preview URL, and the install
+  page shows it. Verified over HTTPS: page 200 with both links, package 200
+  `application/octet-stream` byte-identical to `dist/dqix3ds-smoke.cia`
+  (sha256 `6b214e6d…c552989`), QR PNG byte-identical, M1 package still the
+  recorded `d0a26e8d…3139`. The preview is public (anyone with the link); the
+  QR encodes only the URL and contains no game data.
 - Host evidence: `state=returned entry=0x0208D9E8 budget=200000 insns=46
   dispatches=1 pushes=1 returns=1 misses=0 fault_pc=0xFFFF0000
   cpsr=0x200000D3 mem_hash=0xB2B50AD4`. The 46 instructions match the recorded

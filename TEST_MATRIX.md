@@ -66,8 +66,13 @@ hardware success.
   passes `scripts/check_elf_audit.sh` (0 findings).
   `scripts/build_cia.sh dqix3ds-smoke` packages it as
   `dist/dqix3ds-smoke.cia` (268,736 B) with the SMDH description
-  "M2 target smoke"; both install paths are local (FBI from SD, or the
-  Homebrew Launcher). The glue itself compiles
+  "M2 target smoke"; install paths are FBI-over-QR (public preview URL), FBI
+  from the SD card, or the Homebrew Launcher.
+- Hosted preview (`site/`): the page and `qr-smoke.png` were fetched back over
+  HTTPS. The served package is byte-identical to `dist/dqix3ds-smoke.cia`
+  (sha256 `6b214e6d…c552989`), the QR PNG to `dist/qr-smoke.png`, and the M1
+  package to the recorded `d0a26e8d…3139`. This verifies delivery, not
+  installation. The glue itself compiles
   under `-Wall -Wextra -Werror` for ARMv6K; the generated bank does not, so it
   is compiled with warnings off and that exception is scoped to it.
 - Tier 4: not yet run. The report's `smoke` object is the evidence to check.

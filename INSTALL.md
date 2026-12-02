@@ -111,6 +111,20 @@ touches no saves. Both install routes are local — no QR code, no network.
    that Home Menu entry rather than adding a second one. Installing
    `dist/dqix3ds.cia` the same way puts M1 back.
 
+### Route C — FBI over QR (needs the install page)
+
+A QR code only encodes a URL, so the console must be able to reach it while
+FBI fetches the file.
+
+1. Open <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site> on your
+   computer, or scan [dist/qr-smoke.png](dist/qr-smoke.png) from the screen.
+2. FBI → **Remote Install** → **Scan QR Code** → scan the code on that page.
+3. Confirm the install, then launch **DQIX-3DS** from the Home Menu.
+
+The page and QR are a public preview: anyone with the link can download the
+package, and it is served byte-identically to `dist/dqix3ds-smoke.cia`.
+Nothing there is game data — it is this test app.
+
 ### What to look for
 
 On the top screen, one line starts with `smoke`:
@@ -127,9 +141,11 @@ with the value the same code produced on this PC.
 
 FBI can install an app from a QR code. That package now exists:
 
-- QR image: [dist/qr-install.png](dist/qr-install.png)
+- M1 QR image: [dist/qr-install.png](dist/qr-install.png)
 - Install page: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site>
-- Direct file: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia>
+  — its QR now installs the **M2 smoke** build; the M1 package is the
+  `dqix3ds.cia` link on that page
+- Direct M1 file: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia>
 
 Steps (reinstalling over an older build is fine; the title ID is unchanged):
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DQIX-3DS — M1 test install</title>
+<title>DQIX-3DS — M2 smoke test install</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; font: 16px/1.55 system-ui, -apple-system, Segoe UI, sans-serif;
@@ -19,29 +19,36 @@
   li { margin: .35rem 0; }
   .warn { border-color: #6b4a12; background: #2a220f; color: #ffd9a0; }
   footer { margin-top: 2.5rem; color: #7f8dad; font-size: .85rem; }
+  img.qr { display: block; width: 240px; height: 240px; margin: .5rem 0 1rem;
+           background: #fff; padding: 8px; border-radius: 8px; }
 </style>
 <main>
-  <h1>DQIX-3DS — M1 test install</h1>
-  <p class="lede">A 20-second platform test for a modded Nintendo 3DS.
-     No game data is included or needed.</p>
+  <h1>DQIX-3DS — M2 smoke test</h1>
+  <p class="lede">A 20-second platform test plus one recompiled Dragon Quest IX
+     ARM9 function. No game data is included or needed.</p>
 
   <h2>Install with FBI (QR)</h2>
+  <img class="qr" src="qr-smoke.png" alt="QR code for dqix3ds-smoke.cia">
   <ol>
     <li>Open <strong>FBI</strong> → <strong>Remote Install</strong> →
         <strong>Scan QR Code</strong>.</li>
-    <li>Scan the QR code from the chat message (it points at
-        <a href="dqix3ds.cia">this file</a>).</li>
+    <li>Scan the code above (it points at
+        <a href="dqix3ds-smoke.cia">this package</a>).</li>
     <li>Confirm the install, then launch <strong>DQIX-3DS</strong> from the
         Home Menu.</li>
   </ol>
+  <p>This build uses the same title ID as the earlier M1 test, so it replaces
+     that Home Menu entry rather than adding a second one.
+     <a href="dqix3ds.cia">dqix3ds.cia</a> puts the M1 build back.</p>
 
   <h2>Or copy the .3dsx</h2>
-  <p>If you use the Homebrew Launcher instead, put
-     <code>dqix3ds.3dsx</code> in <code>sdmc:/3ds/</code>, launch it from the
-     launcher, and skip FBI entirely.</p>
+  <p><code>dqix3ds-smoke.3dsx</code> in <code>sdmc:/3ds/</code>, launched from
+     the Homebrew Launcher, is the same app without FBI.</p>
 
   <h2>What it does</h2>
   <ul>
+    <li>Runs one recompiled ARM9 function on the console CPU and records the
+        registers and a memory hash in the report.</li>
     <li>Reads model, region, memory and the real system clock rate.</li>
     <li>Draws an RGB565 pattern on the bottom screen and paces 600 frames.</li>
     <li>Writes <code>sdmc:/3ds/dqix3ds/dqix3ds-report.json</code>.</li>
@@ -50,14 +57,14 @@
   <div class="box warn">
     <strong>Requirements.</strong> The console must already run custom
     firmware with FBI installed. This cannot mod a stock 3DS, and it cannot
-    install homebrew by itself. The CIA is unsigned homebrew and installs on
-    signature-patched systems.
+    install homebrew by itself. The package is unsigned homebrew and installs
+    on signature-patched systems.
   </div>
 
   <footer>
-    No ROM, firmware, save or extracted game asset is stored here. The
-    package is built from this project's own source. Unpublished preview;
-    report problems in the chat.
+    No ROM, firmware, save or extracted game asset is stored here. The package
+    is built from this project's own source. Unpublished preview; report
+    problems in the chat.
   </footer>
 </main>
 </html>
