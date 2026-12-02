@@ -58,12 +58,15 @@ ran the loop and wrote the report. It **failed the 60 Hz gate**: p50 33.5 ms,
 the speedup check compared tick rates even though the tick is fixed at
 ~268 MHz. Details and fixes: PERFORMANCE.md.
 
-Second packet (build `de3b9c3`): pacing is fixed. Mean 16.683 ms, p50 16.750 ms,
-min 2.908, max 16.732, 804 MHz measured on, audio underruns 0. The run still
-reports fail only because the budget was 16.667 ms while the panel interval is
-16.715 ms (59.83 Hz), so every VBlank-locked frame counted as ~80 us late. The
-budget now comes from the measured VBlank interval (x2 on Old/2DS); a rerun is
-required before the gate can pass.
+Second packet (build `de3b9c3`): pacing fixed. Mean 16.683 ms, p50 16.750 ms,
+804 MHz measured on, audio underruns 0; still `fail` because the budget was
+16.667 ms while the panel interval is 16.715 ms.
+
+Third packet (build `e3626a3`): **PASS**. 600/600 frames, missed 0, on-time
+100.00%, mean 16.707 ms, max 16.718 ms, budget 16750 us, 804 MHz, 0 underruns,
+0 dropped steps. The owner also confirmed the app returned to the Home Menu by
+itself and the bottom-screen pattern was upright. M1's presentation gate is
+closed on New 3DS XL; Old/2DS remain untested.
 
 Not verified: emulator run, upright orientation on the panel, NDSP playback
 under sustained load, SD card write on Old models, and the fixed build's

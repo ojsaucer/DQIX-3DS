@@ -14,9 +14,9 @@ cartridge; extraction and code generation happen locally and stay git-ignored.
 |---|---|
 | M0 audit, baseline decision, records | Complete |
 | M1 platform foundation (host + ARMv6K compile) | Verified on host and by cross-compile |
-| M1 linked `.3dsx` | **Built** with devkitARM 16.1; instruction-audited, not yet booted |
-| M1 hardware boot | **Pending** — needs a console (OA-002) |
-| M1 QR/CIA install | **CIA built and hosted**; install not yet confirmed on hardware |
+| M1 linked `.3dsx` | **Built and booted** with devkitARM 16.1; instruction-audited |
+| M1 hardware boot | **Verified on New 3DS XL**; 60 Hz gate passed (build `e3626a3`). Old/2DS pending |
+| M1 QR/CIA install | **Verified** — FBI QR install booted and wrote the report |
 | M2 game baseline (recompiled ARM9 + memory bus) | Not started |
 | Native PICA renderer, audio, saves, network | Not started |
 

@@ -106,6 +106,26 @@ Old/2DS 30 Hz target. **A rerun is required before claiming a pass.** The
 remaining `min` outlier (2.9 ms) is a pending-VBlank event, not a fast frame;
 percentiles are unaffected.
 
+## Third hardware result (2026-12-02) — PASS
+
+New 3DS XL, build `e3626a3`, 600 frames, budget 16750 us:
+
+| Metric | Value |
+|---|---|
+| p50 / p95 / p99 | 16.750 / 16.750 / 16.750 ms |
+| min / max | 16.669 / 16.718 ms |
+| mean | 16.707 ms |
+| missed | 0 / 600 |
+| on-time | 100.00% |
+| sim steps / dropped | 600 / 0 |
+| speedup | measured on, 804 MHz nominal |
+| audio underruns | 0 |
+
+The M1 presentation gate **passes on New 3DS XL**. The raw maximum (16.718 ms)
+is below the 16.750 ms budget; p50 equals the budget only because the report
+uses the conservative bucket edge. Old 3DS/2DS are still untested, so M1 is
+complete for the New tier only.
+
 ## Budget bookkeeping (to be filled after profiling)
 
 | Subsystem | Budget | Measured | Notes |

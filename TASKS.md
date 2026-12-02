@@ -154,8 +154,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   hashes only) from the owner's dump; no game data committed.
 
 ### CTR-029 — CIA package and QR install path
-- Owner: coordinator. Status: **implemented-unverified**. The package exists
-  and is hosted; installation on hardware is not yet observed.
+- Owner: coordinator. Status: **accepted**. Installed via FBI QR and booted on
+  a New 3DS XL (`launch: "cia"` in the report, build `e3626a3`).
 - Context: the owner asked whether a QR code can install the app. A 3DS QR
   code is only a URL that FBI fetches for a `.cia` file. It cannot install a
   `.3dsx`, cannot add homebrew to an unmodded console, and cannot host files.
@@ -193,13 +193,14 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Blocked
 
 ### CTR-013 — Hardware boot verification
-- Status: **in progress**. Evidence: report `b78f805` from a New 3DS XL via
-  CIA/QR (2026-12-02): boot, probe, display, audio and SD write all worked;
-  audio underruns 0; 124MB application mode; tick 268164/ms.
-- **Second packet** (`de3b9c3`): pacing fixed — mean 16.683 ms, p50 16.750 ms,
-  max 16.732, speedup measured on (804 MHz), underruns 0. Still reported fail
-  because the budget was 16.667 ms vs a 16.715 ms panel interval; the budget
-  now comes from the measured VBlank period. Rerun required for a pass.
+- Status: **verified-hardware (New 3DS XL)**; Old 3DS/2DS still pending.
+- Evidence: `b78f805` booted via CIA/QR (probe, display, audio, SD write all
+  worked; 124 MB application region; 0 underruns), then `de3b9c3` fixed the
+  30 Hz frame overrun, and **`e3626a3` passed the 60 Hz gate**: 600/600 frames,
+  missed 0, on-time 100.00%, mean 16.707 ms, 804 MHz measured, 0 dropped
+  steps. Owner confirmed auto-exit to the Home Menu and an upright pattern.
+- Budget now comes from the measured VBlank interval, because the panel runs
+  at 59.83 Hz rather than 60.00; that was the last remaining "failure".
 - Acceptance: boot log + report retrieved from both a New and an Old model;
   report matches the on-screen summary; no crash on exit; on-time >= 99%
   against the model's budget.

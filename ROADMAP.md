@@ -6,7 +6,7 @@ elapsed time. Status reflects this repository only.
 | Milestone | Status | Gate summary |
 |---|---|---|
 | M0 Audit, baseline, records | **Complete** | Baseline decision, reuse/license matrix, pinned references, backlog |
-| M1 Native CTR foundation and build loop | **Partial** | Host + ARMv6K compile verified; linked `.3dsx` and hardware boot not verified |
+| M1 Native CTR foundation and build loop | **Complete on New 3DS XL**; Old/2DS pending | Linked `.3dsx`/CIA boot on hardware; 60 Hz presentation gate passed (100% on time) |
 | M2 Functional game baseline | Not started (blocked on OA-001/OA-002) | Recompiled ARM9 boots to first town; scripted differential evidence |
 | M3 Native PICA200 faithful graphics | Not started | Fixture + scene comparison, bounded GPU usage |
 | M4 ARM11 recompilation and memory specialization | Not started | Deterministic state match, measured code-size/CPU delta |
@@ -31,12 +31,14 @@ elapsed time. Status reflects this repository only.
 
 ## M1 remaining work
 
-1. **CTR-012** Linked target build. Blocked on devkitARM (OWNER_ACTIONS OA-002).
-2. **CTR-013** Hardware boot: model/memory/clock probe, bottom-screen pattern,
-   report retrieval. Blocked on hardware.
-3. **CTR-014** Confirm the `.3dsx` and CIA memory modes actually grant the
-   application region the probe reports (64 MB retail default is not enough for
-   the game; see MEMORY_BUDGET.md).
+1. **CTR-013** Old 3DS / 2DS hardware run. The New 3DS XL gate passes (build
+   `e3626a3`); the Old tier has no packet yet.
+2. **CTR-014** Confirm the **`.3dsx`** memory mode. The CIA path is confirmed at
+   a 124 MB application region; the Homebrew Launcher path is not yet measured.
+3. **CTR-029** Optional CIA banner (no maintained banner tool was available).
+
+M2 entry is gated only by OA-001 (owner dump) now that the toolchain, link,
+QR/CIA install and New-tier hardware gate are closed.
 
 ## M2 entry conditions
 

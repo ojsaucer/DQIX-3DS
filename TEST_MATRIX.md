@@ -8,7 +8,7 @@ hardware success.
 | 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no ROM, no emulator) |
-| 4. Hardware | real Old/New 3DS | **partial**: two New 3DS XL runs. Display path and audio confirmed; pacing fixed (16.68 ms mean), gate budget corrected, rerun pending |
+| 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS pending |
 | 5. Differential | guest state/save/render vs oracle | not started |
 
 ## Suites
@@ -53,13 +53,13 @@ console or emulator. Linking itself is now covered (CTR-012).
 
 | Check | Expected |
 |---|---|
-| Boot | title, model, memory, clock, storage, audio lines visible on top |
-| Bottom screen | upright 4:3 pattern, frame progress bar advancing, no tearing — **owner reports pattern and advancing bar visible on New 3DS XL (2026-12-02)**; uprightness and tearing not confirmed |
-| Touch | crosshair follows the stylus and stays inside the DS coordinate range |
-| START | aborts the benchmark and still writes a report |
-| Exit | returns to the Homebrew Launcher without a crash (20 s auto-exit) |
-| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **received** (`b78f805`, 833 B, schema 1, no personal data) |
-| Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash |
+| Boot | title, model, memory, clock, storage, audio lines visible on top — **confirmed** (`new3ds_xl`, 124 MB, 268204 ticks/ms, 804 MHz, audio ok, SD written) |
+| Bottom screen | upright 4:3 pattern, frame progress bar advancing — **confirmed** (owner: pattern and bar visible, upright); tearing not assessed |
+| Touch | crosshair follows the stylus and stays inside the DS coordinate range — **pending** (not exercised) |
+| START | aborts the benchmark and still writes a report — **pending** (not exercised) |
+| Exit | returns to the launcher/Home Menu without a crash (20 s auto-exit) — **confirmed** (CIA returns to the Home Menu) |
+| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **confirmed** across three builds (`b78f805`, `de3b9c3`, `e3626a3`), schema 1, no personal data |
+| Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash — **confirmed** (available, 32728 Hz, 0 underruns) |
 
 ## Missing test infrastructure
 
