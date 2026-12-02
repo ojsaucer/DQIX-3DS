@@ -78,6 +78,13 @@ All 983 files are 4-byte aligned; median size `0x27d0`, max `0x81044`. The
 aggregate field stats are dominated by the magics, which is why format-aware
 tools are needed. One `.pac` and one `.nsarc` are also present.
 
+First GPC2 aggregate (789 of 791 parsed): **43,510 entries**, 5 to 430 per
+archive (median 20), entry sizes `0x40`–`0x277a0`, **35,940,660 stored →
+78,664,522 expanded (0.46)**, methods 34,683 LZ10 / 7,044 RLE / 1,783
+`huffman8`, no raw-entry archives. The two unparsed archives report a zero
+entry count; their size and header word are now printed so the next run can
+tell an empty archive from a misread count.
+
 ## Planning notes
 
 - `data/sound` (one 66 MiB `sdat` family) and `data/map` (`gp2`, 76 MiB) are the

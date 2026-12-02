@@ -60,6 +60,7 @@ class Archive:
     path: str
     entries: list[Entry] = field(default_factory=list)
     raw: bool = False
+    data: bytes = b""
 
 
 def _u16(data, pos: int) -> int:
@@ -81,9 +82,13 @@ def _align4(value: int) -> int:
 def parse(data: bytes | memoryview, path: str = "") -> Archive:
     if len(data) < 0x14 or bytes(data[:4]) != MAGIC:
         raise GpcError("not a GPC2 archive")
-    count = _u16(data, 0x04) & 0x0FFF
+    count_bits = _u16(data, 0x04)
+    count = count_bits & 0x0FFF
     if count == 0:
-        raise GpcError("archive has no entries")
+        raise GpcError(
+            f"no entries (file 0x{len(data):x} B, count word 0x{count_bits:04x}, "
+            f"flags 0x{_u32(data, 0x10):08x})"
+        )
     if count > 2048:
         raise GpcError(f"implausible entry count {count}")
 
@@ -129,14 +134,32 @@ def parse(data: bytes | memoryview, path: str = "") -> Archive:
             method = METHOD_NAMES.get(method_id, f"method{method_id}")
         entries.append(Entry(name, crc, offset, stored, size, method))
 
-    return Archive(path=path, entries=entries, raw=raw)
+    return Archive(path=path, entries=entries, raw=raw, data=bytes(data))
 
 
-def _payload_bytes(entry: Entry) -> int:
-    return entry.size
+def verify_archive(archive: Archive) -> tuple[int, list[str]]:
+    """Decode every block and check it expands to the size its entry declares."""
+    if archive.raw:
+        return len(archive.entries), []
+    ok, problems = 0, []
+    for entry in archive.entries:
+        try:
+            payload, _ = l5compress.decompress(archive.data, entry.offset)
+        except l5compress.CompressError as exc:
+            problems.append(f"{archive.path}:{entry.name}: {exc}")
+            continue
+        if len(payload) != entry.size:
+            problems.append(
+                f"{archive.path}:{entry.name}: expanded 0x{len(payload):x} "
+                f"!= declared 0x{entry.size:x}"
+            )
+            continue
+        ok += 1
+    return ok, problems
 
 
-def summarize(archives: list[Archive], failures: list[str]) -> dict:
+def summarize(archives: list[Archive], failures: list[str],
+              verified: tuple[int, list[str]] | None = None) -> dict:
     entries = [entry for archive in archives for entry in archive.entries]
     per_archive = sorted(len(archive.entries) for archive in archives)
     methods = Counter(entry.method for entry in entries)
@@ -167,6 +190,11 @@ def summarize(archives: list[Archive], failures: list[str]) -> dict:
             "longest": max((entry.name for entry in entries), key=len, default=""),
         },
         "failures": failures,
+        "verified": None if verified is None else {
+            "ok": verified[0],
+            "failed": len(verified[1]),
+            "problems": verified[1][:5],
+        },
     }
 
 
@@ -188,6 +216,13 @@ def format_summary(report: dict) -> str:
         f"raw archives {report['raw_archives']}",
         f"names        max {report['names']['max_length']} chars",
     ]
+    if report["verified"] is not None:
+        lines.append(
+            f"verified     {report['verified']['ok']} entries decoded, "
+            f"{report['verified']['failed']} failed"
+        )
+        for problem in report["verified"]["problems"][:3]:
+            lines.append(f"  {problem}")
     if report["failures"]:
         lines.append("failures     " + "; ".join(report["failures"][:3]))
     return "\n".join(lines)
@@ -222,6 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", action="append", default=[], help="ROM path prefix")
     parser.add_argument("--summary", action="store_true",
                         help="aggregate shape report (default)")
+    parser.add_argument("--verify", action="store_true",
+                        help="decode every entry and check its declared size")
     parser.add_argument("--list", action="store_true", help="print entry names (local)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -255,7 +292,16 @@ def main(argv: list[str] | None = None) -> int:
             print("failed:", *failures, sep="\n  ")
         return 0 if not failures else 1
 
-    report = summarize(archives, failures)
+    verified = None
+    if args.verify:
+        ok, problems = 0, []
+        for archive in archives:
+            archive_ok, archive_problems = verify_archive(archive)
+            ok += archive_ok
+            problems.extend(archive_problems)
+        verified = (ok, problems)
+
+    report = summarize(archives, failures, verified)
     print(json.dumps(report, indent=2) if args.json else format_summary(report))
     return 0 if not failures else 1
 

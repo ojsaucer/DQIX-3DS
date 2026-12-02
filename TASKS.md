@@ -142,8 +142,11 @@ verified-emulator, verified-hardware, accepted, rejected.
   formats) and `tools/dqixgpc.py` (header, table, names, entry extents, methods;
   `--rom … --only …` aggregates across a ROM subtree). Host tests cover raw and
   block-wrapped archives, LZ10 back-references, RLE runs, rejection and CLI.
-- Remaining: owner runs the aggregate summary; entry contents are not extracted
-  yet, and the Huffman path is unvalidated until that run reports its methods.
+- Evidence (owner run): 789/791 archives parsed, 43,510 entries, 0.46
+  stored/expanded, methods 34,683 LZ10 / 7,044 RLE / 1,783 `huffman8`.
+- Remaining: `--verify` decodes every entry and checks its declared length, so
+  Huffman/RLE are exercised on real data; the two zero-count archives need their
+  printed size/header read before being treated as empty.
 
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-021.

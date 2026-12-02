@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 30 tests ... OK   # NitroFS, extraction, probe, GPC2 + compression
+Ran 32 tests ... OK   # NitroFS, extraction, probe, GPC2, compression, verify
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -125,6 +125,8 @@ stale on this dump; `max end 0xf5f7c3c` is the real boundary.
 Extraction is available locally (`dqixextract.py`, byte-exact with a SHA-256
 manifest). `data/scenario` turned out to be 791 GPC2 archives, 76 NARCs and 33
 SB2 files, so `tools/dqixgpc.py` + `tools/l5compress.py` now read GPC2 headers,
-entry tables and compression methods. The owner runs the aggregate summary; its
-method counts and failure list decide whether Huffman needs attention and
-whether the NARC/SB2 readers come next.
+entry tables and compression methods. The first aggregate parsed 789/791
+archives and 43,510 entries (0.46 stored/expanded; 34,683 LZ10, 7,044 RLE,
+1,783 `huffman8`). Next: `--verify` decodes every entry so the Huffman/RLE paths
+run against real data, and the two zero-count archives are diagnosed from their
+size/header. NARC (76 files) and SB2 (33) follow.

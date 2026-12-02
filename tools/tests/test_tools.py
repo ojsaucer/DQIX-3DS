@@ -305,6 +305,30 @@ class GpcTests(unittest.TestCase):
         with self.assertRaises(dqixgpc.GpcError):
             dqixgpc.parse(b"NARC" + b"\x00" * 60)
 
+    def test_verify_decodes_every_entry(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixgpc.py"),
+             str(self.blocked), "--verify"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("verified     3 entries decoded, 0 failed", result.stdout)
+
+    def test_verify_reports_stream_that_does_not_expand(self):
+        # LZ10 stream yields 6 bytes but the header claims 9, so decoding must
+        # fail rather than be trusted.
+        stream = struct.pack("<I", 9 << 3 | 1) + bytes([0x40, ord("A"), 0x20, 0x00])
+        archive = dqixgpc.Archive(
+            path="x.gp2",
+            raw=False,
+            data=stream,
+            entries=[dqixgpc.Entry("a.bin", 0, 0, len(stream), 9, "lz10")],
+        )
+        ok, problems = dqixgpc.verify_archive(archive)
+        self.assertEqual(ok, 0)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("x.gp2:a.bin", problems[0])
+
     def test_cli_summary_and_list(self):
         summary = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "dqixgpc.py"), str(self.raw), "--summary"],

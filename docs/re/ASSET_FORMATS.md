@@ -51,8 +51,12 @@ BIOS formats, no inner headers).
 `tools/l5compress.py` decodes those methods; `tools/dqixgpc.py` validates the
 archive, every entry extent and name, and reports counts, sizes, methods and
 raw/compressed totals without printing contents. Raw, LZ10 and RLE paths have
-host tests; Huffman is implemented from the documented algorithm and is not yet
-validated against real data — the first owner run will show whether it holds.
+host tests; Huffman is implemented from the documented algorithm.
+
+The first owner run parsed 789/791 archives and 43,510 entries: 34,683 LZ10,
+7,044 RLE and 1,783 `huffman8`, at 0.46 stored/expanded. Those counts come from
+block headers; `--verify` is the step that actually decodes each entry and
+checks it expands to the declared length.
 
 ## `.dqx3` container (implemented)
 
