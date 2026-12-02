@@ -680,25 +680,35 @@ class OpcodeTests(unittest.TestCase):
             entry["signatures"][0]["params"], ["group", "message_id", "text"]
         )
 
-    def test_message_entry_table_names_group_and_id(self):
+    def test_bookshelf_names_fields_and_recipes(self):
         name, evidence, params = dqixopcodes.describe(
             "message_entries", 0x0066, "iiiisss"
         )
-        self.assertEqual(name, "message.entry")
-        self.assertIn("group/id", evidence)
-        self.assertEqual(params[:2], ("group", "id"))
-        self.assertEqual(params[2:4], ("value2", "value3"))
+        self.assertEqual(name, "bookshelf.entry")
+        self.assertEqual(
+            params,
+            ("map", "bookcase", "book_type", "recipe_book",
+             "text0", "text1", "text2"),
+        )
+        self.assertIn("Bookshelves", evidence)
+        _, _, long_params = dqixopcodes.describe(
+            "message_entries", 0x0066, "iiiisssiiiiii"
+        )
+        self.assertEqual(len(long_params), 13)
+        self.assertEqual(long_params[-1], "recipe5")
 
-    def test_questmsg_names_quest_and_name_only(self):
+    def test_questmsg_names_every_slot(self):
         name, evidence, params = dqixopcodes.describe(
             "message_bank", 0x0067, "issssssssssss"
         )
         self.assertEqual(name, "message.entry")
-        self.assertEqual(params[:2], ("quest", "name"))
-        self.assertEqual(len(params), 13)
-        self.assertEqual(params[2], "value2")
-        self.assertEqual(params[-1], "value12")
-        self.assertIn("12 strings", evidence)
+        self.assertEqual(
+            params,
+            ("quest", "name", "offer")
+            + tuple(f"progress{i}" for i in range(1, 9))
+            + ("clear", "hint"),
+        )
+        self.assertIn("questmsg slots", evidence)
 
     def test_comment_records_name_gender_variants(self):
         name, evidence, params = dqixopcodes.describe(
@@ -706,7 +716,7 @@ class OpcodeTests(unittest.TestCase):
         )
         self.assertEqual(name, "message.entry")
         self.assertEqual(params, ("id", "male_text", "female_text"))
-        self.assertIn("male/female", evidence)
+        self.assertIn("chosen by sex", evidence)
 
     def test_cli_summary_never_prints_text(self):
         result = subprocess.run(

@@ -45,10 +45,31 @@ def _value_names(types: str) -> tuple[str, ...]:
     return tuple(f"value{i}" for i in range(len(types)))
 
 
-# The wiki documents the 0x67 quest record as a quest number plus twelve
-# string offsets and names slot 0; it marks the roles after it as inferred,
-# so those stay positional here.
-_QUESTMSG_PARAMS = ("quest", "name") + tuple(f"value{i}" for i in range(2, 13))
+# func_0208d9e8 returns slot 0, func_0208da00 slot 1, func_0208da18
+# cases 1-8 return slots 2-9, func_0208dac4 slot 10 and func_0208dadc
+# slot 11. The progress slots are named by the accessor argument.
+_QUESTMSG_PARAMS = (
+    ("quest", "name", "offer")
+    + tuple(f"progress{i}" for i in range(1, 9))
+    + ("clear", "hint")
+)
+
+
+def _book_params(recipes: int) -> tuple[str, ...]:
+    """A bookshelf record: four header words, three texts, then recipes."""
+    return (
+        ("map", "bookcase", "book_type", "recipe_book",
+         "text0", "text1", "text2")
+        + tuple(f"recipe{i}" for i in range(recipes))
+    )
+
+
+# 0x66 in htana: value 0 map, 1 bookcase, 2 recipe-book flag, 3 book number,
+# 4-6 the three texts, 7 on the recipes taught.
+_BOOK_PARAMS = {
+    "iiiisss" + "i" * recipes: _book_params(recipes)
+    for recipes in (0, 3, 4, 5, 6, 7, 8, 9, 12)
+}
 
 TAG_NAMES = {
     ("talk", 0x0001): TagName(
@@ -104,8 +125,8 @@ TAG_NAMES[("message_bank", 0x0066)] = TagName(
 )
 TAG_NAMES[("message_bank", 0x0067)] = TagName(
     "message.entry",
-    "inferred: btl_qmes group/message-id; cmt* male/female variants; "
-    "questmsg via wiki (quest + 12 strings); no handler read",
+    "code: questmsg slots from func_0208d9e8/da00/da18/dac4/dadc; "
+    "cmt* text chosen by sex; btl_qmes/str_ol ids inferred",
     {
         "iis": ("group", "message_id", "text"),
         "is": ("id", "text"),
@@ -114,13 +135,10 @@ TAG_NAMES[("message_bank", 0x0067)] = TagName(
     },
 )
 TAG_NAMES[("message_entries", 0x0066)] = TagName(
-    "message.entry",
-    "inferred: group/id pairs (50101/0, 50102/0); the two zero words are unread",
-    {
-        "iiiisss": (
-            "group", "id", "value2", "value3", "text", "value5", "value6",
-        ),
-    },
+    "bookshelf.entry",
+    "wiki: Bookshelves loader (map, bookcase, recipe-book flag/number, "
+    "three texts, recipes taught)",
+    _BOOK_PARAMS,
 )
 
 

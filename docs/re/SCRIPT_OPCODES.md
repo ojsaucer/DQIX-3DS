@@ -32,8 +32,8 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0064` | 170 | `metadata.version` | `version` | **inferred**: Accolades tag table says 0x64 is a version; samples are 6-digit dates |
 | `0x0065` | 170 | `metadata.date` | `date` | **inferred**: Accolades tag table says 0x65 is a date; samples are timestamps |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
-| `0x0066` (entries) | 815 | `message.entry` | `group, id, value2, value3, text, value5, value6` | **inferred**: group/id pairs like `50101/0`, `50102/0`; the two zero words are unread |
-| `0x0067` | 6,585 | `message.entry` | `group, message_id, text` (`iis`); `id, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, value2..value12` (`issssssssssss`) | **inferred** from payloads; the `questmsg` form is documented by the wiki (quest + 12 strings) |
+| `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code): 0 map, 1 bookcase, 2 recipe-book flag, 3 book number, 4-6 texts, 7+ recipes |
+| `0x0067` | 6,585 | `message.entry` | `group, message_id, text` (`iis`); `id, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress8, clear, hint` (`issssssssssss`) | **code**: 0x67 string-list handler; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
 
 Measured signatures:
 
@@ -46,7 +46,7 @@ Measured signatures:
 | `0x0064` | `s` 170 |
 | `0x0065` | `s` 170 |
 | `0x0066` bank | `i` 135 |
-| `0x0066` entries | `iiiisss` 525 · `iiiisssiiiiii` 110 · `iiiisssiiiii` 80 · seven longer forms |
+| `0x0066` entries | `iiiisss` 525 · `iiiisssiiiiii` 110 · `iiiisssiiiii` 80 · six longer forms |
 | `0x0067` | `iss` 3,855 · `issssssssssss` 1,015 · `iis` 975 · `is` 740 |
 
 The `time` slot exists only in the five-value form, where the wiki's tag 1
@@ -62,41 +62,43 @@ set, and tag `0x0066` means different things in each half:
   all 135 files that integer equals the number of `0x67` records (0
   mismatches), so it is the record count.
 - **`message_entries`** (35 files: `htanaC/D/H/M/R/S/X`) — no `0x67`; the
-  `0x66` records are `(group, id, 0, 0, text, NULL, NULL)`. All 525 sampled
-  records have zeros in slots 2 and 3; groups repeat and ids restart
-  (`50101/0`, `50101/1`, `50102/0`).
+  `0x66` records are bookshelves: `map, bookcase, book_type, recipe_book,
+  text0, text1, text2` and then the recipes taught. All 525 seven-word
+  records are plain books (`book_type` 0, `recipe_book` 0, `text1`/`text2`
+  NULL); the 290 longer records are recipe books (`book_type` 1, book number
+  4-55, both texts non-NULL) whose trailing values are recipe ids 1-470.
+  Map ids repeat and bookcase numbers restart (`50101/0`, `50101/1`,
+  `50102/0`).
 
 `0x67` payloads differ by table:
 
 - `btl_qmes` — `iis`: `(group, message_id, text)`, e.g. `(152, 15200, …)` and
   `(33, 3301, …)`. The id embeds the group (15200 = 152 x 100), but ids skip
   and restart per group, so they are ids, not indices.
-- `cmt*` — `iss`: `(id, male_text, female_text)`. Of 3,855 records, 3,180
-  have byte-identical strings (gender-neutral lines); the 675 that differ
-  mostly swap masculine for feminine forms (`un` -> `una`, `ein` -> `eine`,
-  `stato` -> `stata`), with occasional localisation rewrites. The pair is read
-  as male/female variants, inferred because no handler was read.
+- `cmt*` — `iss`: `(id, male_text, female_text)`. `func_ov008_02185dc0`
+  loads the comment file, then calls `LoadStringById_02072928(..., sex)`,
+  where the handler skips `sex` strings before taking one. Sex 0 therefore
+  reads the first string (male) and sex 1 the second (female), confirming the
+  order. Of 3,855 records, 3,180 have byte-identical strings (gender-neutral
+  lines); the 675 that differ mostly swap masculine for feminine forms
+  (`un` -> `una`, `ein` -> `eine`, `stato` -> `stata`), with occasional
+  localisation rewrites.
 - `str_ol` — `is`: `(id, text)`.
-- `questmsg` — `issssssssssss`: `(quest, name, value2..value12)`. The wiki
-  documents tag `0x67` as a quest's `questmsg` number plus twelve string
-  offsets; slot 0 is the name. It reads slots 1-11 as the offer, progress 0-7,
-  the clear line and the pre-discovery hint, but marks those INFERRED, so the
-  tool keeps them positional.
+- `questmsg` — `issssssssssss`: `(quest, name, offer, progress1..progress8,
+  clear, hint)`. `func_0208d9e8` returns slot 0, `func_0208da00` slot 1,
+  `func_0208da18` cases 1-8 return slots 2-9, `func_0208dac4` slot 10 and
+  `func_0208dadc` slot 11. `func_0208bf78` uses them as name, offer, progress,
+  clear and hint in that order. The progress slots are named by the accessor
+  argument; the quest log stores progress 0-7, so case 0 has no line.
 
 ## Not established
 
-- `questmsg` slots 1-11 beyond the name: the wiki's roles come from reading
-  the texts and are marked INFERRED.
-- The `cmt*` male/female order is inferred from the substitutions (masculine
-  second, feminine third); no handler was read.
-- `0x66` (`message_entries`) slots 2/3, zero in all 525 sampled records, and
-  the longer trailing forms (arities 10-19).
+- `btl_qmes` and `str_ol`: no loader was read, so `group`/`message_id` and
+  `id` remain inferred from the payloads.
 - Whether the leading integer is always an id; in `btl_qmes` it acts as a
   group prefix.
-- No public code reading exists for these tables: the decomp has no handler
-  for them, and the wiki's Battle-Text page covers `.nat` system strings, not
-  these script files. `0x64`/`0x65` remain inferred from Accolades; the count
-  is the only proven fact here.
+- `0x64`/`0x65` remain inferred from Accolades; the `0x66` count is the only
+  proven bank-level fact.
 - The `dbg_quest` second string looks like a map id in the inspected samples;
   that has not been proven for all 8,730 two-string tag-2 records.
 - Whether any tag outside these eight is used by files not in this slice.

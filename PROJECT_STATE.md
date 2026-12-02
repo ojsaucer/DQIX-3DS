@@ -50,7 +50,7 @@ bytes        72403374
 $ python3 tools/dqixopcodes.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
 families     message_bank 135  message_entries 35  talk 42305  talk_debug_quest 920
-# 0x0067 = message.entry (inferred); 0x0066 = count in banks, entry otherwise
+# 0x0067 = message.entry (cmt/questmsg code-read); 0x0066 = count in banks, bookshelf entry otherwise
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -184,11 +184,13 @@ re-verified with 0 mismatches. CTR-038 is in progress: tags `0x0001`-`0x0005`
 are named from the wiki's USA-code handlers; `0x0064`/`0x0065` are inferred.
 The 170 message files split into 135 `message_bank` files, where the single-int
 `0x0066` equals the `0x67` record count in every file, and 35
-`message_entries` (`htana*`) files whose `0x66` records carry `group, id, 0, 0,
-text, NULL, NULL`. `0x67` is named `message.entry` (inferred):
-`(group, message_id, text)` in `btl_qmes`, `(id, male_text, female_text)` in
-`cmt*` (3,180/3,855 identical, 675 mostly gendered substitutions), and
-`(quest, name, value2..value12)` in `questmsg`, which the wiki documents as a
-quest number plus twelve strings (slots after the name stay `valueN` because
-the wiki marks them inferred). The 33 `SB2` files still have no public spec
-(probe `--ext stb` collects evidence).
+`message_entries` (`htana*`) bookshelf files. `0x67` is named
+`message.entry`: `(group, message_id, text)` in `btl_qmes`, `(id, male_text,
+female_text)` in `cmt*` (3,180/3,855 identical, 675 mostly gendered
+substitutions; the loader reads the first string for sex 0 and the second for
+sex 1), and `(quest, name, offer, progress1..progress8, clear, hint)` in
+`questmsg` (confirmed by the quest accessors). Bookshelf `0x66` records are
+`map, bookcase, book_type, recipe_book, text0, text1, text2` plus recipes;
+all 525 seven-word records are plain books, and the 290 longer records are
+recipe books. The 33 `SB2` files still have no public spec (probe `--ext stb`
+collects evidence).

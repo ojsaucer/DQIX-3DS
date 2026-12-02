@@ -109,13 +109,18 @@ verified-emulator, verified-hardware, accepted, rejected.
   equals the `0x67` record count (0 mismatches), so `0x66` is the count and
   `0x67` holds entries: `group, message_id, text` in `btl_qmes`,
   `id, male_text, female_text` in `cmt*` (3,180/3,855 identical, 675 mostly
-  gendered substitutions), and `quest, name, value2..value12` in `questmsg`
-  (the wiki documents a quest number plus 12 strings; only the name slot is
-  proven, so the rest stay `valueN`). The 35 `message_entries` (`htana*`)
-  files instead carry `0x66` records `(group, id, 0, 0, text, NULL, NULL)`;
-  the two zero words are unread.
-- Remaining: `questmsg` slots 1-11 (the wiki's roles are inferred from the
-  texts); the `htana*` zero words; no handler was read for these tables.
+  gendered substitutions), and `quest, name, offer, progress1..progress8,
+  clear, hint` in `questmsg`. The `cmt*` order is confirmed by
+  `func_ov008_02185dc0`, which calls `LoadStringById_02072928(..., sex)` and
+  so reads the first string for sex 0 (male) and the second for sex 1
+  (female). The `questmsg` slot roles are confirmed by the accessors
+  `func_0208d9e8/da00/da18/dac4/dadc`. The 35 `message_entries` (`htana*`)
+  files carry bookshelf `0x66` records: `map, bookcase, book_type (1 recipe/
+  0 plain), recipe_book, text0, text1, text2, recipes...` (wiki Bookshelves).
+  All 525 seven-word records are plain books; the 290 longer records are
+  recipe books whose tails are recipe ids 1-470.
+- Remaining: `btl_qmes`/`str_ol` loaders were not read, so their `group`/
+  `message_id`/`id` names stay inferred; `0x64`/`0x65` remain inferred.
 - Record: `docs/re/SCRIPT_OPCODES.md`.
 - Non-goals: executing opcodes, dialogue text.
 
