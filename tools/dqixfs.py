@@ -60,6 +60,7 @@ class Inventory:
     dirs: list[DirSummary]
     overlays: list[dict]
     fingerprint: str
+    fat_entries: int = 0
 
 
 def u16(data: bytes, offset: int) -> int:
@@ -201,7 +202,30 @@ def inventory(rom: bytes, info: dict | None = None) -> Inventory:
     digest = hashlib.sha256()
     for entry in sorted(files, key=lambda f: f.path):
         digest.update(f"{entry.path}\t{entry.size}\t{entry.start}\n".encode())
-    return Inventory(files=files, dirs=dirs, overlays=overlays, fingerprint=digest.hexdigest())
+    return Inventory(
+        files=files,
+        dirs=dirs,
+        overlays=overlays,
+        fingerprint=digest.hexdigest(),
+        fat_entries=fat_count,
+    )
+
+
+def _coverage(files: list[FileEntry]) -> tuple[int, int]:
+    """Unique bytes covered by the file extents, and bytes double-counted."""
+    spans = sorted((f.start, f.start + f.size) for f in files if f.size)
+    if not spans:
+        return 0, 0
+    union = 0
+    cur_start, cur_end = spans[0]
+    for start, end in spans[1:]:
+        if start > cur_end:
+            union += cur_end - cur_start
+            cur_start, cur_end = start, end
+        elif end > cur_end:
+            cur_end = end
+    union += cur_end - cur_start
+    return union, sum(f.size for f in files) - union
 
 
 def _totals(inv: Inventory) -> dict[str, tuple[int, int]]:
@@ -241,6 +265,18 @@ def format_summary(path: Path, info: dict, inv: Inventory, max_depth: int) -> st
     lines.append(
         f"  overlays     {len(inv.overlays)} ({compressed} compressed), "
         f"ram+bss 0x{ram:x}"
+    )
+    unique, overlapped = _coverage(inv.files)
+    max_end = max((f.start + f.size for f in inv.files), default=0)
+    past_used = sum(1 for f in inv.files if f.start + f.size > info["total_used"])
+    lines.append(f"  coverage     0x{unique:x} unique, 0x{overlapped:x} overlapped")
+    lines.append(
+        f"  fat          {inv.fat_entries} entries, "
+        f"{inv.fat_entries - len(inv.files)} without a name"
+    )
+    lines.append(
+        f"  past used    {past_used} files beyond 0x{info['total_used']:x}; "
+        f"max end 0x{max_end:x}"
     )
     lines.append(f"  fingerprint  {inv.fingerprint}")
     lines.append("  directories:")

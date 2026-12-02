@@ -1,0 +1,68 @@
+# ROM inventory — owner dump (USA, `YDQE`)
+
+Produced 2026-12-02 by the owner on their own PC with
+`python tools\dqixfs.py "<dump>" --summary`. Only this text left the machine;
+no file contents, and no full path listing, were shared.
+
+- Dump SHA-1: `c7c3014c237900c8281289b8bc76a781969b6278` (pinned USA reference)
+- Structural fingerprint: `670ab88c0d20ddbb83457831daab01370ae226cc323f7b315d5f2d9095b0f614`
+- 7,481 named files in 23 directories; 35 overlays, all compressed
+- Overlay RAM + BSS: `0x2ff260` (~3.0 MiB)
+- Named bytes: `0xf233d41` (~242 MiB); header `total_used`: `0xd7e0da1`
+  (~216 MiB); file size: `0x10000000` (256 MiB)
+
+## Directories as reported
+
+| Path | Files | Bytes |
+|---|---:|---:|
+| `/` (whole tree) | 7,481 | `0xf233d41` |
+| `data` | 7,480 | `0xf150d05` |
+| `data/ani` | 1,434 | `0x55a9bb` |
+| `data/bin` | 120 | `0x18df58` |
+| `data/chara` | 263 | `0x11e478` |
+| `data/chara_sub` | 405 | `0x707c48` |
+| `data/effect` | 1,430 | `0x15d0a57` |
+| `data/enemy` | 26 | `0x745e8` |
+| `data/event` | 528 | `0x2cb520` |
+| `data/event_lv5` | 565 | `0x5a5d98` |
+| `data/evspt_lv5` | 168 | `0x16b914` |
+| `data/map` | 1,386 | `0x2fd3934` |
+| `data/menu` | 80 | `0x2de450` |
+| `data/movie` | 7 | `0xa741e4` |
+| `data/pack` | 1 | `0x130818` |
+| `data/pack_lv5` | 12 | `0x1a81cf9` |
+| `data/prm` | 60 | `0x2255fb` |
+| `data/scenario` | 983 | `0x24d0e30` |
+| `data/skill` | 3 | `0x2e2cc` |
+| `data/sound` | 7 | `0x42166f7` |
+| `data/tmap` | 2 | `0xd4c0` |
+| `dwc` | 1 | `0xe303c` |
+
+One directory deeper than depth 2 was omitted by `--summary` (local `--list`
+has it).
+
+## Types by size
+
+`gp2` 1,671 files / `0x48a5434`; `sdat` 3 / `0x41fa3c0`; `chr` 2,683 /
+`0x23dfffc`; `ambl` 681 / `0x1acf05c`; `amdj` 669 / `0x14c3b80`; `mods` 6 /
+`0xa74064`; `spr` 1,300 / `0x2c3b66`; `pac` 126 / `0x237134`; `bin` 162 /
+`0x218cdc`; `stb` 46 / `0x154020`.
+
+## Open anomaly (blocks extraction)
+
+Named file bytes exceed the header's `total_used` region by ~26 MiB. Either some
+FAT extents overlap (double-counted) or some entries point into space the header
+does not count. Until the owner re-runs the enhanced summary, the bytes are
+**not** trusted for extraction. The new lines report unique coverage, overlap,
+unnamed FAT entries and how many files end past `total_used`.
+
+## Planning notes
+
+- `data/sound` (one 66 MiB `sdat` family) and `data/map` (`gp2`, 76 MiB) are the
+  two largest consumers; neither is needed for the first playable slice.
+- `data/scenario` + `data/event*` (~55 MiB) is the text/quest surface and the
+  first candidate for M2 work, because it is data-driven and testable.
+- 35 overlays all compressed: decompression (BLZ) is a prerequisite for any
+  overlay code path.
+- Nominal card size is 256 MiB; ~30 MiB is unused/padding once the anomaly is
+  resolved.

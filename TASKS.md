@@ -102,10 +102,11 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Owner: RE. Status: **in progress**. Depends: OA-001 (resolved).
 - Goal: enumerate FAT/FNT and 35 overlays from the owner dump; validate overlay
   identity and invalidation rules.
-- Progress: `tools/dqixfs.py` walks the FNT tree, FAT extents and overlay table
-  per GBATEK, with host tests for tree/FAT/ID/name/bounds errors. The owner now
-  runs `--summary` locally; counts, the structural fingerprint and the overlay
-  totals come back as text, never the dump.
+- Progress: first owner run (2026-12-02) parsed the real dump: 7,481 files in
+  23 directories, 35/35 compressed overlays, fingerprint `670ab88c…f614`.
+  Recorded in `docs/re/ROM_INVENTORY.md`; the dump stayed local.
+- Open: named bytes exceed header `total_used` by ~26 MiB; coverage/overlap and
+  past-used diagnostics were added for a second owner run before any extraction.
 - Acceptance: generated inventory stays local; only counts/hashes in docs.
 
 ### CTR-016 — Recompiler retarget spike
@@ -126,7 +127,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   ids, unknown directory ids, invalid name bytes, cycles and truncated tables.
   `--summary` is safe to share (no names beyond directory level, no contents);
   `--list`/`--json` stay local.
-- Remaining: confirm the owner-run summary on the real dump (CTR-015).
+- Evidence: owner run on the real USA dump parsed the full tree and overlays
+  (fingerprint `670ab88c…f614`), so the parser is no longer guessing. Remaining:
+  resolve the size anomaly in CTR-015 before trusting extents.
 
 ### CTR-025 — Pin CI inputs
 - Status: **accepted** for actions; devkitARM image digest still open.

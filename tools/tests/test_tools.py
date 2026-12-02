@@ -100,6 +100,30 @@ class NitroFsInventoryTests(unittest.TestCase):
         self.assertEqual(len(data["files"]), 3)
         self.assertEqual(data["fingerprint"], dqixfs.inventory(self.rom).fingerprint)
 
+    def test_coverage_and_unnamed(self):
+        inv = dqixfs.inventory(self.rom)
+        self.assertEqual(inv.fat_entries, 3)
+        unique, overlapped = dqixfs._coverage(inv.files)
+        self.assertEqual(unique, 14)
+        self.assertEqual(overlapped, 0)
+        self.assertTrue(dqixfs._coverage([]) == (0, 0))
+
+    def test_coverage_detects_overlap(self):
+        entries = [
+            dqixfs.FileEntry("a", 0, 0, 10),
+            dqixfs.FileEntry("b", 1, 5, 10),
+            dqixfs.FileEntry("c", 2, 20, 10),
+        ]
+        unique, overlapped = dqixfs._coverage(entries)
+        # [0,10) and [5,15) merge to 15 bytes; [20,30) adds 10; 30 - 25 = 5.
+        self.assertEqual((unique, overlapped), (25, 5))
+
+    def test_summary_reports_coverage(self):
+        result = self.run_tool("--summary")
+        self.assertIn("coverage", result.stdout)
+        self.assertIn("without a name", result.stdout)
+        self.assertIn("past used    0 files", result.stdout)
+
     def test_rejects_file_beyond_rom(self):
         info = dqixrom.parse(self.rom)
         bad = bytearray(self.rom)
