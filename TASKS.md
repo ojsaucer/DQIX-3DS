@@ -8,7 +8,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
-- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,795
+- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,914
   assertions, 0 failures); Python tooling suite (current: 165 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
@@ -36,7 +36,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-005 — ARMv6K verification pipeline
 - Status: **verified-host** (compile/audit only). Script: `scripts/check_arm.sh`.
-- Evidence: 14 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
+- Evidence: 15 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
   `v6K`, `VFPv2`, `VFP registers`; no NEON/Thumb-2/divide instructions found.
 
 ### CTR-006 — libctru compatibility
@@ -272,8 +272,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   mapped.
 - Evidence: `tests/test_memory.c` covers init/bounds, endian and unaligned
   access, overlap/table rejection, MMIO direction faults, counters and
-  attach-before-init; `make -f Makefile.host test` reports 192,795 checks, 0
-  failures; `scripts/check_arm.sh` compiles 14 core objects with clean
+  attach-before-init; `make -f Makefile.host test` reports 192,914 checks, 0
+  failures; `scripts/check_arm.sh` compiles 15 core objects with clean
   ARMv6K/VFPv2 tags. Record: `ARCHITECTURE.md` and
   `docs/architecture/MEMORY_BUDGET.md`.
 - Non-goals: guest CPU execution, DMA timing, VRAM, overlay paging, thread
@@ -303,13 +303,42 @@ verified-emulator, verified-hardware, accepted, rejected.
   isolation, CPSR preservation, invalid modes and all 16 conditions;
   `tests/test_cpu_abi.c` adds 46 checks (compile-time layout, read-through,
   write-through, mode-switch visibility, `dq_cpu_bind` rejection);
-  `make -f Makefile.host test` reports 192,795 checks, 0 failures;
+  `make -f Makefile.host test` reports 192,914 checks, 0 failures;
   `scripts/check_cpu_abi.sh` passes against the reference header;
-  `scripts/check_arm.sh` reports 14 core objects, v6K/VFPv2, clean.
+  `scripts/check_arm.sh` reports 15 core objects, v6K/VFPv2, clean.
 - Next boundary (design only, not accepted): `docs/architecture/M2_RUNTIME.md`
   separates the harness ABI facts from the smallest target bridge and lists the
   remaining registration/reset/stop questions. No generated bank runs inside
   the CTR application yet.
+
+### CTR-043 — M2 generated-bank bridge (host replay)
+- Owner: runtime. Status: **verified-host** (2026-12-02). Depends: CTR-016,
+  CTR-041, CTR-042.
+- Goal: run one emitted ndsrecomp bank through a libctru-free CTR runtime on
+  the shared `ArmCpuState` storage, with no adapter and no register copy.
+- Implementation: `include/dqix3ds/generated_runtime.h` and
+  `src/core/generated_runtime.c` provide bank registration as a lookup
+  callback, dispatch with the reference `runtime_dispatch_with_exchange()`
+  semantics (CPSR.T from PC bit 0), a 16,384-entry return stack with visible
+  overflow, a 512-frame dispatch-depth guard, bus and dispatch fault records,
+  an instruction budget, an explicit stop request, and the ARM flag/shift
+  helpers generated code calls. The CPU is caller-supplied and bound with
+  `dq_cpu_bind()`, so the runtime operates on the generated `ArmCpuState`
+  object itself; the module contains no generated types and no libctru.
+- Generated-code surface: audited from the emitted bank with `llvm-nm -u`
+  (56 undefined symbols), not assumed from the design table. A dispatch row
+  with `validation != NULL` is refused, never trusted.
+- Evidence: `tools/m2/replay.cpp` links the emitted 27-function/308-row bank
+  and runs the CTR-016 start plus all nine switch selectors twice — through the
+  bridge on a 4 MiB `dq_bus`, and through the reference IR interpreter — then
+  compares R0-R15, CPSR, a 4 MiB memory hash and the instruction count. All 10
+  cases pass (start 46/46 instructions, selectors 51-54 each).
+  `scripts/check_m2_replay.sh` rebuilds and runs it; `tests/test_generated_runtime.c`
+  adds 119 host checks. Host suite 192,914 checks, 0 failures;
+  `scripts/check_arm.sh` compiles 15 core objects, v6K/VFPv2, clean.
+- Not claimed: game boot, interrupts/timing, MMIO devices, overlay paging, a
+  target-side run of the bank, or any performance figure. The stop sentinel is
+  a host-driver convenience, not a runtime contract.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

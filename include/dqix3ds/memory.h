@@ -18,6 +18,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define DQ_BUS_MAX_IO_REGIONS 8
 
 typedef uint32_t (*dq_bus_io_read_fn)(void *context, uint32_t address,
@@ -65,5 +69,9 @@ bool dq_bus_read32(dq_bus *bus, uint32_t address, uint32_t *out);
 bool dq_bus_write8(dq_bus *bus, uint32_t address, uint8_t value);
 bool dq_bus_write16(dq_bus *bus, uint32_t address, uint16_t value);
 bool dq_bus_write32(dq_bus *bus, uint32_t address, uint32_t value);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* DQIX3DS_MEMORY_H */

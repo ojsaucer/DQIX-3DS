@@ -2,10 +2,14 @@
  *
  * This translation unit is compiled only when the ndsrecomp reference checkout
  * is present (see scripts/check_cpu_abi.sh). It never runs game code and needs
- * no ROM: it includes the reference `runtime_arm_types.h`, asserts layout
- * identity, and exits 0.
+ * no ROM: it includes `runtime_arm.h` — the header an emitted bank includes —
+ * asserts layout identity, and exits 0.
+ *
+ * The script compiles it twice: once with the include set the CTR-016 gate uses
+ * to build generated banks, and once with the NDS profile directory ahead of
+ * the common one, so a profile-specific types header would be the one checked.
  */
-#include "runtime_arm_types.h"
+#include "runtime_arm.h"
 
 #include "dqix3ds/cpu_abi.h"
 

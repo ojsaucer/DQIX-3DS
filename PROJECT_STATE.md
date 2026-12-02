@@ -31,7 +31,7 @@ through MSYS2 Python and LLVM clang.
 
 ```
 $ make -f Makefile.host test
-192795 checks, 0 failures
+192914 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
 Ran 133 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
@@ -54,7 +54,7 @@ families     message_bank 135  message_entries 35  talk 42305  talk_debug_quest 
 # 0x0067 = message.entry (cmt/questmsg code-read); 0x0066 = count in banks, bookshelf entry otherwise
 
 $ ./scripts/check_arm.sh
-core: 14 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
+core: 15 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
 forbidden instruction scan: clean
 
 $ make              # devkitARM 16.1.0
@@ -124,7 +124,7 @@ fixed build's pacing on New 3DS XL.
 
 ## What exists
 
-- `src/core/` (14 modules) — host-tested, ARMv6K-clean; includes the bounded
+- `src/core/` (15 modules) — host-tested, ARMv6K-clean; includes the bounded
   guest memory bus (`memory.c`) and the ARM9 guest CPU state container
   (`guest_cpu.c`).
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
@@ -259,8 +259,9 @@ remaining finder diagnostic at
 are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
-window, eight MMIO regions, 192,795 checks), an ARM9 register/CPSR state
-container (14 core objects), and a measured budget plan. Targeted execution
+window, eight MMIO regions, 192,914 checks), an ARM9 register/CPSR state
+container (15 core objects), a generated-bank bridge that replays the CTR-016
+start and switch selectors on the host, and a measured budget plan. Targeted execution
 now covers the switch plus one additional bounded leaf; the SB2 container
 parser is tested on synthetic fixtures and 33 local files, while its bytecode
 remains unknown. See `docs/re/CTR016_WIDE_BANK.md`,

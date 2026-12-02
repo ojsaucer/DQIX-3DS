@@ -33,6 +33,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define DQ_CPU_REGISTER_COUNT 16u
 #define DQ_CPU_BANK_COUNT 6u
 
@@ -162,5 +166,9 @@ bool dq_cpu_set_spsr(dq_guest_cpu *cpu, dq_cpu_mode mode, uint32_t value);
 /* ARM condition-code evaluation. `condition` is 0..15; 15 (NV/reserved) is
  * never passed. Returns false for a NULL/uninitialized CPU or condition > 15. */
 bool dq_cpu_condition_passed(const dq_guest_cpu *cpu, unsigned condition);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* DQIX3DS_GUEST_CPU_H */

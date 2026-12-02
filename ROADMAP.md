@@ -7,7 +7,7 @@ elapsed time. Status reflects this repository only.
 |---|---|---|
 | M0 Audit, baseline, records | **Complete** | Baseline decision, reuse/license matrix, pinned references, backlog |
 | M1 Native CTR foundation and build loop | **Complete on New 3DS XL**; Old/2DS deferred (owner has no such hardware, ADR-009) | Linked `.3dsx`/CIA boot on hardware; 60 Hz presentation gate passed (100% on time) |
-| M2 Functional game baseline | Entry work in progress: 27-function recompiler bank, host guest bus and ARM9 state; memory budgets still estimates; no game boot | Recompiled ARM9 boots to first town; scripted differential evidence |
+| M2 Functional game baseline | Entry work in progress: 27-function recompiler bank, host guest bus, ARM9 state, and a host bridge that replays the bank start and switch selectors against the IR interpreter; memory budgets still estimates; no game boot | Recompiled ARM9 boots to first town; scripted differential evidence |
 | M3 Native PICA200 faithful graphics | Not started | Fixture + scene comparison, bounded GPU usage |
 | M4 ARM11 recompilation and memory specialization | Not started | Deterministic state match, measured code-size/CPU delta |
 | M5 HLE and event-driven DS services | Not started | Contract tests, measurable CPU reduction |

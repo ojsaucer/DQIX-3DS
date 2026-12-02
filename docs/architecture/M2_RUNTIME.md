@@ -1,9 +1,9 @@
 # M2 runtime boundary
 
-Status: **design only** (2026-12-02). This document does not claim a target
-bridge, game boot, or target execution. It separates what the CTR-016 host
-harness has actually demonstrated from the smallest proposed ABI surface for a
-CTR runtime. No generated game code or extracted data is checked in.
+Status: **first bridge implemented and host-replayed** (2026-12-02). Sections
+1-2 remain the ABI analysis; section 2.9 records what was built and what it
+does and does not prove. This document does not claim game boot or target
+execution. No generated game code or extracted data is checked in.
 
 Related records:
 
@@ -11,6 +11,10 @@ Related records:
 - `docs/re/CTR016_WIDE_BANK.md` — the 27-function bank and gate evidence.
 - `include/dqix3ds/memory.h`, `src/core/memory.c` — bounded guest bus.
 - `include/dqix3ds/guest_cpu.h`, `src/core/guest_cpu.c` — ARM9 state container.
+- `include/dqix3ds/generated_runtime.h`, `src/core/generated_runtime.c` — the
+  implemented bridge (dispatch, return stack, faults, ARM helpers).
+- `tools/m2/replay.cpp`, `scripts/check_m2_replay.sh` — host replay against the
+  reference interpreter.
 - `references/ndsrecomp/recompiler/armv4t/runtime_arm.h` — generated-code C ABI.
 - `references/ndsrecomp/external/arm-recomp-core/common/runtime_arm_types.h` —
   `ArmCpuState` and trace types.
@@ -281,6 +285,46 @@ Enforcement:
 - `tests/test_cpu_abi.c` checks the layout at compile time and proves byte
   correspondence in both directions with `memcpy`, avoiding pointer type
   punning.
+
+### 2.9 Implemented first bridge (2026-12-02)
+
+What exists now:
+
+- `dq_runtime_init()` takes a caller-owned `dq_guest_cpu *` and `dq_bus *`. The
+  replay driver defines `ArmCpuState g_cpu`, binds it once with
+  `dq_cpu_bind(&g_cpu)`, and hands that pointer in. There is exactly one CPU
+  object, owned by the generated-code view, and the runtime never copies or
+  synchronizes it. This settles open question 1 completely: no alias hack, no
+  duplicate struct, no dispatch-boundary import/export.
+- A bank is registered as `{id, lookup callback, context, count}` rather than a
+  raw `NdsDispatchEntry *`, so the core module never includes a generated
+  header and stays libctru-free. The callback in `tools/m2/replay.cpp` resolves
+  rows from `g_dispatch_arm9_block` and refuses any row whose `validation` is
+  non-null (open question 3, answered conservatively).
+- Dispatch applies the reference exchange semantics: PC bit 0 sets or clears
+  `CPSR.T` before lookup. A miss records `{pc}` and stops the slice; it never
+  jumps to an unmapped address or returns silently.
+- The return stack is 16,384 entries; overflow is a visible fault and the slice
+  stops. A separate 512-frame dispatch-depth guard turns host-stack recursion
+  into a fault instead of a crash.
+- Bus accesses go through `dq_bus` on a 4 MiB window at `0x02000000`. A failed
+  access records `{pc, address, width, direction}` and stops; it does not
+  fabricate a zero. The replay keeps `g_runtime_deep_trace = 1` and leaves every
+  `g_busf_*` window with `data == NULL`, so no harness fast path is implied
+  (open question 7, first answer).
+- The stop request is explicit. The `0xDEADBEEF` sentinel is recognized only in
+  the host driver, never in the core (open question 6, partially).
+
+Evidence: the emitted 27-function / 308-row CTR-016 bank runs the start case and
+all nine switch selectors through the bridge and through the reference IR
+interpreter, comparing R0-R15, CPSR, a 4 MiB memory hash and the instruction
+count. All ten cases match (start 46/46; selectors 51-54). The undefined-symbol
+set was audited from the object with `llvm-nm -u` — 56 symbols — and only those
+are implemented.
+
+Still open: whether the target links the bank against a bridge-defined
+`g_cpu` or the same binding-TU arrangement used here; entry from the real reset
+path; interrupts, timers and MMIO; overlay epochs; and any performance claim.
 
 ## 3. Staged acceptance
 
