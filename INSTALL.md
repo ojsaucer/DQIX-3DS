@@ -89,23 +89,39 @@ clock rate, memory, model and whether the screen and audio paths behaved.
 
 ## M2 smoke build (different from the M1 test)
 
-`dqix3ds-smoke.3dsx` is the same app plus one extra step: before the
-benchmark it runs **one recompiled Dragon Quest IX ARM9 function** on the
-console's own CPU and records the result. It still needs no ROM, reads nothing
-from your game and touches no saves.
+The smoke build is the same app plus one extra step: before the benchmark it
+runs **one recompiled Dragon Quest IX ARM9 function** on the console's own CPU
+and records the result. It still needs no ROM, reads nothing from your game and
+touches no saves. Both install routes are local — no QR code, no network.
 
-1. Copy `dqix3ds-smoke.3dsx` into `<SD card>/3ds/` and launch it from the
-   Homebrew Launcher exactly as in steps 1-2 above.
-2. On the top screen, look for one line starting with `smoke`:
-   - `smoke returned entry=0x0208D9E8 ...` is the expected result.
-   - `smoke fault-bus`, `smoke fault-dispatch` or `smoke not-built` is also
-     useful information — send it anyway, do not retry.
-3. Send back `dqix3ds-report.json` as usual. It now has a `smoke` object with
-   the registers and a memory hash. That object is the evidence: I compare it
-   with the value the same code produced on the PC.
+### Route A — Homebrew Launcher (`.3dsx`)
 
-Only install one of the two builds at a time if you use the CIA route; the
-`.3dsx` route leaves no trace and is the simplest way to try this one.
+1. Copy `dqix3ds-smoke.3dsx` into `<SD card>/3ds/`.
+2. Launch **dqix3ds-smoke** from the Homebrew Launcher.
+
+### Route B — FBI (`.cia`, appears on the Home Menu)
+
+1. Copy `dist/dqix3ds-smoke.cia` to the SD card, for example into
+   `<SD card>/cias/` (create the folder if it is not there).
+2. Open **FBI** → **SD** → that folder → `dqix3ds-smoke.cia` → **Install** →
+   confirm. It is unsigned homebrew; Luma3DS with signature patches (the
+   default) installs it.
+3. Launch **DQIX-3DS** from the Home Menu.
+4. The smoke CIA uses the **same title ID** as the M1 test app, so it replaces
+   that Home Menu entry rather than adding a second one. Installing
+   `dist/dqix3ds.cia` the same way puts M1 back.
+
+### What to look for
+
+On the top screen, one line starts with `smoke`:
+
+- `smoke returned entry=0x0208D9E8 ...` is the expected result.
+- `smoke fault-bus`, `smoke fault-dispatch` or `smoke not-built` is also useful
+  information — send it anyway, do not retry.
+
+Then send back `dqix3ds-report.json` as usual. It now has a `smoke` object with
+the registers and a memory hash: that object is the evidence, and I compare it
+with the value the same code produced on this PC.
 
 ## Install by QR (CIA) — ready
 

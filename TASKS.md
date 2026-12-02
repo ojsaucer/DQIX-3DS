@@ -452,6 +452,11 @@ verified-emulator, verified-hardware, accepted, rejected.
   `tools/m2/smoke_host.c` + `scripts/check_m2_smoke.sh` are the host twin;
   `make SMOKE_BANK=<gen>` links the bank into a separate `dqix3ds-smoke` build
   (BUILD `build/ctr-smoke`) that prints and reports the digest.
+  Packaging: `scripts/build_cia.sh dqix3ds-smoke` produces
+  `dist/dqix3ds-smoke.cia` (268,736 B) for FBI installation from the SD card,
+  using makerom 0.19.0 from `scripts/fetch_makerom.sh`. It reuses the M1 title
+  ID `0x000400000F093300`, so installing it replaces that Home Menu entry; the
+  tracked M1 `dist/dqix3ds.cia` and `SHA256SUMS` are not touched.
 - Host evidence: `state=returned entry=0x0208D9E8 budget=200000 insns=46
   dispatches=1 pushes=1 returns=1 misses=0 fault_pc=0xFFFF0000
   cpsr=0x200000D3 mem_hash=0xB2B50AD4`. The 46 instructions match the recorded

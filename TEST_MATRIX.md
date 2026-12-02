@@ -63,7 +63,11 @@ hardware success.
   returns=1 misses=0 fault_pc=0xFFFF0000 cpsr=0x200000D3 mem_hash=0xB2B50AD4`.
 - Tier 2: `make SMOKE_BANK=...` links `dqix3ds-smoke.3dsx` (407,040 B;
   `.text` 381,332 B, `.data` 7,800 B, `.bss` 5,253,960 B) and the linked ELF
-  passes `scripts/check_elf_audit.sh` (0 findings). The glue itself compiles
+  passes `scripts/check_elf_audit.sh` (0 findings).
+  `scripts/build_cia.sh dqix3ds-smoke` packages it as
+  `dist/dqix3ds-smoke.cia` (268,736 B) with the SMDH description
+  "M2 target smoke"; both install paths are local (FBI from SD, or the
+  Homebrew Launcher). The glue itself compiles
   under `-Wall -Wextra -Werror` for ARMv6K; the generated bank does not, so it
   is compiled with warnings off and that exception is scoped to it.
 - Tier 4: not yet run. The report's `smoke` object is the evidence to check.

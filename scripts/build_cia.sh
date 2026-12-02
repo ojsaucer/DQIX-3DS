@@ -9,6 +9,10 @@
 # Usage: scripts/build_cia.sh
 set -eu
 
+# Optional first argument: package a differently named target, e.g.
+#   scripts/build_cia.sh dqix3ds-smoke
+TARGET_NAME=${1:-dqix3ds}
+
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 : "${DEVKITPRO:?set DEVKITPRO (devkitPro shell) }"
 : "${DEVKITARM:?set DEVKITARM}"
@@ -29,33 +33,52 @@ PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 
 cd "$ROOT"
-[ -f dqix3ds.elf ] || make -j2
+[ -f "$TARGET_NAME.elf" ] || {
+    if [ "$TARGET_NAME" = dqix3ds ]; then
+        make -j2
+    else
+        echo "missing $TARGET_NAME.elf; build it before packaging" >&2
+        exit 1
+    fi
+}
+
+if [ "$TARGET_NAME" = dqix3ds ]; then
+    DESCRIPTION="Native Dragon Quest IX port - M1 platform test"
+else
+    DESCRIPTION="Native Dragon Quest IX port - M2 target smoke"
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM
 
 "$PYTHON" packaging/make_icon.py "$work/icon.png"
 smdhtool --create "DQIX-3DS" \
-    "Native Dragon Quest IX port - M1 platform test" \
+    "$DESCRIPTION" \
     "DQIX-3DS project" "$work/icon.png" "$work/dqix3ds.smdh"
 
 mkdir -p "$ROOT/dist"
 "$MAKEROM" -f cia -target t -exefslogo \
-    -elf "$ROOT/dqix3ds.elf" \
+    -elf "$ROOT/$TARGET_NAME.elf" \
     -icon "$work/dqix3ds.smdh" \
     -rsf "$ROOT/packaging/dqix3ds.rsf" \
-    -o "$ROOT/dist/dqix3ds.cia"
+    -o "$ROOT/dist/$TARGET_NAME.cia"
 
-# Make dist/ self-contained for local installs, then refresh hashes.
-cp "$ROOT/dqix3ds.3dsx" "$ROOT/dist/dqix3ds.3dsx"
-if command -v sha256sum >/dev/null 2>&1; then
-    ( cd "$ROOT/dist" && sha256sum dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
+# The M1 target keeps dist/ self-contained and refreshes the published hashes.
+# Any other target is a standalone file: it must never overwrite the tracked M1
+# artifacts or the preview-site copies.
+if [ "$TARGET_NAME" = dqix3ds ]; then
+    cp "$ROOT/dqix3ds.3dsx" "$ROOT/dist/dqix3ds.3dsx"
+    if command -v sha256sum >/dev/null 2>&1; then
+        ( cd "$ROOT/dist" && sha256sum dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
+    else
+        ( cd "$ROOT/dist" && shasum -a 256 dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
+    fi
+    if [ -d "$ROOT/site/public" ] && [ -f "$ROOT/dist/dqix3ds.3dsx" ]; then
+        cp "$ROOT/dist/dqix3ds.cia" "$ROOT/site/public/dqix3ds.cia"
+        cp "$ROOT/dist/dqix3ds.3dsx" "$ROOT/site/public/dqix3ds.3dsx"
+    fi
+    echo "built:"
+    cat "$ROOT/dist/SHA256SUMS"
 else
-    ( cd "$ROOT/dist" && shasum -a 256 dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
+    echo "built: $ROOT/dist/$TARGET_NAME.cia"
 fi
-if [ -d "$ROOT/site/public" ] && [ -f "$ROOT/dist/dqix3ds.3dsx" ]; then
-    cp "$ROOT/dist/dqix3ds.cia" "$ROOT/site/public/dqix3ds.cia"
-    cp "$ROOT/dist/dqix3ds.3dsx" "$ROOT/site/public/dqix3ds.3dsx"
-fi
-echo "built:"
-cat "$ROOT/dist/SHA256SUMS"
