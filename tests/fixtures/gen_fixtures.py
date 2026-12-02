@@ -108,12 +108,64 @@ def build_nitrofs_rom() -> bytes:
     return bytes(rom)
 
 
+def _block(payload: bytes) -> bytes:
+    """A raw (method 0) Level-5 block."""
+    return struct.pack("<I", len(payload) << 3) + payload
+
+
+def build_gpc2(raw: bool = True) -> bytes:
+    """A synthetic GPC2 archive with three entries, raw or block-wrapped."""
+    names_list = ("a.bin", "b.bin", "sub/c.bin")
+    payloads = (b"AAAA", b"BBBBBB", b"CC")
+    stored = [p if raw else _block(p) for p in payloads]
+    padded = [(len(blob) + 3) & ~3 for blob in stored]
+
+    names = b"".join(name.encode() + b"\x00" for name in names_list)
+    name_offsets = []
+    cursor = 0
+    for name in names_list:
+        name_offsets.append(cursor)
+        cursor += len(name) + 1
+
+    table_block_len = 4 + 12 * len(names_list)
+    names_block = _block(names)
+    data_base = (0x14 + table_block_len + len(names_block) + 3) & ~3
+
+    table = bytearray()
+    data = bytearray()
+    for index, blob in enumerate(stored):
+        offset_words = len(data) // 4
+        low = name_offsets[index] & 0xFF
+        high = name_offsets[index] >> 8
+        table += struct.pack(
+            "<III",
+            0x100 + index,
+            (low << 24) | offset_words,
+            (high << 24) | len(blob),
+        )
+        data += blob + b"\x00" * (padded[index] - len(blob))
+
+    header = bytearray(0x14)
+    header[0:4] = b"GPC2"
+    struct.pack_into("<H", header, 0x04, len(names_list))
+    struct.pack_into("<I", header, 0x10, 0x10000000 if raw else 0)
+
+    out = bytearray(header)
+    out += _block(bytes(table))
+    out += names_block
+    out += b"\x00" * (data_base - len(out))
+    out += data
+    return bytes(out)
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "build/host/fixtures")
     out.mkdir(parents=True, exist_ok=True)
     (out / "sample.dqx3").write_bytes(build_pack())
     (out / "synthetic.nds").write_bytes(build_rom())
     (out / "nitrofs.nds").write_bytes(build_nitrofs_rom())
+    (out / "sample.gp2").write_bytes(build_gpc2(raw=True))
+    (out / "sample-blocked.gp2").write_bytes(build_gpc2(raw=False))
     print(f"wrote fixtures to {out}")
     return 0
 

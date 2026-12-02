@@ -97,6 +97,16 @@ skip the extraction and point it at the ROM instead:
 python tools\dqixprobe.py --rom "C:\path\to\yourdump.nds" --only data/scenario
 ```
 
+## 5d. Inspect the scenario archives (metadata only)
+
+```powershell
+python tools\dqixgpc.py --rom "C:\path\to\yourdump.nds" --only data/scenario --summary
+```
+
+This reads the 791 GPC2 archives inside `data/scenario` and prints entry counts,
+sizes, compression methods and stored/expanded totals. No entry contents are
+shown. `--list` prints entry names and stays on your machine.
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it

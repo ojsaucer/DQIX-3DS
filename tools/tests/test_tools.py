@@ -12,7 +12,9 @@ sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
 
 import dqx3  # noqa: E402
 import dqixfs  # noqa: E402
+import dqixgpc  # noqa: E402
 import dqixprobe  # noqa: E402
+import l5compress  # noqa: E402
 import dqixrom  # noqa: E402
 import gen_fixtures  # noqa: E402
 
@@ -264,6 +266,59 @@ class ProbeTests(unittest.TestCase):
         result = self.run_tool("--dir", str(empty))
         self.assertEqual(result.returncode, 2)
         self.assertIn("no files to probe", result.stderr)
+
+
+class GpcTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.raw = self.root / "raw.gp2"
+        self.raw.write_bytes(gen_fixtures.build_gpc2(raw=True))
+        self.blocked = self.root / "blocked.gp2"
+        self.blocked.write_bytes(gen_fixtures.build_gpc2(raw=False))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_raw_archive(self):
+        archive = dqixgpc.parse(self.raw.read_bytes())
+        self.assertTrue(archive.raw)
+        self.assertEqual([e.name for e in archive.entries], ["a.bin", "b.bin", "sub/c.bin"])
+        self.assertEqual([e.size for e in archive.entries], [4, 6, 2])
+        self.assertEqual({e.method for e in archive.entries}, {"stored"})
+
+    def test_parse_blocked_entries(self):
+        archive = dqixgpc.parse(self.blocked.read_bytes())
+        self.assertFalse(archive.raw)
+        self.assertEqual([e.size for e in archive.entries], [4, 6, 2])
+        self.assertEqual({e.method for e in archive.entries}, {"raw"})
+
+    def test_lz10_back_reference(self):
+        block = struct.pack("<I", 6 << 3 | 1) + bytes([0x40, ord("A"), 0x20, 0x00])
+        self.assertEqual(l5compress.decompress(block), (b"AAAAAA", len(block)))
+
+    def test_rle_run(self):
+        block = struct.pack("<I", 5 << 3 | 4) + bytes([0x82, 0x42])
+        self.assertEqual(l5compress.decompress(block), (b"BBBBB", len(block)))
+
+    def test_rejects_non_gpc2(self):
+        with self.assertRaises(dqixgpc.GpcError):
+            dqixgpc.parse(b"NARC" + b"\x00" * 60)
+
+    def test_cli_summary_and_list(self):
+        summary = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixgpc.py"), str(self.raw), "--summary"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(summary.returncode, 0, summary.stderr)
+        self.assertIn("archives     1 (0 failed)", summary.stdout)
+        self.assertIn("entries      3", summary.stdout)
+        self.assertIn("methods      stored 3", summary.stdout)
+        listing = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixgpc.py"), str(self.raw), "--list"],
+            capture_output=True, text=True,
+        )
+        self.assertIn("sub/c.bin", listing.stdout)
 
 
 class PackageTests(unittest.TestCase):

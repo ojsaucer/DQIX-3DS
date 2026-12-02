@@ -134,6 +134,17 @@ verified-emulator, verified-hardware, accepted, rejected.
   (fingerprint `670ab88c…f614`) and showed zero overlapping extents, so the
   parser is no longer guessing and the extents are trusted.
 
+### CTR-033 — GPC2 archive reader and block decompression
+- Owner: RE. Status: **implemented-verified-host**. Depends: CTR-032.
+- Goal: read the `data/scenario` `.gp2` containers (791 of 983 files) and the
+  compression they use, without moving contents.
+- Implementation: `tools/l5compress.py` (raw/LZ10/Huffman/RLE from the GBA BIOS
+  formats) and `tools/dqixgpc.py` (header, table, names, entry extents, methods;
+  `--rom … --only …` aggregates across a ROM subtree). Host tests cover raw and
+  block-wrapped archives, LZ10 back-references, RLE runs, rejection and CLI.
+- Remaining: owner runs the aggregate summary; entry contents are not extracted
+  yet, and the Huffman path is unvalidated until that run reports its methods.
+
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-021.
 - Goal: learn the `data/scenario` container shape without moving content.

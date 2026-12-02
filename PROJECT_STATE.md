@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 24 tests ... OK   # NitroFS/coverage, extraction, structure probe
+Ran 30 tests ... OK   # NitroFS, extraction, probe, GPC2 + compression
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -122,8 +122,9 @@ measured: 7,481 files, 23 directories, 35/35 compressed overlays, zero
 overlapping extents (`docs/re/ROM_INVENTORY.md`). The header's `total_used` is
 stale on this dump; `max end 0xf5f7c3c` is the real boundary.
 
-Extraction is available locally via `tools/dqixextract.py` (byte-exact, with a
-SHA-256 manifest bound to the dump hash), and `tools/dqixprobe.py` reports the
-first slice's structure (magic, sizes, alignment, field classes) without
-contents. The owner runs the probe on `data/scenario`; its field classes decide
-the first parser.
+Extraction is available locally (`dqixextract.py`, byte-exact with a SHA-256
+manifest). `data/scenario` turned out to be 791 GPC2 archives, 76 NARCs and 33
+SB2 files, so `tools/dqixgpc.py` + `tools/l5compress.py` now read GPC2 headers,
+entry tables and compression methods. The owner runs the aggregate summary; its
+method counts and failure list decide whether Huffman needs attention and
+whether the NARC/SB2 readers come next.

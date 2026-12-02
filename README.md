@@ -65,7 +65,8 @@ src/ctr/              libctru platform layer: boot, display, input, NDSP, SD
 tools/                dqixrom.py (ROM identity), dqixfs.py (NitroFS/overlay
                       inventory), dqixextract.py (byte-exact extraction),
                       dqixprobe.py (structure-only format probe),
-                      dqixpack.py (.dqx3 packages)
+                      dqixgpc.py + l5compress.py (GPC2 archives and their
+                      compression), dqixpack.py (.dqx3 packages)
 tests/                host test suite and synthetic fixtures (no game data)
 scripts/              toolchain bootstrap, ARM audit, target build
 docs/re/              reverse-engineering records

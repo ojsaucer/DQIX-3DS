@@ -5,6 +5,8 @@
 | ndsrecomp | Recompiler concept and C output format | Build-time code generator for the owner's ROM (M2) | MIT for core; GPL-3.0 for parts linking vendored melonDS. We use the recompiler, not the melonDS-linked runner. | Planned; CTR-016 spike |
 | DQ9Recompiled | ROM layout facts, build orchestration knowledge | Documentation / configuration reference | MIT source; its runner is GPL-3.0. No code copied. | Reference only |
 | dqix-decomp | Function names, boundaries, config | Naming/symbol map, research | Public domain (Unlicense) | Reference; may be reused freely with attribution |
+| dqix-decomp `GPC.h` / `GPC.cpp` | GPC2 header, entry layout, per-entry block facts | Format documentation for `tools/dqixgpc.py` and `tools/l5compress.py`; independent Python implementation | Public domain (Unlicense) | Implemented from spec; no code copied |
+| DQ9Recompiled `scripts/l5_archive.py` | GPC2/NARC/compression behaviour; cross-check of offsets and block methods | Behavioural cross-check only | MIT | Reference only; no code copied |
 | dqix-enhanced | DS hardware behaviour, verified feature list | Documentation, test-case ideas | GPL-3.0 (incl. translated melonDS) | **No code reuse** |
 | libctru | Platform API | Linked runtime library | zlib (upstream); **no license file at pinned commit** | Dependency; resolve license file (CTR-026) |
 | citro3d | GPU API | Linked runtime library (M3) | zlib-style | Planned dependency |

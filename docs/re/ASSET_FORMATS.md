@@ -28,6 +28,32 @@ Only 4-byte magics are printed; file contents are never echoed or exported.
 Host tests cover aggregation, field classification, ROM prefix filtering and
 empty input. Results are pasted into chat; the data stays local.
 
+## GPC2 archives (`.gp2`, implemented)
+
+Level-5 archive; 791 of the 983 `data/scenario` files use it. Layout (from
+the public-domain `dqix-decomp` `GPC.h`, cross-checked with DQ9Recompiled's
+MIT `l5_archive`):
+
+```
+0x00  "GPC2"
+0x04  u16  entry count in the low 12 bits
+0x06  u16 x 5  header fields (lengths/offsets in words)
+0x10  u32  bit 28: entries stored raw (no per-entry block header)
+0x14  block  entry table, 12 B each: crc, name-offset byte + offset/4, size
+      block  NUL-separated names
+      data   entries at base + 4 * offset
+```
+
+The table and name block are compressed blocks. Block header: `u32 size << 3 |
+method`, methods 0 raw, 1 LZ10, 2 Huffman/nibble, 3 Huffman/byte, 4 RLE (GBA
+BIOS formats, no inner headers).
+
+`tools/l5compress.py` decodes those methods; `tools/dqixgpc.py` validates the
+archive, every entry extent and name, and reports counts, sizes, methods and
+raw/compressed totals without printing contents. Raw, LZ10 and RLE paths have
+host tests; Huffman is implemented from the documented algorithm and is not yet
+validated against real data — the first owner run will show whether it holds.
+
 ## `.dqx3` container (implemented)
 
 `tools/dqx3.py` writes, `src/core/assetpack.c` reads, tests cross-check them.

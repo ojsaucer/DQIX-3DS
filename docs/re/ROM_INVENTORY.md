@@ -65,6 +65,19 @@ records a manifest (path, FAT id, ROM offset, size, SHA-256) bound to the dump's
 SHA-1. It never uploads or prints contents. The manifest is the record that lets
 a later step prove it used the same bytes without moving them.
 
+## `data/scenario` composition (probed 2026-12-02)
+
+| Format | Files | Notes |
+|---|---:|---|
+| `GPC2` (`.gp2`) | 791 | Level-5 archive; table + names are compressed blocks |
+| `NARC` | 76 | standard Nitro archive (BTAF/BTNF/GMIF) |
+| `SB2\0` (`.stb`) | 33 | script/text container, not documented yet |
+| small `.bin` / `.npc` | 83 + 74 | first u32 is count-like (83/83 for `.bin`) |
+
+All 983 files are 4-byte aligned; median size `0x27d0`, max `0x81044`. The
+aggregate field stats are dominated by the magics, which is why format-aware
+tools are needed. One `.pac` and one `.nsarc` are also present.
+
 ## Planning notes
 
 - `data/sound` (one 66 MiB `sdat` family) and `data/map` (`gp2`, 76 MiB) are the
