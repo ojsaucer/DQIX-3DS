@@ -33,7 +33,7 @@ $ make -f Makefile.host test
 192336 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 56 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script
+Ran 62 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script, tags
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
