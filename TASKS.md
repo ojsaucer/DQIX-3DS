@@ -250,10 +250,10 @@ verified-emulator, verified-hardware, accepted, rejected.
   The remaining finder diagnostic at `0x0208DA34` is `ADDLS PC, PC, R5, LSL #2`:
   its nine bounded targets are inside `func_0208da18` and are present in the
   generated dispatch; it is a resolver gap, not a missing runtime target.
-  Targeted execution now covers the start function and all nine
-  `func_0208da18` switch selectors (0..8) against the IR interpreter, with
-  matching R0-R15, CPSR, RAM and dispatch health at both host widths. Record:
-  `docs/re/CTR016_WIDE_BANK.md`.
+  Targeted execution now covers the start function, all nine
+  `func_0208da18` switch selectors (0..8), and the bounded `func_0208d540`
+  leaf against the IR interpreter, with matching R0-R15, CPSR, RAM, completion
+  and step counts at both host widths. Record: `docs/re/CTR016_WIDE_BANK.md`.
 - Remaining scale work: add per-function runtime evidence for the other
   emitted functions and widen beyond this window before whole-ARM9 claims. The
   patch is not upstreamed.
@@ -292,6 +292,10 @@ verified-emulator, verified-hardware, accepted, rejected.
   isolation, CPSR preservation, invalid modes and all 16 conditions;
   `make -f Makefile.host test` reports 192,749 checks, 0 failures;
   `scripts/check_arm.sh` reports 14 core objects, v6K/VFPv2, clean.
+- Proposed next boundary (design only, not accepted):
+  `docs/architecture/M2_RUNTIME.md` separates the harness ABI facts from the
+  smallest target bridge and lists the open CPU-layout/registration/reset
+  questions. No generated bank runs inside the CTR application yet.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

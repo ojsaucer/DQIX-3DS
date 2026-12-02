@@ -260,7 +260,9 @@ are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
 window, eight MMIO regions, 192,749 checks), an ARM9 register/CPSR state
-container (14 core objects), and a measured budget plan. The SB2 container
+container (14 core objects), and a measured budget plan. Targeted execution
+now covers the switch plus one additional bounded leaf; the SB2 container
 parser is tested on synthetic fixtures and 33 local files, while its bytecode
 remains unknown. See `docs/re/CTR016_WIDE_BANK.md`,
-`docs/architecture/MEMORY_BUDGET.md` and `docs/re/SB2_PROBE.md`.
+`docs/architecture/MEMORY_BUDGET.md`, `docs/architecture/M2_RUNTIME.md` and
+`docs/re/SB2_PROBE.md`.

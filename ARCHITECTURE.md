@@ -34,10 +34,11 @@ CPU.
 
 Implemented today: the host-tested scaffolding (frame clock, timing,
 diagnostics), a bounded guest memory bus (`src/core/memory.c`: one RAM window,
-eight MMIO regions with naturally aligned accesses, explicit faults), and an ARM9 register/
-CPSR state container (`src/core/guest_cpu.c`, no execution). Not implemented:
-instruction execution, dispatch, overlays, DMA/VRAM timing and interrupts.
-Those remain M2 work gated on CTR-016/CTR-015.
+eight MMIO regions with naturally aligned accesses, explicit faults), and an
+ARM9 register/CPSR state container (`src/core/guest_cpu.c`, no execution).
+Not implemented: instruction execution, dispatch, overlays, DMA/VRAM timing
+and interrupts. Those remain M2 work gated on CTR-016/CTR-015; the proposed
+bridge is in [M2_RUNTIME.md](docs/architecture/M2_RUNTIME.md).
 
 Guest facts recorded from DQ9Recompiled's pinned `game.toml` and the
 decompilation projects (region Europe `YDQP`):

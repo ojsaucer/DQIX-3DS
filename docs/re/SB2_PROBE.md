@@ -169,6 +169,51 @@ leftover bytes or overlap. If that fails on any record, reject the
 header-as-payload-boundary model and keep CTR-035 at container-only. Do not
 promote this to a bytecode reader without that test and a synthetic fixture.
 
+## Record-prefix follow-up (2026-12-02)
+
+A second read-only aggregate pass checked the 140 table targets plus the 33
+entry points (173 records). The fixed prefix is exactly fourteen u32 words:
+word 0 and word 2 are the only words that are ever non-zero; words 1 and 3-13
+are zero in all 173 records. Word 0 is the data-relative pointer: its target is
+the first byte after the prefix in 173/173 records (a single record-relative
+displacement), not a variable table or stream pointer. Word 2 has a small
+bounded value and splits the records into 145 with a non-zero value (including
+all 140 table targets and 5 of 33 entry points) and 28 entry-point records with
+zero.
+
+All 173 record spans are at least 92 bytes; none is shorter than 64, the median
+is 1,136 bytes and the maximum observed is 108,692. The prefix target is
+followed by at least 36 bytes in every record, so a minimum inline subheader is
+real, but there is no observed upper bound on the payload and only two records
+end exactly 36 bytes after the target. The next-target gap is therefore still
+not a record length.
+
+The target's first eight words are small bounded enumerations, not a pointer:
+word 0 takes only two small values, words 1, 2 and 4 are 0/1, words 3 and 6 are
+small ranges, and words 5 and 7 are always zero. The same 145/28 split appears
+in those target words (the 28 zero-word-2 records have the alternate target-word
+pattern). This is an inline record/subheader shape, not evidence of a nested
+table: a simple count-plus-fixed-entries check fits no candidate entry size for
+more than 2 of 173 records. It is
+also not a `Script` stream: the prefix's second word is zero in every record,
+0/173 prefix spans satisfy the `Script` header invariants or parse with
+`dqixscript.py`, while all 83 directly extracted `.bin` files parse and all
+have a non-zero 16-byte-aligned data offset.
+
+The record-prefix model is therefore supported at the container/header level
+but still not a payload decoder. Rejected hypotheses: a variable nested-table
+pointer (the target is fixed at the prefix boundary), a uniform record layout
+(the 28/145 split is real), a next-target span length (spans are sparse and
+highly variable), and a `Script` header (0/173 parse). Confirmed facts are the
+fourteen-word prefix, the pointer-to-prefix-end rule, the minimum 92-byte span,
+and the two-class tiny-word subheader.
+
+Falsifiable next test: require one uniform interpretation of the inline
+subheader to consume exactly to each record's next target (or EOF) for all 173
+records; if no interpretation covers all records, reject the record-boundary
+model and keep CTR-035 container-only. A synthetic parser test must be added
+before any payload/bytecode claim.
+
 ## Remaining uncertainty
 
 The data-region encoding is still unknown. The next step is to inspect the

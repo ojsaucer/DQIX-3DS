@@ -15,13 +15,14 @@
 #   DQIX_ARM9_BIN=/path/to/arm9.bin \
 #     tools/ctr016/check_exact_size_boundary.sh [--config PATH]
 #       [--expected-functions N] [--no-32] [--switch-check]
-#       [--tail-audit] [--keep]
+#       [--function-check] [--tail-audit] [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
 #   --expected-functions N exact-size functions the finder must emit (default: 2)
 #   --no-32                skip the 32-bit host comparison
 #   --switch-check         exercise func_0208da18 selectors 0..8 (wide bank)
+#   --function-check       exercise func_0208d540 leaf (wide bank)
 #   --tail-audit           re-check the 20 recorded post-return exclusions
 #   --keep                 keep the temporary work directory
 #
@@ -40,6 +41,7 @@ ARM9="${DQIX_ARM9_BIN:-}"
 RUN_32=1
 KEEP=0
 SWITCH_CHECK=0
+FUNCTION_CHECK=0
 TAIL_AUDIT=0
 EXPECTED_FUNCTIONS=2
 
@@ -105,6 +107,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --switch-check)
             SWITCH_CHECK=1
+            shift
+            ;;
+        --function-check)
+            FUNCTION_CHECK=1
             shift
             ;;
         --tail-audit)
@@ -386,6 +392,20 @@ run_host_variant() {
             "$switch_output" || true)
         [ "$switch_passes" -eq 9 ] ||
             die "expected nine passing switch rows, saw $switch_passes ($suffix)"
+    fi
+
+    if [ "$FUNCTION_CHECK" -eq 1 ]; then
+        local function_output="$WORK/function$suffix.out"
+        if ! "$WORK/harness$suffix" "$ARM9" --check-function >"$function_output" 2>&1; then
+            cat "$function_output"
+            die "function execution test failed ($suffix)"
+        fi
+        cat "$function_output"
+        grep -Fq 'function[0x0208D540]: ' "$function_output" ||
+            die "function execution test did not report func_0208d540 ($suffix)"
+        grep -Fq 'regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS' \
+            "$function_output" ||
+            die "function execution test did not pass all state checks ($suffix)"
     fi
 
     if ! "$REPO_ROOT/tools/ctr016/check_dispatch_regression.sh" \

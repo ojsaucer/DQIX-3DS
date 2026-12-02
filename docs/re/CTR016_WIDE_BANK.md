@@ -59,7 +59,7 @@ Command:
 DQIX_ARM9_BIN=/tmp/ctr016/arm9.bin \
   bash tools/ctr016/check_exact_size_boundary.sh \
   --config tools/ctr016/arm9_wide.toml --expected-functions 27 \
-  --switch-check --tail-audit
+  --switch-check --function-check --tail-audit
 ```
 
 Observed:
@@ -77,6 +77,7 @@ switch[1]: ... regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS ins
 ...
 switch[8]: ... regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (53/53)
 switch: selectors=9 result=PASS
+function[0x0208D540]: r0=0x00000001 ref_r0=0x00000001 regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (2/2)
 normal: dispatch=PASS
 injected: exit 1, misses=1, dispatch=FAIL
 
@@ -99,7 +100,10 @@ CTR-016 exact-size boundary: PASS
 
 The original two-function gate still passes with unchanged `.text` 21,784 B /
 dispatch 436 B. The 27-function gate passes without defensive SWI/coprocessor
-stubs. `--tail-audit` independently re-decodes all 20 exclusions and reports
+stubs. `--function-check` adds a second bounded leaf, `func_0208D540`
+(`mov r0,#1; bx lr`), through the dispatcher with exact state, completion and
+`2/2` instruction/step counts. `--tail-audit` independently re-decodes all 20
+exclusions and reports
 20/20 passed: each has a return immediately before its literal pool, at least
 one PC-relative load into the stated range, no direct B/BL/BLX target into the
 tail (inside the function or elsewhere in the image), and no unresolved
@@ -159,10 +163,13 @@ distinct synthetic values. The check is enabled explicitly with
 `--switch-check` because the two-function config does not contain
 `func_0208da18`.
 
-The harness still has runtime comparison evidence only for the known start and
-this switch path; the other functions remain emitted, linked and
-ARMv6K-compiled without execution. The gate's `entries=1` result is the
-known-start result, not per-function coverage.
+A bounded second leaf is also covered explicitly: `--check-function` starts
+`func_0208D540` (`mov r0,#1; bx lr`, 8 bytes) with the normal stack/sentinel
+state. It matches the IR interpreter exactly (R0=1, 2/2 instructions, no memory
+writes, clean dispatch), enabled only with that flag. This is one additional
+exact-size function, not broad per-function coverage; the other 25 emitted
+functions remain emitted, linked and ARMv6K-compiled without execution. The
+gate's `entries=1` result is the known-start result, not per-function coverage.
 
 One symbol-map overlap exists outside this window: `func_020C0E9C` overlaps
 `Mat2x2_ApplyScale` at `0x020C1128`. It is excluded by the window and must be

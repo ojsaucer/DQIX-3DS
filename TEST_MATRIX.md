@@ -57,9 +57,9 @@ hardware success.
   `func_0208da18`, not a missing dispatch target. The optional
   `--switch-check` executes all nine selectors against the IR interpreter at
   both host widths and requires sentinel completion plus matching step counts;
-  the known start remains separately covered, while the other emitted
-  functions have no per-function execution yet. The optional `--tail-audit`
-  independently re-decodes all 20 exclusions. See
+  optional `--function-check` covers the 8-byte `func_0208d540` leaf, while the
+  other emitted functions have no per-function execution yet. The optional
+  `--tail-audit` independently re-decodes all 20 exclusions. See
   `docs/re/CTR016_WIDE_BANK.md`.
 - ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
   `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,

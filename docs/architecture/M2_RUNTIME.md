@@ -1,0 +1,349 @@
+# M2 runtime boundary
+
+Status: **design only** (2026-12-02). This document does not claim a target
+bridge, game boot, or target execution. It separates what the CTR-016 host
+harness has actually demonstrated from the smallest proposed ABI surface for a
+CTR runtime. No generated game code or extracted data is checked in.
+
+Related records:
+
+- `tools/ctr016/harness.cpp` — the executed host harness.
+- `docs/re/CTR016_WIDE_BANK.md` — the 27-function bank and gate evidence.
+- `include/dqix3ds/memory.h`, `src/core/memory.c` — bounded guest bus.
+- `include/dqix3ds/guest_cpu.h`, `src/core/guest_cpu.c` — ARM9 state container.
+- `references/ndsrecomp/recompiler/armv4t/runtime_arm.h` — generated-code C ABI.
+- `references/ndsrecomp/external/arm-recomp-core/common/runtime_arm_types.h` —
+  `ArmCpuState` and trace types.
+
+## 1. Proven harness facts
+
+These are observed or directly checked, not proposals.
+
+1. **Generated entry ABI.** A generated function is entered as
+   `void fn(void)`. It reads and writes the global `ArmCpuState g_cpu` and calls
+   runtime helpers; it does not receive a context pointer or a guest register
+   argument list.
+2. **Dispatch table shape.** The generated table symbol is
+   `const NdsDispatchEntry g_dispatch_arm9_block[]`, with length
+   `g_dispatch_arm9_block_len`. `NdsDispatchEntry` is
+   `{ uint32_t addr; uint8_t thumb; void (*fn)(void); const
+   NdsStaticValidation *validation; }`.
+3. **No hard-coded generated targets.** `call_generated_at()` in the harness
+   resolves a PC through the emitted table; the generated body's direct C calls
+   remain direct, and all other transfers go through the emitted dispatch
+   helpers. The fixture PC and synthetic memory addresses are test inputs, not
+   production addresses.
+4. **Table size and coverage proven so far.** The wide bank emits 308 dispatch
+   rows for 27 functions. The known-start run has `entries=1`, `bad=0`,
+   `misses=0`; the nested `func_0208da18` switch executes selectors 0..8 with
+   matching R0-R15, CPSR, memory and dispatch health at 64- and 32-bit host
+   widths. This is bounded execution coverage, not whole-ARM9 coverage.
+5. **Call/return model.** Generated `BL`/`BLX` sites push a guest return PC via
+   `runtime_call_push_return()`. A return idiom becomes a C return only when
+   `runtime_call_should_return()` matches the top entry; otherwise it is a real
+   guest branch. `runtime_call_cancel_return()` removes the speculative entry
+   when the transfer did not return to it. The reference runtime uses a
+   16,384-entry return stack.
+6. **Dispatch mode exchange.** The reference runtime ABI's
+   `runtime_dispatch_with_exchange()` sets or clears `CPSR.T` from PC bit 0
+   before resolving the target, and `runtime_dispatch()` resolves through the
+   table and calls `runtime_dispatch_miss()` when no row matches. The CTR-016
+   harness's minimal shim only strips the low bit for its table lookup and does
+   **not** update `CPSR.T` on exchange; the target must use the reference
+   semantics, not copy that omission.
+7. **Harness memory is a test convenience.** The harness allocates a 16 MiB
+   `kMainSize = 0x01000000` array with a power-of-two mirror mask, copies the
+   ARM9 image into it, and uses synthetic fixtures at `0x0210_0000` and above.
+   The target's DS main RAM is 4 MiB at `0x0200_0000`; the 16 MiB harness array
+   must not be mistaken for the target memory map.
+8. **Harness start state is a fixture.** The normal fixture sets
+   `R[0]=0x02100000`, `R[1]=3`, `R[13]=0x022FFF00`,
+   `R[14]=0xDEADBEEF`, `R[15]=0x0208D9E8` and `CPSR=0x10`. The switch fixture
+   uses different synthetic pointers. None of these is a game reset state.
+9. **Sentinel is test-only.** The harness uses `0xDEADBEEF` in LR to detect a
+   returned fixture and counts a sentinel dispatch. A target runtime must not
+   reserve that value as a production stop mechanism or as a guest address.
+10. **Harness bus fast path is not the target design.** The harness exports
+    `g_busf_main` and leaves `g_runtime_deep_trace=0`, so generated inline bus
+    helpers can use the mirror window. The runtime record must not present that
+    as a validated target fast path.
+11. **Timing helpers are stubs in the probe.** The harness returns constant
+    cycle values and accumulates `runtime_tick_slow()`; this proves the ABI
+    calls are satisfied, not that ARM9 cycle timing is modeled.
+12. **Target compile evidence is separate.** The 27-function objects compile
+    ARMv6K/VFPv2 and the current target application links with the local
+    barrier, but no generated bank has been executed inside the CTR
+    application. Host execution and ARM compile/link are different tiers.
+
+## 2. Smallest concrete bridge
+
+The first bridge should be deliberately narrow: one generated bank, one 4 MiB
+main-RAM window, no MMIO devices, no overlay loading, and no claim of game
+boot. It should fail visibly at the first unsupported access or dispatch rather
+than fall back to an interpreter or silently skip work.
+
+### 2.1 Ownership
+
+Proposed owner: a new libctru-free runtime module, for example
+`src/core/generated_runtime.c` plus
+`include/dqix3ds/generated_runtime.h`. It owns:
+
+- the generated-code-visible `ArmCpuState g_cpu` (or an ABI-compatible alias);
+- one `dq_bus` and its 4 MiB main-RAM backing array;
+- one generated `NdsDispatchEntry` table and length;
+- the bounded call-return stack;
+- fault, stop and trace state;
+- the generated-code helper implementations listed in section 2.2.
+
+The module must not allocate guest RAM per frame or alias guest addresses to
+host pointers. The RAM backing is a single explicit array (or a caller-owned
+buffer) with the bus's base/size invariants.
+
+### 2.2 Generated-code ABI surface
+
+The target must satisfy the symbols generated bodies call. The first bridge
+needs at least this surface, grouped by purpose:
+
+| Group | Symbols / data | First-bridge behavior |
+|---|---|---|
+| CPU | `ArmCpuState g_cpu`, `NdsCpu g_nds_active`, `g_insn_count[2]` | `g_cpu` is authoritative; `g_nds_active=NDS_ARM9`; instruction count is diagnostic |
+| Dispatch | `runtime_dispatch`, `runtime_dispatch_with_exchange`, `runtime_dispatch_literal_branch/call/fallthrough`, `runtime_dispatch_miss` | table lookup; miss records a fault and stops; no interpreter fallback |
+| Direct links | `runtime_link_call/branch/fallthrough`, `runtime_inline_leaf_admit` | route to the same dispatcher; slots stay unresolved; never hard-code a target |
+| Returns | `runtime_call_push_return`, `runtime_call_should_return`, `runtime_call_cancel_return` | bounded 16,384-entry stack; overflow is a visible fault |
+| Bus | `bus_read_u8/u16/u32_slow`, `bus_write_u8/u16/u32_slow` | delegate to `dq_bus`; an access failure records `{pc,address,width}` and stops |
+| Flags | `arm_set_nz`, `arm_set_nzc_logic`, `arm_set_nzcv_add/adc/sub/sbc`, `arm_cond_passes_i`, `arm_shift_*`, `runtime_clz` | deterministic integer/CPSR helpers; tested against fixtures |
+| Timing | `runtime_tick`, `runtime_tick_slow`, `runtime_should_yield`, `runtime_unwinding`, `runtime_slice_yield`, cycle helpers | explicit "not modeled" counters; no hardware/performance claim |
+| Trace | `runtime_trace_event`, `runtime_trace_event_slow`, `runtime_set_deep_trace`, `runtime_live_transfer*` | bounded optional ring or no-op; never required for correctness |
+| Control | `runtime_swi`, `runtime_irq`, `runtime_mrs_cpsr/spsr`, `runtime_msr_cpsr/spsr`, user-register and coprocessor helpers | fail as unimplemented in the first bridge; do not stub as success |
+| Lifecycle | `runtime_init`, `runtime_shutdown`, `runtime_unimplemented_op` | init/reset bridge state; unimplemented op records a visible fault |
+
+The exact emitted symbol set must be audited from the generated bank rather
+than assumed from this table. The table is a minimum, not a complete ABI
+specification.
+
+### 2.3 Dispatch and bank registration
+
+Proposed interface (names illustrative; not yet implemented):
+
+```c
+typedef struct dq_generated_bank {
+    const NdsDispatchEntry *entries;
+    unsigned count;
+    const char *id;
+} dq_generated_bank;
+
+bool dq_runtime_register_bank(dq_runtime *rt, const dq_generated_bank *bank);
+void dq_runtime_unregister_bank(dq_runtime *rt);
+bool dq_runtime_enter(dq_runtime *rt, uint32_t guest_pc);
+```
+
+For the first bridge there is exactly one bank. Registration receives the
+emitted table pointer/length; it must not contain a table of hard-coded
+function addresses. A later multi-bank registry needs generation/epoch rules
+and overlap rejection, but that is outside this slice.
+
+`runtime_dispatch()` should:
+
+1. strip PC bit 0 for lookup and use `CPSR.T`/the row's `thumb` bit;
+2. search the registered table (linear is acceptable for the first bridge);
+3. reject a row whose `validation` is non-null unless a target-side validator
+   is implemented (the first bridge can use immutable generated rows with
+   `validation == NULL`);
+4. on a miss, call `runtime_dispatch_miss()`, record the source/target PC and
+   stop; never jump to an unmapped guest address;
+5. call the row's `fn()` only after the state/table checks pass.
+
+The generated table's `fn` pointers and any `validation` pointers are target
+relocations. They must be linked into the target image; no host pointer may
+survive into a guest-visible structure.
+
+### 2.4 Entry, reset and stop
+
+Do not reuse the harness fixture as game reset state.
+
+Proposed first bridge:
+
+- `dq_runtime_reset()` initializes `g_cpu` to the guest reset contract
+  (Supervisor/ARM, IRQ/FIQ disabled) and clears the call-return stack, fault
+  state and trace ring. It does **not** invent a stack pointer or a game entry
+  PC.
+- The caller supplies the initial guest PC and initial register state from the
+  real reset/loader path or from a test fixture. A target boot entry such as
+  `0x02000800` is a recorded lead, not an accepted bridge input.
+- The first host test may call `dq_runtime_enter()` at a known bank entry such
+  as the CTR-016 start. That is a bank probe, not game boot.
+- `runtime_should_yield()` returns true when a host-configured instruction or
+  slice budget is exhausted, when a fault/stop is requested, or when the
+  scheduler asks for a frame boundary. The harness's `0xDEADBEEF` sentinel is
+  not part of this contract.
+- A return to a host-selected stop PC is a test-only convenience. It must be
+  represented as an explicit stop request, not as a guest address that can be
+  dispatched accidentally.
+
+### 2.5 Initial memory image
+
+For the first bridge:
+
+- main RAM is a single 4 MiB backing at `0x0200_0000` (DS main RAM);
+- the approved local ARM9 image is copied into the start of that window, with
+  its SHA-1 checked against the generated-bank manifest;
+- all bytes outside the copied image and the explicit stack/test fixtures are
+  zero-filled; no ROM or extracted asset content is committed;
+- any address outside the 4 MiB window, or any MMIO access, faults in this
+  stage;
+- the 16 MiB harness mirror and its `0x0210_0000` fixtures are replaced by
+  explicit, caller-supplied test fixtures inside the mapped window.
+
+The ARM9 image size and load address are recorded facts/leads in
+`ARCHITECTURE.md`; the bridge must validate its own input rather than assume
+them. The target stack location and initial SP remain open (section 4).
+
+### 2.6 Bus and MMIO
+
+The minimal bridge should set `g_runtime_deep_trace = 1` so generated inline
+bus helpers take the slow ABI path, and implement the slow helpers over
+`dq_bus`. This avoids pretending the harness's 16 MiB fast window is a target
+memory map.
+
+- `g_busf_main`, `g_busf_wram_*`, `g_busf_itcm` and `g_busf_dtcm` are present
+  for link compatibility but have `data == NULL` (or otherwise never admit a
+  fast hit) until a target fast path is measured.
+- `dq_bus` has one RAM region at `0x0200_0000`, size 4 MiB. MMIO regions are
+  attached only when their device model and alignment contract exist.
+- Aligned-only MMIO is the current bus contract. Unaligned MMIO must fault,
+  not be passed to a device callback.
+- A failed bus access increments the fault counter and records the guest PC
+  (from `g_cpu.R[15]` at the call site), address, width and direction. The
+  runtime then stops the slice with a diagnostic; it must not return a
+  fabricated zero as if the access succeeded.
+
+### 2.7 Fault and trace hooks
+
+Proposed bounded runtime diagnostics:
+
+```c
+typedef enum {
+    DQ_RUNTIME_FAULT_NONE = 0,
+    DQ_RUNTIME_FAULT_BUS,
+    DQ_RUNTIME_FAULT_DISPATCH,
+    DQ_RUNTIME_FAULT_UNIMPLEMENTED,
+    DQ_RUNTIME_FAULT_RETURN_STACK,
+    DQ_RUNTIME_FAULT_STOP
+} dq_runtime_fault;
+```
+
+The bridge records at least the fault kind, guest PC, fault address (if any),
+and a small recent-PC/trace ring. `runtime_trace_event()` may be a no-op when
+tracing is off; enabling it must not change guest register/memory results.
+`runtime_dispatch_miss()` and `runtime_unimplemented_op()` must produce a
+visible fault record and a stopped slice, not a silent C return.
+
+### 2.8 CPU state ownership and layout
+
+`ArmCpuState` (reference) is:
+
+```c
+uint32_t R[16];
+uint32_t cpsr;
+uint32_t banked_sp[6];
+uint32_t banked_lr[6];
+uint32_t banked_spsr[6];
+uint32_t r8_12_user[5];
+uint32_t r8_12_fiq[5];
+```
+
+`dq_guest_cpu` currently places `bool initialized` before `r[16]`; its fields
+after that prefix mirror `ArmCpuState`, but the struct is not layout-compatible
+with it. The generated code needs the `ArmCpuState` view at global `g_cpu`.
+
+Preferred design (not implemented): make `ArmCpuState` the authoritative
+generated-code view and make the `dq_guest_cpu` API an ABI-compatible view of
+the same storage, moving `initialized` out of the measured prefix or putting it
+after the `ArmCpuState` fields. A second option is to keep `g_cpu` authoritative
+and explicitly import/export `dq_guest_cpu` at dispatch boundaries, but that
+risks stale state when generated code changes registers between boundaries.
+This choice is an open interface question, not a completed change.
+
+## 3. Staged acceptance
+
+The bridge should be accepted in this order:
+
+1. **ABI compile/link.** A host test compiles a synthetic generated bank
+   against the bridge shim and resolves every required symbol; no host pointer
+   appears in a guest-visible table.
+2. **State/table unit tests.** Table lookup rejects wrong thumb/mode and misses;
+   `runtime_dispatch_with_exchange` updates `CPSR.T`; return-stack push/pop/
+   cancel and overflow are tested.
+3. **Memory/fault tests.** 4 MiB bounds, zero fill, image copy/hash, unaligned
+   RAM, aligned MMIO, unaligned MMIO fault, and out-of-window access all have
+   deterministic results.
+4. **Bank execution replay.** Reuse the CTR-016 start and nine switch selectors
+   through the target bridge on the host; compare R0-R15/CPSR/RAM against the
+   existing IR reference. This is still host evidence.
+5. **Target compile/link.** Compile the bridge and one generated bank for
+   ARMv6K/VFPv2 and link them into the CTR application without libctru types in
+   the core module.
+6. **Hardware smoke only after the above.** The first hardware result must be
+   labelled a smoke test, with device, launch type, memory mode, clock mode,
+   build ID and workload. It does not establish game boot or performance.
+
+M2 game-boot acceptance remains separate and is not met by any step above.
+
+## 4. Unimplemented after this bridge
+
+- Full ARM9/ARM7 instruction coverage beyond the generated bank.
+- Interpreter fallback for PCs outside the generated bank.
+- Interrupts, IRQ/FIQ entry/return, timers and event scheduling.
+- Overlay loading/switching and bank registry epochs.
+- DMA, VRAM, shared WRAM, TCM, cache and memory-access timing.
+- Full MMIO/device models and their alignment/side-effect contracts.
+- Save-state serialization of the guest CPU, call-return stack, bank state and
+  pending events.
+- Game reset/loader integration and the first-town boot.
+- Any performance claim; the harness timing helpers are constants, not a
+  model.
+
+## 5. Open ABI questions
+
+1. **CPU layout/ownership:** Should `dq_guest_cpu` become an overlay of
+   `ArmCpuState`, or should the bridge maintain two structs and synchronize at
+   every dispatch boundary? The current leading `initialized` field makes
+   aliasing unsafe.
+2. **Bank registration:** Is the generated table a single link-time symbol, or
+   should the bridge expose a registration API from the start? The first bridge
+   can be single-bank, but the API must not bake in `g_dispatch_arm9_block`
+   as the only possible name.
+3. **Validation rows:** Can the first bank use `validation == NULL` for
+   immutable generated rows, or must the bridge implement content validation
+   before any `validation != NULL` row is accepted? No row should be trusted
+   merely because it is present.
+4. **Entry path:** How does the real reset entry (`0x02000800` lead) reach a
+   generated bank when the bank begins elsewhere? A trampoline, a second bank,
+   or an explicit bootstrap function must be chosen; no interpreter fallback is
+   assumed.
+5. **Stack and initial registers:** What are the real post-loader SP and
+   register values for the first generated entry? The harness stack/fixture
+   values are not a reset contract.
+6. **Stop/yield contract:** Is a host instruction budget, a scheduler frame
+   boundary, or a guest event the authority for stopping a slice? The test
+   sentinel must not leak into production dispatch.
+7. **Fast bus:** Will the target keep `g_runtime_deep_trace=1` for the first
+   bridge, or implement a measured fast-window mirror? If fast, it must prove
+   the same bytes/results as `dq_bus` and preserve the write/provenance rules
+   generated code expects.
+8. **Timing ABI:** Which cycle helpers are semantically required by the first
+   bank, and which can be deterministic counters without being mistaken for a
+   DS timing model?
+9. **Exception ABI:** `runtime_swi`, `runtime_irq`, `runtime_mrs/msr` and
+   coprocessor helpers must either be implemented or fail visibly; the first
+   bridge must enumerate which of these the selected bank can reach.
+10. **C/C++ linkage:** Generated bodies are C++-compiled but expose C linkage
+    symbols. The target build must compile the same translation units with
+    compatible flags and no C++-only ABI assumptions at the boundary.
+
+## 6. Non-goals for this document
+
+This document does not modify the harness, generate a bank, load a ROM, add a
+target runtime source file, or assert that the CTR application executes
+generated code. It records the smallest boundary and the evidence needed before
+that claim can be made.
