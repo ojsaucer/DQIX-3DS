@@ -172,10 +172,12 @@ verified-emulator, verified-hardware, accepted, rejected.
   `dist/qr-install.png`; hosted preview at
   `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia`
   (verified byte-identical to `dist/`). Title ID `0x000400000F093300`.
-- Remaining: install and boot on hardware; no banner is embedded (no
-  maintained banner tool was reachable: `Steveice10/bannertool` is gone and
-  the host has no root to build one). Acceptance still requires an observed
-  install plus a documented uninstall check.
+- Install observed via FBI QR on a New 3DS XL (report `launch: "cia"`, build
+  `e3626a3`); uninstall path documented in INSTALL.md. Status accepted for the
+  test package.
+- Banner: deferred to release polish (ADR-009). No maintained banner tool was
+  reachable (`Steveice10/bannertool` is gone; no root to build one). Must be
+  solved before a release package, not before M2.
 
 ### CTR-030 — Explain and, if possible, remove the v7 ELF attribute
 - Owner: toolchain. Status: queued.
@@ -193,7 +195,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Blocked
 
 ### CTR-013 — Hardware boot verification
-- Status: **verified-hardware (New 3DS XL)**; Old 3DS/2DS still pending.
+- Status: **verified-hardware (New 3DS XL)**. Old 3DS/2DS deferred by the
+  owner, who has no such hardware (ADR-009); this must be revisited before
+  release certification.
 - Evidence: `b78f805` booted via CIA/QR (probe, display, audio, SD write all
   worked; 124 MB application region; 0 underruns), then `de3b9c3` fixed the
   30 Hz frame overrun, and **`e3626a3` passed the 60 Hz gate**: 600/600 frames,

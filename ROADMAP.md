@@ -6,7 +6,7 @@ elapsed time. Status reflects this repository only.
 | Milestone | Status | Gate summary |
 |---|---|---|
 | M0 Audit, baseline, records | **Complete** | Baseline decision, reuse/license matrix, pinned references, backlog |
-| M1 Native CTR foundation and build loop | **Complete on New 3DS XL**; Old/2DS pending | Linked `.3dsx`/CIA boot on hardware; 60 Hz presentation gate passed (100% on time) |
+| M1 Native CTR foundation and build loop | **Complete on New 3DS XL**; Old/2DS deferred (owner has no such hardware, ADR-009) | Linked `.3dsx`/CIA boot on hardware; 60 Hz presentation gate passed (100% on time) |
 | M2 Functional game baseline | Not started (blocked on OA-001/OA-002) | Recompiled ARM9 boots to first town; scripted differential evidence |
 | M3 Native PICA200 faithful graphics | Not started | Fixture + scene comparison, bounded GPU usage |
 | M4 ARM11 recompilation and memory specialization | Not started | Deterministic state match, measured code-size/CPU delta |
@@ -31,11 +31,11 @@ elapsed time. Status reflects this repository only.
 
 ## M1 remaining work
 
-1. **CTR-013** Old 3DS / 2DS hardware run. The New 3DS XL gate passes (build
-   `e3626a3`); the Old tier has no packet yet.
+1. **CTR-013** Old 3DS / 2DS hardware run — **deferred**: the owner has no such
+   hardware (ADR-009). The New 3DS XL gate passes (build `e3626a3`).
 2. **CTR-014** Confirm the **`.3dsx`** memory mode. The CIA path is confirmed at
    a 124 MB application region; the Homebrew Launcher path is not yet measured.
-3. **CTR-029** Optional CIA banner (no maintained banner tool was available).
+3. **CTR-029** CIA banner — deferred to release polish per the owner (ADR-009).
 
 M2 entry is gated only by OA-001 (owner dump) now that the toolchain, link,
 QR/CIA install and New-tier hardware gate are closed.

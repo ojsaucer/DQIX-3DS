@@ -80,6 +80,22 @@ recompiled or explicitly interpreted with bounds checks. Privileged opcodes,
 CP15, MMIO, DMA and exception modes require modeled replacements. This is both
 a correctness and a safety property.
 
+## ADR-009 — Verification scope and packaging polish (owner decisions)
+
+**Status:** accepted 2026-12-02.
+
+1. **New 3DS XL is the only verification device for now.** The owner has no
+   Old 3DS/2DS hardware. M1 is closed on New; the Old tier stays a stated
+   compatibility target but is deferred, and no result may imply it was tested.
+   Revisit before release certification (M13) or if hardware becomes available.
+2. **The CIA banner is deferred to release polish.** No maintained banner tool
+   exists in this environment; the M1/M2 test packages ship without one. This
+   affects Home Menu presentation only and is tracked in CTR-029.
+
+Neither decision weakens a correctness requirement: the Old-tier compatibility
+work still has to exist before release, and a missing banner must not be
+described as a finished release package.
+
 ## ADR-008 — Acquire the target toolchain from the container image
 
 **Status:** accepted for the M1 artifact. devkitPro's package hosts return HTTP

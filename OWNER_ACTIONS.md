@@ -30,9 +30,10 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-002 — Run the M1 test build on your console (blocks CTR-013)
 
-- **ID / status:** OA-002 / **resolved for New 3DS XL** (2026-12-02). The CIA
-  was installed via FBI QR and passed the 60 Hz gate (build `e3626a3`,
-  100% on time). Open only for an Old 3DS / 2DS packet, if one is available.
+- **ID / status:** OA-002 / **resolved** (2026-12-02). The CIA was installed
+  via FBI QR and passed the 60 Hz gate (build `e3626a3`, 100% on time). The
+  owner has no Old 3DS/2DS hardware, so that tier is deferred (ADR-009) rather
+  than pending.
 - **Reason:** No console is attached to this environment. Framebuffer
   orientation, NDSP playback, the measured clock mode and the SD report can
   only be confirmed on real hardware.
