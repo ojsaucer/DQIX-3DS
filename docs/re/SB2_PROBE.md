@@ -1,0 +1,120 @@
+# SB2 (`.stb`) evidence probe
+
+Updated: 2026-12-02. Scope: the 33 `data/scenario/*.stb` files in the owner's
+USA extraction. This is structural evidence only; no payload bytes, strings or
+game data are recorded here. CTR-035 remains a parser task, not a completed
+reader.
+
+## Command and aggregate shape
+
+```bash
+/c/msys64/ucrt64/bin/python.exe tools/dqixprobe.py \
+  --dir C:/Users/johnn/dqix-extract --ext stb
+```
+
+Observed:
+
+```text
+files        33
+bytes        1,097,248 (0x10be20)
+size         min 0x138  median 0x56d8  max 0x20938
+alignment    4-byte 33/33  16-byte 3/33
+magic        0x53423200 'SB2.' x33
+trailer      0x00000000 '....' x33
+```
+
+Every file is 4-byte sized; 30 are `8 mod 16`, three are `0 mod 16`. The final
+four bytes are zero in all 33 files. `dqixprobe.py` already reports the first
+four u32 fields; no probe-code change was needed. The table/correlation checks
+below came from a local read-only analysis script, not a committed tool.
+
+## Header and table shape
+
+The first 0x40 bytes are a fixed header. Only five words are non-zero:
+
+| Offset | Observed shape | Count |
+|---|---|---|
+| `0x00` | `SB2\0` little-endian magic | 33/33 |
+| `0x04` | `entry_offset`: within file, 4-aligned; equals `data_offset` in 32/33; `title_gyalel.stb` is the exception (`0x10fa4`) | 33/33 |
+| `0x08` | `data_offset`: always `0x40 + 8 * table_count` | 33/33 |
+| `0x0c` | fixed `0x40` | 33/33 |
+| `0x10` | `table_count`: 1-32 | 33/33 |
+| `0x14`-`0x3f` | zero | 33/33 |
+
+The table starts at `0x40` and is `table_count * 8` bytes. Each pair is two
+little-endian u32s:
+
+- first word: an id, observed range 0-203; unique within each file (33/33);
+  29/33 files have them sorted, so sortedness is not a format rule; one entry
+  has id 0;
+- second word: an absolute file offset into the data region; all 140/140
+  entries are 4-aligned and lie in `[data_offset, size)`.
+
+Observed table classes:
+
+| Classes | `data_offset` / `table_count` |
+|---|---|
+| 27 ordinary files, plus `title_gyalel.stb` with a distinct entry offset | `0x48` / 1 |
+| `quest_btl.stb` | `0x50` / 2 |
+| `quest_btl_1.stb`, `quest_btl_3.stb` | `0x128` / 29 |
+| `quest_btl_2.stb` | `0x140` / 32 |
+| `quest_btl_4.stb` | `0xe0` / 20 |
+
+For all 33 files, `size - data_offset` is a multiple of 16. The table's last
+entry therefore ends at the data base, and the data region has a 16-byte
+length; the observed 4-byte trailer zero is consistent with terminator/padding
+but is not yet proven to be either.
+
+`title_gyalel.stb` is the one important exception: its single table entry has
+offset `0x11000`, while its `entry_offset` is `0x10fa4`, 0x5c bytes earlier.
+The entry offset is not any table entry's second word (0/33 files match), so it
+must be kept as a separate field rather than derived from the table.
+
+## Format hypothesis
+
+A container/table parser is justified by the evidence; a bytecode parser is
+not.
+
+```text
+0x00  u32  magic 'SB2\0'
+0x04  u32  entry_offset      within [data_offset, size), 4-aligned
+0x08  u32  data_offset       0x40 + 8 * table_count
+0x0c  u32  header_size       exactly 0x40
+0x10  u32  table_count       observed 1..32
+0x14  ...  reserved zeros through 0x3f
+0x40  table_count * { u32 id; u32 absolute_offset }
+...   data region; length multiple of 16
+```
+
+Do not assume `entry_offset == data_offset`; 32 files do, `title_gyalel.stb`
+does not. Do not assume table ids are sorted. Do not decode or print the data
+region yet.
+
+## Parser acceptance tests before implementation
+
+Use synthetic fixtures only; do not commit extracted files.
+
+1. Minimal valid file: `SB2\0`, `header_size=0x40`, `table_count=1`,
+   `data_offset=0x48`, one `(id, 0xa4)` entry, data region 16 bytes; accept and
+   report one entry.
+2. `title_gyalel` shape: `entry_offset=0x10fa4`, `data_offset=0x48`,
+   `table_count=1`; accept the distinct entry offset without rewriting it.
+3. Multi-entry table: 29 or 32 entries; accept, verify every absolute offset is
+   in the data region and 4-aligned.
+4. Reject wrong magic, `header_size != 0x40`, `table_count == 0`,
+   `data_offset != 0x40 + 8 * table_count`, table extending past EOF,
+   any table offset below `data_offset` or at/above `size`, unaligned table
+   offsets, `entry_offset` outside the file, a non-multiple-of-4 file size, or
+   a data-region length that is not a multiple of 16.
+5. Reject duplicate ids within a file; do not require ids to be sorted or to
+   exclude the observed id 0.
+6. Run the parser structurally over all 33 local files and require 0 failures;
+   report only counts and offsets. Do not emit strings or payloads.
+
+## Remaining uncertainty
+
+The data-region encoding is still unknown. The next step is to inspect the
+entry at `entry_offset` and the table offsets for repeated command/record
+shape, then compare that shape with the parsed `.bin` `Script` stream. Until
+that has an independently checked hypothesis and a synthetic regression test,
+CTR-035 stays evidence-only.

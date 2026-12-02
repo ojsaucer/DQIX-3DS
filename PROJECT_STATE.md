@@ -31,7 +31,7 @@ through MSYS2 Python and LLVM clang.
 
 ```
 $ make -f Makefile.host test
-192351 checks, 0 failures
+192461 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
 Ran 133 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
@@ -124,7 +124,8 @@ fixed build's pacing on New 3DS XL.
 
 ## What exists
 
-- `src/core/` (12 modules) — host-tested, ARMv6K-clean.
+- `src/core/` (13 modules) — host-tested, ARMv6K-clean; includes the bounded
+  guest memory bus (`memory.c`) with one RAM window and eight MMIO regions.
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
@@ -251,6 +252,10 @@ guest code as two whole functions with one runtime dispatch on both 64- and
 32-bit hosts. The wide bank is now 27 code-only functions (1,232 entry bytes):
 all 20 confirmed post-return data-tail extents are excluded, the tail audit
 reports zero candidates, and the 64/32-bit + ARMv6K gate passes with `.text`
-223,674 B and dispatch 4,932 B. One unknown indirect at `0x0208DA34` and the
-lack of per-function runtime evidence remain. See
-`docs/re/CTR016_WIDE_BANK.md`.
+223,674 B and dispatch 4,932 B. The remaining finder diagnostic at
+`0x0208DA34` is a bounded `ADDLS PC, PC, R5, LSL #2` switch whose nine targets
+are inside `func_0208da18`; the lack of per-function runtime evidence remains.
+The M2 foundation now has a host-tested guest bus (one RAM window, eight MMIO
+regions, 192,461 checks) and a measured budget plan; SB2 container evidence is
+recorded but its bytecode is still unknown. See `docs/re/CTR016_WIDE_BANK.md`,
+`docs/architecture/MEMORY_BUDGET.md` and `docs/re/SB2_PROBE.md`.

@@ -32,9 +32,11 @@ That output is plain C with computed-goto-style dispatch, which is why it is
 retargetable: it is compiled by devkitARM for ARMv6K, not interpreted on a host
 CPU.
 
-Implemented today: only the host-tested scaffolding (frame clock, timing,
-diagnostics). Not implemented: guest state layout, memory bus, dispatch,
-overlays, interrupts. Those are M2 and gated on CTR-016/CTR-015.
+Implemented today: the host-tested scaffolding (frame clock, timing,
+diagnostics) and a bounded guest memory bus (`src/core/memory.c`: one RAM
+window, eight MMIO regions, explicit faults). Not implemented: guest CPU state,
+dispatch, overlays, DMA/VRAM timing and interrupts. Those remain M2 work gated
+on CTR-016/CTR-015.
 
 Guest facts recorded from DQ9Recompiled's pinned `game.toml` and the
 decompilation projects (region Europe `YDQP`):
@@ -51,12 +53,13 @@ These are leads to verify against the owner's dump, not accepted constants.
 
 ## Memory
 
-- Guest address space is not aliased to the host address space. Fast paths are
-  explicit region guards; MMIO, VRAM, DMA and unaligned guest semantics take
-  recorded slow paths (M4).
+- Guest address space is not aliased to the host address space. `dq_bus` is a
+  bounded RAM window plus a fixed MMIO table; accesses outside the mapped
+  regions are faults, never host-pointer dereferences. MMIO, VRAM, DMA and
+  guest alignment semantics still need their recorded slow paths (M4).
 - Host allocations are bounded: a scene/frame arena with a measured high-water
   mark, a linear-heap budget for DMA/GPU-visible data, and a VRAM budget for
-  textures and render targets. See MEMORY_BUDGET.md.
+  textures and render targets. See [MEMORY_BUDGET.md](docs/architecture/MEMORY_BUDGET.md).
 - 32-bit `size_t` is assumed and tested where it matters; no host-only 64-bit
   assumptions in runtime code.
 

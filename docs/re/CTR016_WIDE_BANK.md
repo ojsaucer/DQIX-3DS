@@ -93,19 +93,53 @@ dispatch 436 B. The 27-function gate passes without defensive SWI/coprocessor
 stubs, and a rerun of the post-return tail audit reports `selected=27
 candidates=0`.
 
-## Remaining unsupported boundaries
+## Remaining boundary diagnostics
 
-One non-return indirect remains unresolved:
+One finder diagnostic remains, at `0x0208DA34` in `func_0208da18`:
 
 ```text
 [indirect] pc=0x0208DA34 arm op=5 UNKNOWN rd=15 rn=15 rm=0
 ```
 
-It is inside `func_0208da18`, is not a data tail, and is not executed by the
-current harness. Only the known start function has runtime comparison evidence;
-the other 26 functions are emitted, linked and ARMv6K-compiled but not executed.
-The gate's `entries=1` result is the known-start result, not per-function
-coverage.
+This is not a data tail or an unresolved external branch. The instruction is
+`0x908FF105`:
+
+```text
+0208DA30  cmp   r5, #8
+0208DA34  addls pc, pc, r5, lsl #2
+0208DA38  b     0x0208DABC          ; r5 > 8 fallback
+0208DA3C  b     0x0208DABC          ; r5 = 0
+0208DA40  b     0x0208DA60          ; r5 = 1
+...
+0208DA5C  b     0x0208DAB4          ; r5 = 8
+```
+
+`ADDLS` uses the ARM PC value `0x0208DA34 + 8 = 0x0208DA3C` plus `r5 * 4`.
+The unsigned-lower-or-same guard limits the in-range table to nine slots
+(`0x0208DA3C`-`0x0208DA5C`); the fall-through at `0x0208DA38` handles r5 > 8.
+All nine table slots and all nine unique branch destinations
+(`0x0208DA60`-`0x0208DABC`) lie inside `func_0208da18`
+(`0x0208DA18`-`0x0208DAC4`).
+The generated dispatch table contains entries for every table slot and the
+function's entry switch contains cases for every target, so runtime dispatch
+would not miss a target if this function were executed. The USA symbol map has
+one direct caller at `0x0208C3D4`; its selector comes from `func_0209618c`,
+which returns a 3-bit field (0-7), inside the guarded range.
+
+The finder reports `UNKNOWN` because its plain-register PC-write resolver does
+not fold a **shifted-register ADD to PC**; it is a static-resolution diagnostic,
+not a missing dispatch entry. No exact-size patch change is needed. A manual
+`[[jump_table]]` is not a safe fix here: the current config expansion reads each
+32-bit slot as an absolute target regardless of the declared `format`, so a
+`pcrel_arm` declaration over these branch instructions would seed branch words
+(`0xEA...`) as addresses. The correct future improvement is either finder
+support for PC-relative branch tables or a targeted execution test, neither of
+which belongs in the boundary patch.
+
+The harness still executes only the known start `0x0208D9E8`; `func_0208da18`
+and its switch are emitted, linked and ARMv6K-compiled but have no runtime
+comparison evidence. The gate's `entries=1` result is the known-start result,
+not per-function coverage.
 
 One symbol-map overlap exists outside this window: `func_020C0E9C` overlaps
 `Mat2x2_ApplyScale` at `0x020C1128`. It is excluded by the window and must be
@@ -115,7 +149,7 @@ rejected if the bank is widened later.
 
 The 27-function code-only scale probe passes emission, host-state comparison at
 both widths, dispatch-miss regression and ARMv6K compilation. It does **not**
-close general-bank acceptance or whole-ARM9 claims: the unknown indirect,
-missing per-unit delinks and the lack of per-function runtime evidence remain.
-The next boundary step is to resolve the `0x0208DA34` indirect and then widen
-the audited window.
+close general-bank acceptance or whole-ARM9 claims: the finder's unresolved
+`ADD-to-PC` diagnostic, missing per-unit delinks and the lack of per-function
+runtime evidence remain. The next boundary step is targeted execution coverage
+for the switch path, then widening the audited window.

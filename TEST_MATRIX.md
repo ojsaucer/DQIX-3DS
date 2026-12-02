@@ -5,8 +5,8 @@ hardware success.
 
 | Tier | Meaning | Current status |
 |---|---|---|
-| 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
-| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
+| 1. Host | native build, deterministic fixtures | **passing** (192,461 assertions) |
+| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (13 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
 | 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS gates deferred until after the first public release |
 | 5. Differential | guest state/save/render vs oracle | not started |
@@ -28,6 +28,7 @@ hardware success.
 | Diag | ring wrap, oldest/newest order, counters |
 | Report | exact keys, p50, truncation failure, summary text |
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
+| Guest bus | bounded RAM, overlap/table rejection, MMIO direction faults, endian/unaligned access, counters |
 | Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, string extraction, manifest hashes and opcode/tag naming |
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
@@ -49,9 +50,10 @@ hardware success.
   passes both host widths plus ARMv6K (`.text` 223,674 B, `.data` 192 B,
   dispatch 4,932 B) without SWI/coprocessor stubs. All 20 confirmed post-return
   data-tail extents are excluded and recorded in the seed manifest; the tail
-  audit reports zero candidates. One unknown indirect at `0x0208DA34` remains,
-  and only the known start function has runtime comparison evidence. See
-  `docs/re/CTR016_WIDE_BANK.md`.
+  audit reports zero candidates. The remaining finder diagnostic at
+  `0x0208DA34` is a bounded nine-target `ADDLS PC, PC, R5, LSL #2` switch inside
+  `func_0208da18`, not a missing dispatch target; only the known start function
+  has runtime comparison evidence. See `docs/re/CTR016_WIDE_BANK.md`.
 - ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
   `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,
   not hardware or cycle evidence.

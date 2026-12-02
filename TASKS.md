@@ -8,7 +8,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
-- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,336
+- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,461
   assertions, 0 failures); Python tooling suite (current: 133 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
@@ -36,7 +36,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-005 — ARMv6K verification pipeline
 - Status: **verified-host** (compile/audit only). Script: `scripts/check_arm.sh`.
-- Evidence: 12 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
+- Evidence: 13 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
   `v6K`, `VFPv2`, `VFP registers`; no NEON/Thumb-2/divide instructions found.
 
 ### CTR-006 — libctru compatibility
@@ -204,8 +204,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Owner: recompiler engineer. Status: **verified-host** for one bounded leaf,
   one multi-basic-block bank, one authoritative whole-function bank and a
   27-function exact-size wide bank (2026-12-02). All 20 confirmed data-in-code
-  extents are excluded; one unknown indirect and general-bank acceptance remain
-  open. Depends: ndsrecomp checkout, owner ROM, CTR-006.
+  extents are excluded; the remaining finder diagnostic is a bounded PC-relative
+  switch, and general-bank acceptance remains open. Depends: ndsrecomp checkout,
+  owner ROM, CTR-006.
 - Goal: compile bounded ARM9 banks from ndsrecomp C output for ARMv6K and run
   them on host with matching register/memory state against a reference.
 - Non-goals: full game boot; PICA rendering.
@@ -243,15 +244,34 @@ verified-emulator, verified-hardware, accepted, rejected.
   ARMv6K `.text` 223,674 B, `.data` 192 B, dispatch 4,932 B, `v6K`, clean
   mnemonic scan. All 20 confirmed post-return data-tail extents are excluded
   and recorded in the seed manifest; the gate passes without aborting
-  SWI/coprocessor stubs. The tail audit now reports zero candidates. One
-  unknown non-return indirect remains at `0x0208DA34` in `func_0208da18`.
-  Only the known start function has runtime comparison evidence. Record:
+  SWI/coprocessor stubs. The tail audit now reports zero candidates. The
+  remaining finder diagnostic at `0x0208DA34` is `ADDLS PC, PC, R5, LSL #2`:
+  its nine bounded targets are inside `func_0208da18` and are present in the
+  generated dispatch; it is a resolver gap, not a missing runtime target. Only
+  the known start function has runtime comparison evidence. Record:
   `docs/re/CTR016_WIDE_BANK.md`.
-- Remaining scale work: resolve the unknown indirect, add per-function runtime
-  evidence, and widen beyond this window before whole-ARM9 claims. The patch is
-  not upstreamed.
+- Remaining scale work: add targeted execution coverage for the
+  `func_0208da18` switch, add per-function runtime evidence, and widen beyond
+  this window before whole-ARM9 claims. The patch is not upstreamed.
 - Acceptance met for the bounded probes and the 27-function code-only wide
   bank; general bank acceptance remains open.
+
+### CTR-041 — Guest memory bus foundation
+- Owner: runtime. Status: **verified-host** (2026-12-02). Depends: CTR-004.
+- Goal: begin M2 with a bounded guest address space that never aliases host
+  memory and keeps MMIO/VRAM accesses explicit.
+- Implementation: `include/dqix3ds/memory.h` and `src/core/memory.c` provide
+  one caller-owned RAM window, up to eight non-overlapping MMIO regions with
+  read/write callbacks, little-endian 8/16/32-bit accesses, fault counters, and
+  bytewise unaligned access at the bus layer. The first target is DS 4 MiB main
+  RAM at `0x02000000`; VRAM/DMA/paged overlays are not yet mapped.
+- Evidence: `tests/test_memory.c` covers init/bounds, endian and unaligned
+  access, overlap/table rejection, MMIO direction faults, counters and
+  attach-before-init; `make -f Makefile.host test` reports 192,461 checks, 0
+  failures; `scripts/check_arm.sh` compiles 13 core objects with clean
+  ARMv6K/VFPv2 tags. Record: `ARCHITECTURE.md` and
+  `docs/architecture/MEMORY_BUDGET.md`.
+- Non-goals: guest CPU state, DMA timing, VRAM, overlay paging, thread safety.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
@@ -323,12 +343,17 @@ verified-emulator, verified-hardware, accepted, rejected.
   set on this machine.
 
 ### CTR-035 — SB2 (`.stb`) reader
-- Owner: RE. Status: **blocked — no evidence**. 33 scenario files use `SB2\0`,
-  but no public spec exists for this container (the documented Level-5 `.stb` is
-  a different engine's bytecode; `Script::FileHeader` has no such magic).
-- Shipped instead: `dqixprobe.py --ext stb`, so a local probe run provides
-  size, alignment and header-field classes. A parser is written from that, not
-  before.
+- Owner: RE. Status: **blocked — no bytecode spec**; container evidence now
+  recorded. The documented Level-5 `.stb` is a different engine's bytecode and
+  `Script::FileHeader` has no such magic, so the 33 files cannot be executed or
+  decoded as Script streams yet.
+- Evidence (2026-12-02): `docs/re/SB2_PROBE.md` records 33 files, 1,097,248
+  bytes, a fixed 0x40 header, `data_offset = 0x40 + 8 * table_count`, 140/140
+  absolute table offsets in range, and the one `title_gyalel.stb` entry-offset
+  exception. Synthetic acceptance tests for a container/table parser are
+  specified; the data-region encoding remains unknown.
+- A container parser is justified next, but CTR-035 stays evidence-only until
+  the bytecode shape is independently established.
 
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **verified-host**. Depends: CTR-021.
