@@ -40,6 +40,16 @@ class TagName:
     params: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
+def _value_names(types: str) -> tuple[str, ...]:
+    """Positional fallback names for a signature."""
+    return tuple(f"value{i}" for i in range(len(types)))
+
+
+# The wiki documents the 0x67 quest record as a quest number plus twelve
+# string offsets and names slot 0; it marks the roles after it as inferred,
+# so those stay positional here.
+_QUESTMSG_PARAMS = ("quest", "name") + tuple(f"value{i}" for i in range(2, 13))
+
 TAG_NAMES = {
     ("talk", 0x0001): TagName(
         "talk.substage_line",
@@ -94,11 +104,13 @@ TAG_NAMES[("message_bank", 0x0066)] = TagName(
 )
 TAG_NAMES[("message_bank", 0x0067)] = TagName(
     "message.entry",
-    "inferred: group/message-id pairs (152/15200, 33/3301); payloads not read",
+    "inferred: btl_qmes group/message-id; cmt* male/female variants; "
+    "questmsg via wiki (quest + 12 strings); no handler read",
     {
         "iis": ("group", "message_id", "text"),
         "is": ("id", "text"),
-        "iss": ("id", "value1", "text"),
+        "iss": ("id", "male_text", "female_text"),
+        "issssssssssss": _QUESTMSG_PARAMS,
     },
 )
 TAG_NAMES[("message_entries", 0x0066)] = TagName(
@@ -112,14 +124,17 @@ TAG_NAMES[("message_entries", 0x0066)] = TagName(
 )
 
 
+def _tag(family: str, opcode: int) -> TagName | None:
+    lookup = "talk" if family in ("talk", "talk_debug_quest") else family
+    return TAG_NAMES.get((lookup, opcode))
+
+
 def describe(family: str, opcode: int, types: str) -> tuple[str, str, tuple[str, ...]]:
     """Return name, evidence and parameter names for one signature."""
-    lookup = "talk" if family in ("talk", "talk_debug_quest") else family
-    tag = TAG_NAMES.get((lookup, opcode))
-    generic = tuple(f"value{i}" for i in range(len(types)))
+    tag = _tag(family, opcode)
     if tag is None:
-        return "unknown", "no reading", generic
-    return tag.name, tag.evidence, tag.params.get(types, generic)
+        return "unknown", "no reading", _value_names(types)
+    return tag.name, tag.evidence, tag.params.get(types, _value_names(types))
 
 
 def _family(tags: set[int], two_strings: bool) -> str:
@@ -158,13 +173,13 @@ def summarize(scripts: list[dqixscript.Script], failures: list[str]) -> dict:
             signatures[(family, opcode)][types] += count
     rows = []
     for family, opcode in sorted(counts):
-        name, evidence, _ = describe(family, opcode, "")
+        tag = _tag(family, opcode)
         rows.append({
             "opcode": f"0x{opcode:04x}",
             "family": family,
             "count": counts[(family, opcode)],
-            "name": name,
-            "evidence": evidence,
+            "name": tag.name if tag else "unknown",
+            "evidence": tag.evidence if tag else "no reading",
             "signatures": [
                 {
                     "types": types,
@@ -208,7 +223,7 @@ def format_summary(report: dict) -> str:
         key = f"{row['opcode']} {row['family']}"
         for sig in row["signatures"]:
             names = sig["params"]
-            if names and names[0].startswith("value"):
+            if tuple(names) == _value_names(sig["types"]):
                 arities = unnamed.setdefault(key, [])
                 if sig["types"] not in arities:
                     arities.append(sig["types"])

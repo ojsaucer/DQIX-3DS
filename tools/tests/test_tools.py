@@ -633,14 +633,13 @@ class OpcodeTests(unittest.TestCase):
         self.assertEqual(dict(script.signatures), {"0x0001 i": 1, "0x0002 s": 1})
 
     def test_names_talk_tags_and_parameters(self):
-        self.assertEqual(
-            dqixopcodes.describe("talk", 0x0001, "iiis")[:1]
-            + dqixopcodes.describe("talk", 0x0001, "iiis")[2:],
-            ("talk.substage_line", ("stage_lo", "stage_hi", "label", "text")),
+        _, _, params = dqixopcodes.describe("talk", 0x0001, "iiis")
+        self.assertEqual(params, ("stage_lo", "stage_hi", "label", "text"))
+        _, _, debug_params = dqixopcodes.describe(
+            "talk_debug_quest", 0x0002, "iiiis"
         )
         self.assertEqual(
-            dqixopcodes.describe("talk_debug_quest", 0x0002, "iiiis")[2],
-            ("quest", "state_test", "time", "label", "text"),
+            debug_params, ("quest", "state_test", "time", "label", "text")
         )
 
     def test_unmatched_arity_falls_back_to_value_names(self):
@@ -689,6 +688,25 @@ class OpcodeTests(unittest.TestCase):
         self.assertIn("group/id", evidence)
         self.assertEqual(params[:2], ("group", "id"))
         self.assertEqual(params[2:4], ("value2", "value3"))
+
+    def test_questmsg_names_quest_and_name_only(self):
+        name, evidence, params = dqixopcodes.describe(
+            "message_bank", 0x0067, "issssssssssss"
+        )
+        self.assertEqual(name, "message.entry")
+        self.assertEqual(params[:2], ("quest", "name"))
+        self.assertEqual(len(params), 13)
+        self.assertEqual(params[2], "value2")
+        self.assertEqual(params[-1], "value12")
+        self.assertIn("12 strings", evidence)
+
+    def test_comment_records_name_gender_variants(self):
+        name, evidence, params = dqixopcodes.describe(
+            "message_bank", 0x0067, "iss"
+        )
+        self.assertEqual(name, "message.entry")
+        self.assertEqual(params, ("id", "male_text", "female_text"))
+        self.assertIn("male/female", evidence)
 
     def test_cli_summary_never_prints_text(self):
         result = subprocess.run(

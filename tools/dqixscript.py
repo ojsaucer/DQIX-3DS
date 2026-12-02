@@ -351,6 +351,8 @@ def load_scripts(files=(), directory: Path | None = None, rom: str | None = None
     an unreadable ROM raises LoadError. `.nat` files and the extraction
     `manifest.json` are not scripts and are skipped in a directory scan.
     """
+    if directory is not None and not directory.is_dir():
+        raise LoadError(f"{directory} is not a directory")
     scripts: list[Script] = []
     failures: list[str] = []
     try:
@@ -358,8 +360,6 @@ def load_scripts(files=(), directory: Path | None = None, rom: str | None = None
             scripts, failures = _from_rom(Path(rom), list(only))
         paths = [Path(name) for name in files]
         if directory is not None:
-            if not directory.is_dir():
-                raise LoadError(f"{directory} is not a directory")
             paths.extend(
                 sorted(
                     p for p in directory.rglob("*")

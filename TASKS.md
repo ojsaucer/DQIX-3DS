@@ -107,12 +107,15 @@ verified-emulator, verified-hardware, accepted, rejected.
   `valueN` when a signature does not match.
 - Message tables: in all 135 `message_bank` files the single-int `0x0066`
   equals the `0x67` record count (0 mismatches), so `0x66` is the count and
-  `0x67` holds entries (`group, message_id, text` in `btl_qmes`; other shapes
-  per table). The 35 `message_entries` (`htana*`) files instead carry `0x66`
-  records `(group, id, 0, 0, text, NULL, NULL)`; the two zero words are
-  unread.
-- Remaining: `0x67`'s 12-string `questmsg` form and `cmt*`'s second string;
-  the `htana*` zero words; no public code reading for either table.
+  `0x67` holds entries: `group, message_id, text` in `btl_qmes`,
+  `id, male_text, female_text` in `cmt*` (3,180/3,855 identical, 675 mostly
+  gendered substitutions), and `quest, name, value2..value12` in `questmsg`
+  (the wiki documents a quest number plus 12 strings; only the name slot is
+  proven, so the rest stay `valueN`). The 35 `message_entries` (`htana*`)
+  files instead carry `0x66` records `(group, id, 0, 0, text, NULL, NULL)`;
+  the two zero words are unread.
+- Remaining: `questmsg` slots 1-11 (the wiki's roles are inferred from the
+  texts); the `htana*` zero words; no handler was read for these tables.
 - Record: `docs/re/SCRIPT_OPCODES.md`.
 - Non-goals: executing opcodes, dialogue text.
 

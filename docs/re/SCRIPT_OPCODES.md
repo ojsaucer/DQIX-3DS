@@ -33,7 +33,7 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0065` | 170 | `metadata.date` | `date` | **inferred**: Accolades tag table says 0x65 is a date; samples are timestamps |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
 | `0x0066` (entries) | 815 | `message.entry` | `group, id, value2, value3, text, value5, value6` | **inferred**: group/id pairs like `50101/0`, `50102/0`; the two zero words are unread |
-| `0x0067` | 6,585 | `message.entry` | `group, message_id, text` (`iis`); `id, text` (`is`); `id, value1, text` (`iss`); 12-string form unnamed | **inferred** from payload pairing; not read from code |
+| `0x0067` | 6,585 | `message.entry` | `group, message_id, text` (`iis`); `id, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, value2..value12` (`issssssssssss`) | **inferred** from payloads; the `questmsg` form is documented by the wiki (quest + 12 strings) |
 
 Measured signatures:
 
@@ -71,15 +71,24 @@ set, and tag `0x0066` means different things in each half:
 - `btl_qmes` — `iis`: `(group, message_id, text)`, e.g. `(152, 15200, …)` and
   `(33, 3301, …)`. The id embeds the group (15200 = 152 x 100), but ids skip
   and restart per group, so they are ids, not indices.
-- `cmt*` — `iss`: `(id, value1, text)`; `value1` is a second string (a name or
-  category), not read.
+- `cmt*` — `iss`: `(id, male_text, female_text)`. Of 3,855 records, 3,180
+  have byte-identical strings (gender-neutral lines); the 675 that differ
+  mostly swap masculine for feminine forms (`un` -> `una`, `ein` -> `eine`,
+  `stato` -> `stata`), with occasional localisation rewrites. The pair is read
+  as male/female variants, inferred because no handler was read.
 - `str_ol` — `is`: `(id, text)`.
-- `questmsg` — one int plus 12 strings, most likely a header row of labels;
-  left unnamed.
+- `questmsg` — `issssssssssss`: `(quest, name, value2..value12)`. The wiki
+  documents tag `0x67` as a quest's `questmsg` number plus twelve string
+  offsets; slot 0 is the name. It reads slots 1-11 as the offer, progress 0-7,
+  the clear line and the pre-discovery hint, but marks those INFERRED, so the
+  tool keeps them positional.
 
 ## Not established
 
-- `0x67`'s 12-string `questmsg` form and the second string in `cmt*`.
+- `questmsg` slots 1-11 beyond the name: the wiki's roles come from reading
+  the texts and are marked INFERRED.
+- The `cmt*` male/female order is inferred from the substitutions (masculine
+  second, feminine third); no handler was read.
 - `0x66` (`message_entries`) slots 2/3, zero in all 525 sampled records, and
   the longer trailing forms (arities 10-19).
 - Whether the leading integer is always an id; in `btl_qmes` it acts as a
@@ -106,7 +115,7 @@ signature does not match the family's documented shape.
 
 ## References
 
-- `DQIX/wiki` @ `35ff9d3ef01a` — Character-Dialogue, Accolades,
+- `DQIX/wiki` @ `35ff9d3ef01a` — Character-Dialogue, Accolades, Quests,
   Tagged-Data-Table (no licence file in the checkout; documentation only).
 - `DQIX/dqix-script-disasm` @ `a3a5e9d0b813` — MIT; the container layout and
   the warning that tags are reused across script types.

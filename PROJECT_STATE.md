@@ -33,7 +33,7 @@ $ make -f Makefile.host test
 192336 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 65 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script, tags
+Ran 67 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script, tags
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
@@ -186,5 +186,9 @@ The 170 message files split into 135 `message_bank` files, where the single-int
 `0x0066` equals the `0x67` record count in every file, and 35
 `message_entries` (`htana*`) files whose `0x66` records carry `group, id, 0, 0,
 text, NULL, NULL`. `0x67` is named `message.entry` (inferred):
-`(group, message_id, text)` in `btl_qmes`, other shapes per table. The 33 `SB2`
-files still have no public spec (probe `--ext stb` collects evidence).
+`(group, message_id, text)` in `btl_qmes`, `(id, male_text, female_text)` in
+`cmt*` (3,180/3,855 identical, 675 mostly gendered substitutions), and
+`(quest, name, value2..value12)` in `questmsg`, which the wiki documents as a
+quest number plus twelve strings (slots after the name stay `valueN` because
+the wiki marks them inferred). The 33 `SB2` files still have no public spec
+(probe `--ext stb` collects evidence).
