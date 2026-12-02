@@ -39,6 +39,11 @@ void dq_env_probe(dq_env *env);
 bool dq_sys_init(void);
 void dq_sys_shutdown(void);
 
+/* Measures the panel's VBlank interval and rounds it up to the report's
+ * 250 us bucket (about 16750 us on both models; the panel runs at 59.83 Hz,
+ * not 60.00). Returns 0 if it could not be measured. */
+uint32_t dq_sys_measure_vblank_us(void);
+
 uint64_t dq_sys_now_ticks(void);
 uint64_t dq_sys_now_us(void);
 void dq_sys_sleep_ms(uint32_t milliseconds);

@@ -8,7 +8,7 @@ hardware success.
 | 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no ROM, no emulator) |
-| 4. Hardware | real Old/New 3DS | **partial**: one New 3DS XL run; display path observed, 60 Hz gate **failed** at 30 Hz (fixed in source, rerun pending) |
+| 4. Hardware | real Old/New 3DS | **partial**: two New 3DS XL runs. Display path and audio confirmed; pacing fixed (16.68 ms mean), gate budget corrected, rerun pending |
 | 5. Differential | guest state/save/render vs oracle | not started |
 
 ## Suites

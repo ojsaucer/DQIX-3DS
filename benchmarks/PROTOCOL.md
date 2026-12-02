@@ -61,8 +61,11 @@ save, credential or identifying data.
 
 Percentiles come from a 0.25 ms histogram and are reported as the bucket's
 upper edge: a conservative deadline that never understates a frame time.
-`budget_us` is 16667 on New models and 33333 on Old/2DS, matching each
-model's presentation target; the pass threshold is 99% on time either way.
+`budget_us` is derived from the measured VBlank interval, rounded up to the
+250 us histogram bucket: about 16750 us on New models and 33500 us on
+Old/2DS (30 Hz target). It is measured, not 1000/60, because the panel
+refreshes at 59.83 Hz; a 16.667 ms budget marks every correctly VBlank-locked
+frame as late. The pass threshold is 99% on time either way.
 
 ### Device fields that are easy to misread
 

@@ -42,6 +42,34 @@ static uint32_t measure_ticks_per_ms(void) {
     return (uint32_t)per_ms;
 }
 
+uint32_t dq_sys_measure_vblank_us(void) {
+    enum { SAMPLES = 4 };
+    /* Discard the first interval: the event may already be pending. */
+    gspWaitForVBlank();
+    uint64_t prev = svcGetSystemTick();
+    uint64_t total = 0;
+    unsigned used = 0;
+    for (unsigned i = 0; i < SAMPLES; i++) {
+        gspWaitForVBlank();
+        const uint64_t now = svcGetSystemTick();
+        const uint64_t delta = now - prev;
+        prev = now;
+        if (delta != 0) {
+            total += delta;
+            used++;
+        }
+    }
+    if (used == 0) {
+        return 0;
+    }
+    const uint64_t avg = total / used;
+    uint32_t us = (uint32_t)((avg * 1000ull) / s_ticks_per_ms);
+    /* Round up to the 250 us histogram bucket: the budget must never mark a
+     * frame late for landing on the bucket edge it is reported in. */
+    us = ((us + 249u) / 250u) * 250u;
+    return us;
+}
+
 static const char *model_name(u8 model, bool *new3ds) {
     switch (model) {
     case CFG_MODEL_3DS: *new3ds = false; return "old3ds";

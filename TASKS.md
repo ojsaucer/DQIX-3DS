@@ -196,8 +196,10 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Status: **in progress**. Evidence: report `b78f805` from a New 3DS XL via
   CIA/QR (2026-12-02): boot, probe, display, audio and SD write all worked;
   audio underruns 0; 124MB application mode; tick 268164/ms.
-- **Gate failed**: p50 33.5 ms, 0% on-time, 599/600 missed (30 Hz). Cause and
-  fixes in PERFORMANCE.md; rerun of the fixed build is required.
+- **Second packet** (`de3b9c3`): pacing fixed — mean 16.683 ms, p50 16.750 ms,
+  max 16.732, speedup measured on (804 MHz), underruns 0. Still reported fail
+  because the budget was 16.667 ms vs a 16.715 ms panel interval; the budget
+  now comes from the measured VBlank period. Rerun required for a pass.
 - Acceptance: boot log + report retrieved from both a New and an Old model;
   report matches the on-screen summary; no crash on exit; on-time >= 99%
   against the model's budget.

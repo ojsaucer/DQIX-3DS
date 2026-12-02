@@ -58,9 +58,12 @@ ran the loop and wrote the report. It **failed the 60 Hz gate**: p50 33.5 ms,
 the speedup check compared tick rates even though the tick is fixed at
 ~268 MHz. Details and fixes: PERFORMANCE.md.
 
-Fixed in source (`dq_fb_blit_rgb565`, prebuilt pattern, selective flush,
-per-model budget, work-rate speedup check). The fixed build has not yet been
-re-measured on hardware; the gate stays failed until it is.
+Second packet (build `de3b9c3`): pacing is fixed. Mean 16.683 ms, p50 16.750 ms,
+min 2.908, max 16.732, 804 MHz measured on, audio underruns 0. The run still
+reports fail only because the budget was 16.667 ms while the panel interval is
+16.715 ms (59.83 Hz), so every VBlank-locked frame counted as ~80 us late. The
+budget now comes from the measured VBlank interval (x2 on Old/2DS); a rerun is
+required before the gate can pass.
 
 Not verified: emulator run, upright orientation on the panel, NDSP playback
 under sustained load, SD card write on Old models, and the fixed build's

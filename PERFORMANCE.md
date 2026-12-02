@@ -79,8 +79,32 @@ Diagnosis, from the code and the numbers:
 Fixes applied (source): tiled 16.16 nearest-neighbour blit with no division in
 the pixel loop, a prebuilt static pattern with only the bar/crosshair redrawn,
 a cache flush of only the written framebuffer, a per-model budget, and a
-work-rate measurement for the speedup check. **The fixed build has not been
-re-measured on hardware yet; this failure stays on the record until it is.**
+work-rate measurement for the speedup check.
+
+## Second hardware result (2026-12-02) — pacing fixed, gate definition wrong
+
+New 3DS XL, build `de3b9c3`, 600 frames:
+
+| Metric | Value |
+|---|---|
+| p50 / p95 / p99 | 16.750 / 16.750 / 16.750 ms |
+| min / max | 2.908 / 16.732 ms |
+| mean | 16.683 ms |
+| missed | 598 / 600 (0.16% on time) |
+| speedup | measured on, 804 MHz nominal |
+| audio underruns | 0 |
+
+The frame body now fits one refresh: every sample sits at 16.7 ms, i.e. one
+VBlank at 59.83 Hz. The **pacing fix worked**, and the work-rate check confirms
+the 804 MHz mode applied.
+
+The run still reports `fail`, but the cause is the gate, not the frame: the
+budget was 16667 us while the panel interval is 16.715 ms (16.750 us bucket),
+so every correctly paced frame was counted late by ~80 us. The budget is now
+the measured VBlank interval (rounded to the report bucket), doubled for the
+Old/2DS 30 Hz target. **A rerun is required before claiming a pass.** The
+remaining `min` outlier (2.9 ms) is a pending-VBlank event, not a fast frame;
+percentiles are unaffected.
 
 ## Budget bookkeeping (to be filled after profiling)
 

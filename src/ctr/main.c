@@ -188,8 +188,13 @@ int main(int argc, char **argv) {
     }
 
     dq_timing timing;
-    const uint32_t budget_us =
-        env.is_new3ds ? DQ_BENCH_BUDGET_US_NEW : DQ_BENCH_BUDGET_US_OLD;
+    /* The panel refreshes at 59.83 Hz (16.715 ms), not 60.00 Hz. Using
+     * 1000/60 as the budget marked every VBlank-locked frame as late on
+     * hardware (16.75 ms bucket vs 16.667 ms budget). Measure the real
+     * interval instead, and give Old/2DS the 30 Hz target (two intervals). */
+    const uint32_t vblank_us = dq_sys_measure_vblank_us();
+    const uint32_t frame_us = vblank_us ? vblank_us : DQ_BENCH_BUDGET_US_NEW;
+    const uint32_t budget_us = env.is_new3ds ? frame_us : frame_us * 2u;
     dq_timing_init(&timing, budget_us);
 
     uint32_t frames = 0;
