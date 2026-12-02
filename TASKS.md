@@ -192,9 +192,12 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Blocked
 
 ### CTR-013 — Hardware boot verification
-- Status: **blocked** on a console (OA-002). Acceptance: boot log + report
-  retrieved from both a New and an Old model; report matches the on-screen
-  summary; no crash on exit.
+- Status: **in progress**. Partial evidence: the owner reports the bottom-screen
+test pattern and advancing progress bar on a New 3DS XL (2026-12-02); the
+install route was not stated. No report file yet, so clock, memory, audio and
+exit behaviour remain unverified.
+- Acceptance: boot log + report retrieved from both a New and an Old model;
+  report matches the on-screen summary; no crash on exit.
 
 ### CTR-020 — Emulator oracle harness
 - Status: queued/blocked on a lawful ROM and a pinned emulator build.

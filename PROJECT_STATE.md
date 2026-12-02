@@ -50,7 +50,13 @@ objects, `crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc
 multilib ships v7-tagged members (e.g. `_sync_dmb.o`). The instruction scan,
 not the merged tag, is the execution gate. Tracked as CTR-030.
 
-Not verified: emulator run, hardware boot, framebuffer orientation on a real
+Owner-reported hardware observation (chat, 2026-12-02): on a **New 3DS XL**
+the bottom-screen RGB565 test pattern was visible with the progress bar moving.
+Install route (CIA/QR or `.3dsx`) was not stated. This confirms the display
+path and pacing loop ran, but it is not yet the machine-readable packet and is
+not recorded as a passed gate.
+
+Not verified: emulator run, the report JSON itself, upright orientation on the
 panel, NDSP playback, SD card write and report retrieval.
 
 ## What exists

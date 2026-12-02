@@ -54,11 +54,11 @@ console or emulator. Linking itself is now covered (CTR-012).
 | Check | Expected |
 |---|---|
 | Boot | title, model, memory, clock, storage, audio lines visible on top |
-| Bottom screen | upright 4:3 pattern, frame progress bar advancing, no tearing |
+| Bottom screen | upright 4:3 pattern, frame progress bar advancing, no tearing — **owner reports pattern and advancing bar visible on New 3DS XL (2026-12-02)**; uprightness, tearing and the report itself still unconfirmed |
 | Touch | crosshair follows the stylus and stays inside the DS coordinate range |
 | START | aborts the benchmark and still writes a report |
 | Exit | returns to the Homebrew Launcher without a crash (20 s auto-exit) |
-| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved |
+| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **pending** (file not yet returned) |
 | Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash |
 
 ## Missing test infrastructure
