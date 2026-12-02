@@ -1,0 +1,29 @@
+# CTR-016 authoritative whole-function boundary probe.
+#
+# Both symbols carry the exact sizes from dqix-decomp's symbols.txt. With
+# authoritative_entry_points the finder must emit one body per function and
+# must not split either body at an internal conditional return or branch.
+[program]
+name = "DQ9 USA ARM9 CTR-016 boundary probe"
+id = "dq9_ydqe_ctr016_arm9_boundary"
+cpu = "arm9"
+isa = "armv5te"
+load_address = 0x02000000
+size = 0x000f4618
+entry_pc = 0x0208d9e8
+authoritative_entry_points = true
+
+[identity]
+sha1 = "cfd424453f10115736d2a167e41e5c440a57cd98"
+
+[[entry_point]]
+addr = 0x0208d9e8
+mode = "arm"
+size = 0x18
+name = "quest_message_field_4"
+
+[[entry_point]]
+addr = 0x0208d994
+mode = "arm"
+size = 0x54
+name = "find_quest_message"

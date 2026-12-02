@@ -1,0 +1,24 @@
+# CTR-016 block-bank probe: caller + a function whose control flow the
+# previous exact-size seed truncated. No exact `size` on either entry, so the
+# finder emits every reachable basic block.
+[program]
+name = "DQ9 USA ARM9 CTR-016 block bank"
+id = "dq9_ydqe_ctr016_arm9_block"
+cpu = "arm9"
+isa = "armv5te"
+load_address = 0x02000000
+size = 0x000f4618
+entry_pc = 0x0208d9e8
+
+[identity]
+sha1 = "cfd424453f10115736d2a167e41e5c440a57cd98"
+
+[[entry_point]]
+addr = 0x0208d9e8
+mode = "arm"
+name = "quest_message_field_4"
+
+[[entry_point]]
+addr = 0x0208d994
+mode = "arm"
+name = "find_quest_message"

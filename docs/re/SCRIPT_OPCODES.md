@@ -29,11 +29,21 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0002` | 99,160 | `talk.quest_line` | `quest, state_test [, time], label, text` | wiki: Character-Dialogue tag 2 handler |
 | `0x0004` | 12,810 | `talk.multiplayer_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 4, multiplayer variant |
 | `0x0005` | 6,250 | `talk.hp_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 5, HP-gated variant of tag 1 |
-| `0x0064` | 170 | `metadata.version` | `version` | **inferred**: Accolades tag table says 0x64 is a version; samples are 6-digit dates |
-| `0x0065` | 170 | `metadata.date` | `date` | **inferred**: Accolades tag table says 0x65 is a date; samples are timestamps |
+| `0x0064` | 170 | `metadata.version` | `version` | **inferred** from Accolades samples; `btl_qmes` opcode table `0x020f2308` maps it to no-op `func_020d773c` |
+| `0x0065` | 170 | `metadata.date` | `date` | **inferred** from Accolades samples; `btl_qmes` opcode table `0x020f2308` maps it to no-op `func_020d7744` |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
 | `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code): 0 map, 1 bookcase, 2 recipe-book flag, 3 book number, 4-6 texts, 7+ recipes |
 | `0x0067` | 6,585 | `message.entry` | `quest, message_id, text` (`iis`); `page, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress7, value10, clear, hint` (`issssssssssss`) | **code**: `btl_qmes` loader names `data/scenario/btl_qmes.gp2`; quest filter and message lookup; `str_ol` story page; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
+
+**0x64/0x65 handling.** The `btl_qmes` loader `func_020d7870` installs
+the opcode table at `data_020f2308`; its records are
+`{0x64, func_020d773c}`, `{0x65, func_020d7744}`, `{0x66, func_020d774c}`,
+`{0x67, func_020d7754}`, `{0}`. The first three handlers are `return 1`
+stubs, so the quest-battle bank ignores `0x64` and `0x65`; only `0x67`
+reads values. This is evidence of handling, not of the strings' meaning:
+no reader found here assigns version or date. The names remain inferred
+from the Accolades samples. No `htana` loader was identified in the USA
+decomp to check the `message_entries` copies.
 
 Measured signatures:
 
@@ -58,7 +68,8 @@ The 170 files are 34 directories of five language copies. They split by tag
 set, and tag `0x0066` means different things in each half:
 
 - **`message_bank`** (135 files: `btl_qmes`, `cmt*`, `questmsg`, `str_ol`) —
-  `0x64` version, `0x65` date, `0x66` one integer, `0x67` entry records. In
+  `0x64`/`0x65` header strings (version/date names inferred), `0x66` one
+  integer, `0x67` entry records. In
   all 135 files that integer equals the number of `0x67` records (0
   mismatches), so it is the record count.
 - **`message_entries`** (35 files: `htanaC/D/H/M/R/S/X`) — no `0x67`; the
@@ -108,10 +119,16 @@ set, and tag `0x0066` means different things in each half:
 
 ## Not established
 
-- Whether the unreachable `value10` slot (9) has another caller; only
-  `func_0208bf78` was found.
+- `questmsg` slot 9 (`value10`): the USA relocation tables contain only one
+  `func_0208da18` call, from `func_0208bf78` at `0x0208c3d4`. Its index comes
+  from `func_0209618c`, which returns a 3-bit field (0-7). `func_0208da18`
+  maps argument 1-8 to slots 2-9, so case 8 (slot 9) is unreachable on this
+  path. No other call or address-load reference to `func_0208da18` was found
+  in the USA ARM9/overlay relocation tables; no other caller is proven.
 - `0x64`/`0x65` remain inferred from Accolades; the `0x66` count is the only
-  proven bank-level fact.
+  proven bank-level fact. The `btl_qmes` opcode table maps both tags to
+  no-ops, and no `htana` loader was identified, so no code reader currently
+  establishes their version/date meaning.
 - The `dbg_quest` second string looks like a map id in the inspected samples;
   that has not been proven for all 8,730 two-string tag-2 records.
 - Whether any tag outside these eight is used by files not in this slice.
@@ -121,6 +138,14 @@ set, and tag `0x0066` means different things in each half:
 ```
 python tools/dqixopcodes.py --dir <extracted data/scenario>
 python tools/dqixopcodes.py --dir <extracted data/scenario> --json
+```
+
+The `0x64`/`0x65` and `questmsg` findings above were checked with:
+
+```
+grep -R 'data_020f2308\|func_020d7870\|func_020d773c\|func_020d7744' references/dqix-matching
+grep -R 'to:0x0208da18' references/dqix-matching/config/usa references/dqix-decomp/config/usa
+grep -R 'func_0208da18\|func_0209618c' references/dqix-matching/src
 ```
 
 `tools/dqixscript.py` records each instruction's type signature and owns the

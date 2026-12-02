@@ -1,0 +1,12 @@
+
+vfp_operand_fixture.o:     file format elf32-littlearm
+
+
+Disassembly of section .text:
+
+00000000 <vfp_operand_fixture>:
+   0:	f2000d40 	vadd.f32	q0, q0, q0
+   4:	f2400da0 	vadd.f32	d16, d16, d16
+   8:	f20ffd0f 	vadd.f32	d15, d15, d15
+   c:	ee300a00 	vadd.f32	s0, s0, s0
+  10:	e12fff1e 	bx	lr

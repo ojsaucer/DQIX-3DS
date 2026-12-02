@@ -1,0 +1,382 @@
+#!/usr/bin/env bash
+# CTR-016 exact-size boundary gate.
+#
+# Builds the pinned ndsrecomp recompiler in a disposable tree, applies the
+# tracked exact-size finder patch there, emits the authoritative two-function
+# bank, and compares it with the recompiler's IR interpreter on 64-bit and
+# 32-bit hosts. It also compiles the generated bank for ARMv6K and checks its
+# attributes and mnemonic allowlist.
+#
+# The ignored references/ checkout is never modified. The only game input is
+# the owner's decompressed USA ARM9 image, supplied with --arm9 or
+# DQIX_ARM9_BIN; its SHA-1 must match the config.
+#
+# Usage:
+#   DQIX_ARM9_BIN=/path/to/arm9.bin \
+#     tools/ctr016/check_exact_size_boundary.sh [--no-32] [--keep]
+#
+# Environment:
+#   DQIX_ARM9_BIN  decompressed ARM9 image
+#   NDSRECOMP_DIR  reference checkout (default: references/ndsrecomp)
+#   CC, CXX        host C/C++ compilers (default: clang, then gcc/g++)
+#   ARM_GCC        arm-none-eabi-gcc (default: PATH, then devkitPro)
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PATCH="$REPO_ROOT/tools/ctr016/patches/ndsrecomp-60f6652-exact-size-boundaries.patch"
+CONFIG="$REPO_ROOT/tools/ctr016/arm9_boundary.toml"
+REF="${NDSRECOMP_DIR:-$REPO_ROOT/references/ndsrecomp}"
+ARM9="${DQIX_ARM9_BIN:-}"
+RUN_32=1
+KEEP=0
+
+EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
+EXPECTED_CORE=90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
+EXPECTED_ARM9_SHA1=cfd424453f10115736d2a167e41e5c440a57cd98
+EXPECTED_PATCH_SHA256=5d5d46a3ccb8e801bf7167b56f78da592ece000f82865cf81e565d0374a04302
+EXPECTED_TOML_SHA256=6b5172ad4dd6519aec67b919181fa7a38a2234131e5b2afa232dfe444819783e
+
+usage() {
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die() {
+    printf 'error: %s\n' "$*" >&2
+    exit 1
+}
+
+hash_file() {
+    local algorithm=$1 file=$2
+    if command -v "${algorithm}sum" >/dev/null 2>&1; then
+        "${algorithm}sum" "$file" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a "$algorithm" "$file" | awk '{print $1}'
+    else
+        die "no ${algorithm}sum or shasum available"
+    fi
+}
+
+find_host_tool() {
+    local name=$1 found
+    if found=$(command -v "$name" 2>/dev/null); then
+        printf '%s\n' "$found"
+        return 0
+    fi
+    return 1
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --arm9)
+            [ "$#" -ge 2 ] || die "--arm9 needs a path"
+            ARM9=$2
+            shift 2
+            ;;
+        --no-32)
+            RUN_32=0
+            shift
+            ;;
+        --keep)
+            KEEP=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            die "unknown argument: $1"
+            ;;
+    esac
+done
+
+[ -n "$ARM9" ] || die "set DQIX_ARM9_BIN or pass --arm9 (decompressed USA ARM9)"
+[ -f "$ARM9" ] || die "ARM9 image not found: $ARM9"
+[ -f "$PATCH" ] || die "missing patch: $PATCH"
+[ -f "$CONFIG" ] || die "missing config: $CONFIG"
+[ -d "$REF" ] || die "missing recompiler checkout: $REF (set NDSRECOMP_DIR)"
+
+actual_patch_hash=$(hash_file sha256 "$PATCH")
+[ "$actual_patch_hash" = "$EXPECTED_PATCH_SHA256" ] ||
+    die "patch checksum changed: $actual_patch_hash"
+
+actual_arm9_hash=$(hash_file sha1 "$ARM9")
+[ "$actual_arm9_hash" = "$EXPECTED_ARM9_SHA1" ] ||
+    die "ARM9 SHA-1 mismatch: $actual_arm9_hash (expected $EXPECTED_ARM9_SHA1)"
+
+actual_ref=$(git -C "$REF" rev-parse HEAD)
+[ "$actual_ref" = "$EXPECTED_REF" ] ||
+    die "ndsrecomp is $actual_ref, expected $EXPECTED_REF"
+[ -z "$(git -C "$REF" status --porcelain)" ] ||
+    die "ndsrecomp checkout is dirty; restore it before running (the script never edits it)"
+
+CORE="$REF/external/arm-recomp-core"
+[ -d "$CORE" ] || die "missing submodule: $CORE"
+actual_core=$(git -C "$CORE" rev-parse HEAD)
+[ "$actual_core" = "$EXPECTED_CORE" ] ||
+    die "arm-recomp-core is $actual_core, expected $EXPECTED_CORE"
+[ -z "$(git -C "$CORE" status --porcelain)" ] ||
+    die "arm-recomp-core checkout is dirty"
+
+if [ -n "${CC:-}" ]; then
+    HOST_CC=$CC
+elif HOST_CC=$(find_host_tool clang); then
+    :
+elif [ -x "/c/Program Files/LLVM/bin/clang.exe" ]; then
+    HOST_CC="/c/Program Files/LLVM/bin/clang.exe"
+elif HOST_CC=$(find_host_tool gcc); then
+    :
+else
+    die "no host C compiler (set CC)"
+fi
+
+if [ -n "${CXX:-}" ]; then
+    HOST_CXX=$CXX
+elif HOST_CXX=$(find_host_tool clang++); then
+    :
+elif [ -x "/c/Program Files/LLVM/bin/clang++.exe" ]; then
+    HOST_CXX="/c/Program Files/LLVM/bin/clang++.exe"
+elif HOST_CXX=$(find_host_tool g++); then
+    :
+else
+    die "no host C++ compiler (set CXX)"
+fi
+
+if [ -n "${ARM_GCC:-}" ]; then
+    :
+elif ARM_GCC=$(find_host_tool arm-none-eabi-gcc); then
+    :
+elif [ -x "/c/devkitPro/devkitARM/bin/arm-none-eabi-gcc.exe" ]; then
+    ARM_GCC="/c/devkitPro/devkitARM/bin/arm-none-eabi-gcc.exe"
+else
+    die "no arm-none-eabi-gcc (set ARM_GCC or DEVKITARM)"
+fi
+
+arm_dir=$(dirname "$ARM_GCC")
+find_arm_tool() {
+    local name=$1
+    if [ -x "$arm_dir/$name" ]; then
+        printf '%s\n' "$arm_dir/$name"
+    elif [ -x "$arm_dir/$name.exe" ]; then
+        printf '%s\n' "$arm_dir/$name.exe"
+    elif found=$(command -v "$name" 2>/dev/null); then
+        printf '%s\n' "$found"
+    else
+        return 1
+    fi
+}
+ARM_SIZE=$(find_arm_tool arm-none-eabi-size) ||
+    die "arm-none-eabi-size not found next to $ARM_GCC"
+ARM_READELF=$(find_arm_tool arm-none-eabi-readelf) ||
+    die "arm-none-eabi-readelf not found next to $ARM_GCC"
+ARM_OBJDUMP=$(find_arm_tool arm-none-eabi-objdump) ||
+    die "arm-none-eabi-objdump not found next to $ARM_GCC"
+
+command -v git >/dev/null 2>&1 || die "git not found"
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/ctr016-exact.XXXXXX")
+SRC="$WORK/src"
+GEN="$WORK/gen"
+mkdir -p "$SRC/external/arm-recomp-core" "$GEN"
+
+cleanup() {
+    local status=$?
+    if [ "$KEEP" -eq 1 ]; then
+        printf 'work directory kept: %s\n' "$WORK"
+    else
+        rm -rf "$WORK"
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+
+printf '== CTR-016 exact-size boundary ==\n'
+printf 'reference: %s\n' "$actual_ref"
+printf 'core:      %s\n' "$actual_core"
+printf 'ARM9:      %s\n' "$actual_arm9_hash"
+
+# Extract only committed source, so build products and working-tree edits in
+# the reference checkout cannot influence the result.
+git -C "$REF" archive --format=tar HEAD | tar -xf - -C "$SRC"
+git -C "$CORE" archive --format=tar HEAD |
+    tar -xf - -C "$SRC/external/arm-recomp-core"
+
+(
+    cd "$SRC"
+    git apply --check "$PATCH"
+    git apply "$PATCH"
+) || die "tracked patch does not apply to the pinned source"
+
+# Build the one recompiler target directly. The reference checkout's CMake
+# configuration mixes native Windows and MSYS paths on this host, while this
+# source list is fixed by recompiler/CMakeLists.txt and compiles cleanly with
+# the same clang/libc++/MSVC runtime used by the recorded probe.
+TOML_DIR="$REF/recompiler/third_party"
+if [ ! -f "$TOML_DIR/toml.hpp" ]; then
+    command -v curl >/dev/null 2>&1 ||
+        die "missing $TOML_DIR/toml.hpp and curl is unavailable"
+    mkdir -p "$WORK/toml"
+    (
+        cd "$WORK/toml"
+        curl -fsSL \
+            https://raw.githubusercontent.com/marzer/tomlplusplus/v3.4.0/toml.hpp \
+            -o toml.hpp
+    ) || die "could not fetch the pinned toml++ header"
+    TOML_DIR="$WORK/toml"
+fi
+actual_toml_hash=$(hash_file sha256 "$TOML_DIR/toml.hpp")
+[ "$actual_toml_hash" = "$EXPECTED_TOML_SHA256" ] ||
+    die "toml++ header checksum changed: $actual_toml_hash"
+recompile_sources=(
+    "$SRC/recompiler/src/main.cpp"
+    "$SRC/recompiler/src/flat_codegen.cpp"
+    "$SRC/recompiler/finder/config.cpp"
+    "$SRC/recompiler/finder/function_finder.cpp"
+    "$SRC/recompiler/finder/reloc_scan.cpp"
+    "$SRC/recompiler/support/sha1.cpp"
+    "$SRC/external/arm-recomp-core/common/arm_decode.cpp"
+    "$SRC/external/arm-recomp-core/common/thumb_decode.cpp"
+    "$SRC/external/arm-recomp-core/common/arm_ir.cpp"
+    "$SRC/external/arm-recomp-core/common/interpreter.cpp"
+    "$SRC/external/arm-recomp-core/profiles/armv5te_nds/arm_codegen.cpp"
+)
+recompile_flags=(
+    -std=c++20
+    -O2
+    -DNDEBUG
+    -I "$SRC/recompiler/src"
+    -I "$SRC/recompiler/finder"
+    -I "$SRC/recompiler/support"
+    -I "$SRC/recompiler/armv4t"
+    -I "$SRC/external/arm-recomp-core/common"
+    -I "$SRC/external/arm-recomp-core/profiles/armv5te_nds"
+    -I "$TOML_DIR"
+)
+recompile_link_flags=()
+case "$(uname -s 2>/dev/null || printf unknown)" in
+    MINGW*|MSYS*|CYGWIN*)
+        RECOMPILER="$WORK/nds_recompile.exe"
+        if [[ "$(basename "$HOST_CXX")" == *clang* ]]; then
+            recompile_link_flags=(
+                -D_DLL -D_MT
+                -Xclang --dependent-lib=msvcrt
+                -fuse-ld=lld-link
+                -Xlinker /subsystem:console
+                -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32
+                -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 -loldnames
+            )
+        fi
+        ;;
+    *)
+        RECOMPILER="$WORK/nds_recompile"
+        ;;
+esac
+if ! "$HOST_CXX" "${recompile_flags[@]}" "${recompile_sources[@]}" \
+        "${recompile_link_flags[@]}" -o "$RECOMPILER" >"$WORK/build.log" 2>&1; then
+    cat "$WORK/build.log"
+    die "recompiler build failed"
+fi
+
+if ! NDSRECOMP_NO_RELOC_SCAN=1 "$RECOMPILER" \
+        --config "$CONFIG" \
+        --bin "$ARM9" \
+        --out "$GEN" \
+        --bank arm9_block >"$WORK/recompile.log" 2>&1; then
+    cat "$WORK/recompile.log"
+    die "bank emission failed"
+fi
+cat "$WORK/recompile.log"
+grep -Fq '[finder] functions=2 ' "$WORK/recompile.log" ||
+    die "expected exactly two discovered functions"
+grep -Fq "bank 'arm9_block': 2 functions" "$WORK/recompile.log" ||
+    die "expected one whole body per function"
+
+host_common=(
+    -O2
+    -I "$SRC/recompiler/armv4t"
+    -I "$SRC/external/arm-recomp-core/common"
+)
+core_cxx=(
+    "$SRC/external/arm-recomp-core/common/arm_decode.cpp"
+    "$SRC/external/arm-recomp-core/common/arm_ir.cpp"
+    "$SRC/external/arm-recomp-core/common/interpreter.cpp"
+    "$SRC/external/arm-recomp-core/common/thumb_decode.cpp"
+)
+
+run_host_variant() {
+    local suffix=$1 m32=$2
+    local cflags=(-std=c11 "${host_common[@]}")
+    local cxxflags=(-std=c++20 "${host_common[@]}")
+    if [ "$m32" -eq 1 ]; then
+        cflags+=(-m32)
+        cxxflags+=(-m32)
+    fi
+
+    "$HOST_CC" "${cflags[@]}" -c "$GEN/arm9_block.c" \
+        -o "$WORK/arm9_block$suffix.o"
+    "$HOST_CC" "${cflags[@]}" -c "$GEN/arm9_block_dispatch.c" \
+        -o "$WORK/arm9_block_dispatch$suffix.o"
+    "$HOST_CXX" "${cxxflags[@]}" \
+        "$REPO_ROOT/tools/ctr016/harness.cpp" \
+        "${core_cxx[@]}" \
+        "$WORK/arm9_block$suffix.o" \
+        "$WORK/arm9_block_dispatch$suffix.o" \
+        -o "$WORK/harness$suffix"
+
+    local output="$WORK/harness$suffix.out"
+    if ! "$WORK/harness$suffix" "$ARM9" >"$output" 2>&1; then
+        cat "$output"
+        die "host harness failed ($suffix)"
+    fi
+    cat "$output"
+    grep -Fq 'compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS' \
+        "$output" || die "host comparison failed ($suffix)"
+    grep -Fq 'entries=1 ' "$output" ||
+        die "expected one runtime dispatch entry ($suffix)"
+    grep -Fq 'fallthrough=0' "$output" ||
+        die "expected no runtime fall-through dispatch ($suffix)"
+    grep -Fq 'bad=0 misses=0' "$output" ||
+        die "dispatch gate reported a failure ($suffix)"
+
+    if ! "$REPO_ROOT/tools/ctr016/check_dispatch_regression.sh" \
+            "$WORK/harness$suffix" "$ARM9" >"$WORK/regression$suffix.log" 2>&1; then
+        cat "$WORK/regression$suffix.log"
+        die "dispatch regression failed ($suffix)"
+    fi
+    cat "$WORK/regression$suffix.log"
+}
+
+printf '\n== host comparison ==\n'
+run_host_variant 64 0
+
+if [ "$RUN_32" -eq 1 ]; then
+    printf '\n== 32-bit host comparison ==\n'
+    if ! run_host_variant 32 1; then
+        die "32-bit host comparison failed (use --no-32 only for a 64-bit-only check)"
+    fi
+fi
+
+printf '\n== ARMv6K compile ==\n'
+"$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+    "${host_common[@]}" -c "$GEN/arm9_block.c" \
+    -o "$WORK/arm9_block_armv6k.o"
+"$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+    "${host_common[@]}" -c "$GEN/arm9_block_dispatch.c" \
+    -o "$WORK/arm9_block_dispatch_armv6k.o"
+"$ARM_SIZE" "$WORK/arm9_block_armv6k.o" \
+    "$WORK/arm9_block_dispatch_armv6k.o" | tee "$WORK/arm_size.txt"
+
+"$ARM_READELF" -A "$WORK/arm9_block_armv6k.o" | tee "$WORK/arm_attrs.txt"
+grep -Fq 'Tag_CPU_arch: v6K' "$WORK/arm_attrs.txt" ||
+    die "ARMv6K attribute missing"
+grep -Fq 'Tag_ARM_ISA_use: Yes' "$WORK/arm_attrs.txt" ||
+    die "ARM ISA attribute missing"
+
+forbidden=$("$ARM_OBJDUMP" -d "$WORK/arm9_block_armv6k.o" |
+    awk -F'\t' 'NF >= 3 { split($3, a, " "); print a[1] }' |
+    grep -xE '(movw|movt|sdiv|udiv|dmb|dsb|isb|clrex|ubfx|sbfx|bfi|bfc|rbit|it)' |
+    sort -u || true)
+[ -z "$forbidden" ] ||
+    die "forbidden ARMv6K mnemonics: $forbidden"
+
+printf '\nCTR-016 exact-size boundary: PASS\n'

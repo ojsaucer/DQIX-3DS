@@ -9,7 +9,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
 - Evidence: this tree; `git log`; `make -f Makefile.host check` (192,336
-  assertions, 0 failures); Python tooling tests (6 passed).
+  assertions, 0 failures); Python tooling suite (current: 110 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
 ### CTR-002 — Baseline selection
@@ -126,9 +126,21 @@ verified-emulator, verified-hardware, accepted, rejected.
   0 plain), recipe_book, text0, text1, text2, recipes...` (wiki Bookshelves).
   All 525 seven-word records are plain books; the 290 longer records are
   recipe books whose tails are recipe ids 1-470.
-- Remaining: `0x64`/`0x65` remain inferred; whether `questmsg`'s
-  `value10` slot has another caller.
-- Record: `docs/re/SCRIPT_OPCODES.md`.
+- Code evidence (2026-12-02): the `btl_qmes` loader `func_020d7870`
+  installs table `0x020f2308` with `0x64 -> func_020d773c`, `0x65 ->
+  func_020d7744`, `0x66 -> func_020d774c`, `0x67 -> func_020d7754`; the first
+  three handlers are `return 1` stubs. This proves those tags are handled as
+  no-ops in that bank, not that the strings mean version/date, so the names
+  stay inferred. No `htana` loader was identified.
+- `questmsg` slot 9: the USA relocation tables have one `func_0208da18`
+  call, from `func_0208bf78` at `0x0208c3d4`; its index comes from
+  `func_0209618c`, which returns a 3-bit field (0-7), and the argument mapping
+  leaves slot 9 unreachable on that path. No other caller or address-load
+  reference was found.
+- Remaining: `0x64`/`0x65` meaning (still inferred), the `htana` loader, and
+  whether any untested path reaches `questmsg` slot 9.
+- Record: `docs/re/SCRIPT_OPCODES.md`; regression coverage in
+  `tools/tests/test_opcodes.py`.
 - Non-goals: executing opcodes, dialogue text.
 
 ### CTR-039 — Local string extraction from script data sections
@@ -183,14 +195,44 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Acceptance: generated inventory stays local; only counts/hashes in docs.
 
 ### CTR-016 — Recompiler retarget spike
-- Owner: recompiler engineer. Status: queued. Depends: ndsrecomp checkout,
-  owner ROM, CTR-006.
-- Goal: compile one bounded ARM9 bank from ndsrecomp C output for ARMv6K and
-  run it on host (as 32-bit C) with matching register/memory state against a
-  reference.
+- Owner: recompiler engineer. Status: **verified-host** for one bounded leaf,
+  one multi-basic-block bank and one authoritative whole-function bank
+  (2026-12-02); scaling still needs real boundary ingestion. Depends:
+  ndsrecomp checkout, owner ROM, CTR-006.
+- Goal: compile bounded ARM9 banks from ndsrecomp C output for ARMv6K and run
+  them on host with matching register/memory state against a reference.
 - Non-goals: full game boot; PICA rendering.
-- Acceptance: deterministic state hash match on the bounded region; object
-  size and dispatch overhead measured; ARM32-specific hazards listed.
+- Leaf evidence: USA `GameState::SetGameSpeed` at `0x02010228` (3 ARM
+  instructions, 12 B) recompiled from ndsrecomp `60f6652e815a`. Generated C ran
+  against the IR interpreter on x86-64 and 32-bit hosts with exact R0-R15/CPSR
+  match and 16 MiB RAM FNV-1a `0x691A53C9`. ARMv6K object: `.text` 2096 B,
+  dispatch table 52 B, `Tag_CPU_arch v6K`, no forbidden instructions. Zero
+  guest dispatches for the leaf. Record: `docs/re/CTR016_RECOMPILER_SPIKE.md`.
+- Block-bank evidence (2026-12-02): no-size seeds for caller `0x0208d9e8` and
+  `0x0208d994` emitted 7 functions (one body shard) and a 27-entry table; the harness resolved
+  every runtime entry through that table and matched R0-R15, CPSR, dispatch
+  health and 16 MiB RAM on x86-64 and 32-bit hosts (`mem=E28F4B59`). ARMv6K bank `.text`
+  22,460 B + dispatch 436 B; `Tag_CPU_arch v6K`; no forbidden instructions.
+  Record: `docs/re/CTR016_BLOCK_BANK.md`; the harness now exits nonzero on
+  an injected dispatch miss and `tools/ctr016/check_dispatch_regression.sh`
+  checks both the normal PASS and the injected FAIL path.
+- Exact-boundary evidence (2026-12-02): the tracked
+  `tools/ctr016/patches/ndsrecomp-60f6652-exact-size-boundaries.patch` fixes
+  `FunctionFinder::discover_one` so an exact-size seed keeps decoding through
+  conditional returns and in-body branches. With
+  `tools/ctr016/arm9_boundary.toml`, `0x0208d994` and `0x0208d9e8` emit as two
+  whole functions and match the IR interpreter on x86-64 and 32-bit hosts
+  (`mem=E28F4B59`, `dispatch=PASS`); only the initial entry is dispatched at
+  runtime instead of seven entries. ARMv6K bank `.text` 21,784 B + dispatch
+  436 B, `Tag_CPU_arch v6K`, no forbidden mnemonic.
+- The clean-tree gate is `tools/ctr016/check_exact_size_boundary.sh`: it pins
+  the source commits and hashes, extracts committed sources to a temp tree,
+  applies the patch there, builds the recompiler, and runs the host, 32-bit
+  and ARMv6K checks. `references/` is never modified.
+- Remaining scale work: ingest real symbol/delink boundaries, and compare a
+  wider set of functions before whole-ARM9 claims. The patch is not upstreamed.
+- Acceptance met for the three bounded probes; general-bank acceptance remains
+  open.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
@@ -306,15 +348,20 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Non-goal: citing Cortex-A57/AArch64 manuals as ARM11 guidance.
 
 ### CTR-028 — Overlay table parser validated on the owner dump
-- Owner: RE/recompiler. Status: queued. Depends: OA-001 (resolved).
-- Goal: parse the 32-byte overlay entries referenced by header offset `0x50`,
-  validate bounds/`sinit` ranges, and reconcile the 35-vs-31 count discrepancy
-  in docs/re/FUNCTION_MAP.md.
-- Why not written yet: the format is public, but the port would be acting on
-  unvalidated assumptions about this specific release. It must be checked
-  against the owner's dump rather than guessed.
-- Acceptance: synthetic parser tests plus a verified inventory (counts and
-  hashes only) from the owner's dump; no game data committed.
+- Owner: RE/recompiler. Status: **verified-host** (2026-12-02).
+  Depends: OA-001 (resolved).
+- Implementation: `tools/dqixoverlay.py` parses the 32-byte entries referenced
+  by header offset `0x50`, validates header/FAT/bounds, duplicate ids, RAM/BSS
+  overflow, reserved flags, stored-vs-FAT size, and SInit containment/overlap;
+  `--json` emits structural metadata only. `tools/tests/test_overlay.py` has
+  16 synthetic tests.
+- Evidence: owner USA dump has 35 entries, ids 0-34, all compressed, table
+  SHA-256 `01cfc6e0…8007`, structural fingerprint `d440ec01…1309`. Four
+  0x20-byte entries (ids 7, 18, 22, 32) explain the `35 - 4 = 31` large-overlay
+  subset; 31 is not a second table count. Record: `docs/re/OVERLAY_TABLE.md`;
+  `docs/re/FUNCTION_MAP.md` now links the resolved count.
+- Acceptance met: parser tests plus real-dump counts/hashes; no game data
+  committed.
 
 ### CTR-029 — CIA package and QR install path
 - Owner: coordinator. Status: **accepted**. Installed via FBI QR and booted on
@@ -343,14 +390,43 @@ verified-emulator, verified-hardware, accepted, rejected.
   solved before a release package, not before M2.
 
 ### CTR-030 — Explain and, if possible, remove the v7 ELF attribute
-- Owner: toolchain. Status: queued.
+- Owner: toolchain. Status: **in progress** (audit tool verified-host; tag
+  removal open).
 - Finding: our objects, `crt0.o` and every libctru member are tagged `v6K`, but
   a minimal hello-world link and the M1 ELF both merge to
   `Tag_CPU_arch: v7` / `Thumb-2`. devkitARM 16.1's libgcc multilib contains
   v7-tagged members such as `_sync_dmb.o`.
-- Evidence that the binary is nonetheless ARM11-safe: disassembly of the final
-  ELF contains no `movw/movt/sdiv/udiv/dmb/dsb/isb/clrex/ubfx/sbfx/bfi/bfc/rbit`
-  and no Thumb-2 `it` blocks.
+- Reproduction (2026-12-02): the shipped `dist/dqix3ds.elf` and link map are
+  absent from this checkout (dist has `.3dsx`/`.cia` only), so an isolated
+  same-source/devkitARM-16.1 link was audited instead. It merges to v7/Thumb-2;
+  the only v7 input is
+  `armv6k/fpu/libgcc.a(_sync_dmb.o)`, pulled for
+  `__sync_synchronize_dmb`, and its `dmb` section is discarded. The reproduced
+  ELF has four `clrex` (ARMv6K) and zero unsafe instruction findings.
+- Tool: `tools/elfattr_audit.py` parses `readelf -A/-h/-S` and scans
+  `objdump -d`; it warns on the known v7/Thumb-2 merge and uses a default-deny
+  ARMv6K/VFPv2 allowlist, so unknown mnemonics, undecoded `.inst`, `.w`,
+  `addw`/`subw`/`pldw`, NEON data-type forms, and   `q0`-`q15`/`d16`-`d31`
+  operands fail; non-ELF/non-ARM input and nonzero tool exits also fail closed.
+  `tools/tests/test_elfattr_audit.py` has 20 tests, including a synthetic
+  compiled ARM object and its real `objdump` output. CI runs
+  `scripts/check_elf_audit.sh`: the host job requires the fixture to be rejected
+  with exactly two operand findings, and the target job requires the linked
+  `dqix3ds.elf` to pass. The current-source local link recorded above also
+  passes the same checker.
+  Record: `docs/re/ARM_ATTRIBUTES.md`.
+- Current-source build (2026-12-02, local devkitARM 16.1.0): the intended
+devkitPro shell built and linked `dqix3ds.elf` (1,212,008 B, sha256
+`10be748f…557c`) with a 409,565-byte map (sha256 `48f7cfa2…5433`).
+`scripts/check_elf_audit.sh` passed with 0 instruction findings; the ELF has
+four `clrex`, one allowed `udf #0`, and the known v7/Thumb-2 merge. The map
+shows `_sync_dmb.o` with `.text 0x0/0x8` and zero `.data`/`.bss`, i.e. the
+`dmb` section is discarded. Root ELF/map are ignored build outputs; the exact
+shipped `dist/dqix3ds.elf` remains absent, so it is still not audited.
+- Remaining: the exact shipped link cannot be proven until its ELF/map is
+  preserved; no v7 tag removal is claimed. A rebuild from pinned libctru/libgcc
+  sources is blocked because no pinned checkout is present locally and the
+  package hosts return 403 (PROJECT_STATE blocker 3).
 - Goal: identify the exact linked member(s), test whether building libctru and
   libgcc from pinned sources yields a `v6K` merge, and document the finding.
   Keep the instruction scan as the gate regardless.
@@ -358,9 +434,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Blocked
 
 ### CTR-013 — Hardware boot verification
-- Status: **verified-hardware (New 3DS XL)**. Old 3DS/2DS deferred by the
-  owner, who has no such hardware (ADR-009); this must be revisited before
-  release certification.
+- Status: **verified-hardware (New 3DS XL)**. Old 3DS/2DS gates are deferred
+  by the owner until after the first public release; this must be revisited
+  then (ADR-009).
 - Evidence: `b78f805` booted via CIA/QR (probe, display, audio, SD write all
   worked; 124 MB application region; 0 underruns), then `de3b9c3` fixed the
   30 Hz frame overrun, and **`e3626a3` passed the 60 Hz gate**: 600/600 frames,

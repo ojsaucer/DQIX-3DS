@@ -15,7 +15,7 @@ machine.
 |---|---|
 | Host | local Windows PC (Git Bash); the project now runs here, not on the hosted VM |
 | Python | 3.11.9 |
-| Host C compiler | not checked on this machine (Python tooling verified) |
+| Host C compiler | clang/LLVM and devkitARM 16.1 available; host C++ and ARMv6K probes compiled locally |
 | devkitARM (target link) | GCC 16.1.0, from `devkitpro/devkitarm:latest` on Docker Hub, image digest `sha256:15b79ce7…f0761b`, exported with crane 0.22.1 |
 | libctru / 3ds tools (target link) | as shipped in that image (`libctru.a`, `3dsxtool`, `smdhtool`) |
 | ARM compiler (independent audit) | xpack arm-none-eabi-gcc 15.2.1, sha256 `da6a49ad…1ff6` |
@@ -23,17 +23,17 @@ machine.
 
 ## Verified results
 
-Only the two `dqixscript.py` commands and the Python test run were executed on
-this machine; the `make`, `check_arm.sh` and 192k-assertion rows were recorded
-on the earlier hosted Linux workspace and were not re-run locally (no C
-compiler on PATH).
+The Python tools, overlay/ELF audits and the recompiler host harness were
+executed on this machine; the `make`, `check_arm.sh` and 192k-assertion rows
+were recorded on the earlier hosted Linux workspace and were not re-run locally
+(no C compiler on PATH).
 
 ```
 $ make -f Makefile.host test
 192336 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 67 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script, tags
+Ran 110 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
@@ -70,9 +70,22 @@ built ... dqix3ds.3dsx
 | `dqix3ds.elf` | 1,211,904 B | 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
 
-Final-ELF disassembly contains zero `movw`, `movt`, `sdiv`, `udiv`, `dmb`,
-`dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`, `rbit` instructions and no
-Thumb-2 `it` blocks. **Caveat:** the merged ELF attribute reports
+A **current-source local** build (2026-12-02, not the shipped dist artifact) is
+1,212,008 B with sha256 `10be748f…557c`; its map is 409,565 B with sha256
+`48f7cfa2…5433`. `scripts/check_elf_audit.sh` passed with 0 instruction
+findings. It contains four `clrex`, one allowed `udf #0`, and the known
+v7/Thumb-2 attribute merge; the map shows `_sync_dmb.o` with `.text 0x0/0x8`
+and zero `.data`/`.bss`. The shipped `dist` ELF is still absent.
+
+The previously recorded dist-ELF disassembly contains zero `movw`, `movt`,
+`sdiv`, `udiv`, `dmb`, `dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`,
+`rbit` instructions and no Thumb-2 `it` blocks. The same-source CTR-030
+reproduction has four `clrex` (ARMv6K) and no v7-only instruction; CI now
+checks the compiled VFP fixture in the host job and the linked ELF in the
+target job with `scripts/check_elf_audit.sh`. The **current-source** link also
+passes (0 instruction findings), but the shipped `dist` ELF itself is absent
+here, so its exact instruction set remains unverified.
+**Caveat:** the merged ELF attribute reports
 `Tag_CPU_arch: v7` / `Thumb-2` even for a minimal hello-world link. Our
 objects, `crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc
 multilib ships v7-tagged members (e.g. `_sync_dmb.o`). The instruction scan,
@@ -94,12 +107,14 @@ Third packet (build `e3626a3`): **PASS**. 600/600 frames, missed 0, on-time
 100.00%, mean 16.707 ms, max 16.718 ms, budget 16750 us, 804 MHz, 0 underruns,
 0 dropped steps. The owner also confirmed the app returned to the Home Menu by
 itself and the bottom-screen pattern was upright. M1's presentation gate is
-closed on New 3DS XL; Old/2DS remain untested.
+closed on New 3DS XL. Old/2DS device gates are deferred until after the first
+public release.
 
 Not verified here: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and
-any game reproduction (M2). The third packet did confirm upright orientation
-and the fixed build's pacing on New 3DS XL.
+any game reproduction (M2). Old/2DS device gates are deferred until after the
+first public release; the third packet did confirm upright orientation and the
+fixed build's pacing on New 3DS XL.
 
 ## What exists
 
@@ -107,8 +122,12 @@ and the fixed build's pacing on New 3DS XL.
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
-  readers, local script-string extraction, and the tag/parameter inventory,
-  all validated on the owner's dump.
+  readers, local script-string extraction, the tag/parameter inventory, the
+  overlay-table validator (`dqixoverlay.py`) and the ARM ELF-attribute audit
+  (`elfattr_audit.py`), validated on the owner's dump where applicable.
+- `tools/ctr016/` — host harness, bank configs, pinned finder patch and
+  clean-tree exact-boundary gate for the bounded recompiler probes; generated
+  code stays in `/tmp`, never in the repository.
 - `tests/` — 192k assertions, synthetic fixtures only.
 - `dist/` — prebuilt `.3dsx` and `.cia` plus the FBI QR code, for the owner.
 - `site/` — the preview install page and its static assets
@@ -130,16 +149,21 @@ and the fixed build's pacing on New 3DS XL.
    at `C:\Users\johnn\dqix-gp2` / `dqix-extract`; the ROM path is unknown here
    and is not needed by the current readers.
 2. **No console attached now** → new hardware evidence needs the owner; OA-002
-   was resolved once on a New 3DS XL (2026-12-02). Impact: the Old/2DS tier and
-   any new build's gate. Mitigation: prebuilt artifacts plus the report schema
-   the owner can return.
+   was resolved once on a New 3DS XL (2026-12-02). Impact: any new build's
+   New 3DS gate; Old/2DS gates are deferred until after the first public
+   release. Mitigation: prebuilt artifacts plus the report schema the owner can
+   return.
 3. **libctru is image-provided, not the pinned commit** → artifact reproducible
    only by image digest. Impact: CTR-025/CTR-030.
-4. **Reference checkouts are absent locally** → `references/` was not
-   transferred from the hosted workspace, so the commit/licence evidence in
-   REFERENCES.md cannot be re-checked on this machine. Impact: research reuse
-   decisions (CTR-003, CTR-026). Mitigation: re-fetch the pinned commits when
-   network access allows; no build depends on them.
+4. **Reference checkouts are read-only inputs** → `references/` is present
+   locally (retrieved 2026-12-02) and git-ignored; commit/licence evidence is
+   recorded in REFERENCES.md. The recompiler's exact-size boundary fix is
+   carried as
+   `tools/ctr016/patches/ndsrecomp-60f6652-exact-size-boundaries.patch`; the
+   clean-tree gate extracts and patches a disposable copy, never the checkout.
+   Impact: research reuse decisions (CTR-003, CTR-026); the shipping build has
+   no dependency on the checkouts, but the CTR-016 gate requires the pinned
+   checkout and its toml++ header.
 
 ## Exact next commands
 
@@ -199,3 +223,12 @@ text1, text2` plus recipes;
 all 525 seven-word records are plain books, and the 290 longer records are
 recipe books. The 33 `SB2` files still have no public spec (probe `--ext stb`
 collects evidence).
+
+2026-12-02 orchestration batch: CTR-028 is verified-host (35 overlay entries,
+four 0x20-byte units explain the “31” subset); CTR-038 now has code evidence
+that `btl_qmes` treats `0x64`/`0x65` as no-ops, while their names stay inferred,
+and slot 9 has no second caller; CTR-030's audit tool is verified-host but the
+shipped ELF is absent, so v7 removal remains open; CTR-016's multi-block bank
+matched the IR interpreter with 7 functions and a 27-entry dispatch table, and
+the exact-size boundary fix now emits the same guest code as two whole
+functions with one runtime dispatch on both 64- and 32-bit hosts.

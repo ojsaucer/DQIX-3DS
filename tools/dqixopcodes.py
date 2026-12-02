@@ -108,17 +108,36 @@ TAG_NAMES = {
     ),
 }
 
-for _family in ("message_bank", "message_entries"):
-    TAG_NAMES[(_family, 0x0064)] = TagName(
-        "metadata.version",
-        "inferred: Accolades tag 0x64 = a version; samples are 6-digit dates",
-        {"s": ("version",)},
-    )
-    TAG_NAMES[(_family, 0x0065)] = TagName(
-        "metadata.date",
-        "inferred: Accolades tag 0x65 = a date; samples are timestamps",
-        {"s": ("date",)},
-    )
+# The USA ARM9's btl_qmes opcode table is at data 0x020f2308; the loader
+# func_020d7870 installs it. It contains {0x64, func_020d773c},
+# {0x65, func_020d7744}, {0x66, func_020d774c}, {0x67, func_020d7754}, {0}.
+# The first three handlers are `return 1` stubs, so this bank ignores those
+# tags; only 0x67 reads values. That is evidence of handling, not of what the
+# 0x64/0x65 strings mean. The names stay inferred from the Accolades samples.
+TAG_NAMES[("message_bank", 0x0064)] = TagName(
+    "metadata.version",
+    "inferred: Accolades samples; btl_qmes opcode table 0x020f2308 maps "
+    "0x64 to no-op func_020d773c",
+    {"s": ("version",)},
+)
+TAG_NAMES[("message_bank", 0x0065)] = TagName(
+    "metadata.date",
+    "inferred: Accolades samples; btl_qmes opcode table 0x020f2308 maps "
+    "0x65 to no-op func_020d7744",
+    {"s": ("date",)},
+)
+TAG_NAMES[("message_entries", 0x0064)] = TagName(
+    "metadata.version",
+    "inferred: Accolades samples; no htana loader identified in the USA "
+    "decomp",
+    {"s": ("version",)},
+)
+TAG_NAMES[("message_entries", 0x0065)] = TagName(
+    "metadata.date",
+    "inferred: Accolades samples; no htana loader identified in the USA "
+    "decomp",
+    {"s": ("date",)},
+)
 
 TAG_NAMES[("message_bank", 0x0066)] = TagName(
     "message.count",

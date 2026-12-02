@@ -12,8 +12,9 @@ generated locally.
 | USA | `YDQE` | `c7c3014c237900c8281289b8bc76a781969b6278` |
 | Japan | `YDQJ` | `4b219246c06343ad56cedfb183ea3bd737776eda` |
 
-Unknown until OA-001: revision, cartridge size, exact overlay count for the
-owner's copy. `tools/dqixrom.py` prints the header facts; it does not extract.
+The owner's USA copy is identified (`YDQE`). The overlay table is parsed by
+`tools/dqixoverlay.py`; see `docs/re/OVERLAY_TABLE.md` for the hashes and
+counts. `tools/dqixrom.py` prints the header facts; it does not extract.
 
 ## Layout (from DQ9Recompiled `game.toml`, Europe)
 
@@ -22,15 +23,16 @@ owner's copy. `tools/dqixrom.py` prints the header facts; it does not extract.
 | ARM9 ROM offset / entry / load | `0x00004000` / `0x02000800` / `0x02000000` |
 | ARM9 compressed / decompressed | `0x0009BD08` / `0x000F4618` |
 | ARM7 ROM offset / entry / size | `0x001E2400` / `0x02380000` / `0x00028FC4` |
-| ARM9 overlays | 35 in `game.toml`; the same project's README says 31 banks — see note below |
+| ARM9 overlays | 35 table entries (ids 0-34); the “31 banks” label is the large-overlay subset |
 | Save | 64 KiB EEPROM, raw image |
 
 Treat as leads: the owner's revision may differ. CTR-015 verifies them.
 
-**Known source disagreement:** DQ9Recompiled's `game.toml` declares
-`overlay_count = 35`, while its README describes "31 overlays" in the
-static-scan bank status. The difference is likely bank grouping versus overlay
-entries. Do not pick a number before reading the owner's overlay table.
+**Resolved count:** the owner's table at header `0x50` has 35 entries (1120
+bytes / 32), ids 0-34. Four entries (7, 18, 22, 32) are only 0x20 bytes, so
+the “31 overlays” status string is a large-overlay subset label, not a second
+table count. DQ9Recompiled's `overlay_count = 35` agrees with the dump. See
+`docs/re/OVERLAY_TABLE.md`.
 
 ## Known subsystems (from the decompilation tree)
 
@@ -68,6 +70,6 @@ these are copyrighted fragments.
 When the owner supplies the dump:
 1. `python3 tools/dqixrom.py <rom> --json > generated/rominfo.json`
 2. build the decompilation config locally with its tooling;
-3. produce an overlay/FAT inventory (CTR-015);
+3. produce an overlay/FAT inventory (CTR-015/CTR-028);
 4. record counts and hashes here, link the local artifact paths, and keep the
    content out of git.

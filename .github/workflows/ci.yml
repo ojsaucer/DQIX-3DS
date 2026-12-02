@@ -37,6 +37,9 @@ jobs:
       - name: Python tooling tests
         run: python3 -m unittest discover -s tools/tests -v
 
+      - name: Compiled VFP operand fixture audit
+        run: bash scripts/check_elf_audit.sh
+
       - name: ARMv6K compile and instruction audit
         run: ./scripts/check_arm.sh
 
@@ -58,6 +61,9 @@ jobs:
           test -f dqix3ds.3dsx
           test -f dqix3ds.elf
           ls -l dqix3ds.3dsx dqix3ds.elf
+
+      - name: Linked ARM ELF attribute audit
+        run: bash scripts/check_elf_audit.sh dqix3ds.elf
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

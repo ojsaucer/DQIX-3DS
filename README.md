@@ -15,7 +15,7 @@ cartridge; extraction and code generation happen locally and stay git-ignored.
 | M0 audit, baseline decision, records | Complete |
 | M1 platform foundation (host + ARMv6K compile) | Verified on host and by cross-compile |
 | M1 linked `.3dsx` | **Built and booted** with devkitARM 16.1; instruction-audited |
-| M1 hardware boot | **Verified on New 3DS XL**; 60 Hz gate passed (build `e3626a3`). Old/2DS pending |
+| M1 hardware boot | **Verified on New 3DS XL**; 60 Hz gate passed (build `e3626a3`). Old/2DS gates deferred until after the first public release |
 | M1 QR/CIA install | **Verified** — FBI QR install booted and wrote the report |
 | M2 game baseline (recompiled ARM9 + memory bus) | ROM identified (USA `YDQE`); inventory tooling verified on host |
 | Native PICA renderer, audio, saves, network | Not started |
@@ -43,6 +43,7 @@ Host tests need only a C compiler and Python 3:
 
 ```bash
 make -f Makefile.host check        # 192k assertions + Python tooling tests
+bash scripts/check_elf_audit.sh     # compiled VFP fixture must be rejected
 ./scripts/check_arm.sh             # ARMv6K compile + instruction audit
 ```
 
@@ -79,6 +80,8 @@ tools/                dqixrom.py (ROM identity), dqixfs.py (NitroFS/overlay
                       dqixgpc.py + l5compress.py (GPC2 archives and their
                       compression), dqixnarc.py (NARC archives), dqixnat.py
                       (NAT string lists), dqixscript.py (script bytecode),
+                      dqixopcodes.py (tag inventory), dqixoverlay.py (overlay
+                      table), elfattr_audit.py (ARM ELF attributes),
                       dqixpack.py (.dqx3 packages)
 tests/                host test suite and synthetic fixtures (no game data)
 scripts/              toolchain bootstrap, ARM audit, target build

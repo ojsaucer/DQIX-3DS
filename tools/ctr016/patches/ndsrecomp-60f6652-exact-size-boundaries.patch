@@ -1,0 +1,28 @@
+diff --git a/recompiler/finder/function_finder.cpp b/recompiler/finder/function_finder.cpp
+index fc676e9..697794c 100644
+--- a/recompiler/finder/function_finder.cpp
++++ b/recompiler/finder/function_finder.cpp
+@@ -1626,7 +1626,13 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
+         //   2. An indirect control transfer.
+         //   3. An unconditional branch (B with cond=AL) — we'll
+         //      reach the target by adding it to the worklist.
+-        if (ins.is_return || ins.is_indirect) {
++        //
++        // An exact-size seed is an authoritative whole-function boundary:
++        // keep decoding the full declared range.  A conditional return or
++        // an in-body branch only ends one path, not the function; stopping
++        // here truncates the body (and a later no-size walk then splits the
++        // suffix into separate function shards).
++        if ((ins.is_return || ins.is_indirect) && exact_size == 0u) {
+             break;
+         }
+         // A THUMB BL/BLX is a prefix+suffix HALFWORD PAIR; the prefix
+@@ -1640,7 +1646,7 @@ void FunctionFinder::discover_one(uint32_t entry_addr, CpuMode entry_mode,
+             ins.cond == armv4t::Cond::AL &&
+             !ins.is_call &&
+             !thumb_bl_half;
+-        if (unconditional_branch) {
++        if (unconditional_branch && exact_size == 0u) {
+             break;
+         }
+     }

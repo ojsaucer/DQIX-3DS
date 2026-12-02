@@ -8,7 +8,7 @@ hardware success.
 | 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
-| 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS pending |
+| 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS gates deferred until after the first public release |
 | 5. Differential | guest state/save/render vs oracle | not started |
 
 ## Suites
@@ -30,8 +30,31 @@ hardware success.
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
 | Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, string extraction, manifest hashes and opcode/tag naming |
 
+### Recompiler probe (tier 1/2) — `tools/ctr016/`
+
+- `tools/ctr016/check_dispatch_regression.sh` runs the generated bank against
+  the IR interpreter and requires exact R0-R15/CPSR/RAM state plus
+  `dispatch=PASS`; its injected-miss run must exit nonzero with `misses=1`.
+- The no-size five-body bank and the authoritative exact-size whole-function
+  bank both pass on x86-64 and 32-bit hosts (`mem=E28F4B59`); the exact bank
+  is reproducible through `tools/ctr016/check_exact_size_boundary.sh`.
+- Exact boundaries require
+  `tools/ctr016/patches/ndsrecomp-60f6652-exact-size-boundaries.patch`; without
+  it the finder truncates at the first conditional return or in-body branch.
+- `tools/ctr016/check_exact_size_boundary.sh` is the clean-tree gate: pinned
+  commits and hashes, disposable archive, patch application, recompiler build,
+  64/32-bit comparisons, injected-miss gate and ARMv6K audit. It requires the
+  owner’s decompressed ARM9 (SHA-1 pinned) and never edits `references/`.
+- ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
+  `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,
+  not hardware or cycle evidence.
+
 ### ARM compile (tier 2) — `scripts/check_arm.sh`
 
+- `bash scripts/check_elf_audit.sh` rejects the compiled VFP fixture with
+  exactly two `q0`/`d16` operand findings in the host CI job.
+- The target CI job runs `bash scripts/check_elf_audit.sh dqix3ds.elf`; the
+  linked ELF must pass. Locally, pass the reproduced ELF path instead.
 - Every core module compiles `-march=armv6k -mfloat-abi=hard -mfpu=vfp`
   freestanding with `-Werror`.
 - ELF attributes: `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`,
