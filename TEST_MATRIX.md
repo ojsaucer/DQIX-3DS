@@ -45,12 +45,12 @@ hardware success.
   commits and hashes, disposable archive, patch application, recompiler build,
   64/32-bit comparisons, injected-miss gate and ARMv6K audit. It requires the
   owner’s decompressed ARM9 (SHA-1 pinned) and never edits `references/`.
-- The 44-function wide bank (`arm9_wide.toml`) emits 44/44 ARM functions and
-  passes both host widths plus ARMv6K (`.text` 949,982 B, `.data` 3,184 B,
-  dispatch 24,452 B) without SWI/coprocessor stubs. The three known data-in-code
-  extents are excluded and recorded in the seed manifest; 17 selected extents
-  still have post-return tail candidates and one unknown indirect remains. Only
-  the known start function has runtime comparison evidence. See
+- The 27-function wide bank (`arm9_wide.toml`) emits 27/27 ARM functions and
+  passes both host widths plus ARMv6K (`.text` 223,674 B, `.data` 192 B,
+  dispatch 4,932 B) without SWI/coprocessor stubs. All 20 confirmed post-return
+  data-tail extents are excluded and recorded in the seed manifest; the tail
+  audit reports zero candidates. One unknown indirect at `0x0208DA34` remains,
+  and only the known start function has runtime comparison evidence. See
   `docs/re/CTR016_WIDE_BANK.md`.
 - ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
   `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,
@@ -71,10 +71,11 @@ hardware success.
 - The **linked ELF** is scanned after linking: zero `movw`, `movt`, `sdiv`,
   `udiv`, `dmb`, `dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`, `rbit`,
   and zero Thumb-2 `it` blocks.
-- Known caveat: the merged ELF attribute reports `v7`/`Thumb-2` because
-  devkitARM 16.1's libgcc multilib ships v7-tagged members. Our objects,
-  `crt0.o` and libctru members are `v6K`; the instruction scan is the gate
-  (CTR-030).
+- CTR-030 current-source fix: `src/ctr/sync_armv6k.c` supplies the ARMv6K
+  CP15 DMB symbol and the Makefile keeps it against `--gc-sections`; the
+  same-flags linked ELF now merges as `v6K`/`Thumb-1`, has no `_sync_dmb.o`
+  map member, and audits clean. The exact shipped `dist` ELF is still absent,
+  so its tag is not proven. The instruction scan remains the execution gate.
 
 **Not covered:** runtime behavior of crt0/libctru, and anything that needs a
 console or emulator. Linking itself is now covered (CTR-012).

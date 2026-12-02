@@ -73,7 +73,7 @@ class CollectionTests(unittest.TestCase):
             sym("func_0208ca00", 0x0208CA00, 0x108),
             sym("func_0208cfcc", 0x0208CFCC, 0x374),
             sym("func_0208e0c4", 0x0208E0C4, 0x1FC),
-        ], require_exclusions=True)
+        ])
         selected = [f.addr for f in result.functions]
         self.assertEqual(selected, [0x0208D994, 0x0208D9E8, 0x0208DA00])
         self.assertEqual(
@@ -84,10 +84,14 @@ class CollectionTests(unittest.TestCase):
                 ("func_0208e0c4", 0x0208E0C4),
             ],
         )
-        self.assertEqual(
-            len(result.manifest()["unsupported"]),
-            3,
-        )
+        self.assertEqual(len(result.manifest()["unsupported"]), 3)
+
+    def test_unsupported_extent_table_is_explicit_and_complete(self):
+        self.assertEqual(len(collector.UNSUPPORTED_EXTENTS), 20)
+        for addr, reason in collector.UNSUPPORTED_EXTENTS.items():
+            self.assertTrue(0x0208C000 <= addr < 0x0208E800)
+            self.assertIn("no branch target", reason)
+            self.assertIn("PC-relative load", reason)
 
     def test_missing_known_exclusion_fails_loudly(self):
         with self.assertRaisesRegex(
@@ -137,20 +141,19 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(manifest["source"], collector.SOURCE)
         self.assertEqual(manifest["load_address"], 0x02000000)
         self.assertEqual(manifest["size"], 0x000F4618)
-        self.assertEqual(len(manifest["functions"]), 44)
-        self.assertEqual(manifest["functions"][0]["addr"], 0x0208C9CC)
+        self.assertEqual(len(manifest["functions"]), 27)
+        self.assertEqual(manifest["functions"][0]["addr"], 0x0208CF98)
         self.assertEqual(manifest["functions"][-1]["addr"], 0x0208E7D0)
         self.assertEqual(
             [(f["addr"], f["size"]) for f in manifest["functions"]
              if f["addr"] in (0x0208D994, 0x0208D9E8)],
             [(0x0208D994, 0x54), (0x0208D9E8, 0x18)],
         )
-        self.assertEqual(
-            [entry["addr"] for entry in manifest["unsupported"]],
-            [0x0208CA00, 0x0208CFCC, 0x0208E0C4],
-        )
-        self.assertNotIn(
-            0x0208CA00, [entry["addr"] for entry in manifest["functions"]]
+        self.assertEqual(len(manifest["unsupported"]), 20)
+        unsupported = {entry["addr"] for entry in manifest["unsupported"]}
+        self.assertEqual(unsupported, set(collector.UNSUPPORTED_EXTENTS))
+        self.assertFalse(
+            unsupported & {entry["addr"] for entry in manifest["functions"]}
         )
         for left, right in zip(manifest["functions"], manifest["functions"][1:]):
             self.assertLessEqual(left["addr"] + left["size"], right["addr"])

@@ -82,27 +82,36 @@ class FamilyScopeTests(unittest.TestCase):
             unknown_params, ("value0", "value1", "value2")
         )
 
-    def test_metadata_evidence_is_scoped_to_the_bank_loader(self):
+    def test_metadata_evidence_is_neutral_and_scoped(self):
         name, evidence, params = dqixopcodes.describe(
             "message_bank", 0x0064, "s"
         )
-        self.assertEqual(name, "metadata.version")
-        self.assertIn("btl_qmes", evidence)
-        self.assertIn("func_020d773c", evidence)
-        self.assertEqual(params, ("version",))
+        self.assertEqual(name, "metadata.field_64")
+        self.assertIn("0x020f121c", evidence)
+        self.assertIn("no-op", evidence)
+        self.assertIn("questmsg", evidence)
+        self.assertEqual(params, ("value",))
 
         name, evidence, params = dqixopcodes.describe(
             "message_bank", 0x0065, "s"
         )
-        self.assertEqual(name, "metadata.date")
-        self.assertIn("func_020d7744", evidence)
-        self.assertEqual(params, ("date",))
+        self.assertEqual(name, "metadata.field_65")
+        self.assertIn("0x020f2308", evidence)
+        self.assertIn("no-op", evidence)
+        self.assertEqual(params, ("value",))
 
         _, entries_evidence, _ = dqixopcodes.describe(
             "message_entries", 0x0064, "s"
         )
         self.assertIn("htana", entries_evidence)
-        self.assertNotIn("btl_qmes", entries_evidence)
+        self.assertNotIn("0x020f121c", entries_evidence)
+
+    def test_metadata_names_do_not_claim_version_or_date(self):
+        for family in ("message_bank", "message_entries"):
+            for opcode in (0x0064, 0x0065):
+                name, _, params = dqixopcodes.describe(family, opcode, "s")
+                self.assertTrue(name.startswith("metadata.field_"))
+                self.assertEqual(params, ("value",))
 
 
 class SummaryScopeTests(unittest.TestCase):

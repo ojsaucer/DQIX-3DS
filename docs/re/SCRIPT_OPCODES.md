@@ -29,21 +29,35 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0002` | 99,160 | `talk.quest_line` | `quest, state_test [, time], label, text` | wiki: Character-Dialogue tag 2 handler |
 | `0x0004` | 12,810 | `talk.multiplayer_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 4, multiplayer variant |
 | `0x0005` | 6,250 | `talk.hp_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 5, HP-gated variant of tag 1 |
-| `0x0064` | 170 | `metadata.version` | `version` | **inferred** from Accolades samples; `btl_qmes` opcode table `0x020f2308` maps it to no-op `func_020d773c` |
-| `0x0065` | 170 | `metadata.date` | `date` | **inferred** from Accolades samples; `btl_qmes` opcode table `0x020f2308` maps it to no-op `func_020d7744` |
+| `0x0064` | 170 | `metadata.field_64` | `value` | **inferred shape, not code**: one of two date-like strings; both known loaders map it to a no-op |
+| `0x0065` | 170 | `metadata.field_65` | `value` | **inferred shape, not code**: the other date-like string; both known loaders map it to a no-op |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
-| `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code): 0 map, 1 bookcase, 2 recipe-book flag, 3 book number, 4-6 texts, 7+ recipes |
+| `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code); no USA loader found here to confirm |
 | `0x0067` | 6,585 | `message.entry` | `quest, message_id, text` (`iis`); `page, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress7, value10, clear, hint` (`issssssssssss`) | **code**: `btl_qmes` loader names `data/scenario/btl_qmes.gp2`; quest filter and message lookup; `str_ol` story page; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
 
-**0x64/0x65 handling.** The `btl_qmes` loader `func_020d7870` installs
-the opcode table at `data_020f2308`; its records are
-`{0x64, func_020d773c}`, `{0x65, func_020d7744}`, `{0x66, func_020d774c}`,
-`{0x67, func_020d7754}`, `{0}`. The first three handlers are `return 1`
-stubs, so the quest-battle bank ignores `0x64` and `0x65`; only `0x67`
-reads values. This is evidence of handling, not of the strings' meaning:
-no reader found here assigns version or date. The names remain inferred
-from the Accolades samples. No `htana` loader was identified in the USA
-decomp to check the `message_entries` copies.
+**0x64/0x65 handling.** Two no-op tables cover every message-bank loader found
+so far:
+
+- `data_020f121c`, installed by `func_0208d860` at `0x0208d8e8`, maps
+  `0x64 -> func_0208d540`, `0x65 -> func_0208d548`, `0x66 -> func_0208d550`,
+  `0x67 -> func_0208d594`. The first two handlers are `mov r0,#1; bx lr`.
+- `data_020f2308`, installed by the `btl_qmes` loader `func_020d7870`, maps
+  `0x64 -> func_020d773c`, `0x65 -> func_020d7744`, `0x66 -> func_020d774c`,
+  `0x67 -> func_020d7754`. The first three handlers are `mov r0,#1; bx lr`.
+
+No code reads the `0x64`/`0x65` strings. A shape audit of all 170 message files
+finds one 6-digit value and one 19-character value in every file:
+
+- 165 files: `0x64` is six ASCII digits that parse as `YYMMDD`; `0x65` is
+  `YYYY/MM/DD HH:MM:SS`.
+- 5 `questmsg` files: the order is reversed (`0x64` timestamp, `0x65`
+  six-digit date).
+- All 170 six-digit values parse as `%y%m%d`; all 170 19-character values
+  parse as `%Y/%m/%d %H:%M:%S`. Values differ between language copies.
+
+That is enough to reject the old `metadata.version` / `metadata.date` labels:
+the tags do not have a fixed version/date role, and the code never interprets
+them. The names stay neutral until a reader is found.
 
 Measured signatures:
 
@@ -68,10 +82,10 @@ The 170 files are 34 directories of five language copies. They split by tag
 set, and tag `0x0066` means different things in each half:
 
 - **`message_bank`** (135 files: `btl_qmes`, `cmt*`, `questmsg`, `str_ol`) —
-  `0x64`/`0x65` header strings (version/date names inferred), `0x66` one
-  integer, `0x67` entry records. In
-  all 135 files that integer equals the number of `0x67` records (0
-  mismatches), so it is the record count.
+  `0x64`/`0x65` header date-like strings, `0x66` one integer, `0x67` entry
+  records. In all 135 files that integer equals the number of `0x67` records
+  (0 mismatches), so it is the record count. The two header tags are ignored
+  by the known loaders; see above.
 - **`message_entries`** (35 files: `htanaC/D/H/M/R/S/X`) — no `0x67`; the
   `0x66` records are bookshelves: `map, bookcase, book_type, recipe_book,
   text0, text1, text2` and then the recipes taught. All 525 seven-word
@@ -79,7 +93,8 @@ set, and tag `0x0066` means different things in each half:
   NULL); the 290 longer records are recipe books (`book_type` 1, book number
   4-55, both texts non-NULL) whose trailing values are recipe ids 1-470.
   Map ids repeat and bookcase numbers restart (`50101/0`, `50101/1`,
-  `50102/0`).
+  `50102/0`). The same six-digit/date and timestamp-shaped headers are present,
+  but no `htana` loader was identified.
 
 `0x67` payloads differ by table:
 
@@ -119,16 +134,24 @@ set, and tag `0x0066` means different things in each half:
 
 ## Not established
 
+- `0x64`/`0x65`: the known loaders ignore both, and the values are two
+  date-like shapes whose order is reversed in `questmsg`. Their exact meaning
+  remains unknown. The data disproves a fixed version/date pairing; no code
+  reader was found.
+- `htana`/bookshelf loader: no `htana`, `bookshelf`, `bookcase` or
+  `message_entries` reference exists in the USA decomp source, symbols or
+  relocations, and there is no `htana` string in the USA ARM9. The candidate
+  table `0x020f1258` (`func_0208df20` -> `func_0208dc84`) is not it: its
+  handler reads six fields and filters by a party-skill list; overlay 13 calls
+  it at `0x0218748c`. The seven-field `0x66` bookshelf record still has no
+  identified loader.
 - `questmsg` slot 9 (`value10`): the USA relocation tables contain only one
   `func_0208da18` call, from `func_0208bf78` at `0x0208c3d4`. Its index comes
-  from `func_0209618c`, which returns a 3-bit field (0-7). `func_0208da18`
-  maps argument 1-8 to slots 2-9, so case 8 (slot 9) is unreachable on this
-  path. No other call or address-load reference to `func_0208da18` was found
-  in the USA ARM9/overlay relocation tables; no other caller is proven.
-- `0x64`/`0x65` remain inferred from Accolades; the `0x66` count is the only
-  proven bank-level fact. The `btl_qmes` opcode table maps both tags to
-  no-ops, and no `htana` loader was identified, so no code reader currently
-  establishes their version/date meaning.
+  from `func_0209618c`, called at `0x0208c3c4`, which returns a 3-bit field
+  (0-7). `func_0208da18` maps argument 1-8 to slots 2-9, so case 8 (slot 9)
+  is unreachable on this path. A raw ARM9 scan found no literal pointer to
+  `0x0208da18`; no other caller is proven. No overlay relocation references
+  it either.
 - The `dbg_quest` second string looks like a map id in the inspected samples;
   that has not been proven for all 8,730 two-string tag-2 records.
 - Whether any tag outside these eight is used by files not in this slice.
@@ -143,21 +166,26 @@ python tools/dqixopcodes.py --dir <extracted data/scenario> --json
 The `0x64`/`0x65` and `questmsg` findings above were checked with:
 
 ```
-grep -R 'data_020f2308\|func_020d7870\|func_020d773c\|func_020d7744' references/dqix-matching
-grep -R 'to:0x0208da18' references/dqix-matching/config/usa references/dqix-decomp/config/usa
-grep -R 'func_0208da18\|func_0209618c' references/dqix-matching/src
+grep -R 'data_020f121c\|data_020f2308\|func_020d7870' references/dqix-matching
+grep -R 'to:0x0208da18\|to:0x0209618c' references/dqix-matching/config/usa references/dqix-decomp/config/usa
+grep -R 'func_0208da18\|func_0209618c\|func_0208bf78' references/dqix-matching/src
 ```
 
-`tools/dqixscript.py` records each instruction's type signature and owns the
-shared file/directory/ROM loader used by both CLIs; `tools/dqixopcodes.py`
-aggregates per (family, tag) and falls back to `value0..` names when a
-signature does not match the family's documented shape.
+The shape audit used the local `dqix-gp2` tree only; it printed lengths and
+format classes, never string contents. `tools/dqixscript.py` records each
+instruction's type signature and owns the shared file/directory/ROM loader
+used by both CLIs; `tools/dqixopcodes.py` aggregates per (family, tag) and
+falls back to `value0..` names when a signature does not match the family's
+documented shape.
 
 ## References
 
 - `DQIX/wiki` @ `35ff9d3ef01a` — Character-Dialogue, Accolades, Quests,
-  Tagged-Data-Table (no licence file in the checkout; documentation only).
+  Tagged-Data-Table, Bookshelves (no licence file in the checkout;
+  documentation only).
 - `DQIX/dqix-script-disasm` @ `a3a5e9d0b813` — MIT; the container layout and
   the warning that tags are reused across script types.
 - `DQIX/dqix-decomp` @ `6bc290369117` — Unlicense; `Script::FileHeader`,
   parameter types, and the handler-registration design.
+- `ZevyaDev/dqix-decomp` branch `decomp-matching` @ `c60dbc1ef592` —
+  matching C used for the loader/accessor evidence above; research only.

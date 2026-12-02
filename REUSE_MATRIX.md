@@ -8,7 +8,7 @@
 | dqix-decomp `GPC.h` / `GPC.cpp` | GPC2 header, entry layout, per-entry block facts | Format documentation for `tools/dqixgpc.py` and `tools/l5compress.py`; independent Python implementation | Public domain (Unlicense) | Implemented from spec; no code copied |
 | DQ9Recompiled `scripts/l5_archive.py` | GPC2/NARC/compression behaviour; cross-check of offsets and block methods | Behavioural cross-check only | MIT | Reference only; no code copied |
 | dqix-enhanced | DS hardware behaviour, verified feature list | Documentation, test-case ideas | GPL-3.0 (incl. translated melonDS) | **No code reuse** |
-| libctru | Platform API | Linked runtime library | zlib (upstream); **no license file at pinned commit** | Dependency; resolve license file (CTR-026) |
+| libctru | Platform API | Linked runtime library | Zlib (SPDX: `Zlib`); exact notice is in upstream `README.md` at pinned commit `0347d0da6891`; no standalone LICENSE file | Dependency; ship the full notice in distribution credits (CTR-026) |
 | citro3d | GPU API | Linked runtime library (M3) | zlib-style | Planned dependency |
 | citro2d | Sprite/text API | Possible UI dependency (M9) | zlib-style | Candidate |
 | picasso | Shader assembler | Build-time tool (M3) | MIT-style | Planned build dependency |

@@ -108,35 +108,37 @@ TAG_NAMES = {
     ),
 }
 
-# The USA ARM9's btl_qmes opcode table is at data 0x020f2308; the loader
-# func_020d7870 installs it. It contains {0x64, func_020d773c},
-# {0x65, func_020d7744}, {0x66, func_020d774c}, {0x67, func_020d7754}, {0}.
-# The first three handlers are `return 1` stubs, so this bank ignores those
-# tags; only 0x67 reads values. That is evidence of handling, not of what the
-# 0x64/0x65 strings mean. The names stay inferred from the Accolades samples.
+# Two no-op tables cover every message-bank loader found so far:
+#   data_020f121c -> {0x64: d540, 0x65: d548, 0x66: d550, 0x67: d594}
+#   data_020f2308 -> {0x64: d773c, 0x65: d7744, 0x66: d774c, 0x67: d7754}
+# All four 0x64/0x65 handlers are `mov r0,#1; bx lr`. The strings are never
+# read. A shape audit of the 170 message files finds one 6-digit YYMMDD value
+# and one YYYY/MM/DD HH:MM:SS timestamp per file; questmsg swaps which tag
+# carries which. That refutes the old version/date labels and does not prove
+# a fixed meaning, so the names stay neutral.
 TAG_NAMES[("message_bank", 0x0064)] = TagName(
-    "metadata.version",
-    "inferred: Accolades samples; btl_qmes opcode table 0x020f2308 maps "
-    "0x64 to no-op func_020d773c",
-    {"s": ("version",)},
+    "metadata.field_64",
+    "inferred shape: 6-digit date in 165 files, timestamp in 5 questmsg "
+    "files; 0x020f121c and 0x020f2308 map it to no-op handlers",
+    {"s": ("value",)},
 )
 TAG_NAMES[("message_bank", 0x0065)] = TagName(
-    "metadata.date",
-    "inferred: Accolades samples; btl_qmes opcode table 0x020f2308 maps "
-    "0x65 to no-op func_020d7744",
-    {"s": ("date",)},
+    "metadata.field_65",
+    "inferred shape: 19-char timestamp in 165 files, 6-digit date in 5 "
+    "questmsg files; 0x020f121c and 0x020f2308 map it to no-op handlers",
+    {"s": ("value",)},
 )
 TAG_NAMES[("message_entries", 0x0064)] = TagName(
-    "metadata.version",
-    "inferred: Accolades samples; no htana loader identified in the USA "
-    "decomp",
-    {"s": ("version",)},
+    "metadata.field_64",
+    "inferred shape: 6-digit date in htana files; no htana loader identified "
+    "in the USA decomp, so no code reader is proven",
+    {"s": ("value",)},
 )
 TAG_NAMES[("message_entries", 0x0065)] = TagName(
-    "metadata.date",
-    "inferred: Accolades samples; no htana loader identified in the USA "
-    "decomp",
-    {"s": ("date",)},
+    "metadata.field_65",
+    "inferred shape: 19-char timestamp in htana files; no htana loader "
+    "identified in the USA decomp, so no code reader is proven",
+    {"s": ("value",)},
 )
 
 TAG_NAMES[("message_bank", 0x0066)] = TagName(

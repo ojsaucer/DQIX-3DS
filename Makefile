@@ -45,7 +45,12 @@ CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
 CFLAGS      += $(INCLUDE) -D__3DS__ -DDQIX3DS_BUILD_ID=\"$(GIT_HASH)\"
 
 ASFLAGS     := -g $(ARCH)
-LDFLAGS     = -specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+# devkitARM's 3dsx.specs aliases __sync_synchronize to its ARMv7-tagged
+# libgcc member. Keep our ARMv6K CP15 barrier instead; the explicit undefined
+# keeps it alive against --gc-sections when nothing calls the barrier directly.
+LDFLAGS     = -specs=3dsx.specs -g $(ARCH) \
+              -Wl,--undefined=__sync_synchronize_dmb \
+              -Wl,-Map,$(notdir $*.map)
 
 LIBS        := -lctru -lm
 LIBDIRS     := $(CTRULIB)

@@ -1,10 +1,10 @@
 # ARM attributes and the v7 ELF merge (CTR-030)
 
 Status: **verified-host** for `tools/elfattr_audit.py`; the **current-source**
-linked ELF now audits clean. CTR-030 remains open only because the shipped
-`dist/dqix3ds.elf` is not present in this checkout, so the exact shipped link
-cannot be re-audited. A same-source, same-toolchain reproduction identifies the
-merge source and explains why the final code is still ARM11-safe.
+v7 merge is fixed and the linked ELF now reports `v6K`/`Thumb-1` and audits
+clean. The exact shipped `dist/dqix3ds.elf` is still absent, so only that
+artifact remains unverified. The original same-source reproduction below
+identifies the merge source.
 
 ## Result
 
@@ -29,11 +29,37 @@ __sync_synchronize = __sync_synchronize_dmb
 
 Its `.text` contains `dmb sy`; that section is discarded from the final image
 by section garbage collection (its map address/size is `0x0`/`0x8`, and the
-symbol is an absolute `0x0` alias). The final ELF therefore merges the member's
-attributes but contains no `dmb`. This is exactly why the attribute is not a
-safe proxy for ISA use.
+symbol is an absolute `0x0` alias). The final ELF therefore merged the member's
+attributes while containing no `dmb`. This is exactly why the attribute is not
+a safe proxy for ISA use.
 
-The v7 tag was **not removed**. No shipped artifact was rebuilt or replaced.
+The cause is in the toolchain specs, not a source caller. `3dsx.specs`
+contains `%include <sync-dmb.specs>`; `sync-dmb.specs` adds
+`--defsym=__sync_synchronize=__sync_synchronize_dmb` whenever the standard
+library is linked. That definition is enough to pull `_sync_dmb.o` even though
+nothing calls the barrier.
+
+## Fix (2026-12-02)
+
+The current source defines the symbol the spec expects in
+`src/ctr/sync_armv6k.c`:
+
+```c
+__attribute__((noinline, used))
+void __sync_synchronize_dmb(void)
+{
+    __asm__ volatile("mcr p15, 0, %0, c7, c10, 5" : : "r"(0) : "memory");
+}
+```
+
+This is the ARMv6K CP15 DMB form used by libgcc's own
+`_sync_cp15dmb.o`. The Makefile adds
+`-Wl,--undefined=__sync_synchronize_dmb` to keep the function against
+`--gc-sections`; the default spec then resolves its alias to this local
+function instead of pulling the v7 archive member. No optimization or barrier
+semantics change for callers: a full barrier remains a full barrier.
+
+The fix is current-source only. No shipped artifact was rebuilt or replaced.
 
 ## Why `dist/dqix3ds.elf` could not be audited
 
@@ -53,9 +79,9 @@ Without the shipped ELF or its link map, the exact dist link cannot be proven
 from this checkout. The bounded reproduction below uses the same source and
 devkitARM 16.1.0/libctru image, in `/tmp`, and does not touch `dist`.
 
-## Reproduction
+## Pre-fix reproduction (historical)
 
-Run in an isolated copy so `dist` is untouched:
+Before the fix, run in an isolated copy so `dist` is untouched:
 
 ```sh
 mkdir -p /tmp/ctr030-build
@@ -120,10 +146,47 @@ bash scripts/check_elf_audit.sh dqix3ds.elf
 | `clrex` / `udf #0` | 4 / 1 (ARMv6K / allowed trap) |
 | `_sync_dmb.o` map entry | `.text 0x0/0x8`; `.data`/`.bss` zero |
 
-This proves the merge behavior on the current source and the new CI checker
-against a real target link. It is not the shipped `dist` artifact: the root
-`dqix3ds.elf` and `build/ctr/dqix3ds.map` are ignored build outputs and were
-copied only to `/tmp/ctr030-current-evidence` for inspection.
+This proves the merge behavior on the pre-fix current source and the new CI
+checker against a real target link. It is not the shipped `dist` artifact: the
+root `dqix3ds.elf` and `build/ctr/dqix3ds.map` are ignored build outputs and
+were copied only to `/tmp/ctr030-current-evidence` for inspection.
+
+## Current-source fixed build
+
+A clean build through the actual project Makefile, run in the devkitPro MSYS
+shell, used all `src/core/*.c` and `src/ctr/*.c` including
+`src/ctr/sync_armv6k.c`:
+
+```sh
+export DEVKITPRO=/opt/devkitpro
+export DEVKITARM=/opt/devkitpro/devkitARM
+make clean && make -j2
+bash scripts/check_elf_audit.sh dqix3ds.elf
+```
+
+The resulting ELF is 1,212,616 B (`sha256 061902…6b769b`; `.text` 146,292 B,
+`.data` 7,600 B, `.bss` 862,384 B; map 408,934 B). The 3DSX is 169,488 B.
+
+| Item | Result |
+|---|---|
+| `Tag_CPU_name` | `MPCore` |
+| `Tag_CPU_arch` | `v6K` |
+| `Tag_THUMB_ISA_use` | `Thumb-1` |
+| `Tag_FP_arch` | `VFPv2` |
+| v7 input | none; no `_sync_dmb.o` / `_sync_cp15dmb.o` map entry |
+| local barrier | `__sync_synchronize_dmb` at `0x001035c4`; `mcr 15, 0, r3, cr7, cr10, {5}` |
+| instruction scan | 0 findings; PASS |
+| `scripts/check_elf_audit.sh` | PASS |
+
+The same fix was also linked in an isolated object directory (1,210,412 B,
+sha256 `c708b454…b5bf`); it produced the same `v6K`/`Thumb-1` attributes and
+zero instruction findings. The actual Makefile build is the authoritative
+result because it exercises the project source list and link flags together.
+
+The map resolves `__sync_synchronize = __sync_synchronize_dmb` to the nonzero
+local function; there is no absolute-0 alias. The function is retained
+explicitly by the linker flag, so removing the flag is a visible regression
+rather than a silent fallback to libgcc.
 
 ## Tool
 
@@ -168,10 +231,11 @@ CI checks both ends with `scripts/check_elf_audit.sh`:
   the two operand findings (`q0` and `d16`);
 - the **target** job audits the linked `dqix3ds.elf` and requires exit `0`.
 
-For the local reproduction ELF:
+For the fixed current-source ELF:
 
 ```sh
-bash scripts/check_elf_audit.sh /tmp/ctr030-build/dqix3ds_repro.elf
+PYTHON=/c/msys64/ucrt64/bin/python.exe \
+  bash scripts/check_elf_audit.sh /tmp/ctr030-links/full-fixed.elf
 ```
 
 The fixture regeneration steps are in
@@ -198,10 +262,11 @@ real `arm-none-eabi-objdump -d` output.
 ## Remaining blocker
 
 The exact shipped ELF/map is absent, so the dist artifact's member list remains
-inferred from the reproduction rather than proven. A pinned-source rebuild of
-libctru/libgcc is also blocked: no pinned checkout is present locally and the
-package hosts return 403. Preserve the **shipped** `dqix3ds.elf` and its link
-map with the release evidence, then run:
+inferred from the reproduction rather than proven. The current source no longer
+contains the v7 member, but this is a local link result, not a re-audit of
+`dist`. A pinned-source rebuild of libctru/libgcc is also blocked: no pinned
+checkout is present locally and the package hosts return 403. Preserve the
+**shipped** `dqix3ds.elf` and its link map with the release evidence, then run:
 
 ```sh
 python tools/elfattr_audit.py dist/dqix3ds.elf --json

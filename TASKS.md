@@ -9,7 +9,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
 - Evidence: this tree; `git log`; `make -f Makefile.host check` (192,336
-  assertions, 0 failures); Python tooling suite (current: 110 passed).
+  assertions, 0 failures); Python tooling suite (current: 133 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
 ### CTR-002 — Baseline selection
@@ -102,8 +102,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Evidence (2026-12-02, full extract): 43,395 scripts, 0 failures; 42,305 talk
   tables, 920 `dbg_quest` tables, 135 `message_bank` files, 35
   `message_entries` files. Named from the wiki's USA-code handlers:
-  `0x0001`/`0x0002`/`0x0004`/`0x0005` talk lines; inferred from the Accolades
-  tag table: `0x0064` version, `0x0065` date.
+  `0x0001`/`0x0002`/`0x0004`/`0x0005` talk lines. `0x0064`/`0x0065` are
+  `metadata.field_64`/`metadata.field_65`: their values are date-like, but the
+  known loaders ignore them and no fixed version/date meaning is proven.
 - Found on real data: tag `0x0002` carries an extra map-id string in the 920
   `dbg_quest` tables, so parameters are family-scoped; the tool falls back to
   `valueN` when a signature does not match.
@@ -128,12 +129,15 @@ verified-emulator, verified-hardware, accepted, rejected.
   0 plain), recipe_book, text0, text1, text2, recipes...` (wiki Bookshelves).
   All 525 seven-word records are plain books; the 290 longer records are
   recipe books whose tails are recipe ids 1-470.
-- Code evidence (2026-12-02): the `btl_qmes` loader `func_020d7870`
-  installs table `0x020f2308` with `0x64 -> func_020d773c`, `0x65 ->
-  func_020d7744`, `0x66 -> func_020d774c`, `0x67 -> func_020d7754`; the first
-  three handlers are `return 1` stubs. This proves those tags are handled as
-  no-ops in that bank, not that the strings mean version/date, so the names
-  stay inferred. No `htana` loader was identified.
+- Code evidence (2026-12-02): two message-bank loaders install no-op tables:
+  `data_020f121c` (installed by `func_0208d860` at `0x0208d8e8`) maps
+  `0x64 -> func_0208d540`, `0x65 -> func_0208d548`, and `btl_qmes`'s
+  `func_020d7870` installs `0x020f2308` with `0x64 -> func_020d773c`, `0x65 ->
+  func_020d7744`. All four handlers are `mov r0,#1; bx lr`. An audit of all 170
+  message files found one 6-digit YYMMDD value and one 19-character timestamp
+  per file; 165 files use `0x64` for the short date, while the 5 `questmsg`
+  files reverse the order. That refutes a fixed version/date role, so the names
+  stay neutral. No `htana` loader or `htana` string was identified.
 - `questmsg` slot 9: the USA relocation tables have one `func_0208da18`
   call, from `func_0208bf78` at `0x0208c3d4`; its index comes from
   `func_0209618c`, which returns a 3-bit field (0-7), and the argument mapping
@@ -199,10 +203,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-016 — Recompiler retarget spike
 - Owner: recompiler engineer. Status: **verified-host** for one bounded leaf,
   one multi-basic-block bank, one authoritative whole-function bank and a
-  44-function exact-size wide bank (2026-12-02). Three known data-in-code
-  extents are excluded; 17 additional static tail candidates, one unknown
-  indirect and general-bank acceptance remain open. Depends: ndsrecomp
-  checkout, owner ROM, CTR-006.
+  27-function exact-size wide bank (2026-12-02). All 20 confirmed data-in-code
+  extents are excluded; one unknown indirect and general-bank acceptance remain
+  open. Depends: ndsrecomp checkout, owner ROM, CTR-006.
 - Goal: compile bounded ARM9 banks from ndsrecomp C output for ARMv6K and run
   them on host with matching register/memory state against a reference.
 - Non-goals: full game boot; PICA rendering.
@@ -234,22 +237,21 @@ verified-emulator, verified-hardware, accepted, rejected.
   applies the patch there, builds the recompiler, and runs the host, 32-bit
   and ARMv6K checks. `references/` is never modified; `--config` and
   `--expected-functions` select the wider bank.
-- Wide-bank evidence (2026-12-02): 44 USA exact-size ARM functions, 6,112
-  entry bytes, window `0x0208C9CC`-`0x0208E824`; finder emitted 44/44, one
-  body shard, no undefined or dispatch misses. 64- and 32-bit comparisons
-  passed; ARMv6K `.text` 949,982 B, `.data` 3,184 B, dispatch 24,452 B,
-  `v6K`, clean mnemonic scan. The three known data-in-code extents
-  (`func_0208ca00`, `func_0208cfcc`, `func_0208e0c4`) are excluded and recorded
-  in the seed manifest; the gate now passes without the previous aborting
-  SWI/coprocessor stubs. A post-return tail audit still flags 17 selected
-  extents with data-like tails, and one unknown non-return indirect remains.
+- Wide-bank evidence (2026-12-02): 27 USA exact-size ARM functions, 1,232
+  entry bytes, range `0x0208CF98`-`0x0208E824`; finder emitted 27/27, one body
+  shard, no undefined or dispatch misses. 64- and 32-bit comparisons passed;
+  ARMv6K `.text` 223,674 B, `.data` 192 B, dispatch 4,932 B, `v6K`, clean
+  mnemonic scan. All 20 confirmed post-return data-tail extents are excluded
+  and recorded in the seed manifest; the gate passes without aborting
+  SWI/coprocessor stubs. The tail audit now reports zero candidates. One
+  unknown non-return indirect remains at `0x0208DA34` in `func_0208da18`.
   Only the known start function has runtime comparison evidence. Record:
   `docs/re/CTR016_WIDE_BANK.md`.
-- Remaining scale work: reject all post-return tails generically, resolve the
-  unknown indirect, add per-function runtime evidence, and widen beyond this
-  window before whole-ARM9 claims. The patch is not upstreamed.
-- Acceptance met for the bounded probes and the 44-function wide bank; general
-  bank acceptance remains open.
+- Remaining scale work: resolve the unknown indirect, add per-function runtime
+  evidence, and widen beyond this window before whole-ARM9 claims. The patch is
+  not upstreamed.
+- Acceptance met for the bounded probes and the 27-function code-only wide
+  bank; general bank acceptance remains open.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
@@ -353,19 +355,26 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Record maintenance
 
 ### CTR-026 — Resolve libctru license provenance
-- Owner: coordinator. Status: queued.
-- Issue: the pinned libctru checkout has no LICENSE file at repository root or
-  `libctru/`; upstream documentation states zlib. A binary that links libctru
-  must carry its license text.
-- Acceptance: license text recorded in REUSE_MATRIX.md with the exact upstream
-  path/commit, and included in any distribution.
+- Owner: coordinator. Status: **accepted** for the pinned source (2026-12-02).
+- Finding: libctru commit `0347d0da689131a650edee476022ebc64c6cebba` is Zlib
+  licensed; the notice is in `README.md`, not a standalone LICENSE file. The
+  full text, evidence URLs and distribution obligation are in
+  `docs/re/LIBCTRU_LICENSE.md`; `REUSE_MATRIX.md` records the dependency.
+- Remaining: the image-provided libctru has no local README/LICENSE or Git
+  revision, so its exact version is still a traceability gap; no different
+  terms were found. Ship the upstream notice in third-party credits.
 
 ### CTR-027 — Record primary ARM architecture references
-- Owner: RE. Status: queued.
-- Goal: replace the 3dbrew placeholder rows in HARDWARE_CONSTRAINTS.md with
-  primary Arm ARM11 MPCore / ARMv6K / VFPv2 manual revisions, including the
-  exact sections used for ABI and instruction-support claims.
-- Non-goal: citing Cortex-A57/AArch64 manuals as ARM11 guidance.
+- Owner: RE. Status: **accepted** (2026-12-02).
+- Finding: `docs/re/ARM_REFERENCES.md` maps the ARM11 MPCore TRM (DDI 0360F
+  r2p0), VFP11 TRM (DDI 0274H r1p5), AAPCS32 2026Q3 and ARM DDI 0406C Appendix
+  L to the project claims. `HARDWARE_CONSTRAINTS.md` now cites primary sources
+  for the architecture/ABI rows and marks 3DS integration values (clock,
+  memory sizes, core policy, tick frequency) as unverified platform inputs.
+- Remaining: no standalone public ARMv6K architecture manual was found; the
+  MPCore TRM plus Appendix L are the pair used. The no-NEON claim is supported
+  by the feature list and the project instruction gate, not one explicit
+  sentence.
 
 ### CTR-028 — Overlay table parser validated on the owner dump
 - Owner: RE/recompiler. Status: **verified-host** (2026-12-02).
@@ -410,8 +419,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   solved before a release package, not before M2.
 
 ### CTR-030 — Explain and, if possible, remove the v7 ELF attribute
-- Owner: toolchain. Status: **in progress** (audit tool verified-host; tag
-  removal open).
+- Owner: toolchain. Status: **verified-host** for the current-source fix
+  (2026-12-02); the exact shipped `dist` ELF remains absent and unaudited.
 - Finding: our objects, `crt0.o` and every libctru member are tagged `v6K`, but
   a minimal hello-world link and the M1 ELF both merge to
   `Tag_CPU_arch: v7` / `Thumb-2`. devkitARM 16.1's libgcc multilib contains
@@ -435,21 +444,25 @@ verified-emulator, verified-hardware, accepted, rejected.
   `dqix3ds.elf` to pass. The current-source local link recorded above also
   passes the same checker.
   Record: `docs/re/ARM_ATTRIBUTES.md`.
-- Current-source build (2026-12-02, local devkitARM 16.1.0): the intended
-devkitPro shell built and linked `dqix3ds.elf` (1,212,008 B, sha256
-`10be748f…557c`) with a 409,565-byte map (sha256 `48f7cfa2…5433`).
-`scripts/check_elf_audit.sh` passed with 0 instruction findings; the ELF has
-four `clrex`, one allowed `udf #0`, and the known v7/Thumb-2 merge. The map
-shows `_sync_dmb.o` with `.text 0x0/0x8` and zero `.data`/`.bss`, i.e. the
-`dmb` section is discarded. Root ELF/map are ignored build outputs; the exact
-shipped `dist/dqix3ds.elf` remains absent, so it is still not audited.
-- Remaining: the exact shipped link cannot be proven until its ELF/map is
-  preserved; no v7 tag removal is claimed. A rebuild from pinned libctru/libgcc
-  sources is blocked because no pinned checkout is present locally and the
-  package hosts return 403 (PROJECT_STATE blocker 3).
-- Goal: identify the exact linked member(s), test whether building libctru and
-  libgcc from pinned sources yields a `v6K` merge, and document the finding.
-  Keep the instruction scan as the gate regardless.
+- Fix (2026-12-02): `3dsx.specs` includes `sync-dmb.specs`, whose
+  `--defsym=__sync_synchronize=__sync_synchronize_dmb` pulls the v7-tagged
+  libgcc member even when no code calls it. `src/ctr/sync_armv6k.c` now defines
+  `__sync_synchronize_dmb` with the ARMv6K CP15 DMB instruction
+  (`mcr p15, 0, r0, c7, c10, 5`), and the Makefile keeps it alive with
+  `-Wl,--undefined=__sync_synchronize_dmb`. A clean `make` build in the
+  devkitPro MSYS shell produced a 1,212,616-byte ELF (sha256 `061902…6b769b`)
+  that merges to `Tag_CPU_arch: v6K` / `Thumb-1`, has no `_sync_dmb.o` map
+  member, and passes `scripts/check_elf_audit.sh` with 0 instruction findings.
+  The local function disassembles to `mov r3,#0; mcr 15,0,r3,cr7,cr10,{5};
+  bx lr`. An isolated same-flags link (1,210,412 B, sha256 `c708b454…b5bf`)
+  produced the same attributes as a cross-check.
+- Historical pre-fix build: 1,212,008 B, sha256 `10be748f…557c`, v7/Thumb-2
+  merge from `_sync_dmb.o` whose `.text` section was discarded. The exact
+  shipped `dist/dqix3ds.elf` remains absent, so that artifact is still not
+  audited; the current-source fix does not retroactively prove it.
+- Remaining: preserve/link the exact shipped artifact before claiming its tag;
+  pinned libctru/libgcc source rebuild remains blocked by absent local checkouts
+  and package-host 403s. The instruction scan remains the execution gate.
 
 ## Blocked
 

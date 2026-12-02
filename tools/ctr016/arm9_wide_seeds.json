@@ -5,33 +5,9 @@
   "size": 1000984,
   "functions": [
     {
-      "name": "func_0208c9cc",
-      "addr": 34130380,
-      "size": 52,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208cb08",
-      "addr": 34130696,
-      "size": 1168,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208cf98",
       "addr": 34131864,
       "size": 52,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208d340",
-      "addr": 34132800,
-      "size": 236,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208d42c",
-      "addr": 34133036,
-      "size": 240,
       "mode": "arm"
     },
     {
@@ -53,33 +29,9 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208d550",
-      "addr": 34133328,
-      "size": 68,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208d594",
-      "addr": 34133396,
-      "size": 664,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208d82c",
-      "addr": 34134060,
-      "size": 40,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208d854",
       "addr": 34134100,
       "size": 12,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208d860",
-      "addr": 34134112,
-      "size": 140,
       "mode": "arm"
     },
     {
@@ -131,18 +83,6 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208daf4",
-      "addr": 34134772,
-      "size": 268,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208dc00",
-      "addr": 34135040,
-      "size": 116,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208dc74",
       "addr": 34135156,
       "size": 8,
@@ -155,21 +95,9 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208dc84",
-      "addr": 34135172,
-      "size": 652,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208df10",
       "addr": 34135824,
       "size": 16,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208df20",
-      "addr": 34135840,
-      "size": 116,
       "mode": "arm"
     },
     {
@@ -197,12 +125,6 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208e0a8",
-      "addr": 34136232,
-      "size": 12,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208e0b4",
       "addr": 34136244,
       "size": 8,
@@ -215,24 +137,6 @@
       "mode": "arm"
     },
     {
-      "name": "func_0208e2c0",
-      "addr": 34136768,
-      "size": 156,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208e35c",
-      "addr": 34136924,
-      "size": 232,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208e444",
-      "addr": 34137156,
-      "size": 120,
-      "mode": "arm"
-    },
-    {
       "name": "func_0208e4bc",
       "addr": 34137276,
       "size": 60,
@@ -242,12 +146,6 @@
       "name": "func_0208e4f8",
       "addr": 34137336,
       "size": 40,
-      "mode": "arm"
-    },
-    {
-      "name": "func_0208e520",
-      "addr": 34137376,
-      "size": 600,
       "mode": "arm"
     },
     {
@@ -271,22 +169,124 @@
   ],
   "unsupported": [
     {
+      "name": "func_0208c9cc",
+      "addr": 34130380,
+      "size": 52,
+      "reason": "post-return literal pool 0x0208C9FC-0x0208C9FF (1 PC-relative load target; no branch target)"
+    },
+    {
       "name": "func_0208ca00",
       "addr": 34130432,
       "size": 264,
-      "reason": "post-return literal pool at 0x0208CAF0/0x0208CAF8 decodes as SWI/coprocessor instructions"
+      "reason": "post-return literal pool 0x0208CAEC-0x0208CB07 (7 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208cb08",
+      "addr": 34130696,
+      "size": 1168,
+      "reason": "post-return literal pool 0x0208CF84-0x0208CF97 (5 PC-relative load targets; no branch target)"
     },
     {
       "name": "func_0208cfcc",
       "addr": 34131916,
       "size": 884,
-      "reason": "post-return literal pool at 0x0208D338 decodes as a SWI instruction"
+      "reason": "post-return literal pool 0x0208D330-0x0208D33F (4 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208d340",
+      "addr": 34132800,
+      "size": 236,
+      "reason": "post-return literal pool 0x0208D428-0x0208D42B (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0208d42c",
+      "addr": 34133036,
+      "size": 240,
+      "reason": "post-return literal pool 0x0208D510-0x0208D51B (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208d550",
+      "addr": 34133328,
+      "size": 68,
+      "reason": "post-return literal pool 0x0208D590-0x0208D593 (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0208d594",
+      "addr": 34133396,
+      "size": 664,
+      "reason": "post-return literal pool 0x0208D824-0x0208D82B (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208d82c",
+      "addr": 34134060,
+      "size": 40,
+      "reason": "post-return literal pool 0x0208D850-0x0208D853 (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0208d860",
+      "addr": 34134112,
+      "size": 140,
+      "reason": "post-return literal pool 0x0208D8E4-0x0208D8EB (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208daf4",
+      "addr": 34134772,
+      "size": 268,
+      "reason": "post-return literal pool 0x0208DBF8-0x0208DBFF (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208dc00",
+      "addr": 34135040,
+      "size": 116,
+      "reason": "post-return literal pool 0x0208DC6C-0x0208DC73 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208dc84",
+      "addr": 34135172,
+      "size": 652,
+      "reason": "post-return literal pool 0x0208DF0C-0x0208DF0F (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0208df20",
+      "addr": 34135840,
+      "size": 116,
+      "reason": "post-return literal pool 0x0208DF8C-0x0208DF93 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208e0a8",
+      "addr": 34136232,
+      "size": 12,
+      "reason": "post-return literal pool 0x0208E0B0-0x0208E0B3 (1 PC-relative load target; no branch target)"
     },
     {
       "name": "func_0208e0c4",
       "addr": 34136260,
       "size": 508,
-      "reason": "post-return literal pool at 0x0208E2B0 decodes as a SWI instruction"
+      "reason": "post-return literal pool 0x0208E2B0-0x0208E2BF (4 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208e2c0",
+      "addr": 34136768,
+      "size": 156,
+      "reason": "post-return literal pool 0x0208E358-0x0208E35B (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0208e35c",
+      "addr": 34136924,
+      "size": 232,
+      "reason": "post-return literal pool 0x0208E43C-0x0208E443 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0208e444",
+      "addr": 34137156,
+      "size": 120,
+      "reason": "post-return literal pool 0x0208E4B8-0x0208E4BB (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0208e520",
+      "addr": 34137376,
+      "size": 600,
+      "reason": "post-return literal pool 0x0208E758-0x0208E777 (8 PC-relative load targets; no branch target)"
     }
   ]
 }

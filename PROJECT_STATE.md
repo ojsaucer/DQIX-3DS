@@ -34,7 +34,7 @@ $ make -f Makefile.host test
 192351 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 110 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
+Ran 133 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
@@ -72,11 +72,13 @@ built ... dqix3ds.3dsx
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
 
 A **current-source local** build (2026-12-02, not the shipped dist artifact) is
-1,212,008 B with sha256 `10be748f…557c`; its map is 409,565 B with sha256
-`48f7cfa2…5433`. `scripts/check_elf_audit.sh` passed with 0 instruction
-findings. It contains four `clrex`, one allowed `udf #0`, and the known
-v7/Thumb-2 attribute merge; the map shows `_sync_dmb.o` with `.text 0x0/0x8`
-and zero `.data`/`.bss`. The shipped `dist` ELF is still absent.
+1,212,616 B with sha256 `061902…6b769b`; `.text`/`.data`/`.bss` are
+146,292/7,600/862,384 B and the 3DSX is 169,488 B. It contains the local
+ARMv6K CP15 DMB barrier, merges to `Tag_CPU_arch: v6K` / `Thumb-1`, has no
+`_sync_dmb.o` map member, and `scripts/check_elf_audit.sh` passes with 0
+instruction findings. The previous source linked at 1,212,008 B with sha256
+`10be748f…557c` and the known v7/Thumb-2 merge; that pre-fix ELF is not the
+current build. The shipped `dist` ELF is still absent.
 
 The previously recorded dist-ELF disassembly contains zero `movw`, `movt`,
 `sdiv`, `udiv`, `dmb`, `dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`,
@@ -86,11 +88,14 @@ checks the compiled VFP fixture in the host job and the linked ELF in the
 target job with `scripts/check_elf_audit.sh`. The **current-source** link also
 passes (0 instruction findings), but the shipped `dist` ELF itself is absent
 here, so its exact instruction set remains unverified.
-**Caveat:** the merged ELF attribute reports
-`Tag_CPU_arch: v7` / `Thumb-2` even for a minimal hello-world link. Our
-objects, `crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc
-multilib ships v7-tagged members (e.g. `_sync_dmb.o`). The instruction scan,
-not the merged tag, is the execution gate. Tracked as CTR-030.
+**Caveat:** before the CTR-030 fix, the merged ELF attribute reported
+`Tag_CPU_arch: v7` / `Thumb-2` even for a minimal hello-world link. Our objects,
+`crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc multilib
+ships v7-tagged members (e.g. `_sync_dmb.o`). `src/ctr/sync_armv6k.c` now
+supplies the ARMv6K CP15 DMB symbol and the current-source link merges as
+`v6K`/`Thumb-1`; the instruction scan remains the execution gate. The exact
+shipped `dist` ELF is still absent, so its tag is not retroactively proven.
+Tracked as CTR-030.
 
 Hardware packet received (2026-12-02, New 3DS XL, launch `cia`, build
 `b78f805`): the app booted, probed the device, presented the bottom screen,
@@ -212,7 +217,9 @@ reads the NAT files (3,495 entries, 352 KB — supplementary), and
 references. Script reading (CTR-037) and local string extraction (CTR-039) are done:
 43,395/43,395 scripts parse, and the extracted strings' 43,395 manifest hashes
 re-verified with 0 mismatches. CTR-038 is in progress: tags `0x0001`-`0x0005`
-are named from the wiki's USA-code handlers; `0x0064`/`0x0065` are inferred.
+are named from the wiki's USA-code handlers. `0x0064`/`0x0065` are neutral
+`metadata.field_64`/`metadata.field_65`: the values are date-like, but both
+known loaders ignore them and no fixed version/date role is proven.
 The 170 message files split into 135 `message_bank` files, where the single-int
 `0x0066` equals the `0x67` record count in every file, and 35
 `message_entries` (`htana*`) bookshelf files. `0x67` is named
@@ -232,16 +239,18 @@ recipe books. The 33 `SB2` files still have no public spec (probe `--ext stb`
 collects evidence).
 
 2026-12-02 orchestration batch: CTR-028 is verified-host (35 overlay entries,
-four 0x20-byte units explain the “31” subset); CTR-038 now has code evidence
-that `btl_qmes` treats `0x64`/`0x65` as no-ops, while their names stay inferred,
-and slot 9 has no second caller; CTR-030's audit tool is verified-host but the
-shipped ELF is absent, so v7 removal remains open; CTR-016's multi-block bank
-matched the IR interpreter with 7 functions and a 27-entry dispatch table, and
-the exact-size boundary fix now emits the same guest code as two whole
-functions with one runtime dispatch on both 64- and 32-bit hosts. A 44-function
-wide bank (6,112 entry bytes) now emits, links, matches both host widths and
-compiles for ARMv6K with `.text` 949,982 B and dispatch 24,452 B; the three
-known link-breaking data-in-code extents are excluded, so the gate needs no
-SWI/coprocessor stubs. A tail audit still flags 17 selected data-like tails
-and one unknown indirect, and only the known start function executes. See
+four 0x20-byte units explain the “31” subset); CTR-038 now has two loader
+tables showing `0x64`/`0x65` are no-ops, the six-digit/timestamp values swap
+order in `questmsg`, no `htana` loader exists, and slot 9 has no second caller;
+CTR-030 now has a current-source fix: `src/ctr/sync_armv6k.c` + the Makefile
+keep libgcc's v7 `_sync_dmb.o` out, and the same-flags ELF merges as
+`v6K`/`Thumb-1` and audits clean (the shipped dist ELF is still absent);
+CTR-016's multi-block bank matched the IR interpreter with 7 functions and a
+27-entry dispatch table, and the exact-size boundary fix now emits the same
+guest code as two whole functions with one runtime dispatch on both 64- and
+32-bit hosts. The wide bank is now 27 code-only functions (1,232 entry bytes):
+all 20 confirmed post-return data-tail extents are excluded, the tail audit
+reports zero candidates, and the 64/32-bit + ARMv6K gate passes with `.text`
+223,674 B and dispatch 4,932 B. One unknown indirect at `0x0208DA34` and the
+lack of per-function runtime evidence remain. See
 `docs/re/CTR016_WIDE_BANK.md`.

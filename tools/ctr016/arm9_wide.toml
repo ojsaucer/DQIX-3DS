@@ -17,34 +17,10 @@ authoritative_entry_points = true
 sha1 = "cfd424453f10115736d2a167e41e5c440a57cd98"
 
 [[entry_point]]
-addr = 0x0208c9cc
-mode = "arm"
-size = 0x34
-name = "func_0208c9cc"
-
-[[entry_point]]
-addr = 0x0208cb08
-mode = "arm"
-size = 0x490
-name = "func_0208cb08"
-
-[[entry_point]]
 addr = 0x0208cf98
 mode = "arm"
 size = 0x34
 name = "func_0208cf98"
-
-[[entry_point]]
-addr = 0x0208d340
-mode = "arm"
-size = 0xec
-name = "func_0208d340"
-
-[[entry_point]]
-addr = 0x0208d42c
-mode = "arm"
-size = 0xf0
-name = "func_0208d42c"
 
 [[entry_point]]
 addr = 0x0208d51c
@@ -65,34 +41,10 @@ size = 0x8
 name = "func_0208d548"
 
 [[entry_point]]
-addr = 0x0208d550
-mode = "arm"
-size = 0x44
-name = "func_0208d550"
-
-[[entry_point]]
-addr = 0x0208d594
-mode = "arm"
-size = 0x298
-name = "func_0208d594"
-
-[[entry_point]]
-addr = 0x0208d82c
-mode = "arm"
-size = 0x28
-name = "func_0208d82c"
-
-[[entry_point]]
 addr = 0x0208d854
 mode = "arm"
 size = 0xc
 name = "func_0208d854"
-
-[[entry_point]]
-addr = 0x0208d860
-mode = "arm"
-size = 0x8c
-name = "func_0208d860"
 
 [[entry_point]]
 addr = 0x0208d8ec
@@ -143,18 +95,6 @@ size = 0x18
 name = "func_0208dadc"
 
 [[entry_point]]
-addr = 0x0208daf4
-mode = "arm"
-size = 0x10c
-name = "func_0208daf4"
-
-[[entry_point]]
-addr = 0x0208dc00
-mode = "arm"
-size = 0x74
-name = "func_0208dc00"
-
-[[entry_point]]
 addr = 0x0208dc74
 mode = "arm"
 size = 0x8
@@ -167,22 +107,10 @@ size = 0x8
 name = "func_0208dc7c"
 
 [[entry_point]]
-addr = 0x0208dc84
-mode = "arm"
-size = 0x28c
-name = "func_0208dc84"
-
-[[entry_point]]
 addr = 0x0208df10
 mode = "arm"
 size = 0x10
 name = "func_0208df10"
-
-[[entry_point]]
-addr = 0x0208df20
-mode = "arm"
-size = 0x74
-name = "func_0208df20"
 
 [[entry_point]]
 addr = 0x0208df94
@@ -209,12 +137,6 @@ size = 0x3c
 name = "func_0208e06c"
 
 [[entry_point]]
-addr = 0x0208e0a8
-mode = "arm"
-size = 0xc
-name = "func_0208e0a8"
-
-[[entry_point]]
 addr = 0x0208e0b4
 mode = "arm"
 size = 0x8
@@ -227,24 +149,6 @@ size = 0x8
 name = "func_0208e0bc"
 
 [[entry_point]]
-addr = 0x0208e2c0
-mode = "arm"
-size = 0x9c
-name = "func_0208e2c0"
-
-[[entry_point]]
-addr = 0x0208e35c
-mode = "arm"
-size = 0xe8
-name = "func_0208e35c"
-
-[[entry_point]]
-addr = 0x0208e444
-mode = "arm"
-size = 0x78
-name = "func_0208e444"
-
-[[entry_point]]
 addr = 0x0208e4bc
 mode = "arm"
 size = 0x3c
@@ -255,12 +159,6 @@ addr = 0x0208e4f8
 mode = "arm"
 size = 0x28
 name = "func_0208e4f8"
-
-[[entry_point]]
-addr = 0x0208e520
-mode = "arm"
-size = 0x258
-name = "func_0208e520"
 
 [[entry_point]]
 addr = 0x0208e778

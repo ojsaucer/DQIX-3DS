@@ -34,23 +34,37 @@ KNOWN_SEEDS = {
 }
 # Exact-size extents that are not safe to treat as code. The finder disassembles
 # the whole symbol extent, so post-return literal-pool words become instructions
-# and can pull in SWI/coprocessor hooks. Keep the exclusions explicit and
-# auditable instead of silently emitting a bank that only links with stubs.
+# and can pull in SWI/coprocessor hooks. Each entry below was checked against the
+# USA ARM9: the final unconditional return is followed by words referenced by
+# PC-relative literal loads, and no branch instruction targets the tail.
+# Keep the exclusions explicit and auditable instead of maintaining a fragile
+# disassembly heuristic in the checked-in generator.
 UNSUPPORTED_EXTENTS = {
-    0x0208CA00: (
-        "post-return literal pool at 0x0208CAF0/0x0208CAF8 decodes as "
-        "SWI/coprocessor instructions"
-    ),
-    0x0208CFCC: (
-        "post-return literal pool at 0x0208D338 decodes as a SWI "
-        "instruction"
-    ),
-    0x0208E0C4: (
-        "post-return literal pool at 0x0208E2B0 decodes as a SWI "
-        "instruction"
-    ),
+    0x0208C9CC: "post-return literal pool 0x0208C9FC-0x0208C9FF (1 PC-relative load target; no branch target)",
+    0x0208CA00: "post-return literal pool 0x0208CAEC-0x0208CB07 (7 PC-relative load targets; no branch target)",
+    0x0208CB08: "post-return literal pool 0x0208CF84-0x0208CF97 (5 PC-relative load targets; no branch target)",
+    0x0208CFCC: "post-return literal pool 0x0208D330-0x0208D33F (4 PC-relative load targets; no branch target)",
+    0x0208D340: "post-return literal pool 0x0208D428-0x0208D42B (1 PC-relative load target; no branch target)",
+    0x0208D42C: "post-return literal pool 0x0208D510-0x0208D51B (3 PC-relative load targets; no branch target)",
+    0x0208D550: "post-return literal pool 0x0208D590-0x0208D593 (1 PC-relative load target; no branch target)",
+    0x0208D594: "post-return literal pool 0x0208D824-0x0208D82B (2 PC-relative load targets; no branch target)",
+    0x0208D82C: "post-return literal pool 0x0208D850-0x0208D853 (1 PC-relative load target; no branch target)",
+    0x0208D860: "post-return literal pool 0x0208D8E4-0x0208D8EB (2 PC-relative load targets; no branch target)",
+    0x0208DAF4: "post-return literal pool 0x0208DBF8-0x0208DBFF (2 PC-relative load targets; no branch target)",
+    0x0208DC00: "post-return literal pool 0x0208DC6C-0x0208DC73 (2 PC-relative load targets; no branch target)",
+    0x0208DC84: "post-return literal pool 0x0208DF0C-0x0208DF0F (1 PC-relative load target; no branch target)",
+    0x0208DF20: "post-return literal pool 0x0208DF8C-0x0208DF93 (2 PC-relative load targets; no branch target)",
+    0x0208E0A8: "post-return literal pool 0x0208E0B0-0x0208E0B3 (1 PC-relative load target; no branch target)",
+    0x0208E0C4: "post-return literal pool 0x0208E2B0-0x0208E2BF (4 PC-relative load targets; no branch target)",
+    0x0208E2C0: "post-return literal pool 0x0208E358-0x0208E35B (1 PC-relative load target; no branch target)",
+    0x0208E35C: "post-return literal pool 0x0208E43C-0x0208E443 (2 PC-relative load targets; no branch target)",
+    0x0208E444: "post-return literal pool 0x0208E4B8-0x0208E4BB (1 PC-relative load target; no branch target)",
+    0x0208E520: "post-return literal pool 0x0208E758-0x0208E777 (8 PC-relative load targets; no branch target)",
 }
-TARGET_MIN = 32
+# The 47-function window has 20 confirmed post-return data tails, leaving 27
+# code candidates. Keep the floor below the current bank so a symbol-map refresh
+# fails visibly only when it removes several candidates, not on a small change.
+TARGET_MIN = 24
 TARGET_MAX = 64
 
 FUNCTION_RE = re.compile(
