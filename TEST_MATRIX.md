@@ -5,8 +5,8 @@ hardware success.
 
 | Tier | Meaning | Current status |
 |---|---|---|
-| 1. Host | native build, deterministic fixtures | **passing** (192,914 assertions) |
-| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (15 core + 5 platform objects + linked `.3dsx`) |
+| 1. Host | native build, deterministic fixtures | **passing** (193,011 assertions) |
+| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (16 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
 | 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS gates deferred until after the first public release |
 | 5. Differential | guest state/save/render vs oracle | not started |
@@ -32,17 +32,26 @@ hardware success.
 | Guest CPU | reset, register access, mode banks, FIQ extras, SPSR, CPSR, all conditions |
 | CPU ABI | 45-word/180-byte layout, field offsets, read/write-through, mode-switch visibility, `dq_cpu_bind` rejection |
 | M2 bridge | dispatch + CPSR.T exchange, miss/dispatch fault, return stack and overflow, bus fault, budget, stop, ARM flag helpers, single-bank registration |
-| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary model, string extraction, manifest hashes and opcode/tag naming (163 tests) |
+| M2 game runtime | single `g_cpu` object identity, 180-byte layout at the definition, reset contract, 4 MiB read-back and out-of-window fault, image-load rejection and exact copy, synthetic bank entry, dispatch miss |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary and record-enumeration models, ARM9 entry tracing, string extraction, manifest hashes and opcode/tag naming (197 tests) |
 
 ### M2 bridge replay — `tools/m2/replay.cpp`
 
 - `scripts/check_m2_replay.sh --bank DIR --arm9 IMAGE` compiles the emitted
-  bank and runs ten cases twice: through `src/core/generated_runtime.c` on the
+  bank and runs 64 cases twice: through `src/core/generated_runtime.c` on the
   shared `ArmCpuState` over a 4 MiB `dq_bus`, and through the reference IR
   interpreter. It requires R0-R15, CPSR, a 4 MiB memory hash and instruction
-  count to match, and prints `replay: start+selectors=10 result=PASS`.
-- Observed: start 46/46 instructions, selectors 0-8 at 51-54 instructions each.
-  This is host execution of one bank, not game boot or target evidence.
+  count to match, and prints
+  `replay: cases=64 functions=27 full=23 partial=4 executed=37 faultparity=19
+  bounded=0 skipped=8 failed=0 mismatched=0 result=PASS`.
+- Observed: the ten originally recorded cases are unchanged (start 46/46,
+  selectors 0-8 at 51-54 instructions). 23 of 27 functions are fully compared
+  under both uniform fixtures and 4 partially; 19 cases are fault parity (same
+  fault PC, registers, CPSR and memory, one instruction delta) and count as
+  contract agreement, not body evidence. Four functions are skipped with a
+  named resolved target outside the bank, printed per case. A negative control
+  perturbs the reference first, so the PASS cannot be vacuous. This is host
+  execution of one bank, not game boot or target evidence.
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
 

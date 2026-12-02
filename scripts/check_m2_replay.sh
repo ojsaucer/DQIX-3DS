@@ -13,6 +13,13 @@
 # Runs each case twice: once through src/core/generated_runtime.c on the shared
 # ArmCpuState storage, once through the reference IR interpreter, and compares
 # R0-R15, CPSR, a 4 MiB memory hash and the instruction count.
+#
+# Coverage: the ten recorded CTR-016 cases (start plus the nine
+# func_0208da18 switch selectors) and every function emitted into the bank,
+# entered at its own entry address under two uniform fixtures ("base" and
+# "zero"). The summary separates executed, fault-parity, bounded, skipped and
+# failed cases; a skipped case is printed with its reason and never replaces a
+# comparison.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

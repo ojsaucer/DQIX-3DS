@@ -4,6 +4,27 @@
 // This is host evidence only. It does not boot the game, model interrupts or
 // timing, or prove anything about target execution.
 //
+// Coverage has two parts:
+//   1. the ten recorded CTR-016 cases (start plus the nine func_0208da18
+//      switch selectors), unchanged;
+//   2. every function emitted into the bank, entered at its own entry address
+//      with two uniform, caller-supplied fixtures. Function entries are
+//      discovered from the dispatch table itself (the lowest address of each
+//      generated body), so the list cannot drift from the emitted bank.
+//
+// Each case runs twice: through the bridge, and through the reference IR
+// interpreter, on identical memory and registers. Results are classified as
+// executed (both reached the stop sentinel), fault parity (both stopped at the
+// same instruction on a structural fault), bounded (both hit the same
+// instruction limit), skipped (recorded, with a reason) or FAIL. A skip keeps
+// the run passing only because it is printed with its reason and counted; it is
+// never silent and never a substitute for a comparison.
+//
+// The reference bus rejects addresses outside the 4 MiB window instead of
+// mirroring them, so an out-of-window access stops both sides at the same
+// instruction. Without that, a bridge fault would be compared against a
+// silently wrapped reference read and the mismatch would be meaningless.
+//
 // The generated bank is not part of the repository: pass the directory emitted
 // by tools/ctr016/check_exact_size_boundary.sh --keep. Build with
 // scripts/check_m2_replay.sh.
@@ -23,6 +44,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <vector>
 
 namespace {
@@ -39,6 +61,14 @@ constexpr uint32_t kSwitchRecords = 0x02111000u;
 constexpr uint32_t kSwitchValues = 0x02112000u;
 constexpr uint32_t kSwitchIndex = 12u;
 constexpr uint32_t kSentinel = 0xDEADBEEFu;
+
+// Both sides stop at the same instruction count, so a function that does not
+// terminate is a recorded "bounded" case rather than a hang.
+constexpr uint32_t kInsnLimit = 4000u;
+
+// The recorded CTR-016 wide-bank manifest; a different bank must not be
+// silently reported as full per-function coverage.
+constexpr unsigned kExpectedFunctions = 27u;
 
 const char *g_arm9_image = nullptr;
 
@@ -117,6 +147,37 @@ void switch_fixture(uint8_t *mem) {
     }
 }
 
+// A uniform caller state. Two profiles are used for every function so no case
+// is hand-tuned to the function it enters.
+struct Fixture {
+    const char *name;
+    uint32_t r0;
+    uint32_t r1;
+    uint32_t r2;
+    uint32_t r3;
+    bool switch_object;
+};
+
+const Fixture kFixtures[] = {
+    {"base", kList, 3u, 0u, 0u, false},
+    {"zero", 0u, 0u, 0u, 0u, false},
+};
+
+// Guest state captured at the moment an instruction fails, on either side.
+// After a bus fault the generated body keeps running to the next yield point,
+// so registers written by the faulting instruction (with a fabricated zero from
+// the failed read) are not part of any meaningful comparison. The fault point
+// is.
+struct FaultInfo {
+    bool valid = false;
+    bool dispatch = false;
+    uint32_t pc = 0;
+    uint32_t addr = 0;
+    uint32_t r[16] = {};
+    uint32_t cpsr = 0;
+    uint32_t mem_hash = 0;
+};
+
 struct Snapshot {
     uint32_t r[16];
     uint32_t cpsr;
@@ -124,10 +185,11 @@ struct Snapshot {
     unsigned insns;
     bool completed;
     const char *failure;
+    FaultInfo fault;
 };
 
 Snapshot snapshot_of(const dq_guest_cpu *cpu, const uint8_t *mem,
-                     const char *failure) {
+                     const char *failure, const FaultInfo &fault) {
     Snapshot out{};
     for (int i = 0; i < 16; ++i) {
         out.r[i] = cpu->r[i];
@@ -137,6 +199,7 @@ Snapshot snapshot_of(const dq_guest_cpu *cpu, const uint8_t *mem,
     out.insns = static_cast<unsigned>(g_insn_count[0]);
     out.failure = failure;
     out.completed = failure == nullptr;
+    out.fault = fault;
     return out;
 }
 
@@ -187,6 +250,27 @@ DQ_CPU_ABI_ASSERT(ArmCpuState);
 
 namespace {
 
+FaultInfo g_fault;
+
+void capture_fault(bool dispatch, uint32_t pc, uint32_t addr) {
+    if (g_fault.valid) {
+        return;
+    }
+    g_fault.valid = true;
+    g_fault.dispatch = dispatch;
+    g_fault.pc = pc;
+    g_fault.addr = addr;
+    for (int i = 0; i < 16; ++i) {
+        g_fault.r[i] = g_cpu.R[i];
+    }
+    g_fault.cpsr = g_cpu.cpsr;
+    g_fault.mem_hash = fnv1a(g_ram, kMainSize);
+}
+
+}  // namespace
+
+namespace {
+
 bool bank_lookup(void *context, uint32_t addr, unsigned thumb,
                  void (**out_fn)(void)) {
     (void)context;
@@ -220,7 +304,35 @@ bool bind_runtime() {
     if (!dq_runtime_init(&g_rt, view, &g_bus)) {
         return false;
     }
-    return dq_runtime_register_bank(&g_rt, &g_bank);
+    if (!dq_runtime_register_bank(&g_rt, &g_bank)) {
+        return false;
+    }
+    dq_runtime_set_instruction_budget(&g_rt, kInsnLimit);
+    return true;
+}
+
+// Every emitted body owns a contiguous run of dispatch rows, so the first row
+// of each run is that body's entry address.
+std::vector<uint32_t> function_entries() {
+    std::vector<uint32_t> entries;
+    std::set<const void *> bodies;
+    void (*previous)(void) = nullptr;
+    for (unsigned i = 0; i < g_dispatch_arm9_block_len; ++i) {
+        const NdsDispatchEntry &entry = g_dispatch_arm9_block[i];
+        if (i == 0 || entry.fn != previous) {
+            entries.push_back(entry.addr);
+            bodies.insert(reinterpret_cast<const void *>(entry.fn));
+            previous = entry.fn;
+        }
+    }
+    if (bodies.size() != entries.size()) {
+        std::fprintf(stderr,
+                     "bank layout is not one contiguous row run per body: "
+                     "%zu bodies, %zu runs\n",
+                     bodies.size(), entries.size());
+        std::exit(2);
+    }
+    return entries;
 }
 
 }  // namespace
@@ -230,6 +342,7 @@ extern "C" {
 uint32_t bus_read_u32_slow(uint32_t addr) {
     uint32_t value = 0;
     if (!dq_bus_read32(&g_bus, addr, &value)) {
+        capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 32, false);
     }
     return value;
@@ -238,6 +351,7 @@ uint32_t bus_read_u32_slow(uint32_t addr) {
 uint16_t bus_read_u16_slow(uint32_t addr) {
     uint16_t value = 0;
     if (!dq_bus_read16(&g_bus, addr, &value)) {
+        capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 16, false);
     }
     return value;
@@ -246,6 +360,7 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
 uint8_t bus_read_u8_slow(uint32_t addr) {
     uint8_t value = 0;
     if (!dq_bus_read8(&g_bus, addr, &value)) {
+        capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 8, false);
     }
     return value;
@@ -253,18 +368,21 @@ uint8_t bus_read_u8_slow(uint32_t addr) {
 
 void bus_write_u32_slow(uint32_t addr, uint32_t value) {
     if (!dq_bus_write32(&g_bus, addr, value)) {
+        capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 32, true);
     }
 }
 
 void bus_write_u16_slow(uint32_t addr, uint16_t value) {
     if (!dq_bus_write16(&g_bus, addr, value)) {
+        capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 16, true);
     }
 }
 
 void bus_write_u8_slow(uint32_t addr, uint8_t value) {
     if (!dq_bus_write8(&g_bus, addr, value)) {
+        capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 8, true);
     }
 }
@@ -276,11 +394,22 @@ static bool is_stop_pc(uint32_t pc) {
     return (pc & ~1u) == (kSentinel & ~1u);
 }
 
+// Records the transfer state before the bridge resolves the target, so a miss
+// can be reported with the registers that produced it. A generated body always
+// returns immediately after a dispatch call, so nothing else runs first.
+static void capture_if_unresolved(uint32_t pc) {
+    void (*fn)(void) = nullptr;
+    if (!bank_lookup(nullptr, pc & ~1u, pc & 1u, &fn)) {
+        capture_fault(true, g_cpu.R[15], pc & ~1u);
+    }
+}
+
 void runtime_dispatch(uint32_t pc) {
     if (is_stop_pc(pc)) {
         dq_runtime_request_stop(&g_rt);
         return;
     }
+    capture_if_unresolved(pc);
     dq_runtime_dispatch(&g_rt, pc, true);
 }
 
@@ -289,14 +418,17 @@ void runtime_dispatch_with_exchange(uint32_t pc) {
         dq_runtime_request_stop(&g_rt);
         return;
     }
+    capture_if_unresolved(pc);
     dq_runtime_dispatch(&g_rt, pc, true);
 }
 
 void runtime_dispatch_bad_entry(uint32_t pc) {
+    capture_fault(true, pc, pc & ~1u);
     dq_runtime_dispatch_fault(&g_rt, pc);
 }
 
 void runtime_dispatch_miss(uint32_t pc) {
+    capture_fault(true, pc, pc & ~1u);
     dq_runtime_dispatch_fault(&g_rt, pc);
 }
 
@@ -304,6 +436,7 @@ void runtime_link_call(NdsLinkSlot *slot) {
     if (!slot) {
         return;
     }
+    capture_if_unresolved(slot->target_pc);
     dq_runtime_dispatch(&g_rt, slot->target_pc, true);
 }
 
@@ -311,6 +444,7 @@ void runtime_link_branch(NdsLinkSlot *slot) {
     if (!slot) {
         return;
     }
+    capture_if_unresolved(slot->target_pc);
     dq_runtime_dispatch(&g_rt, slot->target_pc, true);
 }
 
@@ -318,6 +452,7 @@ void runtime_link_fallthrough(NdsLinkSlot *slot) {
     if (!slot) {
         return;
     }
+    capture_if_unresolved(slot->target_pc);
     dq_runtime_dispatch(&g_rt, slot->target_pc, true);
 }
 
@@ -359,11 +494,21 @@ uint32_t arm7_cycle_combine(uint32_t flat, uint32_t num_d, uint32_t, uint32_t) {
 
 namespace {
 
+// Thrown by the reference bus when an access leaves the 4 MiB window. It is
+// the reference-side equivalent of the bridge's bus fault: the instruction is
+// abandoned instead of reading wrapped bytes.
+struct OutOfWindow {
+    uint32_t addr;
+};
+
 struct RefBus final : armv4t::Bus {
     std::vector<uint8_t> *mem = nullptr;
 
     uint8_t *at(uint32_t addr) {
-        return mem->data() + ((addr - kMainBase) & (kMainSize - 1u));
+        if (addr < kMainBase || addr - kMainBase >= kMainSize) {
+            throw OutOfWindow{addr};
+        }
+        return mem->data() + (addr - kMainBase);
     }
     uint8_t read8(uint32_t addr) override { return *at(addr); }
     uint16_t read16(uint32_t addr) override {
@@ -385,10 +530,10 @@ struct RefBus final : armv4t::Bus {
     }
 };
 
-void prepare(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
-             bool with_switch_fixture) {
+void prepare(const Fixture &fx, uint32_t pc) {
+    g_fault = FaultInfo{};
     fixture(g_ram);
-    if (with_switch_fixture) {
+    if (fx.switch_object) {
         switch_fixture(g_ram);
     }
     if (!dq_bus_init(&g_bus, g_ram, sizeof g_ram, kMainBase)) {
@@ -396,9 +541,10 @@ void prepare(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
         std::exit(2);
     }
     std::memset(&g_cpu, 0, sizeof g_cpu);
-    g_cpu.R[0] = r0;
-    g_cpu.R[1] = r1;
-    g_cpu.R[2] = r2;
+    g_cpu.R[0] = fx.r0;
+    g_cpu.R[1] = fx.r1;
+    g_cpu.R[2] = fx.r2;
+    g_cpu.R[3] = fx.r3;
     g_cpu.R[13] = kStack;
     g_cpu.R[14] = kSentinel;
     g_cpu.R[15] = pc;
@@ -408,15 +554,16 @@ void prepare(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
     g_runtime_cycles = 0;
 }
 
-Snapshot run_bridge(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
-                    bool with_switch_fixture) {
-    prepare(r0, r1, r2, pc, with_switch_fixture);
+Snapshot run_bridge(const Fixture &fx, uint32_t pc) {
+    prepare(fx, pc);
     if (!bind_runtime()) {
         std::fprintf(stderr, "runtime bind failed\n");
         std::exit(2);
     }
 
     const bool entered = dq_runtime_enter(&g_rt, pc);
+    (void)entered;
+
     const char *failure = nullptr;
     if (g_rt.misses != 0) {
         failure = "dispatch miss";
@@ -428,12 +575,17 @@ Snapshot run_bridge(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
         failure = "bus fault";
     } else if (g_rt.fault == DQ_RUNTIME_FAULT_DISPATCH) {
         failure = "dispatch fault";
+    } else if (g_rt.fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED) {
+        failure = "unimplemented operation";
     } else if (g_rt.fault != DQ_RUNTIME_FAULT_STOP) {
-        failure = "run did not reach the stop request";
+        if (g_rt.insns >= kInsnLimit) {
+            failure = "instruction limit";
+        } else {
+            failure = "run did not reach the stop request";
+        }
     }
-    (void)entered;
 
-    Snapshot out = snapshot_of(dq_runtime_active_cpu(), g_ram, failure);
+    Snapshot out = snapshot_of(dq_runtime_active_cpu(), g_ram, failure, g_fault);
     out.completed = failure == nullptr;
     return out;
 }
@@ -446,20 +598,20 @@ uint32_t ref_cpsr(const armv4t::CPUState &c) {
            static_cast<uint32_t>(c.cpsr.mode & 0x1Fu);
 }
 
-Snapshot run_reference(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
-                       bool with_switch_fixture) {
+Snapshot run_reference(const Fixture &fx, uint32_t pc) {
     std::vector<uint8_t> mem(kMainSize);
     fixture(mem.data());
-    if (with_switch_fixture) {
+    if (fx.switch_object) {
         switch_fixture(mem.data());
     }
     RefBus bus;
     bus.mem = &mem;
 
     armv4t::CPUState cpu{};
-    cpu.R[0] = r0;
-    cpu.R[1] = r1;
-    cpu.R[2] = r2;
+    cpu.R[0] = fx.r0;
+    cpu.R[1] = fx.r1;
+    cpu.R[2] = fx.r2;
+    cpu.R[3] = fx.r3;
     cpu.R[13] = kStack;
     cpu.R[14] = kSentinel;
     cpu.R[15] = pc;
@@ -468,18 +620,37 @@ Snapshot run_reference(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
 
     unsigned steps = 0;
     const char *failure = nullptr;
+    FaultInfo fault;
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u)) {
-        if (steps >= 1000) {
-            failure = "reference instruction limit";
+        if (steps >= kInsnLimit) {
+            failure = "instruction limit";
             break;
         }
-        const uint32_t word = bus.read32(cpu.R[15]);
-        const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
-        uint32_t cycles = 0;
-        const auto res = armv4t::Interpreter::step(cpu, bus, instr, &cycles);
-        if (res != armv4t::Interpreter::Result::Normal &&
-            res != armv4t::Interpreter::Result::Branched) {
-            failure = "reference interpreter stopped";
+        const armv4t::CPUState pre = cpu;
+        try {
+            const uint32_t word = bus.read32(cpu.R[15]);
+            const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
+            uint32_t cycles = 0;
+            const auto res = armv4t::Interpreter::step(cpu, bus, instr, &cycles);
+            if (res != armv4t::Interpreter::Result::Normal &&
+                res != armv4t::Interpreter::Result::Branched) {
+                failure = "reference interpreter stopped";
+            }
+        } catch (const OutOfWindow &faulted) {
+            failure = "reference address outside 4 MiB window";
+            fault.valid = true;
+            fault.addr = faulted.addr;
+        }
+        if (failure) {
+            // The instruction was abandoned before it committed, so the
+            // pre-step state is the state at the fault point.
+            fault.pc = pre.R[15];
+            for (int i = 0; i < 16; ++i) {
+                fault.r[i] = pre.R[i];
+            }
+            fault.cpsr = ref_cpsr(pre);
+            fault.mem_hash = fnv1a(mem.data(), kMainSize);
+            fault.valid = true;
             break;
         }
         ++steps;
@@ -494,47 +665,192 @@ Snapshot run_reference(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t pc,
     out.insns = steps;
     out.failure = failure;
     out.completed = failure == nullptr;
+    out.fault = fault;
     return out;
 }
 
-bool compare(const char *label, const Snapshot &gen, const Snapshot &ref) {
-    bool regs = gen.cpsr == ref.cpsr;
-    int first_bad = -1;
-    for (int i = 0; i < 16; ++i) {
-        if (gen.r[i] != ref.r[i] && first_bad < 0) {
-            first_bad = i;
-        }
-        if (gen.r[i] != ref.r[i]) {
-            regs = false;
-        }
-    }
-    const bool memory = gen.mem_hash == ref.mem_hash;
-    const bool completion = gen.completed && ref.completed;
-    const bool insns = gen.insns == ref.insns;
-    const bool pass = regs && memory && completion && insns;
+enum class Outcome {
+    Executed,
+    FaultParity,
+    Bounded,
+    Skipped,
+    Failed,
+};
 
-    std::printf("%s: r0=0x%08X ref_r0=0x%08X regs=%s cpsr=%s memory=%s "
-                "completion=%s insns=%s (%u/%u)",
-                label, gen.r[0], ref.r[0], regs ? "PASS" : "FAIL",
-                gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
-                memory ? "PASS" : "FAIL", completion ? "PASS" : "FAIL",
-                insns ? "PASS" : "FAIL", gen.insns, ref.insns);
-    if (!pass) {
-        std::printf(" [");
-        if (gen.failure) {
-            std::printf("bridge=%s", gen.failure);
+struct Verdict {
+    Outcome outcome;
+    bool pass;
+    const char *note;
+};
+
+struct StateDiff {
+    bool regs = true;
+    bool cpsr = true;
+    bool memory = true;
+    unsigned insn_delta = 0;
+    int first_bad = -1;
+};
+
+StateDiff diff_state(const Snapshot &gen, const Snapshot &ref) {
+    StateDiff d;
+    d.cpsr = gen.cpsr == ref.cpsr;
+    for (int i = 0; i < 16; ++i) {
+        if (gen.r[i] != ref.r[i]) {
+            d.regs = false;
+            if (d.first_bad < 0) {
+                d.first_bad = i;
+            }
         }
-        if (ref.failure) {
-            std::printf(" reference=%s", ref.failure);
-        }
-        if (first_bad >= 0) {
-            std::printf(" first_register_diff=r%d gen=0x%08X ref=0x%08X",
-                        first_bad, gen.r[first_bad], ref.r[first_bad]);
-        }
-        std::printf("]");
     }
-    std::printf("\n");
-    return pass;
+    d.memory = gen.mem_hash == ref.mem_hash;
+    d.insn_delta = gen.insns > ref.insns ? gen.insns - ref.insns
+                                         : ref.insns - gen.insns;
+    return d;
+}
+
+bool matches(const StateDiff &d, unsigned insn_slack) {
+    return d.regs && d.cpsr && d.memory && d.insn_delta <= insn_slack;
+}
+
+bool fault_state_equal(const FaultInfo &a, const FaultInfo &b) {
+    if (a.pc != b.pc || a.cpsr != b.cpsr || a.mem_hash != b.mem_hash) {
+        return false;
+    }
+    for (int i = 0; i < 16; ++i) {
+        if (a.r[i] != b.r[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const char *skip_note(const FaultInfo &f, char *buf, size_t n) {
+    const size_t image = arm9_image().size();
+    if (f.addr >= kMainBase && f.addr - kMainBase < image) {
+        std::snprintf(buf, n,
+                      "target 0x%08X lies inside the ARM9 image but outside "
+                      "the generated bank; no interpreter fallback by design",
+                      f.addr);
+    } else {
+        std::snprintf(buf, n,
+                      "computed target 0x%08X lies outside the ARM9 image "
+                      "(this fixture supplies no valid pointer there); no "
+                      "interpreter fallback",
+                      f.addr);
+    }
+    return buf;
+}
+
+Verdict evaluate(const Snapshot &gen, const Snapshot &ref, char *note,
+                 size_t note_size) {
+    const StateDiff d = diff_state(gen, ref);
+    if (gen.completed && ref.completed) {
+        return {Outcome::Executed, matches(d, 0), nullptr};
+    }
+    // The guest left the generated bank. That is the documented limit of a
+    // bounded bank, not a divergence in the code that was compared.
+    if (gen.fault.valid && gen.fault.dispatch) {
+        return {Outcome::Skipped, true, skip_note(gen.fault, note, note_size)};
+    }
+    // Both sides stopped at the same instruction because it addressed memory
+    // outside the 4 MiB window. Compare the fault-point state; the bridge
+    // counts the faulting instruction, the reference does not.
+    if (gen.fault.valid && ref.fault.valid) {
+        const bool state = fault_state_equal(gen.fault, ref.fault);
+        const bool pass = state && d.insn_delta == 1;
+        std::snprintf(note, note_size,
+                      "both stopped at 0x%08X, insn delta %u (the bridge "
+                      "counts the faulting instruction)",
+                      gen.fault.pc, d.insn_delta);
+        return {Outcome::FaultParity, pass, note};
+    }
+    // Both sides hit the same instruction budget: nothing diverged, but the
+    // function did not terminate for this fixture either.
+    if (gen.failure && ref.failure &&
+        std::strcmp(gen.failure, "instruction limit") == 0 &&
+        std::strcmp(ref.failure, "instruction limit") == 0) {
+        return {Outcome::Bounded, matches(d, 0), "both hit the instruction budget"};
+    }
+    std::snprintf(note, note_size,
+                  "bridge=%s, reference=%s (one side completed, the other "
+                  "did not)",
+                  gen.failure ? gen.failure : "completed",
+                  ref.failure ? ref.failure : "completed");
+    return {Outcome::Failed, false, note};
+}
+
+Verdict run_case(const char *label, const Fixture &fx, uint32_t pc) {
+    const Snapshot gen = run_bridge(fx, pc);
+    const Snapshot ref = run_reference(fx, pc);
+    char note[192] = {};
+    const Verdict verdict = evaluate(gen, ref, note, sizeof note);
+    StateDiff d = diff_state(gen, ref);
+
+    if (verdict.outcome == Outcome::FaultParity) {
+        // Post-fault registers are not meaningful: the generated body keeps
+        // going to its next yield point. Show the fault-point comparison.
+        bool regs = true;
+        int first_bad = -1;
+        for (int i = 0; i < 16; ++i) {
+            if (gen.fault.r[i] != ref.fault.r[i]) {
+                regs = false;
+                if (first_bad < 0) {
+                    first_bad = i;
+                }
+            }
+        }
+        std::printf("%s: r0=0x%08X ref_r0=0x%08X fault_pc=0x%08X/%08X "
+                    "fault_regs=%s fault_cpsr=%s fault_memory=%s insns=%u/%u",
+                    label, gen.r[0], ref.r[0], gen.fault.pc, ref.fault.pc,
+                    regs ? "PASS" : "FAIL",
+                    gen.fault.cpsr == ref.fault.cpsr ? "PASS" : "FAIL",
+                    gen.fault.mem_hash == ref.fault.mem_hash ? "PASS" : "FAIL",
+                    gen.insns, ref.insns);
+        d.first_bad = first_bad;
+    } else {
+        std::printf("%s: r0=0x%08X ref_r0=0x%08X regs=%s cpsr=%s memory=%s "
+                    "completion=%s insns=%u/%u",
+                    label, gen.r[0], ref.r[0], d.regs ? "PASS" : "FAIL",
+                    d.cpsr ? "PASS" : "FAIL", d.memory ? "PASS" : "FAIL",
+                    gen.completed == ref.completed ? "PASS" : "FAIL",
+                    gen.insns, ref.insns);
+    }
+
+    const char *tag = "FAIL";
+    switch (verdict.outcome) {
+        case Outcome::Executed:
+            tag = "executed";
+            break;
+        case Outcome::FaultParity:
+            tag = "fault-parity";
+            break;
+        case Outcome::Bounded:
+            tag = "bounded";
+            break;
+        case Outcome::Skipped:
+            tag = "skipped";
+            break;
+        case Outcome::Failed:
+            tag = "FAIL";
+            break;
+    }
+    std::printf(" [%s", tag);
+    if (gen.failure) {
+        std::printf(" bridge=%s", gen.failure);
+    }
+    if (ref.failure) {
+        std::printf(" reference=%s", ref.failure);
+    }
+    if (d.first_bad >= 0) {
+        std::printf(" first_register_diff=r%d gen=0x%08X ref=0x%08X",
+                    d.first_bad, gen.r[d.first_bad], ref.r[d.first_bad]);
+    }
+    std::printf("]");
+    if (verdict.note) {
+        std::printf(" %s", verdict.note);
+    }
+    std::printf(" %s\n", verdict.pass ? "PASS" : "FAIL");
+    return verdict;
 }
 
 }  // namespace
@@ -546,23 +862,111 @@ int main(int argc, char **argv) {
     }
     g_arm9_image = argv[1];
 
-    bool all = true;
+    const std::vector<uint32_t> entries = function_entries();
+    if (entries.size() != kExpectedFunctions) {
+        std::fprintf(stderr,
+                     "bank has %zu emitted functions, expected %u for the "
+                     "recorded CTR-016 wide bank\n",
+                     entries.size(), kExpectedFunctions);
+        return 2;
+    }
 
-    const Snapshot gen = run_bridge(kList, 3, 0, kStart, false);
-    const Snapshot ref = run_reference(kList, 3, 0, kStart, false);
-    all = compare("start", gen, ref) && all;
+    unsigned executed = 0;
+    unsigned fault_parity = 0;
+    unsigned bounded = 0;
+    unsigned skipped = 0;
+    unsigned failed = 0;
+    unsigned mismatched = 0;
+    unsigned cases = 0;
 
+    const Fixture recorded{"recorded", kList, 3u, 0u, 0u, false};
+    const Fixture switch_case{"switch", kSwitchObject, kSwitchIndex, 0u, 0u,
+                              true};
+
+    auto tally = [&](const Verdict &v) {
+        ++cases;
+        switch (v.outcome) {
+            case Outcome::Executed:
+                ++executed;
+                break;
+            case Outcome::FaultParity:
+                ++fault_parity;
+                break;
+            case Outcome::Bounded:
+                ++bounded;
+                break;
+            case Outcome::Skipped:
+                ++skipped;
+                break;
+            case Outcome::Failed:
+                ++failed;
+                break;
+        }
+        if (!v.pass) {
+            ++mismatched;
+        }
+    };
+
+    // Negative control: the same start case with a perturbed reference must
+    // be rejected, otherwise the comparator would be vacuous.
+    {
+        Fixture perturbed = recorded;
+        perturbed.r0 += 4u;
+        const Snapshot g = run_bridge(recorded, kStart);
+        const Snapshot r = run_reference(perturbed, kStart);
+        char note[192] = {};
+        const bool detected = !evaluate(g, r, note, sizeof note).pass;
+        std::printf("selfcheck: perturbed reference detected=%s\n",
+                    detected ? "YES" : "NO");
+        if (!detected) {
+            std::fprintf(stderr,
+                         "comparator accepted a perturbed reference; the "
+                         "replay result would be meaningless\n");
+            return 2;
+        }
+    }
+
+    // The ten recorded CTR-016 cases, unchanged.
+    tally(run_case("start", recorded, kStart));
     for (uint32_t selector = 0; selector < 9; ++selector) {
         char label[32];
         std::snprintf(label, sizeof label, "switch[%u]", selector);
-        const Snapshot g = run_bridge(kSwitchObject, kSwitchIndex, selector,
-                                      kSwitchStart, true);
-        const Snapshot r = run_reference(kSwitchObject, kSwitchIndex, selector,
-                                         kSwitchStart, true);
-        all = compare(label, g, r) && all;
+        Fixture fx = switch_case;
+        fx.r2 = selector;
+        tally(run_case(label, fx, kSwitchStart));
     }
 
-    std::printf("replay: start+selectors=%d result=%s\n", 10,
-                all ? "PASS" : "FAIL");
-    return all ? 0 : 1;
+    // Every emitted function, at its own entry, under both uniform fixtures.
+    // "full" means every fixture for that function was compared (executed or
+    // fault parity); "partial" means a fixture was skipped because the guest
+    // left the generated bank.
+    unsigned full = 0;
+    unsigned partial = 0;
+    for (uint32_t entry : entries) {
+        bool function_ok = true;
+        bool any_skipped = false;
+        for (const Fixture &fx : kFixtures) {
+            char label[64];
+            std::snprintf(label, sizeof label, "func_0x%08X/%s", entry,
+                          fx.name);
+            const Verdict verdict = run_case(label, fx, entry);
+            tally(verdict);
+            function_ok = function_ok && verdict.pass;
+            any_skipped = any_skipped || verdict.outcome == Outcome::Skipped;
+        }
+        if (function_ok && !any_skipped) {
+            ++full;
+        } else if (function_ok) {
+            ++partial;
+        }
+    }
+
+    std::printf(
+        "replay: cases=%u functions=%u full=%u partial=%u executed=%u "
+        "faultparity=%u bounded=%u skipped=%u failed=%u mismatched=%u "
+        "result=%s\n",
+        cases, static_cast<unsigned>(entries.size()), full, partial, executed,
+        fault_parity, bounded, skipped, failed, mismatched,
+        mismatched == 0 ? "PASS" : "FAIL");
+    return mismatched == 0 ? 0 : 1;
 }

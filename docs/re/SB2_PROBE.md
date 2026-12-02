@@ -149,8 +149,16 @@ value, never another pointer. This is a record/header structure only; it does
 not establish what the remaining fields mean.
 
 The table targets are sparse. Target-to-next-target intervals cover 300,864 of
-the 1,094,016 data bytes; 793,152 bytes precede the first target. A
-next-target gap therefore cannot be treated as a record length. Repeated
+the 1,094,016 data bytes. **Correction (2026-12-02):** the earlier note here
+said "793,152 bytes precede the first target". That was the byte count *outside*
+the table-target-to-table-target intervals (1,094,016 - 300,864), not a prelude.
+The figure conflated the interval between the data base and the first table
+target with bytes before it. Measured per file against all record starts
+(entry point included), the record chain begins exactly at the data base in
+32 of 33 files; only `title_gyalel.stb` has a real prelude, 69,468 bytes
+between its data base and its entry record. See the rescan section below.
+
+A next-target gap therefore cannot be treated as a record length. Repeated
 16-byte blocks are common (18,754 blocks, 5,692 distinct), but 16-, 24- and
 32-byte alignments do not yield a stable record size; only 44 of 140 spans are
 16-byte aligned. The repeats are not sufficient to identify records or code.
@@ -261,10 +269,121 @@ be rejected, the data-relative pointer rule, a full-word count model, a low16
 count model with high bits set, and the guarantee that the report contains no
 payload bytes.
 
+## Prefix-rescan record-boundary model (2026-12-02)
+
+### Model and prediction
+
+The failed inline model assumed the record's extent is written in its header.
+This model assumes the opposite: the record carries no length at all, and the
+next record is found by its own prefix. It uses only the fourteen-word prefix
+fingerprint already confirmed above, evaluated at a candidate offset:
+
+```text
+u32(offset)        == (offset - data_offset) + 56   # self-relative pointer
+u32(offset + 4)    == 0
+u32(offset + 12..52) == 0                             # words 3..13
+```
+
+Word 2 is the small class value and is deliberately left free, so the model
+cannot succeed by constraining data it does not explain.
+
+Prediction, stated before the run: for every declared record start `s`, the
+next record start is the smallest 4-byte-aligned `o > s` in the same data
+region that satisfies the fingerprint; if no such `o` exists before EOF, `s`
+is the file's last record. The record's end is therefore that `o` (or EOF), and
+its extent is `end - s`. The model is falsified by either counterexample class:
+
+- **false positive** - a fingerprint inside a record body, which would split
+the record early and shift every later prediction;
+- **false negative** - a declared record start that fails the fingerprint,
+which would be skipped by any reader that only rescans.
+
+### Measured coverage (33 files, 173 records)
+
+```text
+declared starts      173/173 satisfy the fingerprint; 0 missing
+fingerprint matches  173 in 1,094,016 data bytes; 0 outside the declared set
+successor boundaries 140/140 predictions land on the declared next start
+last record          33/33 have no fingerprint after them (EOF is the end)
+span                 min 92  median 1,136  max 108,692; 173/173 4-aligned
+tail                 173/173 records end with at least 16 zero bytes
+```
+
+Every file's full-match count equals its declared start count (33/33 files),
+so the fingerprint neither misses a record nor invents one. The 140 successor
+predictions are the 173 per-file starts minus one last record per file; the
+per-file starts are exactly 140 table targets plus 33 entry points, and no
+table target sits on the entry offset inside its own file. The "145 distinct
+starts" printed by the inline model is `len(set())` over the starts of all 33
+files together, where offsets shared between files collapse; it is not a
+per-file record count and must not be read as one.
+
+### Word roles (each justified across all 33 files)
+
+| Word | Role | Evidence |
+|---|---|---|
+| 0 | data-relative pointer to the prefix end (`start - data_offset + 56`) | 173/173 starts, 33/33 files; the pointer-only variant below fails |
+| 1, 3-13 | reserved zero | 173/173 starts, 33/33 files |
+| 2 | small class/tag, 12 distinct values 0-11 | too small for a length (max span 108,692) and never an offset; not a field this model constrains |
+
+Both fingerprint components are load-bearing, measured rather than assumed:
+scanning with the pointer rule but without the zero words matches 1,152 offsets
+(so the zero words are required), and scanning with the zero words but without
+the pointer rule matches 173 plus 1 extra (so word 0 is required). Neither
+component alone identifies records; together they are exact on this data.
+
+### Verdict: **SUPPORTED** as a boundary/enumeration model
+
+The record-boundary model is **accepted**: one uniform, content-only rule
+predicts every record end across all 33 files and 173 records, with zero false
+positives in 1,094,016 data bytes and zero misses, and no ad-hoc exceptions
+(including `title_gyalel.stb`, whose prelude simply precedes its first record).
+This supersedes the rejected "length field in the header" reading: records do
+not store their extent; they are delimited by the next prefix.
+
+What this establishes and does not establish:
+
+- **Established:** records can be enumerated from the data region without the
+table, the set the table names is exactly the set the fingerprint finds, and a
+record's extent is a well-defined span (>= 92 bytes, 4-aligned, zero-tailed).
+  CTR-035 is now *container plus record enumeration*, on a synthetic regression
+  test and a real-data run.
+- **Not established:** anything about what the body after the 56-byte prefix
+  encodes. No opcode, operand, string or control-flow meaning is claimed, and
+the body is still not decoded or executed. This is not a bytecode reader.
+
+### Implementation
+
+`tools/dqixsb2_records.py --model rescan` implements the model; the default
+`--model inline` keeps the rejected model's output and exit code. The rescan
+report prints only counts, spans and the verdict. Six new tests in
+`tools/tests/test_sb2_records.py` cover a clean chain that must be accepted, a
+fingerprint injected inside a body, a prefix with broken reserved words, a
+prefix with only the self-pointer broken, a window of thirteen zero words that
+must not count as a start, and the no-payload guarantee. The rejected inline
+model's eight tests are unchanged.
+
+```text
+$ python3 tools/dqixsb2_records.py --dir <extracted> --model rescan
+verdict      SUPPORTED - prefix rescan predicts every record boundary
+
+$ python3 tools/dqixsb2_records.py --dir <extracted>
+verdict      REJECTED - no uniform inline-subheader model covers every record
+```
+
 ## Remaining uncertainty
 
-The data-region encoding is still unknown. The next step is to inspect the
-entry at `entry_offset` and the table offsets for repeated command/record
-shape, then compare that shape with the parsed `.bin` `Script` stream. Until
-that has an independently checked hypothesis and a synthetic regression test,
-CTR-035 stays a **container parser only**, not a bytecode reader.
+The body encoding is still unknown. The next falsifiable test, now that
+records are enumerable, is *intra-record*: the bodies contain increasing values
+in the 4-byte cells after the prefix, so test whether every such value, read as
+a data-relative offset, stays inside its own record and lands on a 4-aligned
+boundary. If any value escapes the record, the "intra-record offset" reading is
+rejected and those words are something else. That test must still not claim
+opcode meaning: even if it passes, it establishes body addressing only.
+
+The earlier suggestion to compare against the `.bin` `Script` stream stands but
+is now weaker evidence: 0/173 prefix spans satisfy the `Script` header
+invariants, so the two formats share a container but not a record header.
+Until a body hypothesis has an independently checked prediction and a synthetic
+regression test, CTR-035 stays **container plus record enumeration**, not a
+bytecode reader.

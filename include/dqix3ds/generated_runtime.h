@@ -64,6 +64,9 @@ typedef struct dq_runtime {
     uint32_t insns;
 
     bool stop_requested;
+    /* Recorded at the failing access. A generated body keeps running to its next
+     * yield point, so R0-R15 after a fault are not the fault-point registers;
+     * diagnostics must read these fields instead. */
     dq_runtime_fault fault;
     uint32_t fault_pc;
     uint32_t fault_addr;

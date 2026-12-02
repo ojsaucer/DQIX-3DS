@@ -1,9 +1,11 @@
 # M2 runtime boundary
 
-Status: **first bridge implemented and host-replayed** (2026-12-02). Sections
-1-2 remain the ABI analysis; section 2.9 records what was built and what it
-does and does not prove. This document does not claim game boot or target
-execution. No generated game code or extracted data is checked in.
+Status: **first bridge implemented, host-replayed, and given target-side
+storage** (2026-12-02). Sections 1-2 remain the ABI analysis; sections 2.9-2.11
+record what was built, the per-function replay coverage, the target storage
+decision and the static reset-path decode, and what they do not prove. This
+document does not claim game boot or target execution. No generated game code
+or extracted data is checked in.
 
 Related records:
 
@@ -14,7 +16,11 @@ Related records:
 - `include/dqix3ds/generated_runtime.h`, `src/core/generated_runtime.c` — the
   implemented bridge (dispatch, return stack, faults, ARM helpers).
 - `tools/m2/replay.cpp`, `scripts/check_m2_replay.sh` — host replay against the
-  reference interpreter.
+  reference interpreter, now every emitted function.
+- `include/dqix3ds/game_runtime.h`, `src/core/game_runtime.c` — target-side
+  `g_cpu`, 4 MiB main RAM, bus and runtime storage (CTR-044).
+- `tools/dqixboot.py`, `docs/re/ARM9_ENTRY.md` — static reset-path decode
+  (CTR-046).
 - `references/ndsrecomp/recompiler/armv4t/runtime_arm.h` — generated-code C ABI.
 - `references/ndsrecomp/external/arm-recomp-core/common/runtime_arm_types.h` —
   `ArmCpuState` and trace types.
@@ -322,9 +328,77 @@ count. All ten cases match (start 46/46; selectors 51-54). The undefined-symbol
 set was audited from the object with `llvm-nm -u` — 56 symbols — and only those
 are implemented.
 
-Still open: whether the target links the bank against a bridge-defined
-`g_cpu` or the same binding-TU arrangement used here; entry from the real reset
-path; interrupts, timers and MMIO; overlay epochs; and any performance claim.
+Resolved since: the target-side storage question and full-bank replay coverage
+(section 2.10), and the reset path (section 2.11). Still open: interrupts,
+timers and MMIO; overlay epochs; and any performance claim.
+
+### 2.10 Target-side storage and full-bank replay (2026-12-02)
+
+**Ownership — decided: the bridge defines `g_cpu`.** `src/core/game_runtime.c`
+defines one `dq_guest_cpu g_cpu` whose exported symbol is `g_cpu` (180 bytes,
+ABI-identical to `ArmCpuState`), one static 4 MiB main-RAM array at
+`0x02000000`, one `dq_bus` with no MMIO regions, and one `dq_runtime` bound with
+`dq_cpu_bind()`. A generated bank's `extern ArmCpuState g_cpu;` therefore
+resolves to the same object the runtime and the application read: no copy, no
+alias cast, no weak fallback that could pick the wrong storage. A driver that
+supplies its own `ArmCpuState g_cpu` — as `tools/m2/replay.cpp` does — must not
+also link the module; two definitions are a duplicate-symbol error by design.
+
+The API is `init`/`is_ready`/`reset`/`register_bank`/`unregister_bank`/
+`load_image`/`enter` plus borrowed `bus`/`cpu`/`state` getters. It allocates
+nothing beyond static storage, reads no file or ROM, and depends on no libctru
+symbol. `load_image` bounds-checks into the 4 MiB window and rejects
+NULL/zero/oversize input without touching memory. Cost, measured: 4,060,288 B
+of `.bss` in any image that links it, and the current CTR application carries
+that storage although nothing calls it yet.
+
+**Replay coverage — every emitted function.** `tools/m2/replay.cpp` discovers
+the 27 function entries from the emitted table itself, requires exactly 27
+distinct bodies, and runs two uniform fixtures per function through both the
+bridge and the reference interpreter:
+`cases=64 functions=27 full=23 partial=4 executed=37 faultparity=19 skipped=8
+failed=0 mismatched=0 result=PASS`. The ten originally recorded cases are
+unchanged. Fault-parity cases agree on fault PC, registers, CPSR and memory
+with an instruction delta of one (the bridge counts the faulting instruction);
+they are contract evidence, not body evidence. The eight skips are four
+functions whose fixture resolves a target outside the bank, each printed with
+its address — the documented consequence of having no interpreter fallback, not
+a divergence. The comparator runs a negative control first, so a PASS cannot be
+vacuous.
+
+**Fault-point state.** A generated body keeps running after a failed bus access
+until it reaches its next yield point, so R0-R15 after a fault are post-fault
+values, not the fault-point registers. Diagnostics must read `fault_pc` and
+`fault_addr`; `generated_runtime.h` states this next to the fault fields.
+
+### 2.11 Reset path — this bank is not on it (2026-12-02)
+
+`tools/dqixboot.py` decodes the real ARM9 image statically; nothing is
+executed. `0x02000800` is a NitroSDK crt0 at the secure-area boundary and is
+consistent with load `0x02000000`: MMIO write to `0x04000208`, VCOUNT wait,
+`bl` to CP15 setup, SVC/IRQ/System stacks, clears of 16 KiB/palette/OAM, BSS
+clear `0x020F2E60`-`0x021536E0` with cache maintenance by range, a constructor
+walk, then an indirect `bx r1` to `0x02000C9C`.
+
+Direct-branch reachability saturates at 28 functions / 1,865 instructions and
+never enters the bank window at any depth. Following the literal-loaded tail
+transfer reaches the window at depth 6 at `0x0208E0A8` — one of the 20 excluded
+data-tail extents, so the bank has no dispatch row for it. At depth 12, 0 of 27
+emitted functions and 1 of 20 excluded extents are reached, and no literal-pool
+value points into the window.
+
+Three consequences for this bridge:
+
+1. "Enter at the reset vector and reach the bank" is not a valid next step with
+   this bank. It needs a fixture entry (as the replay uses) or a bank selected
+   from the startup's own call tree.
+2. The startup's stacks live in the uncached main-RAM mirror
+   (`0x027E3FC0`/`0x027E3F7C`/`0x027E3B7C`), outside the current `0x02000000`
+   window. A reset-path run faults on its first stack write until that mirror is
+   mapped.
+3. The MMIO write to `0x04000208` and the read of `0x04000006` precede all code,
+   and the tail `lr` is `0xFFFF0000`, so a return-based stop cannot be used for
+   this entry.
 
 ## 3. Staged acceptance
 
@@ -369,8 +443,10 @@ M2 game-boot acceptance remains separate and is not met by any step above.
 
 1. **CPU layout/ownership — resolved.** `dq_guest_cpu` is an ABI-identical
    view of `ArmCpuState` (no leading flag, no adapter, no sync boundary); see
-   section 2.8 and CTR-042. Still open: whether the bridge defines
-   `ArmCpuState g_cpu` itself or aliases a core-owned object at link time.
+   section 2.8 and CTR-042. The bridge now defines the object itself
+   (`src/core/game_runtime.c`, exported symbol `g_cpu`); see section 2.10 and
+   CTR-044. A link contains either that definition or a driver's own, never
+   both.
 2. **Bank registration:** Is the generated table a single link-time symbol, or
    should the bridge expose a registration API from the start? The first bridge
    can be single-bank, but the API must not bake in `g_dispatch_arm9_block`
@@ -379,13 +455,17 @@ M2 game-boot acceptance remains separate and is not met by any step above.
    immutable generated rows, or must the bridge implement content validation
    before any `validation != NULL` row is accepted? No row should be trusted
    merely because it is present.
-4. **Entry path:** How does the real reset entry (`0x02000800` lead) reach a
-   generated bank when the bank begins elsewhere? A trampoline, a second bank,
-   or an explicit bootstrap function must be chosen; no interpreter fallback is
-   assumed.
-5. **Stack and initial registers:** What are the real post-loader SP and
-   register values for the first generated entry? The harness stack/fixture
-   values are not a reset contract.
+4. **Entry path — answered for this bank.** The reset entry is a real crt0, and
+   no emitted CTR-016 function is reachable from it within depth 12, directly
+   or through literal-pool edges; see section 2.11 and CTR-046. The bank needs
+   a fixture entry or a selection from the startup's own call tree. Neither a
+   trampoline nor a second bank changes that: the startup does not call into the
+   bank's code region at all.
+5. **Stack and initial registers — startup known, first bank entry not.** The
+   decoded startup sets SVC `0x027E3FC0`, IRQ `0x027E3F7C` and System
+   `0x027E3B7C` in the uncached main-RAM mirror and clears the flags at
+   `0x02000860` (section 2.11). The register state at the first *generated*
+   entry is still open, because that entry is not on the reset path.
 6. **Stop/yield contract:** Is a host instruction budget, a scheduler frame
    boundary, or a guest event the authority for stopping a slice? The test
    sentinel must not leak into production dispatch.

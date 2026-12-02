@@ -9,6 +9,7 @@ void test_memory_all(void);
 void test_guest_cpu_all(void);
 void test_cpu_abi_all(void);
 void test_generated_runtime_all(void);
+void test_game_runtime_all(void);
 
 int main(void) {
     test_core_all();
@@ -17,6 +18,7 @@ int main(void) {
     test_guest_cpu_all();
     test_cpu_abi_all();
     test_generated_runtime_all();
+    test_game_runtime_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

@@ -22,8 +22,15 @@ TABLE_ENTRY = 8
 PREFIX = 56
 
 
-def build_stb(records: list[tuple[int, int]], prefix_bad_index: int | None = None) -> bytes:
-    """Build a container from (span, subheader_word0) records."""
+def build_stb(records: list[tuple[int, int]], prefix_bad_index: int | None = None,
+              pointer_bad_index: int | None = None,
+              extra_words: tuple[tuple[int, int, int], ...] = ()) -> bytes:
+    """Build a container from (span, subheader_word0) records.
+
+    `prefix_bad_index` breaks the reserved-zero words of one record prefix,
+    `pointer_bad_index` zeroes one record's self-pointer, and `extra_words`
+    writes (record index, record offset, value) after the default layout.
+    """
     count = len(records)
     data_offset = HEADER + TABLE_ENTRY * count
 
@@ -52,6 +59,11 @@ def build_stb(records: list[tuple[int, int]], prefix_bad_index: int | None = Non
         struct.pack_into("<I", record, PREFIX, sub0)  # subheader word 0
         if prefix_bad_index == index:
             struct.pack_into("<I", record, 20, 0xDEADBEEF)  # forbidden nonzero
+        if pointer_bad_index == index:
+            struct.pack_into("<I", record, 0, 0)  # breaks only the self-pointer
+        for rec_index, offset, value in extra_words:
+            if rec_index == index:
+                struct.pack_into("<I", record, offset, value)
         out += record
 
     return bytes(out)
@@ -153,6 +165,80 @@ class RecordBoundaryTests(unittest.TestCase):
         self.assertEqual(len(record.words), records_tool.PREFIX_WORDS)
         self.assertEqual(len(record.sub), records_tool.SUB_WORDS)
         self.assertEqual(record.words[0], PREFIX)
+
+
+class PrefixRescanTests(unittest.TestCase):
+    """The prefix-rescan model must accept a clean chain and reject each break."""
+
+    def _rescan(self, payloads: list[bytes]) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for index, payload in enumerate(payloads):
+                (root / f"case{index}.stb").write_bytes(payload)
+            pairs, failures = records_tool.scan_dir(root)
+            self.assertEqual(failures, [])
+            return records_tool.rescan(pairs, failures)
+
+    def test_rescan_accepts_consecutive_chain(self):
+        report = self._rescan([build_stb([(128, 40), (128, 40), (128, 40)])])
+        self.assertEqual(report["model"], "rescan")
+        # Three table targets plus the entry point, which duplicates the first.
+        self.assertEqual(report["records"], 4)
+        self.assertEqual(report["chain_starts"], 3)
+        self.assertEqual(report["matched_starts"], 3)
+        self.assertEqual(report["missing_starts"], 0)
+        self.assertEqual(report["false_positives"], 0)
+        self.assertEqual(report["successor_exact"], 2)
+        self.assertEqual(report["successor_predictions"], 2)
+        self.assertEqual(report["last_exact"], 1)
+        self.assertEqual(report["last_predictions"], 1)
+        self.assertEqual(report["span_min"], 128)
+        self.assertEqual(report["span_max"], 128)
+        self.assertEqual(report["span_aligned"], 3)
+        self.assertEqual(report["tail16_zero"], 3)
+        self.assertTrue(report["accepted"])
+
+    def test_rescan_rejects_fingerprint_inside_a_body(self):
+        # A valid prefix 64 bytes into the first record splits it in two.
+        payload = build_stb(
+            [(128, 40), (128, 40)],
+            extra_words=((0, 64, 64 + PREFIX),),
+        )
+        report = self._rescan([payload])
+        self.assertFalse(report["accepted"])
+        self.assertGreaterEqual(report["false_positives"], 1)
+        self.assertLess(report["successor_exact"], report["successor_predictions"])
+
+    def test_rescan_rejects_missing_prefix(self):
+        report = self._rescan([build_stb([(128, 40), (128, 40)],
+                                         prefix_bad_index=1)])
+        self.assertFalse(report["accepted"])
+        self.assertGreaterEqual(report["missing_starts"], 1)
+
+    def test_rescan_rejects_broken_self_pointer(self):
+        # Reserved words stay zero; only word 0 is wrong. The start must be lost.
+        report = self._rescan([build_stb([(128, 40), (128, 40)],
+                                         pointer_bad_index=1)])
+        self.assertFalse(report["accepted"])
+        self.assertEqual(report["missing_starts"], 1)
+        self.assertEqual(report["false_positives"], 0)
+
+    def test_rescan_ignores_zero_words_only_window(self):
+        # Thirteen zero words without the self-pointer are not a record start.
+        payload = build_stb(
+            [(128, 40), (128, 40)],
+            extra_words=((0, 64, 0xDEADBEEF),),
+        )
+        report = self._rescan([payload])
+        self.assertEqual(report["false_positives"], 0)
+        self.assertTrue(report["accepted"])
+
+    def test_rescan_report_has_no_payload(self):
+        report = self._rescan([build_stb([(128, 40)])])
+        text = records_tool.format_rescan_report(report)
+        self.assertIn("rescan", text)
+        self.assertIn("verdict", text)
+        self.assertNotIn("deadbeef", text.lower())
 
 
 if __name__ == "__main__":

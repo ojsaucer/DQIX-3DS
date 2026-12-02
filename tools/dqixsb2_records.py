@@ -1,28 +1,40 @@
 #!/usr/bin/env python3
-"""Test the SB2 inline-subheader record-boundary hypothesis (CTR-035).
+"""Test SB2 record-boundary models (CTR-035).
 
-Records are the 33 entry points plus the 140 table targets (173 records). Each
-record's span runs to the next distinct record start, or to EOF for the last
-one. The hypothesis under test is:
+Records are the 33 entry points plus the 140 table targets (173 records, 173
+per-file distinct starts; the entry point coincides with a table target in 32
+of 33 files). Two models are implemented and selected with --model:
 
-    one uniform interpretation - a fixed inline header H followed by a length
-    field, or by a count times a fixed entry size - predicts each record's span
-    exactly for all 173 records.
+`inline` - REJECTED, kept as the record. Each record's span runs to the next
+distinct record start (or EOF), and the hypothesis is that one uniform inline
+header H plus a length or count-times-entry-size field predicts every span.
+The best candidate covers 2/173.
+
+`rescan` - the model tested next. It does not read any length field. Instead it
+predicts that the next record start is the first 4-byte-aligned offset after
+the current one whose fourteen-word prefix satisfies the record fingerprint:
+word 0 == (offset - data_offset) + 56, word 1 == 0, words 3..13 == 0. Word 2 is
+a small class value and is left free. A record therefore ends where the next
+fingerprint begins (or at EOF), and the model is falsified by a fingerprint
+inside a record body (false positive) or by a record start that fails it
+(false negative).
 
 Prefix word 0 is a data-region-relative pointer to the first byte after the
 14-word prefix, so its expected value is (record_start - data_offset) + 56.
 That reduces to 56 only for records at the data base.
 
-The search covers full-word and halfword length/count fields, because a
+The inline search covers full-word and halfword length/count fields, because a
 rejection based on full words alone would not falsify a 16-bit field.
 
 Output is aggregate only (counts, coverage, verdict). It never prints payload
 bytes, table ids or per-record offsets.
 
     python3 tools/dqixsb2_records.py --dir extracted/data/scenario
+    python3 tools/dqixsb2_records.py --dir extracted/data/scenario --model rescan
     python3 tools/dqixsb2_records.py --dir extracted/data/scenario --json
 
-Exit codes: 0 hypothesis supported, 1 hypothesis rejected, 2 structural error.
+Exit codes: 0 selected model supported, 1 selected model rejected,
+2 structural error.
 """
 from __future__ import annotations
 
@@ -41,6 +53,8 @@ PREFIX_WORDS = 14
 PREFIX_BYTES = PREFIX_WORDS * 4
 SUB_WORDS = 8
 MIN_SPAN = 92
+
+MODELS = ("inline", "rescan")
 
 ENTRY_SIZES = (1, 2, 4, 8, 12, 16)
 # (bits, shift) of the length/count field inside a subheader word.
@@ -118,6 +132,188 @@ def prefix_failures(records: list[Record]) -> int:
         elif any(words[3:]):
             failures += 1
     return failures
+
+
+def fingerprint(data: bytes, offset: int, data_offset: int) -> bool:
+    """True when a valid fourteen-word record prefix starts at `offset`.
+
+    The fingerprint is entirely local to the candidate: word 0 must equal
+    `(offset - data_offset) + 56`, word 1 must be zero and words 3..13 must be
+    zero. Word 2 is the small class value and is deliberately unconstrained.
+    Both components are load-bearing on real data; see SB2_PROBE.md.
+    """
+    if offset < data_offset or offset + PREFIX_BYTES > len(data):
+        return False
+    if _u32(data, offset) != (offset - data_offset) + PREFIX_BYTES:
+        return False
+    if _u32(data, offset + 4) != 0:
+        return False
+    return not any(_u32(data, offset + 4 * i) for i in range(3, PREFIX_WORDS))
+
+
+def scan_starts(data: bytes, archive: Sb2Archive) -> list[int]:
+    """Every 4-byte-aligned offset in the data region with a record prefix."""
+    return [
+        offset
+        for offset in range(archive.data_offset,
+                            len(data) - PREFIX_BYTES + 1, 4)
+        if fingerprint(data, offset, archive.data_offset)
+    ]
+
+
+def _median(values: list[int]) -> int:
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2] if ordered else 0
+
+
+def rescan(pairs: list[tuple[Sb2Archive, bytes]],
+           failures: list[str]) -> dict:
+    """Test the prefix-rescan boundary model on already parsed archives.
+
+    Records are the declared starts (entry point plus table targets). The model
+    predicts each record's end as the next fingerprint in the same data region,
+    or EOF when there is none, and is accepted only when every declared start
+    is a fingerprint, no fingerprint lies outside the declared set, every
+    successor prediction lands on the declared next start, and the last record
+    has no fingerprint after it.
+    """
+    records = 0
+    table_records = 0
+    entry_records = 0
+    chain_starts = 0
+    matches = 0
+    data_bytes = 0
+    matched = 0
+    missing = 0
+    false_positives = 0
+    successor_predictions = 0
+    successor_exact = 0
+    last_predictions = 0
+    last_exact = 0
+    spans: list[int] = []
+    aligned = 0
+    tail16 = 0
+    counterexamples: list[str] = []
+
+    for archive, data in pairs:
+        data_bytes += len(data) - archive.data_offset
+        table_records += archive.table_count
+        entry_records += 1
+        declared = sorted({archive.entry_offset}
+                          | {entry.offset for entry in archive.entries})
+        found = scan_starts(data, archive)
+        declared_set = set(declared)
+        found_set = set(found)
+
+        records += archive.table_count + 1
+        chain_starts += len(declared)
+        matches += len(found)
+        matched += len(declared_set & found_set)
+        missing += len(declared_set - found_set)
+        outside = found_set - declared_set
+        false_positives += len(outside)
+        if missing and len(counterexamples) < 5:
+            counterexamples.append("missing start in a declared record")
+        if outside and len(counterexamples) < 5:
+            counterexamples.append("fingerprint outside the declared record set")
+
+        for index, start in enumerate(declared):
+            following = next((o for o in found if o > start), None)
+            end = following if following is not None else len(data)
+            span = end - start
+            spans.append(span)
+            if span % 4 == 0:
+                aligned += 1
+            if span >= 16 and data[end - 16:end] == b"\x00" * 16:
+                tail16 += 1
+            if index + 1 < len(declared):
+                successor_predictions += 1
+                if following == declared[index + 1]:
+                    successor_exact += 1
+                elif len(counterexamples) < 5:
+                    counterexamples.append("successor boundary mismatch")
+            else:
+                last_predictions += 1
+                if following is None:
+                    last_exact += 1
+                elif len(counterexamples) < 5:
+                    counterexamples.append("fingerprint after the last record")
+
+    if not pairs:
+        raise Sb2Error("no records found")
+
+    accepted = (
+        records > 0
+        and missing == 0
+        and false_positives == 0
+        and successor_exact == successor_predictions
+        and last_exact == last_predictions
+    )
+
+    return {
+        "model": "rescan",
+        "files": len(pairs) + len(failures),
+        "parsed": len(pairs),
+        "failed": len(failures),
+        "records": records,
+        "table_records": table_records,
+        "entry_records": entry_records,
+        "chain_starts": chain_starts,
+        "data_bytes": data_bytes,
+        "fingerprint_matches": matches,
+        "matched_starts": matched,
+        "missing_starts": missing,
+        "false_positives": false_positives,
+        "successor_predictions": successor_predictions,
+        "successor_exact": successor_exact,
+        "last_predictions": last_predictions,
+        "last_exact": last_exact,
+        "span_min": min(spans),
+        "span_median": _median(spans),
+        "span_max": max(spans),
+        "span_aligned": aligned,
+        "tail16_zero": tail16,
+        "counterexamples": counterexamples,
+        "accepted": accepted,
+        "failures": failures,
+    }
+
+
+def format_rescan_report(report: dict) -> str:
+    starts = report["chain_starts"]
+    lines = [
+        "model        rescan (fourteen-word prefix)",
+        f"files        {report['files']} ({report['failed']} failed)",
+        f"records      {report['records']} "
+        f"({report['table_records']} table, {report['entry_records']} entry; "
+        f"{starts} per-file distinct starts)",
+        f"prefix       {report['matched_starts']}/{starts} declared starts "
+        f"satisfy the fingerprint; {report['missing_starts']} missing",
+        f"scan         {report['fingerprint_matches']} matches in "
+        f"{report['data_bytes']} data bytes; {report['false_positives']} outside "
+        f"the declared set",
+        f"boundary     {report['successor_exact']}/"
+        f"{report['successor_predictions']} successor predictions exact; "
+        f"{report['last_exact']}/{report['last_predictions']} last-record exact",
+        f"span         min {report['span_min']}  median {report['span_median']}"
+        f"  max {report['span_max']} "
+        f"({report['span_aligned']}/{starts} 4-aligned)",
+        f"tail         {report['tail16_zero']}/{starts} records end with 16 "
+        "zero bytes",
+        "verdict      "
+        + (
+            "SUPPORTED - prefix rescan predicts every record boundary"
+            if report["accepted"]
+            else "REJECTED - prefix rescan does not predict every boundary"
+        ),
+    ]
+    if report["counterexamples"]:
+        lines.append("counterexamples:")
+        lines.extend(f"  {message}" for message in report["counterexamples"])
+    if report["failures"]:
+        lines.append("failures:")
+        lines.extend(f"  {message}" for message in report["failures"])
+    return "\n".join(lines)
 
 
 def _field(model: Model, record: Record) -> int | None:
@@ -295,13 +491,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, required=True,
                         help="directory to scan recursively for .stb files")
+    parser.add_argument("--model", choices=MODELS, default="inline",
+                        help="record-boundary model to test (default: inline)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
     try:
         pairs, failures = scan_dir(args.dir)
-        report = analyze(pairs, failures)
-        print(json.dumps(report, indent=2) if args.json else format_report(report))
+        if args.model == "rescan":
+            report = rescan(pairs, failures)
+            text = format_rescan_report(report)
+        else:
+            report = analyze(pairs, failures)
+            text = format_report(report)
+        print(json.dumps(report, indent=2) if args.json else text)
         return 0 if report["accepted"] else 1
     except Sb2Error as exc:
         print(f"error: {exc}", file=sys.stderr)

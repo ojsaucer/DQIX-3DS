@@ -8,8 +8,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
-- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,914
-  assertions, 0 failures); Python tooling suite (current: 165 passed).
+- Evidence: this tree; `git log`; `make -f Makefile.host check` (193,011
+  assertions, 0 failures); Python tooling suite (current: 197 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
 ### CTR-002 — Baseline selection
@@ -340,6 +340,99 @@ verified-emulator, verified-hardware, accepted, rejected.
   target-side run of the bank, or any performance figure. The stop sentinel is
   a host-driver convenience, not a runtime contract.
 
+### CTR-044 — Target-side CPU storage and ARM build
+- Owner: runtime. Status: **verified-host** for the storage and ARM-compile
+  tier (2026-12-02). Depends: CTR-042, CTR-043.
+- Goal: settle the remainder of open question 1 — who defines the
+  generated-code-visible `ArmCpuState g_cpu` on target.
+- Decision: the bridge owns the storage. `src/core/game_runtime.c` defines one
+  `dq_guest_cpu g_cpu` (exported symbol `g_cpu`, 180 B, ABI-identical to
+  `ArmCpuState`), one 4 MiB static main-RAM array at `0x02000000`, one `dq_bus`
+  with no MMIO regions, and one `dq_runtime` bound with `dq_cpu_bind()`. A
+  driver that supplies its own `ArmCpuState g_cpu` (as `tools/m2/replay.cpp`
+  does) must not also link this module: two definitions are a duplicate-symbol
+  error by design, not a weak fallback that could pick the wrong storage.
+- API (`include/dqix3ds/game_runtime.h`): `init`, `is_ready`, `reset`,
+  `register_bank`, `unregister_bank`, `load_image(bytes, size)` and `enter(pc)`,
+  plus borrowed `bus`/`cpu`/`state` getters. Every entry point rejects calls
+  before init; `load_image` rejects NULL, zero and oversize input without
+  touching the window. No dynamic allocation, no per-frame allocation, no file
+  or ROM access, no libctru.
+- Evidence: `tests/test_game_runtime.c` adds 97 checks (single-object identity
+  `cpu() == &g_cpu == dq_cpu_bind(&g_cpu)`, 180-byte size and all seven ABI
+  offsets on the definition, reset to CPSR `0x000000D3`, RAM read-back and
+  `0x01FFFFFF`/past-window faults with no fabricated value, image-load
+  rejection and exact copy, synthetic two-row bank entry, dispatch miss). Host
+  suite 193,011 checks, 0 failures; `scripts/check_arm.sh` now compiles 16 core
+  objects, v6K/VFPv2, forbidden scan clean, 224 K.
+- Cost, measured not estimated: the module adds 4,060,288 B of `.bss` (4 MiB
+  RAM + 180 B CPU + runtime) to any image that links it. `Makefile` globs
+  `src/core`, so the current CTR application carries that storage although
+  nothing calls it yet; the target link was not rebuilt here.
+- Not claimed: target execution, MMIO devices, overlay paging, or a measured
+  memory budget for the storage.
+
+### CTR-045 — Per-function bank coverage in the M2 replay
+- Owner: runtime. Status: **verified-host** (2026-12-02). Depends: CTR-043.
+- Goal: extend replay evidence from the start plus nine switch selectors to
+  every emitted function in the 27-function bank.
+- Implementation: `tools/m2/replay.cpp` discovers function entries from the
+  emitted dispatch table itself (requiring exactly 27 distinct bodies, so a
+  different bank cannot be reported as full coverage), runs two uniform
+  fixtures per function (`base`: R0=list, R1=3; `zero`: argument registers
+  zero), and compares R0-R15, CPSR, a 4 MiB hash and the instruction count
+  against the reference IR interpreter. The reference bus now rejects
+  out-of-window addresses instead of mirroring them, so a bridge bus fault is
+  compared with a reference stop at the same instruction. A negative control
+  perturbs the reference and requires the comparator to reject it, so a PASS
+  cannot be vacuous.
+- Evidence: `replay: cases=64 functions=27 full=23 partial=4 executed=37
+  faultparity=19 bounded=0 skipped=8 failed=0 mismatched=0 result=PASS`. The 10
+  recorded cases are unchanged (start 46/46; selectors 51-54). 23 functions are
+  fully compared under both fixtures and 4 partially; 19 cases are fault
+  parity (same fault PC and state, delta of one instruction) and are labelled
+  contract agreement, not body correctness. 8 cases (4 functions) are skipped
+  with a named resolved address: `func_0208D854` → `0x0208D82C`,
+  `func_0208DF94` → `0x02032544`, `func_0208E4BC` → `0x02001AAC` (all inside the
+  image, outside the bank) and `func_0208E4F8` → `0x0218B5B0` (outside the
+  image).
+- Finding for the runtime contract: after a bus fault a generated body keeps
+  running to its next yield point, so a stopped slice's R0-R15 are post-fault
+  values. Anything that inspects state after a fault must use `fault_pc` and
+  `fault_addr`; the header now says so.
+- Not claimed: whole-ARM9 coverage, target execution, or that a fault-parity
+  case exercises a function body.
+
+### CTR-046 — ARM9 entry and reset path (static decode)
+- Owner: RE. Status: **verified-host, static decode only** (2026-12-02).
+  Depends: CTR-021, CTR-016.
+- Implementation: `tools/dqixboot.py` — dependency-free ARM decoder and bounded
+  direct-branch tracer with optional literal-edge following, `--watch LO:HI`,
+  and `--rom` entry/load resolution from header fields `0x24`/`0x28`; it prints
+  structural facts only. `tools/tests/test_boot.py` has 18 synthetic tests, and
+  the decoder was cross-checked against `arm-none-eabi-objdump` on the image.
+- Evidence on the local image (1,000,984 B = `0xF4618`, load `0x02000000`,
+  entry `0x02000800`): the entry is a NitroSDK crt0 — MMIO write to
+  `0x04000208`, VCOUNT wait, `bl` to CP15 setup, SVC/IRQ/System stacks, 16
+  KiB/palette/OAM clears, BSS clear `0x020F2E60`-`0x021536E0` with cache
+  maintenance by range, constructor walk, then `bx r1`. The direct-branch
+  closure saturates at 28 functions / 1,865 instructions and never enters the
+  bank window at any depth, because the only exit is the indirect `bx r1` at
+  `0x0200092C` (pool `0x0200094C` = `0x02000C9C`). Following literal edges
+  reaches the window at depth 6 at `0x0208E0A8`, which is one of the 20 excluded
+  data-tail extents, so the bank has no row for it. At depth 12: 0/27 emitted
+  functions reached, 1/20 excluded extents, 0 literal values inside the window.
+  Stack contract: SVC `0x027E3FC0`, IRQ `0x027E3F7C`, System `0x027E3B7C`, all
+  in the uncached main-RAM mirror; tail `lr` is `0xFFFF0000`.
+- Consequences recorded: "start at the reset vector and reach the bank" is not
+  a valid next step with this bank; the bus must map the `0x02400000` mirror
+  before the startup passes its first stack write; MMIO `0x04000208` and
+  `0x04000006` must exist before any code runs; a return-based stop cannot be
+  used because the tail `lr` is not a RAM address.
+- Not claimed: execution, BIOS/loader handoff, exhaustive reachability (17
+  targets remain unfollowed at depth 12), other regions/dumps, or a proven
+  `main` symbol. Record: `docs/re/ARM9_ENTRY.md`.
+
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
   (resolved).
@@ -430,9 +523,26 @@ verified-emulator, verified-hardware, accepted, rejected.
   (`start - data_offset + 56`); treating it as a constant 56 matches only the
   32 records at the data base, while the relative rule verifies 173/173. 8
   synthetic tests in `tools/tests/test_sb2_records.py`.
-- Remaining: the data-region encoding is unknown. CTR-035 does not claim a
-  bytecode reader until the entry shape is independently established and has a
-  synthetic regression test.
+- Record-enumeration model (2026-12-02): a record's boundary is found by its
+  own 14-word prefix, not by a length field. For every declared start `s` the
+  next record begins at the smallest 4-byte-aligned `o > s` in the same data
+  region with `u32(o) == (o - data_offset) + 56`, `u32(o+4) == 0` and
+  `u32(o+12..o+52) == 0` (word 2 left free), or at EOF when none exists.
+  Coverage: 173/173 declared starts match, 0 matches outside the declared set
+  in 1,094,016 data bytes, 140/140 successor predictions land on the declared
+  next start, and 33/33 last records have no successor. Both components are
+  load-bearing — dropping the zero words yields 1,152 false matches. Verdict:
+  **accepted as a record-boundary/enumeration model**, superseding the rejected
+  header-length reading (2/173). It also corrects the earlier "793,152 bytes
+  precede the first target" claim: that was the byte count outside table-target
+  intervals, not a prelude; the chain starts at the data base in 32/33 files
+  and only `title_gyalel.stb` has a 69,468-byte prelude. `--model rescan`
+  selects it; 6 new synthetic tests keep the rejected model's behavior
+  unchanged.
+- Remaining: the body encoding is still unknown. CTR-035 does not claim a
+  bytecode reader or execution until an intra-record model (for example whether
+  the increasing 4-byte values are data-relative offsets that stay inside their
+  own record) is established and has a synthetic regression test.
 
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **verified-host**. Depends: CTR-021.

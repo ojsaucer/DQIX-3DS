@@ -31,10 +31,10 @@ through MSYS2 Python and LLVM clang.
 
 ```
 $ make -f Makefile.host test
-192914 checks, 0 failures
+193011 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 133 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
+Ran 197 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank, boot, SB2 models
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
@@ -54,7 +54,7 @@ families     message_bank 135  message_entries 35  talk 42305  talk_debug_quest 
 # 0x0067 = message.entry (cmt/questmsg code-read); 0x0066 = count in banks, bookshelf entry otherwise
 
 $ ./scripts/check_arm.sh
-core: 15 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
+core: 16 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
 forbidden instruction scan: clean
 
 $ make              # devkitARM 16.1.0
@@ -124,9 +124,11 @@ fixed build's pacing on New 3DS XL.
 
 ## What exists
 
-- `src/core/` (15 modules) — host-tested, ARMv6K-clean; includes the bounded
-  guest memory bus (`memory.c`) and the ARM9 guest CPU state container
-  (`guest_cpu.c`).
+- `src/core/` (16 modules) — host-tested, ARMv6K-clean; includes the bounded
+  guest memory bus (`memory.c`), the ARM9 guest CPU state container
+  (`guest_cpu.c`), the generated-bank bridge (`generated_runtime.c`) and the
+  target-side storage that defines the `g_cpu` symbol, 4 MiB main RAM and one
+  bound runtime (`game_runtime.c`).
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
@@ -259,11 +261,24 @@ remaining finder diagnostic at
 are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
-window, eight MMIO regions, 192,914 checks), an ARM9 register/CPSR state
-container (15 core objects), a generated-bank bridge that replays the CTR-016
+window, eight MMIO regions, 193,011 checks), an ARM9 register/CPSR state
+container (16 core objects), a generated-bank bridge that replays the CTR-016
 start and switch selectors on the host, and a measured budget plan. Targeted execution
 now covers the switch plus one additional bounded leaf; the SB2 container
 parser is tested on synthetic fixtures and 33 local files, while its bytecode
 remains unknown. See `docs/re/CTR016_WIDE_BANK.md`,
 `docs/architecture/MEMORY_BUDGET.md`, `docs/architecture/M2_RUNTIME.md` and
 `docs/re/SB2_PROBE.md`.
+
+2026-12-02 orchestration batch: the target-side storage question is settled —
+`src/core/game_runtime.c` defines the `g_cpu` symbol generated code expects
+(180 B, ABI-identical), a 4 MiB main-RAM window, one bus and one bound runtime,
+with 97 new host checks and 16 core objects on the ARM audit; the replay now
+covers all 27 emitted functions (`cases=64 functions=27 full=23 partial=4
+executed=37 faultparity=19 skipped=8 failed=0 result=PASS`) and records that
+post-fault registers are not fault-point state; the ARM9 reset path is decoded
+statically (`docs/re/ARM9_ENTRY.md`) and shows the CTR-016 bank is **not** on
+it — the direct closure saturates at 28 functions and the only in-window hit is
+an excluded extent; and the SB2 record boundary is now enumerated by a
+14-word-prefix fingerprint with 173/173 coverage, 0 false matches and 0
+unexplained gaps, while the body encoding stays unknown.
