@@ -65,7 +65,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   match. Rejects implausible headers.
 
 ### CTR-010 — ROM-free CI definition
-- Status: **implemented-unverified** (never executed remotely).
+- Status: **implemented-unverified**. The workflow binds after public visibility,
+  but both jobs stop before their first step because of the account billing
+  lock (OA-003).
 - Jobs: host tests, Python tests, ARM audit, devkitARM container build.
 - Limitation: devkitARM image digest is not pinned; see CTR-025.
 
@@ -322,13 +324,16 @@ verified-emulator, verified-hardware, accepted, rejected.
   step; it can now be run locally over the extracted tree.
 
 ### CTR-025 — Pin CI inputs
-- Status: **accepted** for actions; devkitARM image digest still open.
+- Status: **accepted** for actions; execution blocked by OA-003; devkitARM image
+  digest still open.
 - Done: checkout/devkitpro actions pinned by commit
   (`11d5960a…`, `a26af69b…`, `ea165f8d…`); token permissions `contents: read`;
   xpack archive verified by sha256 in the workflow.
-- Remaining: pin the identified image digest in CI and confirm one real
-  Actions run (the workflow has still never executed remotely).
-- Evidence: `.github/workflows/ci.yml` (never executed remotely).
+- Remaining: pin the identified image digest in CI and confirm a real Actions
+  run. GitHub now binds the workflow, but jobs are stopped before their first
+  step by the account billing lock; local checks remain the gate until then.
+- Evidence: `.github/workflows/ci.yml`; run `46888529622` created both real
+  jobs but zero steps, with the billing-lock annotation (OA-003).
 
 ## Record maintenance
 

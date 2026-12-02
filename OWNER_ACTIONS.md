@@ -58,3 +58,29 @@ Marked resolved only when evidence exists in the repository.
 - **What this unlocked:** CTR-013 (hardware boot) and the M1 60 Hz gate
   (build `e3626a3`, 100% on time). OA-001 is resolved as well, so M2 entry now
   rests on CTR-016 and measured memory budgets, not on owner actions.
+
+---
+
+## OA-003 — Restore GitHub Actions billing (open; blocks CI)
+
+- **ID / status:** OA-003 / **blocked on owner** (2026-12-02).
+- **Reason:** GitHub rejects every Actions job before its first step:
+  "The job was not started because your account is locked due to a billing
+  issue." Making the repository public bound the real `ci` workflow and created
+  both jobs, but did not lift the lock; the repository is private again. No
+  workflow, runner, or code change can fix this.
+- **Evidence:** [run 46888529622](https://github.com/ojsaucer/DQ9-Modern-3DS/actions/runs/46888529622);
+  both jobs completed as failures in about three seconds with zero steps.
+  Earlier pushes only produced synthetic `BuildFailed` runs.
+- **Exact minimum steps:**
+  1. Open <https://github.com/settings/billing> (or the billing page for the
+     `ojsaucer` account).
+  2. Resolve the failed payment or add a valid payment method and clear the
+     account lock. Check the Actions spending limit and included minutes.
+  3. Reply here; then push a new commit or re-run the workflow.
+- **Estimated burden:** one billing-page action.
+- **Expected output:** the `ci` jobs start and produce step logs. No game data
+  or credentials are needed.
+- **Parallel work meanwhile:** local builds and
+  `make -f Makefile.host check`; no push is treated as evidence. Resolved only
+  when a real run starts.

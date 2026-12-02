@@ -2,8 +2,10 @@
 
 Updated: 2026-12-02. Branch `main`, fresh local history starting at `593f9cb`;
 the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
-deliberately not recreated. No repository has been pushed; a preview install
-page was deployed earlier from the hosted workspace (see "What exists").
+deliberately not recreated. A private GitHub remote exists, but every CI job is
+blocked before it starts by an account billing lock (OA-003); further work
+stays local until that is resolved. A preview install page was deployed
+earlier from the hosted workspace (see "What exists").
 
 ## Environment
 
@@ -14,8 +16,8 @@ machine.
 | Item | Value |
 |---|---|
 | Host | local Windows PC (Git Bash); the project now runs here, not on the hosted VM |
-| Python | 3.11.9 |
-| Host C compiler | clang/LLVM and devkitARM 16.1 available; host C++ and ARMv6K probes compiled locally |
+| Python | 3.14 (MSYS2, host suite) and 3.11.9 (direct shell) |
+| Host C compiler | clang/LLVM and devkitARM 16.1 available; host C suite passes via `Makefile.host`; ARMv6K probes compiled locally |
 | devkitARM (target link) | GCC 16.1.0, from `devkitpro/devkitarm:latest` on Docker Hub, image digest `sha256:15b79ce7…f0761b`, exported with crane 0.22.1 |
 | libctru / 3ds tools (target link) | as shipped in that image (`libctru.a`, `3dsxtool`, `smdhtool`) |
 | ARM compiler (independent audit) | xpack arm-none-eabi-gcc 15.2.1, sha256 `da6a49ad…1ff6` |
@@ -23,14 +25,13 @@ machine.
 
 ## Verified results
 
-The Python tools, overlay/ELF audits and the recompiler host harness were
-executed on this machine; the `make`, `check_arm.sh` and 192k-assertion rows
-were recorded on the earlier hosted Linux workspace and were not re-run locally
-(no C compiler on PATH).
+The Python tools, overlay/ELF audits, recompiler host harness and the host C
+suite were executed on this machine. The host suite now runs under Git Bash
+through MSYS2 Python and LLVM clang.
 
 ```
 $ make -f Makefile.host test
-192336 checks, 0 failures
+192351 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
 Ran 110 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
@@ -164,6 +165,12 @@ fixed build's pacing on New 3DS XL.
    Impact: research reuse decisions (CTR-003, CTR-026); the shipping build has
    no dependency on the checkouts, but the CTR-016 gate requires the pinned
    checkout and its toml++ header.
+5. **GitHub Actions account billing lock** → making the repository public bound
+   the real `ci` workflow and created both jobs, but no runner started. Every
+   job carries: "The job was not started because your account is locked due to
+   a billing issue." Impact: CI cannot validate pushes; local host builds and
+   tests are the current gate. Resolution: OA-003. Until then work stays local
+   and no push is treated as evidence.
 
 ## Exact next commands
 
