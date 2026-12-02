@@ -220,6 +220,16 @@ def build_nat(strings: tuple[str, ...] = ("Hello", "Hi", "")) -> bytes:
     return bytes(out)
 
 
+def build_script() -> bytes:
+    """Two instructions: one int parameter, one string parameter."""
+    first = bytearray(struct.pack("<HBB", 1, 1, 0x01)) + struct.pack("<i", 7)
+    second = bytearray(struct.pack("<HBB", 2, 1, 0x00)) + struct.pack("<I", 0)
+    instructions = bytes(first) + bytes(second)
+    data_offset = 0x10 + len(instructions)
+    header = struct.pack("<IIII", 2, data_offset, 6, 1)
+    return header + instructions + b"Hello\x00"
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "build/host/fixtures")
     out.mkdir(parents=True, exist_ok=True)
@@ -231,6 +241,7 @@ def main() -> int:
     (out / "empty.gp2").write_bytes(build_empty_gpc2())
     (out / "sample.narc").write_bytes(build_narc())
     (out / "sample.nat").write_bytes(build_nat())
+    (out / "sample-script.bin").write_bytes(build_script())
     print(f"wrote fixtures to {out}")
     return 0
 

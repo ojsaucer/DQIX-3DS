@@ -152,6 +152,17 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Review: dropped the redundant `empty` field (an archive with no entries is
   already empty), the unused longest-name stat and a needless local.
 
+### CTR-037 — Script bytecode reader
+- Owner: RE. Status: **implemented-verified-host**. Depends: CTR-036.
+- Implementation: `tools/dqixscript.py` walks the instruction stream, requires
+  the walk to end exactly at `dataOffset`, validates string offsets and NUL
+  terminators, and reports instruction/opcode/parameter/string-reference
+  totals. `--dir`/`--rom` aggregate; no string is decoded or printed.
+- Evidence: the decoded entries match `Script::FileHeader` (four u32; data
+  offset 4-aligned) across all 43,395 `.bin` files.
+- Remaining: owner runs it over the extracted scenario; opcode semantics and
+  local string extraction follow.
+
 ### CTR-036 — NAT string-list reader
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-032.
 - Implementation: `tools/dqixnat.py` reads the control bitfield, the 8-byte
@@ -159,7 +170,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   every offset and terminator, and reports counts, lengths, empty strings,
   index range and trailing bytes. `--dir` scans extracted `.nat` files; string
   contents are never printed. Host tests cover parsing, a bad offset and CLI.
-- Remaining: owner runs it over the 115 extracted `.nat` files.
+- Evidence (owner run): 115 files, 3,495 entries, 352,310 string bytes
+  (lengths 0–808, 150 empty, indices 0–10000). Supplementary text only.
 
 ### CTR-034 — NARC archive reader
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-032.

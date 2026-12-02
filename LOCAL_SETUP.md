@@ -137,6 +137,15 @@ This scans the 115 `.nat` files and prints entry counts, string-length ranges,
 empty strings and index ranges — never the text itself. The other 43,395 decoded
 files are script bytecode, whose reader comes next.
 
+## 5g. Read the script bytecode (metadata only)
+
+```powershell
+python tools\dqixscript.py --dir "C:\Users\johnn\dqix-gp2"
+```
+
+This walks the 43,395 scripts and prints instruction counts, the common
+opcodes, parameter types and how many strings they reference — never the text.
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it

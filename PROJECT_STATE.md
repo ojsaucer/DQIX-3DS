@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 42 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT
+Ran 46 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT, Script
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -131,5 +131,8 @@ Two 0x1C-byte archives are legitimately empty. Entries can be extracted locally
 (`--extract`) with a SHA-256 manifest. `tools/dqixnarc.py` reads the 76
 NARCs, and the decoded entries turn out to be 43,395 Script `.bin` files plus
 115 NAT `.nat` string lists — the dialogue/script surface. `tools/dqixnat.py` now
-reads the NAT files. Next: the Script header/instruction reader, then the 33
-`SB2` files, which have no public spec (probe `--ext stb` collects evidence).
+reads the NAT files (3,495 entries, 352 KB — supplementary), and
+`tools/dqixscript.py` reads the 43,395 scripts' instructions and string
+references. Next: aggregate the script run, then opcode semantics and local
+string extraction. The 33 `SB2` files still have no public spec (probe `--ext
+stb` collects evidence).

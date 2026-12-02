@@ -60,6 +60,32 @@ entry with 0 failures, so all three methods hold on real data; two 0x1C-byte
 archives are legitimately empty. `--extract DIR` writes decoded entries locally
 with a SHA-256 manifest for the next format step.
 
+## Script bytecode (implemented)
+
+The other 43,395 decoded scenario entries are Script objects:
+
+```
+0x00  u32 numInstructions
+0x04  u32 dataOffset (start of the data section)
+0x08  u32 dataLength
+0x0C  u32 maybeNumStrings
+0x10  instructions: u16 opcode, u8 numParams, 2-bit types padded to 4 B,
+      then 4 B per parameter (0 = string offset, 1 = int, 2 = float)
+```
+
+`tools/dqixscript.py` walks the instructions and requires the walk to end
+exactly at `dataOffset`, then validates every string offset and its NUL
+terminator inside the data section. It reports instruction counts, an opcode
+histogram, parameter types and string-reference totals; it never decodes or
+prints a string.
+
+## NAT measurement
+
+The 115 `.nat` files hold 3,495 entries and 352,310 string bytes (`~344 KiB`),
+lengths 0–808, 150 empty strings, indices 0–10000. That is supplementary
+text, so the scenario dialogue must be reached through the scripts' data
+sections.
+
 ## NARC archives (implemented)
 
 Standard DS container: `NARC` header (`0xFFFE` BOM, declared size, chunk count),

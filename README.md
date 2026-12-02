@@ -67,7 +67,8 @@ tools/                dqixrom.py (ROM identity), dqixfs.py (NitroFS/overlay
                       dqixprobe.py (structure-only format probe),
                       dqixgpc.py + l5compress.py (GPC2 archives and their
                       compression), dqixnarc.py (NARC archives), dqixnat.py
-                      (NAT string lists), dqixpack.py (.dqx3 packages)
+                      (NAT string lists), dqixscript.py (script bytecode),
+                      dqixpack.py (.dqx3 packages)
 tests/                host test suite and synthetic fixtures (no game data)
 scripts/              toolchain bootstrap, ARM audit, target build
 docs/re/              reverse-engineering records

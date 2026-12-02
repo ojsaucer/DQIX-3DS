@@ -15,6 +15,7 @@ import dqixfs  # noqa: E402
 import dqixgpc  # noqa: E402
 import dqixnarc  # noqa: E402
 import dqixnat  # noqa: E402
+import dqixscript  # noqa: E402
 import dqixprobe  # noqa: E402
 import l5compress  # noqa: E402
 import dqixrom  # noqa: E402
@@ -450,6 +451,48 @@ class NatTests(unittest.TestCase):
         self.assertIn("files        1 (0 failed)", result.stdout)
         self.assertIn("entries      3", result.stdout)
         self.assertIn("length       min 0  median 2  max 5", result.stdout)
+        self.assertNotIn("Hello", result.stdout)
+
+
+class ScriptTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.script = self.root / "sample-script.bin"
+        self.script.write_bytes(gen_fixtures.build_script())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_instructions_and_refs(self):
+        script = dqixscript.parse(self.script.read_bytes())
+        self.assertEqual(script.instructions, 2)
+        self.assertEqual(dict(script.opcodes), {1: 1, 2: 1})
+        self.assertEqual(dict(script.params), {"int": 1, "string": 1})
+        self.assertEqual(script.string_refs, 1)
+        self.assertEqual(script.data_bytes, 6)
+
+    def test_rejects_data_offset_off_by_one(self):
+        data = bytearray(gen_fixtures.build_script())
+        struct.pack_into("<I", data, 4, struct.unpack_from("<I", data, 4)[0] + 1)
+        with self.assertRaises(dqixscript.ScriptError):
+            dqixscript.parse(bytes(data))
+
+    def test_rejects_string_offset_outside_section(self):
+        data = bytearray(gen_fixtures.build_script())
+        struct.pack_into("<I", data, 28, 0xFFFF)
+        with self.assertRaises(dqixscript.ScriptError):
+            dqixscript.parse(bytes(data))
+
+    def test_cli_summary(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixscript.py"), str(self.script)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("scripts      1 (0 failed)", result.stdout)
+        self.assertIn("instructions 2", result.stdout)
+        self.assertIn("string refs  1", result.stdout)
         self.assertNotIn("Hello", result.stdout)
 
 
