@@ -1,0 +1,316 @@
+/* DQIX-3DS native entry point (M1).
+ *
+ * Boots the platform layer, probes the device, runs a scripted presentation
+ * benchmark on the native bottom-screen path and writes dqix3ds-report.json.
+ * The game runtime (ROM loading, recompiled code, PICA renderer) is M2+.
+ */
+#include <3ds.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "dqix3ds/assetpack.h"
+#include "dqix3ds/ctr/audio.h"
+#include "dqix3ds/ctr/display.h"
+#include "dqix3ds/ctr/input.h"
+#include "dqix3ds/ctr/sys.h"
+#include "dqix3ds/diag.h"
+#include "dqix3ds/frame_clock.h"
+#include "dqix3ds/input_map.h"
+#include "dqix3ds/report.h"
+#include "dqix3ds/timing.h"
+#include "dqix3ds/version.h"
+
+#define DQ_BENCH_FRAMES 600u
+/* Budget follows the model targets: 60 Hz on New, 30 Hz on Old/2DS. */
+#define DQ_BENCH_BUDGET_US_NEW 16667u
+#define DQ_BENCH_BUDGET_US_OLD 33333u
+#define DQ_ASSET_PATH "/3ds/dqix3ds/assets/dqix.dqx3"
+#define DQ_ASSET_MAX_BYTES (512u * 1024u)
+
+static uint16_t s_bottom_pixels[320u * 240u];
+/* Immutable background, built once. Regenerating 76,800 pixels every frame
+ * cost about half the frame budget on hardware. */
+static uint16_t s_pattern[320u * 240u];
+static char s_report_json[8192];
+static uint8_t s_asset_bytes[DQ_ASSET_MAX_BYTES];
+
+static uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
+    return (uint16_t)(((uint16_t)(r >> 3) << 11) | ((uint16_t)(g >> 2) << 5) |
+                      (uint16_t)(b >> 3));
+}
+
+static void fill_rect(dq_surface *surface, uint32_t x, uint32_t y, uint32_t w,
+                      uint32_t h, uint16_t color) {
+    for (uint32_t row = y; row < y + h && row < surface->height; row++) {
+        for (uint32_t col = x; col < x + w && col < surface->width; col++) {
+            surface->pixels[row * surface->width + col] = color;
+        }
+    }
+}
+
+static void draw_crosshair(dq_surface *surface, uint32_t x, uint32_t y,
+                           uint16_t color) {
+    fill_rect(surface, x >= 4 ? x - 4 : 0, y, 9, 1, color);
+    fill_rect(surface, x, y >= 4 ? y - 4 : 0, 1, 9, color);
+}
+
+/* Builds the static 4:3 test image once. The DS screen is 4:3, as is the
+ * native 320x240 output, so the faithful renderer fills the bottom screen
+ * exactly. */
+static void build_pattern(dq_surface *surface) {
+    if (!surface || !surface->pixels) {
+        return;
+    }
+    for (uint32_t y = 0; y < surface->height; y++) {
+        const uint8_t level = (uint8_t)(16 + (y * 120u) / surface->height);
+        for (uint32_t x = 0; x < surface->width; x++) {
+            const uint8_t stripe = (uint8_t)((x / 24u) & 1u);
+            surface->pixels[y * surface->width + x] =
+                rgb565((uint8_t)(level + stripe * 24u),
+                       (uint8_t)(level / 2 + stripe * 12u), (uint8_t)(48 + level));
+        }
+    }
+
+    /* Border: the exact area the DS image occupies. */
+    fill_rect(surface, 0, 0, surface->width, 2, rgb565(240, 240, 240));
+    fill_rect(surface, 0, surface->height - 2, surface->width, 2,
+              rgb565(240, 240, 240));
+    fill_rect(surface, 0, 0, 2, surface->height, rgb565(240, 240, 240));
+    fill_rect(surface, surface->width - 2, 0, 2, surface->height,
+              rgb565(240, 240, 240));
+}
+
+/* Per-frame overlay: the advancing progress bar and the touch crosshair. */
+static void draw_overlay(dq_surface *surface, uint32_t frame,
+                         const dq_input_state *input) {
+    if (!surface || !surface->pixels) {
+        return;
+    }
+    const uint32_t progress =
+        (uint32_t)(((uint64_t)frame * 200u) / DQ_BENCH_FRAMES);
+    fill_rect(surface, 20, surface->height - 18, 200, 8, rgb565(20, 20, 20));
+    fill_rect(surface, 20, surface->height - 18, progress, 8,
+              rgb565(80, 240, 120));
+
+    /* Touch crosshair: proves the 320x240 -> 256x192 touch mapping at a
+     * glance on hardware. */
+    if (input && input->touch_down) {
+        const uint32_t tx = (uint32_t)input->touch_x * surface->width / 256u;
+        const uint32_t ty = (uint32_t)input->touch_y * surface->height / 192u;
+        draw_crosshair(surface, tx, ty, rgb565(255, 64, 64));
+    }
+}
+
+static uint32_t read_asset_pack(dq_diag *diag, uint64_t now_us) {
+    FILE *fp = fopen(DQ_ASSET_PATH, "rb");
+    if (!fp) {
+        return 0;
+    }
+    const size_t read = fread(s_asset_bytes, 1, sizeof s_asset_bytes, fp);
+    fclose(fp);
+
+    dq_asset_pack pack;
+    const dq_pack_status status = dq_asset_pack_open(&pack, s_asset_bytes, read);
+    if (status != DQ_PACK_OK) {
+        dq_diag_event(diag, DQ_DIAG_ASSET_PACK_REJECTED, (int32_t)status, now_us);
+        return 0;
+    }
+    dq_diag_event(diag, DQ_DIAG_ASSET_PACK_OPEN, (int32_t)pack.entry_count, now_us);
+    return pack.entry_count;
+}
+
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+
+    dq_diag diag;
+    dq_diag_init(&diag);
+
+    dq_env env;
+    dq_env_probe(&env);
+
+    const bool sd_ok = dq_sys_init();
+    env.sdmc_available = sd_ok;
+
+    dq_display_init();
+    consoleInit(GFX_TOP, NULL);
+
+    dq_diag_event(&diag, DQ_DIAG_BOOT, 0, dq_sys_now_us());
+    dq_diag_event(&diag, DQ_DIAG_ENV_PROBED, (int32_t)env.is_new3ds,
+                  dq_sys_now_us());
+
+    printf("DQIX-3DS %s (%s)\n", DQIX3DS_VERSION, DQIX3DS_BUILD_ID);
+    printf("model   %s%s  launch %s\n", env.model,
+           env.is_new3ds ? " (new)" : "", env.launch);
+    printf("memory  app %u MB free %u MB\n",
+           (unsigned)(env.app_mem_kb / 1024u),
+           (unsigned)(env.app_mem_free_kb / 1024u));
+    printf("clock   %u ticks/ms  %u MHz nominal  speedup %s\n",
+           (unsigned)env.ticks_per_ms, (unsigned)env.cpu_mhz_nominal,
+           env.speedup_enabled ? "on" : (env.speedup_requested ? "not applied" : "n/a"));
+    printf("storage %s  audio ", sd_ok ? "ok" : "unavailable");
+
+    env.dsp_available = dq_audio_init();
+    if (env.dsp_available) {
+        dq_diag_event(&diag, DQ_DIAG_AUDIO_READY, 0, dq_sys_now_us());
+        printf("ok\n");
+    } else {
+        dq_diag_event(&diag, DQ_DIAG_AUDIO_UNAVAILABLE, 0, dq_sys_now_us());
+        printf("unavailable (no download-play)\n");
+    }
+
+    uint32_t asset_entries = 0;
+    if (sd_ok) {
+        asset_entries = read_asset_pack(&diag, dq_sys_now_us());
+    }
+    printf("assets  %u entries\n", (unsigned)asset_entries);
+    dq_diag_event(&diag, DQ_DIAG_DISPLAY_READY, 0, dq_sys_now_us());
+
+    /* The console has been printing since consoleInit; flush once so the
+     * startup lines are visible before the benchmark takes the CPU. */
+    gfxFlushBuffers();
+
+    dq_surface bottom = {s_bottom_pixels, 320, 240};
+    dq_surface pattern = {s_pattern, 320, 240};
+    build_pattern(&pattern);
+    dq_input_mapper mapper;
+    dq_input_mapper_init(&mapper);
+
+    dq_frame_clock clock;
+    const bool clock_ok = dq_frame_clock_init(
+        &clock, (uint64_t)env.ticks_per_ms * 1000u, 60, 4);
+    if (!clock_ok) {
+        printf("\nFATAL: invalid frame clock\n");
+        dq_audio_shutdown();
+        dq_display_shutdown();
+        dq_sys_shutdown();
+        return 1;
+    }
+
+    dq_timing timing;
+    /* The panel refreshes at 59.83 Hz (16.715 ms), not 60.00 Hz. Using
+     * 1000/60 as the budget marked every VBlank-locked frame as late on
+     * hardware (16.75 ms bucket vs 16.667 ms budget). Measure the real
+     * interval instead, and give Old/2DS the 30 Hz target (two intervals). */
+    const uint32_t vblank_us = dq_sys_measure_vblank_us();
+    const uint32_t frame_us = vblank_us ? vblank_us : DQ_BENCH_BUDGET_US_NEW;
+    const uint32_t budget_us = env.is_new3ds ? frame_us : frame_us * 2u;
+    dq_timing_init(&timing, budget_us);
+
+    uint32_t frames = 0;
+    uint32_t frames_drawn = 0;
+    bool aborted = false;
+    uint64_t last = dq_sys_now_ticks();
+
+    while (aptMainLoop()) {
+        dq_host_input host;
+        dq_input_sample(&host);
+        if (dq_input_start_pressed()) {
+            aborted = true;
+            break;
+        }
+
+        dq_input_state input;
+        dq_input_map(&mapper, &host, &input);
+
+        const uint64_t now = dq_sys_now_ticks();
+        const uint64_t elapsed_ticks = now - last;
+        last = now;
+
+        uint32_t alpha = 0;
+        const uint32_t steps = dq_frame_clock_advance(&clock, elapsed_ticks, &alpha);
+        (void)alpha;
+        if (steps > 0) {
+            frames_drawn++;
+        }
+        if (frames > 0) {
+            const uint64_t elapsed_us =
+                (elapsed_ticks * 1000ull) / env.ticks_per_ms;
+            dq_timing_add(&timing, (uint32_t)(elapsed_us > UINT32_MAX
+                                                  ? UINT32_MAX
+                                                  : elapsed_us));
+        }
+
+        dq_audio_poll();
+
+        memcpy(s_bottom_pixels, s_pattern, sizeof s_bottom_pixels);
+        draw_overlay(&bottom, frames, &input);
+        dq_display_present_bottom(&bottom);
+        dq_display_commit(false, true);
+
+        /* Stop at the next scan-out: presentation is paced by VBlank, while
+         * simulation steps come from the measured clock. */
+        gspWaitForVBlank();
+        frames++;
+        if (frames >= DQ_BENCH_FRAMES) {
+            break;
+        }
+    }
+
+    dq_audio_status audio;
+    dq_audio_get_status(&audio);
+
+    dq_report report;
+    memset(&report, 0, sizeof report);
+    report.test_id = "m1-presentation";
+    report.workload = "synthetic-4:3-pattern-600f";
+    report.frames = frames;
+    report.sim_steps = (uint32_t)clock.total_steps;
+    report.dropped_steps = (uint32_t)clock.dropped_steps;
+    dq_env_fill_report(&env, &report.device);
+    report.timing = timing;
+    report.audio.available = audio.available;
+    report.audio.channels = audio.channels;
+    report.audio.sample_rate = audio.sample_rate;
+    report.audio.underruns = audio.underruns;
+    report.arena_capacity = 0;
+    report.arena_high_water = 0;
+    report.asset_entries = asset_entries;
+    report.diag = &diag;
+
+    const bool complete = !aborted && frames >= DQ_BENCH_FRAMES;
+    const uint32_t on_time_bp = dq_timing_on_time_ratio_bp(&timing);
+    report.result = complete ? (on_time_bp >= 9900u ? "pass" : "fail")
+                             : "incomplete";
+
+    const bool wrote = dq_report_write(s_report_json, sizeof s_report_json, &report);
+    const char *path = wrote
+                           ? dq_sys_write_report(s_report_json,
+                                                 strlen(s_report_json))
+                           : NULL;
+
+    dq_diag_event(&diag, DQ_DIAG_SHUTDOWN, 0, dq_sys_now_us());
+
+    consoleClear();
+    printf("DQIX-3DS M1 presentation benchmark\n\n");
+    char summary[128];
+    dq_report_summary(summary, sizeof summary, &report);
+    printf("%s\n", summary);
+    printf("frames drawn %u, sim steps %u, dropped %u\n",
+           (unsigned)frames_drawn, (unsigned)(uint32_t)clock.total_steps,
+           (unsigned)(uint32_t)clock.dropped_steps);
+    printf("on time %u.%02u%%\n", (unsigned)(on_time_bp / 100u),
+           (unsigned)(on_time_bp % 100u));
+    if (path) {
+        printf("report  %s\n", path);
+    } else {
+        printf("report  NOT WRITTEN\n");
+    }
+    printf("\nSTART to exit; exits automatically in 20 s.\n");
+    gfxFlushBuffers();
+
+    const uint64_t deadline = dq_sys_now_us() + 20000000ull;
+    while (aptMainLoop() && dq_sys_now_us() < deadline) {
+        dq_host_input idle;
+        dq_input_sample(&idle);
+        if (dq_input_start_pressed()) {
+            break;
+        }
+        dq_sys_sleep_ms(50);
+    }
+
+    dq_audio_shutdown();
+    dq_display_shutdown();
+    dq_sys_shutdown();
+    return complete ? 0 : 2;
+}

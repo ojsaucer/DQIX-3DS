@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DQIX-3DS — M1 test install</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 16px/1.55 system-ui, -apple-system, Segoe UI, sans-serif;
+         background: #0e1220; color: #e8ecf8; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+  p.lede { color: #9fb0d0; margin: 0 0 2rem; }
+  h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; color: #ffd166; }
+  code, a { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  a { color: #6fe3ff; }
+  .box { background: #171d31; border: 1px solid #26304d; border-radius: 10px;
+         padding: 1rem 1.1rem; }
+  ol { padding-left: 1.2rem; }
+  li { margin: .35rem 0; }
+  .warn { border-color: #6b4a12; background: #2a220f; color: #ffd9a0; }
+  footer { margin-top: 2.5rem; color: #7f8dad; font-size: .85rem; }
+</style>
+<main>
+  <h1>DQIX-3DS — M1 test install</h1>
+  <p class="lede">A 20-second platform test for a modded Nintendo 3DS.
+     No game data is included or needed.</p>
+
+  <h2>Install with FBI (QR)</h2>
+  <ol>
+    <li>Open <strong>FBI</strong> → <strong>Remote Install</strong> →
+        <strong>Scan QR Code</strong>.</li>
+    <li>Scan the QR code from the chat message (it points at
+        <a href="dqix3ds.cia">this file</a>).</li>
+    <li>Confirm the install, then launch <strong>DQIX-3DS</strong> from the
+        Home Menu.</li>
+  </ol>
+
+  <h2>Or copy the .3dsx</h2>
+  <p>If you use the Homebrew Launcher instead, put
+     <code>dqix3ds.3dsx</code> in <code>sdmc:/3ds/</code>, launch it from the
+     launcher, and skip FBI entirely.</p>
+
+  <h2>What it does</h2>
+  <ul>
+    <li>Reads model, region, memory and the real system clock rate.</li>
+    <li>Draws an RGB565 pattern on the bottom screen and paces 600 frames.</li>
+    <li>Writes <code>sdmc:/3ds/dqix3ds/dqix3ds-report.json</code>.</li>
+  </ul>
+
+  <div class="box warn">
+    <strong>Requirements.</strong> The console must already run custom
+    firmware with FBI installed. This cannot mod a stock 3DS, and it cannot
+    install homebrew by itself. The CIA is unsigned homebrew and installs on
+    signature-patched systems.
+  </div>
+
+  <footer>
+    No ROM, firmware, save or extracted game asset is stored here. The
+    package is built from this project's own source. Unpublished preview;
+    report problems in the chat.
+  </footer>
+</main>
+</html>

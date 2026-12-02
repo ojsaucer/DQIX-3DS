@@ -1,0 +1,15 @@
+#include "harness.h"
+
+int dq_test_checks;
+int dq_test_failures;
+
+void test_core_all(void);
+void test_assets_all(void);
+
+int main(void) {
+    test_core_all();
+    test_assets_all();
+
+    printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
+    return dq_test_failures == 0 ? 0 : 1;
+}

@@ -1,0 +1,68 @@
+# Test matrix
+
+Five tiers. A test's tier is part of its result: host success never implies
+hardware success.
+
+| Tier | Meaning | Current status |
+|---|---|---|
+| 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
+| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (12 core + 5 platform objects + linked `.3dsx`) |
+| 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
+| 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS pending |
+| 5. Differential | guest state/save/render vs oracle | not started |
+
+## Suites
+
+### Core (tier 1) — `tests/`
+
+| Area | What is checked |
+|---|---|
+| Arena | alignment, overflow, exhaustion without state change, mark/rewind, high water |
+| Frame clock | rate rounding, sub-step remainders, alpha, stall cap and dropped-step accounting |
+| JSON | exact document bytes, escaping, nesting, truncation flag, NUL termination |
+| Hashes | CRC-32 `123456789` = `0xCBF43926`; SHA-1 empty/`abc`; streaming vs one-shot |
+| ROM header | three regions, field decoding, six rejection paths |
+| Asset pack | structural validation, bounds, alignment, CRC mismatch, lookup, Python-written fixture |
+| Input | touch scaling/clamping, key mapping, analog, 8-way synthesis, hysteresis |
+| Timing | percentiles, misses, on-time ratio, empty histogram |
+| Diag | ring wrap, oldest/newest order, counters |
+| Report | exact keys, p50, truncation failure, summary text |
+| Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, string extraction and manifest hashes |
+
+### ARM compile (tier 2) — `scripts/check_arm.sh`
+
+- Every core module compiles `-march=armv6k -mfloat-abi=hard -mfpu=vfp`
+  freestanding with `-Werror`.
+- ELF attributes: `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`,
+  `Tag_ABI_VFP_args VFP registers`.
+- Disassembly scan rejects NEON, Thumb-2-only, and ARMv7-only divide mnemonics.
+- Platform sources compile against libctru headers with `-D__3DS__`.
+- The **linked ELF** is scanned after linking: zero `movw`, `movt`, `sdiv`,
+  `udiv`, `dmb`, `dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`, `rbit`,
+  and zero Thumb-2 `it` blocks.
+- Known caveat: the merged ELF attribute reports `v7`/`Thumb-2` because
+  devkitARM 16.1's libgcc multilib ships v7-tagged members. Our objects,
+  `crt0.o` and libctru members are `v6K`; the instruction scan is the gate
+  (CTR-030).
+
+**Not covered:** runtime behavior of crt0/libctru, and anything that needs a
+console or emulator. Linking itself is now covered (CTR-012).
+
+### On-device (tier 4) — M1 packet
+
+| Check | Expected |
+|---|---|
+| Boot | title, model, memory, clock, storage, audio lines visible on top — **confirmed** (`new3ds_xl`, 124 MB, 268204 ticks/ms, 804 MHz, audio ok, SD written) |
+| Bottom screen | upright 4:3 pattern, frame progress bar advancing — **confirmed** (owner: pattern and bar visible, upright); tearing not assessed |
+| Touch | crosshair follows the stylus and stays inside the DS coordinate range — **pending** (not exercised) |
+| START | aborts the benchmark and still writes a report — **pending** (not exercised) |
+| Exit | returns to the launcher/Home Menu without a crash (20 s auto-exit) — **confirmed** (CIA returns to the Home Menu) |
+| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **confirmed** across three builds (`b78f805`, `de3b9c3`, `e3626a3`), schema 1, no personal data |
+| Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash — **confirmed** (available, 32728 Hz, 0 underruns) |
+
+## Missing test infrastructure
+
+- No emulator build in this environment (tier 3); the lawful ROM is local only.
+- No console attached (tier 4 evidence comes from the owner's returned packets).
+- No oracle harness yet (tier 5); protocol sketched in benchmarks/PROTOCOL.md.

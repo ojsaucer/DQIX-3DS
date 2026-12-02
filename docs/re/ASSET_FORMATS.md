@@ -1,0 +1,220 @@
+# Asset formats
+
+## Source formats (DS, owner dump)
+
+The extractor will need to understand at least:
+
+| Format | Contents | Port relevance |
+|---|---|---|
+| NitroFS (FAT + FNT) | file tree | extraction entry point |
+| NSBMD | 3D models, materials, texture links | M3/M7 |
+| NSBTX | textures/palettes | M3 |
+| NSBTP / NSBTA / NSBMA | pattern (texture/UV), material, and material-animation tracks | M7 |
+| SDAT | sequences, banks, wave archives | M8 |
+| 2D screen data | tilemaps, palettes, OAM | M3/M9 |
+
+No proprietary converter is used. Format understanding comes from public
+documentation and the owner's dump; conversions happen on the host.
+
+## Structure probe (implemented)
+
+`tools/dqixprobe.py` reports a file set's *shape* before any parser is guessed:
+count, size min/median/max, 4/16-byte alignment, leading and trailing 4-byte
+magics, extension counts, and for the first four u32 fields how often each is
+within / equal to / beyond the file size, 4-aligned, or count-like (1..10000).
+It accepts an extracted directory or a ROM subtree (`--rom … --only …`).
+
+Only 4-byte magics are printed; file contents are never echoed or exported.
+Host tests cover aggregation, field classification, ROM prefix filtering and
+empty input. Results are pasted into chat; the data stays local.
+
+## GPC2 archives (`.gp2`, implemented)
+
+Level-5 archive; 791 of the 983 `data/scenario` files use it. Layout (from
+the public-domain `dqix-decomp` `GPC.h`, cross-checked with DQ9Recompiled's
+MIT `l5_archive`):
+
+```
+0x00  "GPC2"
+0x04  u16  entry count in the low 12 bits; bits 12-15 are
+           binarySearchStepCount (valid, not a flag to reject)
+0x06  u16 x 5  header fields (lengths/offsets in words)
+0x10  u32  bit 28: entries stored raw (no per-entry block header)
+0x14  block  entry table, 12 B each: crc, name-offset byte + offset/4, size
+      block  NUL-separated names
+      data   entries at base + 4 * offset
+```
+
+The table and name block are compressed blocks. Block header: `u32 size << 3 |
+method`, methods 0 raw, 1 LZ10, 2 Huffman/nibble, 3 Huffman/byte, 4 RLE (GBA
+BIOS formats, no inner headers).
+
+`tools/l5compress.py` decodes those methods; `tools/dqixgpc.py` validates the
+archive, every entry extent and name, and reports counts, sizes, methods and
+raw/compressed totals without printing contents. Raw, LZ10 and RLE paths have
+host tests; Huffman is implemented from the documented algorithm.
+
+The owner run parsed all 791 archives and 43,510 entries: 34,683 LZ10, 7,044
+RLE and 1,783 `huffman8`, at 0.46 stored/expanded. `--verify` then decoded every
+entry with 0 failures, so all three methods hold on real data; two 0x1C-byte
+archives are legitimately empty. `--extract DIR` writes decoded entries locally
+with a SHA-256 manifest for the next format step.
+
+## Script bytecode (implemented)
+
+The other 43,395 decoded scenario entries are Script objects:
+
+```
+0x00  u32 numInstructions
+0x04  u32 dataOffset (start of the data section; always 16-byte aligned)
+0x08  u32 dataLength
+0x0C  u32 maybeNumStrings
+0x10  instructions: u16 opcode, u8 numParams, 2-bit types padded to 4 B,
+      then 4 B per parameter (0 = string offset, 1 = int, 2 = float)
+...   0xFF padding (0-12 bytes) up to dataOffset
+```
+
+Two details came from real data, not the public header description:
+
+- the instruction walk ends 0-12 bytes before `dataOffset`, and that gap is
+  `0xFF` padding to a 16-byte boundary (`dataOffset` is 16-byte aligned in
+  43,395/43,395 files). Requiring an exact end rejected 35,036 scripts;
+- a string parameter of `0xFFFFFFFF` means "no string" (9,040 uses in 75
+  `Header_*` scripts), so it is a sentinel, not an offset.
+
+`tools/dqixscript.py` walks the instructions and requires the walk to end at
+or before `dataOffset`, with a gap shorter than 16 bytes that is entirely
+`0xFF`, then validates every string offset and its NUL terminator inside the
+data section. It reports instruction counts, an opcode histogram, parameter
+types, string references and null references; it never decodes or prints a
+string.
+
+The full local aggregate over the extracted `data/scenario` tree parses
+**43,395/43,395 scripts with 0 failures**: 206,545 instructions (1-206 per
+script, median 2), 8 distinct opcodes (0x0002 99,160; 0x0001 80,450;
+0x0004 12,810; 0x0067 6,585; 0x0005 6,250; 0x0066 950; 0x0065 170; 0x0064
+170), 621,955 int / 231,790 string / 0 float parameters, 231,790 string
+references plus 9,040 null references, and 72,593,796 data bytes. The eight
+opcodes describe this scenario slice only.
+
+`--strings DIR` extracts the referenced strings locally (CTR-039): one JSON
+per script with lowercase hex bytes, a SHA-256 manifest, and a summary of
+counts and lengths only. It refuses an output directory inside the project
+tree. The full run wrote 43,395 files (247 MB) covering 190,422 strings unique
+per script (40,054 distinct) from 222,750 non-null references plus 9,040
+nulls, 72,403,374 string bytes at lengths 4-2,375 (median 244), and every
+manifest hash re-verified with 0 mismatches. No encoding is assumed: 95
+strings are not valid UTF-8 and look like Shift-JIS, so text decoding remains
+a separate step.
+
+## NAT measurement
+
+The 115 `.nat` files hold 3,495 entries and 352,310 string bytes (`~344 KiB`),
+lengths 0–808, 150 empty strings, indices 0–10000. That is supplementary
+text, so the scenario dialogue must be reached through the scripts' data
+sections.
+
+## NARC archives (implemented)
+
+Standard DS container: `NARC` header (`0xFFFE` BOM, declared size, chunk count),
+then `BTAF` (file count + start/end pairs relative to the `GMIF` data start),
+`BTNF` (Nitro FNT tree with directory ids as indices), `GMIF` (file data).
+
+`tools/dqixnarc.py` validates the header, chunk sizes, FAT extents, directory
+ids, cycles and names, falls back to numeric names when the tree is empty, and
+reports counts/sizes/named coverage. `--rom … --only …` aggregates a subtree.
+Host tests use a synthetic archive with a sub-directory.
+
+## NAT string lists (`.nat`, implemented)
+
+The 43,510 files decoded from `data/scenario`'s GPC2 archives are two formats.
+115 are `.nat`, matching the decompilation's `StringList::NATData`:
+
+```
+0x00  u32 control: entry count (bits 0-11), string-section size
+      (bits 12-30), initialized (bit 31)
+0x04  n * 8 B: int16 index, 2 B padding, u32 offset into strings
+...   string section: NUL-terminated strings
+file  length == 4 + n*8 + string_section_size
+```
+
+`tools/dqixnat.py` validates the declared size, every offset and every
+terminator, then reports counts, length statistics, empty strings, index range
+and trailing bytes. String contents are never printed or written. Host tests cover
+parsing, an offset outside the section, and the CLI summary.
+
+The other 43,395 `.bin` files match `Script::FileHeader` exactly (four u32:
+instruction count, data offset, data length, string count; `dataOffset`
+16-byte aligned with `0xFF` padding), and `tools/dqixscript.py` parses all of
+them (see the script section above).
+
+## SB2 scripts (`.stb`, blocked)
+
+33 `data/scenario` files start with `SB2\0`. There is **no public specification**
+for this DQIX container: the only documented Level-5 `.stb` belongs to a
+different engine, and the decompilation's `Script::FileHeader` does not carry
+this magic. No parser is shipped rather than guessing fields.
+
+Evidence step: `tools/dqixprobe.py --rom … --only data/scenario --ext stb`
+reports those files' sizes, alignment, magic and u32 field classes. Those
+numbers decide whether a header parser can be written safely.
+
+## `.dqx3` container (implemented)
+
+`tools/dqx3.py` writes, `src/core/assetpack.c` reads, tests cross-check them.
+
+```
+0x00  u32 magic 'DQX3'        0x14  u8 rom_sha1[20]
+0x04  u16 version (1)         0x28  u8 build_id[8]
+0x06  u16 flags               0x30  u8 reserved[16]
+0x08  u32 entry_count         0x40  entries: 24 B each
+0x0C  u32 header_size             u32 name_hash (FNV-1a)
+0x10  u32 data_offset             u32 offset, u32 size, u32 crc32
+                                  u16 type, u16 align_log2, u32 reserved
+```
+
+Properties:
+
+- little-endian, byte-wise reads (no unaligned accesses, no struct padding);
+- ROM SHA-1 binds a package to a dump revision;
+- every entry bounds- and alignment-checked on load, CRC-verified on demand;
+- 32-bit offsets: packages are bounded and cheaper on ARM11 than 64-bit;
+- data aligned to 16 bytes, entries aligned per `align_log2` (textures may
+  require 64 or 128).
+
+Types: `blob`, `mesh`, `texture`, `audio`, `ui`, `table`, `code`.
+
+Current limitation: the type tag describes the payload but no per-type schema
+is defined yet; converters arrive with M3/M6.
+
+## Extraction pipeline (M6, planned)
+
+1. Identify the dump (`tools/dqixrom.py`), refuse unknown revisions.
+2. Parse NitroFS/FAT/FNT — **implemented** (`tools/dqixfs.py`, CTR-021) and
+   verified on the owner's dump: disjoint extents, 35 unnamed overlay entries,
+   real boundary taken from the file rather than the stale `total_used` field.
+3. Extract files byte-exactly — **implemented** (`tools/dqixextract.py`): writes
+   to a local directory plus a manifest of path/offset/size/SHA-256 bound to the
+   dump SHA-1. Contents never leave the owner's machine.
+4. Convert only what has a verified consumer:
+   - static meshes → packed vertex/index buffers for PICA;
+   - textures → tiled formats chosen by measured fidelity/size (RGBA8, RGB565,
+     RGBA4, ETC1/ETC1A4 for large images; small pixel art stays uncompressed);
+   - animation and material tracks → compact runtime tracks;
+   - SDAT → native sequence/sample banks.
+5. Write the package through `tools/dqx3.py`; verify with `dqixpack.py verify`.
+6. Load on device with CRC checks; log rejected packages as diagnostics.
+
+## Fidelity rules
+
+- Preserve wrap modes, alpha, filtering, palette animation and quantisation.
+- Dynamic textures/palettes stay dynamic; only static data may be prebaked.
+- No lossy round-trip without an A/B image comparison and a recorded decision.
+- Decoded data is not duplicated in RAM and VRAM; measure the tradeoff.
+
+## Tests
+
+- Host: container structure, corruption, wrong ROM hash, alignment, lookup,
+  Python↔C agreement.
+- Format tests (M6): golden byte fixtures generated synthetically where
+  possible; real-asset comparisons stay local and are described, not attached.

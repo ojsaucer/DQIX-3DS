@@ -1,0 +1,61 @@
+#!/bin/sh
+# Build dist/dqix3ds.cia from the linked ELF.
+#
+# Works on Linux, macOS and Windows devkitPro/MSYS2. Requires DEVKITPRO and
+# DEVKITARM (devkitPro's MSYS2 shell sets both), smdhtool from devkitPro tools,
+# and makerom (scripts/fetch_makerom.sh installs the right OS release).
+# No banner is embedded (TASKS CTR-029).
+#
+# Usage: scripts/build_cia.sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+: "${DEVKITPRO:?set DEVKITPRO (devkitPro shell) }"
+: "${DEVKITARM:?set DEVKITARM}"
+PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
+export PATH
+
+# Windows devkitPro ships makerom.exe; allow an explicit override either way.
+MAKEROM=${MAKEROM:-$HOME/tools/makerom/makerom}
+if [ ! -x "$MAKEROM" ] && [ -x "$MAKEROM.exe" ]; then
+    MAKEROM="$MAKEROM.exe"
+fi
+[ -x "$MAKEROM" ] || {
+    echo "makerom not found at $MAKEROM; run scripts/fetch_makerom.sh" >&2
+    exit 1
+}
+
+PYTHON=${PYTHON:-python3}
+command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
+
+cd "$ROOT"
+[ -f dqix3ds.elf ] || make -j2
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT INT TERM
+
+"$PYTHON" packaging/make_icon.py "$work/icon.png"
+smdhtool --create "DQIX-3DS" \
+    "Native Dragon Quest IX port - M1 platform test" \
+    "DQIX-3DS project" "$work/icon.png" "$work/dqix3ds.smdh"
+
+mkdir -p "$ROOT/dist"
+"$MAKEROM" -f cia -target t -exefslogo \
+    -elf "$ROOT/dqix3ds.elf" \
+    -icon "$work/dqix3ds.smdh" \
+    -rsf "$ROOT/packaging/dqix3ds.rsf" \
+    -o "$ROOT/dist/dqix3ds.cia"
+
+# Make dist/ self-contained for local installs, then refresh hashes.
+cp "$ROOT/dqix3ds.3dsx" "$ROOT/dist/dqix3ds.3dsx"
+if command -v sha256sum >/dev/null 2>&1; then
+    ( cd "$ROOT/dist" && sha256sum dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
+else
+    ( cd "$ROOT/dist" && shasum -a 256 dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
+fi
+if [ -d "$ROOT/site/public" ] && [ -f "$ROOT/dist/dqix3ds.3dsx" ]; then
+    cp "$ROOT/dist/dqix3ds.cia" "$ROOT/site/public/dqix3ds.cia"
+    cp "$ROOT/dist/dqix3ds.3dsx" "$ROOT/site/public/dqix3ds.3dsx"
+fi
+echo "built:"
+cat "$ROOT/dist/SHA256SUMS"

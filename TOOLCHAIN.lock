@@ -1,0 +1,58 @@
+# Toolchain lock
+
+Reproduce these versions exactly. A toolchain change is a task with a
+re-benchmark, not an incidental upgrade.
+
+## Target build actually used (M1 artifact)
+
+| Component | Version | Source | Integrity |
+|---|---|---|---|
+| devkitARM | GCC 16.1.0 (devkitARM) | `devkitpro/devkitarm:latest` on Docker Hub, exported with crane 0.22.1 | image digest `sha256:15b79ce75822c289538d8153da5fa7aafe5e6adc32ad8a575a197beca0f0761b` |
+| libctru | as shipped in that image | same image (`libctru/lib/libctru.a`) | same image; **not** commit `0347d0da` |
+| 3dsxtool / smdhtool | as shipped in that image | same image (`tools/bin`) | same image |
+| crane | 0.22.1 | github.com/google/go-containerregistry release | not hash-pinned |
+| makerom | 0.19.0 (per-OS asset) | 3DSGuy/Project_CTR release, via `scripts/fetch_makerom.sh` | linux `287b809d…497e`; win `88df4455…9db0`; macos_x86_64 `a52563e5…9277`; macos_arm64 `ea222647…30e0` |
+| segno (QR only) | 1.6.6 | PyPI wheel, host-only, not a build dependency | not hash-pinned |
+| bannertool | **unavailable** | upstream repository `Steveice10/bannertool` returns 404; no maintained release found; no root to build one | CIA ships without a banner |
+| ARM flags | `-march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft` | this project's Makefile | matches upstream libctru flags |
+| C standard | `gnu11` | this project | |
+
+Reproduction: `scripts/fetch_image_toolchain.sh` exports `/opt/devkitpro` from
+that image into `$HOME/devkitpro` and checks the digest. devkitPro's own
+package hosts (`pkg.`, `downloads.`, `apt.devkitpro.org`) and `ghcr.io` return
+HTTP 403 from this environment; Docker Hub does not.
+
+Known gaps, deliberately recorded:
+
+- The image's libctru is not the pinned commit `0347d0da`; the artifact is
+  reproducible only by image digest (CTR-025).
+- devkitARM 16.1's libgcc multilib contains v7-tagged members, so the merged
+  ELF attribute reports `v7`/`Thumb-2` even though the linked code contains no
+  ARMv7-only or Thumb-2 instruction (CTR-030).
+
+## Pinned sources (for the eventual fully pinned build)
+
+| Component | Version | Source | Status |
+|---|---|---|---|
+| libctru | commit `0347d0da6891` (2026-11-14) | https://github.com/devkitPro/libctru | pinned source, not built |
+| citro3d | commit `9f21cf7b380c` (2023-10-28) | https://github.com/devkitPro/citro3d | pinned source, not built |
+| citro2d | commit `147b02aae021` (2025-01-26) | https://github.com/devkitPro/citro2d | pinned source, not built |
+| Picasso | commit `d522455ea59c` (2023-10-11) | https://github.com/devkitPro/picasso | pinned source, not built |
+| tex3ds | part of devkitPro `3ds-dev` | devkitPro packages | not installed |
+
+## Verification (compile/audit only)
+
+| Component | Version | Integrity | Purpose |
+|---|---|---|---|
+| xpack ARM EABI GCC | 15.2.1-1.1 (GCC 15.2.1, 2025-12-03) | sha256 `da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6` | independent ARMv6K compile, ABI tags, libctru header compile, instruction audit |
+| host gcc | 13.3.0 (Ubuntu 24.04) | distribution package | host tests |
+| Python | 3.12.3 | distribution package | host tooling + fixtures |
+
+`scripts/bootstrap_toolchain.sh` installs the xpack toolchain into
+`$HOME/toolchains` and verifies the digest. It cannot link a 3DS executable.
+
+## Reference revisions
+
+Pinned in REFERENCES.md. Reference checkouts are read-only inputs for research;
+none is a build dependency of the shipped binary except where REUSE_MATRIX.md
+says so explicitly (currently: none).
