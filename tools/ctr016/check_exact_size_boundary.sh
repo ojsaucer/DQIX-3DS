@@ -15,7 +15,8 @@
 #   DQIX_ARM9_BIN=/path/to/arm9.bin \
 #     tools/ctr016/check_exact_size_boundary.sh [--config PATH]
 #       [--expected-functions N] [--no-32] [--switch-check]
-#       [--function-check] [--tail-audit] [--keep]
+#       [--function-check] [--tail-audit] [--start ADDR] [--stop ADDR]
+#       [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
@@ -24,6 +25,10 @@
 #   --switch-check         exercise func_0208da18 selectors 0..8 (wide bank)
 #   --function-check       exercise func_0208d540 leaf (wide bank)
 #   --tail-audit           re-check the 20 recorded post-return exclusions
+#   --start ADDR           entry PC for a bank whose entry is not the wide
+#                           start (e.g. the reset path's 0x02000800)
+#   --stop ADDR            stop the comparison at the first transfer out of
+#                           the bank instead of reporting a dispatch miss
 #   --keep                 keep the temporary work directory
 #
 # Environment:
@@ -40,6 +45,8 @@ REF="${NDSRECOMP_DIR:-$REPO_ROOT/references/ndsrecomp}"
 ARM9="${DQIX_ARM9_BIN:-}"
 RUN_32=1
 KEEP=0
+START=""
+STOP=""
 SWITCH_CHECK=0
 FUNCTION_CHECK=0
 TAIL_AUDIT=0
@@ -119,6 +126,16 @@ while [ "$#" -gt 0 ]; do
         --tail-audit)
             TAIL_AUDIT=1
             shift
+            ;;
+        --start)
+            [ "$#" -ge 2 ] || die "--start needs an address"
+            START=$2
+            shift 2
+            ;;
+        --stop)
+            [ "$#" -ge 2 ] || die "--stop needs an address"
+            STOP=$2
+            shift 2
             ;;
         --keep)
             KEEP=1
@@ -351,6 +368,9 @@ run_host_variant() {
     local suffix=$1 m32=$2
     local cflags=(-std=c11 "${host_common[@]}")
     local cxxflags=(-std=c++20 "${host_common[@]}")
+    local start_args=()
+    if [ -n "$START" ]; then start_args+=(--start "$START"); fi
+    if [ -n "$STOP" ]; then start_args+=(--stop "$STOP"); fi
     if [ "$m32" -eq 1 ]; then
         cflags+=(-m32)
         cxxflags+=(-m32)
@@ -360,15 +380,21 @@ run_host_variant() {
         -o "$WORK/arm9_block$suffix.o"
     "$HOST_CC" "${cflags[@]}" -c "$GEN/arm9_block_dispatch.c" \
         -o "$WORK/arm9_block_dispatch$suffix.o"
+    # The emitted bank calls ndsrecomp runtime helpers the harness does not
+    # define; this adapter mirrors the interpreter for the comparison only.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/tools/ctr016/runtime_shim.c" \
+        -o "$WORK/runtime_shim$suffix.o"
     "$HOST_CXX" "${cxxflags[@]}" \
         "$REPO_ROOT/tools/ctr016/harness.cpp" \
         "${core_cxx[@]}" \
         "$WORK/arm9_block$suffix.o" \
         "$WORK/arm9_block_dispatch$suffix.o" \
+        "$WORK/runtime_shim$suffix.o" \
         -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"
-    if ! "$WORK/harness$suffix" "$ARM9" >"$output" 2>&1; then
+    if ! "$WORK/harness$suffix" "$ARM9" "${start_args[@]}" \
+            >"$output" 2>&1; then
         cat "$output"
         die "host harness failed ($suffix)"
     fi
@@ -411,12 +437,17 @@ run_host_variant() {
             die "function execution test did not pass all state checks ($suffix)"
     fi
 
-    if ! "$REPO_ROOT/tools/ctr016/check_dispatch_regression.sh" \
-            "$WORK/harness$suffix" "$ARM9" >"$WORK/regression$suffix.log" 2>&1; then
+    # The dispatch regression drives the wide bank's entry and its injected
+    # miss; it does not describe a bank selected with --start.
+    if [ -z "$START" ]; then
+        if ! "$REPO_ROOT/tools/ctr016/check_dispatch_regression.sh" \
+                "$WORK/harness$suffix" "$ARM9" \
+                >"$WORK/regression$suffix.log" 2>&1; then
+            cat "$WORK/regression$suffix.log"
+            die "dispatch regression failed ($suffix)"
+        fi
         cat "$WORK/regression$suffix.log"
-        die "dispatch regression failed ($suffix)"
     fi
-    cat "$WORK/regression$suffix.log"
 }
 
 printf '\n== host comparison ==\n'

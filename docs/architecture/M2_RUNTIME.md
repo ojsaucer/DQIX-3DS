@@ -495,11 +495,18 @@ next work, and under the owner's directive the MSR becomes a bank switch through
 the existing state container while the cache-maintenance calls become documented
 no-ops.
 
-One emitted instruction is not code at all: `0x02000944` lies in `Entry`'s
-trailing literal pool (`0x027FFF9C`), decodes as `rsbs pc, pc, #0x270` and is
-emitted as `runtime_exception_return`. The bank needs a data-in-code exclusion
-for the pool; shrinking the seed to the code-only size did not prevent the
-emitter from extending to the next entry point.
+That pool is now excluded rather than decoded. The reset manifest records it
+under `unsupported` (`0x02000930-0x02000953`, eight PC-relative load targets)
+and `gen_wide_bank.py` renders `Entry` at its code-only `0x130`; the emitter
+stops at `0x02000930`, and the 26 `runtime_coproc_write` sites are the three
+real cache writes in `Entry` plus 23 in `func_02000ab0`. The helpers are
+implemented: `runtime_msr_cpsr` merges the byte mask and switches banks
+through the CTR-042 container, CP15 CRn 7 is a documented no-op and any other
+CP15 access records `DQ_RUNTIME_FAULT_UNIMPLEMENTED`, and the exception-return
+restores CPSR from SPSR. On the comparison host `tools/ctr016/runtime_shim.c`
+supplies the same ABI. With `--start 0x02000800 --stop 0x02000970` the reset
+bank runs identically to the interpreter for 18,536 instructions up to its
+first out-of-bank `bl`, ARMv6K attributes included.
 
 ## 3. Staged acceptance
 

@@ -29,6 +29,13 @@ HARNESS_START = 0x0208D9E8
 BANK_NAME = "arm9_block"
 SHA1_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# A recorded data-in-code extent: a literal pool that follows the function's
+# final control transfer. `end` is exclusive, matching check_tail_exclusions.py.
+TAIL_RE = re.compile(
+    r"^post-(?P<kind>return|branch) literal pool "
+    r"0x(?P<start>[0-9A-Fa-f]+)-0x(?P<end>[0-9A-Fa-f]+) "
+    r"\((?P<count>\d+) PC-relative load targets?; no branch target\)$"
+)
 
 
 class ManifestError(ValueError):
@@ -143,6 +150,56 @@ def validate_manifest(payload: dict[str, Any],
             )
 
     starts = {item["addr"]: item for item in normalized}
+    unsupported_rows = payload.get("unsupported", [])
+    if not isinstance(unsupported_rows, list):
+        raise ManifestError("unsupported must be an array when present")
+    for index, row in enumerate(unsupported_rows):
+        if not isinstance(row, dict):
+            raise ManifestError(f"unsupported[{index}] must be an object")
+        name = _string(row.get("name"), f"unsupported[{index}].name")
+        addr = _integer(row.get("addr"), f"unsupported[{index}].addr")
+        declared = _integer(row.get("size"), f"unsupported[{index}].size")
+        reason = _string(row.get("reason"), f"unsupported[{index}].reason")
+        function = starts.get(addr)
+        if function is not None and (
+                function["name"] != name or function["size"] != declared):
+            raise ManifestError(
+                f"unsupported[{index}] ({name}) must repeat the function's "
+                "name and size"
+            )
+        match = TAIL_RE.fullmatch(reason)
+        if match is None:
+            raise ManifestError(
+                f"unsupported[{index}] ({name}) reason is not an auditable "
+                "literal-pool claim"
+            )
+        tail_start = int(match.group("start"), 16)
+        tail_end = int(match.group("end"), 16)
+        # The recorded range names its last byte (check_tail_exclusions.py
+        # treats the end as an inclusive last address), so the pool is the
+        # whole 4-byte words it covers.
+        tail_bytes = (tail_end - tail_start + 4) & ~3
+        if (tail_start < addr or tail_end >= addr + declared
+                or tail_end < tail_start or tail_start % 4 != 0):
+            raise ManifestError(
+                f"unsupported[{index}] ({name}) tail "
+                f"{tail_start:#010x}-{tail_end:#010x} is not an aligned "
+                "range inside the function"
+            )
+        if function is None:
+            # Already-omitted extent (the wide bank's style): absence from
+            # the entry list is the exclusion; the range only has to be
+            # well-formed against the declared size.
+            continue
+        code_size = declared - tail_bytes
+        if code_size <= 0 or code_size % 4 != 0:
+            raise ManifestError(
+                f"unsupported[{index}] ({name}) leaves no aligned code"
+            )
+        function["code_size"] = code_size
+        function["tail_start"] = tail_start
+        function["tail_end"] = tail_end
+
     if entry not in starts:
         raise ManifestError(
             f"manifest must include the entry point {entry:#010x}"
@@ -195,13 +252,19 @@ def render_config(manifest: dict[str, Any],
         ]
     )
     for row in functions:
+        size = row.get("code_size", row["size"])
+        if size != row["size"]:
+            lines.append(
+                f"# {row['name']}: 0x{row['tail_start']:08x}-"
+                f"0x{row['tail_end']:08x} is a literal pool (data-in-code)"
+            )
         lines.extend(
             [
                 "",
                 "[[entry_point]]",
                 f"addr = 0x{row['addr']:08x}",
                 'mode = "arm"',
-                f"size = 0x{row['size']:x}",
+                f"size = 0x{size:x}",
                 f"name = {_quote(row['name'])}",
             ]
         )

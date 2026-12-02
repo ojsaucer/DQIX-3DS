@@ -147,6 +147,19 @@ uint32_t arm_shift_asr(uint32_t value, uint32_t amount, int set_carry);
 uint32_t arm_shift_ror(uint32_t value, uint32_t amount, int set_carry);
 uint32_t runtime_clz(uint32_t value);
 
+/* ndsrecomp runtime ABI helpers called by the reset path. `mask` is the MSR
+ * field selector (bit 0 = c, 1 = x, 2 = s, 3 = f); User mode can only change
+ * the flags byte. CP15 cache maintenance (CRn 7) is a documented no-op because
+ * that cache is not modeled and cannot change game-visible bytes; any other
+ * CP15 access would reconfigure a memory map this runtime does not have and
+ * records DQ_RUNTIME_FAULT_UNIMPLEMENTED instead of pretending it worked. */
+void runtime_msr_cpsr(uint32_t value, uint32_t mask);
+void runtime_coproc_write(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                          uint32_t crm, uint32_t op2, uint32_t value);
+uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                             uint32_t crm, uint32_t op2);
+void runtime_exception_return(uint32_t new_pc);
+
 #ifdef __cplusplus
 }
 #endif

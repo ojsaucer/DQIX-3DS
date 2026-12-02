@@ -247,6 +247,58 @@ TEST_CASE(test_runtime_active_cpu_and_flags) {
     CHECK_EQ_INT(runtime_clz(0u), 32u);
 }
 
+TEST_CASE(test_runtime_psr_and_coprocessor) {
+    dq_runtime rt;
+    dq_bus bus;
+    dq_guest_cpu cpu;
+    setup(&rt, &bus, &cpu);
+    CHECK(dq_runtime_enter(&rt, 0x02000010u));
+    CHECK(dq_runtime_active() == &rt);
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_CPSR_RESET));
+
+    /* Byte 0 (control) merges; the other bytes stay untouched. */
+    runtime_msr_cpsr(0x0000001Fu, 0x1u);
+    CHECK_EQ_INT(cpu.cpsr & 0xFFu, 0x1Fu);
+    CHECK_EQ_INT(cpu.cpsr & 0xFFFFFF00u,
+                  DQ_CPU_CPSR_RESET & 0xFFFFFF00u);
+
+    /* User mode: only the flags byte is writable. */
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_MODE_USER));
+    runtime_msr_cpsr(0x80000013u, 0xFu);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_USER);
+    CHECK((cpu.cpsr & DQ_CPSR_N_BIT) != 0);
+
+    /* CP15 cache maintenance (CRn 7) is a documented no-op. */
+    runtime_coproc_write(15u, 0u, 7u, 10u, 4u, 0u);
+    CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_NONE);
+    CHECK_EQ_INT(runtime_coproc_read(15u, 0u, 7u, 0u, 0u), 0u);
+    CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_NONE);
+
+    /* Any other CP15 access would reconfigure a memory map that this
+     * runtime does not have: it fails visibly. */
+    runtime_coproc_write(15u, 0u, 1u, 0u, 0u, 1u);
+    CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
+    CHECK(dq_runtime_stopped(&rt));
+
+    /* Exception return restores CPSR from SPSR and sets PC. */
+    dq_runtime_reset(&rt);
+    CHECK(dq_runtime_enter(&rt, 0x02000010u));
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_CPSR_RESET));
+    CHECK(dq_cpu_set_spsr(&cpu, DQ_CPU_MODE_SUPERVISOR,
+                          DQ_CPU_MODE_SYSTEM | DQ_CPSR_I_BIT));
+    runtime_exception_return(0x02000100u);
+    CHECK_EQ_INT(dq_cpu_get_mode(&cpu), DQ_CPU_MODE_SYSTEM);
+    CHECK_EQ_INT(cpu.r[15], 0x02000100u);
+
+    /* User/System have no SPSR: only the PC changes. */
+    dq_runtime_reset(&rt);
+    CHECK(dq_runtime_enter(&rt, 0x02000010u));
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_MODE_USER));
+    runtime_exception_return(0x02000200u);
+    CHECK_EQ_INT(dq_cpu_get_mode(&cpu), DQ_CPU_MODE_USER);
+    CHECK_EQ_INT(cpu.r[15], 0x02000200u);
+}
+
 void test_generated_runtime_all(void);
 void test_generated_runtime_all(void) {
     test_runtime_init_and_registration();
@@ -257,4 +309,5 @@ void test_generated_runtime_all(void) {
     test_runtime_bus_fault();
     test_runtime_budget_and_stop();
     test_runtime_active_cpu_and_flags();
+    test_runtime_psr_and_coprocessor();
 }

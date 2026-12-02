@@ -26,6 +26,11 @@ constexpr uint32_t kList = 0x02100000u;
 constexpr uint32_t kRecords = 0x02100100u;
 constexpr uint32_t kStack = 0x022FFF00u;
 constexpr uint32_t kStart = 0x0208D9E8u;
+// A bank whose entry is not kStart (the reset path) passes --start. --stop
+// bounds the comparison at the first transfer out of the bank: both sides end
+// the run there instead of reporting a dispatch miss / running into data.
+uint32_t g_start = kStart;
+uint32_t g_stop = 0u;
 constexpr uint32_t kSwitchStart = 0x0208DA18u;
 constexpr uint32_t kSwitchObject = 0x02110000u;
 constexpr uint32_t kSwitchRecords = 0x02111000u;
@@ -33,6 +38,10 @@ constexpr uint32_t kSwitchValues = 0x02112000u;
 constexpr uint32_t kSwitchIndex = 12u;
 constexpr uint32_t kConstStart = 0x0208D540u;
 constexpr uint32_t kSentinel = 0xDEADBEEFu;
+// The reset path clears tens of kilobytes word by word (thousands of
+// instructions) before its first external call, so the wide bank's 1000-step
+// bound is too small for a --start/--stop comparison.
+constexpr unsigned kReferenceStepLimit = 500000u;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
 
@@ -73,6 +82,26 @@ uint32_t mem_read32(uint32_t addr) {
 
 void mem_write32(uint32_t addr, uint32_t v) {
     std::memcpy(mem_at(g_mem.data(), addr), &v, sizeof(v));
+}
+
+// The reset path writes IME and polls VCOUNT before its first call. The
+// harness bus has no MMIO model, so those two accesses are served here and
+// every other address in the region keeps aliasing main RAM. This mirrors
+// src/core/ds_mmio.c; the wide bank never touches either register.
+bool ds_io_read16(uint32_t addr, uint16_t* value) {
+    if (addr == 0x04000006u) {  // VCOUNT: the crt0 waits for 0
+        *value = 0u;
+        return true;
+    }
+    return false;
+}
+
+bool ds_io_write32(uint32_t addr, uint32_t value) {
+    if (addr == 0x04000208u) {  // IME: the crt0 disables IRQs
+        (void)value;
+        return true;
+    }
+    return false;
 }
 
 void fixture(uint8_t* mem) {
@@ -167,6 +196,8 @@ struct RefBus final : armv4t::Bus {
     }
     uint8_t read8(uint32_t addr) override { return *at(addr); }
     uint16_t read16(uint32_t addr) override {
+        uint16_t io;
+        if (ds_io_read16(addr, &io)) return io;
         uint16_t v;
         std::memcpy(&v, at(addr), 2);
         return v;
@@ -181,6 +212,7 @@ struct RefBus final : armv4t::Bus {
         std::memcpy(at(addr), &v, 2);
     }
     void write32(uint32_t addr, uint32_t v) override {
+        if (ds_io_write32(addr, v)) return;
         std::memcpy(at(addr), &v, 4);
     }
 };
@@ -229,6 +261,8 @@ uint32_t g_busf_dtcm_limit = 0;
 
 uint32_t bus_read_u32_slow(uint32_t addr) { return mem_read32(addr); }
 uint16_t bus_read_u16_slow(uint32_t addr) {
+    uint16_t io;
+    if (ds_io_read16(addr, &io)) return io;
     uint16_t v;
     std::memcpy(&v, mem_at(g_mem.data(), addr), 2);
     return v;
@@ -236,7 +270,10 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
 uint8_t bus_read_u8_slow(uint32_t addr) {
     return *mem_at(g_mem.data(), addr);
 }
-void bus_write_u32_slow(uint32_t addr, uint32_t v) { mem_write32(addr, v); }
+void bus_write_u32_slow(uint32_t addr, uint32_t v) {
+    if (ds_io_write32(addr, v)) return;
+    mem_write32(addr, v);
+}
 void bus_write_u16_slow(uint32_t addr, uint16_t v) {
     std::memcpy(mem_at(g_mem.data(), addr), &v, 2);
 }
@@ -364,6 +401,10 @@ static void call_generated_at(uint32_t pc) {
     }
     const unsigned thumb = pc & 1u;
     const uint32_t addr = pc & ~1u;
+    if (g_stop != 0u && addr == g_stop) {
+        ++g_stats.sentinel_dispatches;
+        return;
+    }
     const NdsDispatchEntry* entry = lookup_dispatch(addr, thumb);
     if (!entry) {
         ++g_stats.dispatch_misses;
@@ -460,7 +501,7 @@ GenResult run_generated() {
     g_cpu.R[1] = 3;
     g_cpu.R[13] = kStack;
     g_cpu.R[14] = kSentinel;
-    g_cpu.R[15] = kStart;
+    g_cpu.R[15] = g_start;
     g_cpu.cpsr = 0x10u;
     g_insn_count[0] = 0;
     g_insn_count[1] = 0;
@@ -470,7 +511,7 @@ GenResult run_generated() {
     init_generated_bus();
     fixture(g_mem.data());
 
-    call_generated_at(kStart);
+    call_generated_at(g_start);
 
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
@@ -525,12 +566,14 @@ RefResult run_reference() {
     cpu.R[1] = 3;
     cpu.R[13] = kStack;
     cpu.R[14] = kSentinel;
-    cpu.R[15] = kStart;
+    cpu.R[15] = g_start;
     cpu.cpsr.mode = 0x10;
     cpu.thumb = false;
 
     unsigned steps = 0;
-    while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) && steps < 1000) {
+    while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&
+           !(g_stop != 0u && (cpu.R[15] & ~1u) == g_stop) &&
+           steps < kReferenceStepLimit) {
         const uint32_t word = bus.read32(cpu.R[15]);
         const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
         uint32_t cycles = 0;
@@ -553,7 +596,8 @@ RefResult run_reference() {
     out.cpsr = ref_cpsr(cpu);
     out.mem_hash = fnv1a(mem.data(), mem.size());
     out.steps = steps;
-    out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
+    out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u) ||
+                    (g_stop != 0u && (cpu.R[15] & ~1u) == g_stop);
     g_ref_mem = std::move(mem);
     return out;
 }
@@ -756,25 +800,34 @@ int run_switch_checks() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2 || argc > 3) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--inject-dispatch-miss|--check-switch|--check-function]", argv[0]);
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
     g_arm9_image = argv[1];
-    if (argc == 3) {
-        if (std::strcmp(argv[2], "--check-switch") == 0) {
+    for (int i = 2; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--check-switch") == 0) {
             return run_switch_checks();
         }
-        if (std::strcmp(argv[2], "--check-function") == 0) {
+        if (std::strcmp(argv[i], "--check-function") == 0) {
             return run_const_checks();
         }
-        if (std::strcmp(argv[2], "--inject-dispatch-miss") != 0) {
-            std::fprintf(stderr, "unknown option: %s", argv[2]);
-            nl_err();
-            return 2;
+        if (std::strcmp(argv[i], "--inject-dispatch-miss") == 0) {
+            g_inject_dispatch_miss = true;
+            continue;
         }
-        g_inject_dispatch_miss = true;
+        if (std::strcmp(argv[i], "--start") == 0 && i + 1 < argc) {
+            g_start = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+            continue;
+        }
+        if (std::strcmp(argv[i], "--stop") == 0 && i + 1 < argc) {
+            g_stop = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+            continue;
+        }
+        std::fprintf(stderr, "unknown option: %s", argv[i]);
+        nl_err();
+        return 2;
     }
 
     const auto gen = run_generated();

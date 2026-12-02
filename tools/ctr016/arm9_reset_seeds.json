@@ -28,5 +28,13 @@
       "size": 232,
       "mode": "arm"
     }
+  ],
+  "unsupported": [
+    {
+      "name": "Entry",
+      "addr": 33556480,
+      "size": 340,
+      "reason": "post-branch literal pool 0x02000930-0x02000953 (8 PC-relative load targets; no branch target)"
+    }
   ]
 }

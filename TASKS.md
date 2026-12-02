@@ -573,21 +573,26 @@ verified-emulator, verified-hardware, accepted, rejected.
   the helpers are ndsrecomp runtime symbols, linking the harness fails with
   `undefined symbol: runtime_coproc_write/read`, `runtime_msr_cpsr` — expected,
   the harness supplies none of them.
-- **Recorded defect:** the emitter decoded `Entry`'s trailing literal pool as
-  code. `0x02000944` is the literal `0x027FFF9C`, which decodes as
-  `rsbs pc, pc, #0x270` (S=1, Rd=PC) and is emitted as
-  `runtime_exception_return` plus a dispatch to `0x00000270 - 0x0200094C`.
-  Setting the seed size to the code-only `0x130` did not help: the emitter
-  extends to the next entry point on its own. This needs the same kind of
-  data-in-code exclusion the wide bank records for its 20 post-return extents,
-  not a smaller seed. Until then the emitted bank contains dead pool data and
-  cannot link.
-- Remaining: the data tail exclusion, then the runtime helper policy — under
-  the owner's directive, `runtime_msr_cpsr` is a real bank switch (implement
-  natively via the CTR-042 state container, not hardware emulation), while the
-  `mcr p15` cache-maintenance calls are documented no-ops because they cannot
-  change game-visible bytes; any CP15 write that would change the memory map
-  must fail visibly instead.
+- **Data-in-code exclusion (done):** the seed manifest records the pool under
+  `unsupported`, `gen_wide_bank.py` validates it and renders `Entry` at its
+  code-only `0x130` size, and the emitter now stops at `0x02000930`
+  (`end = 0x02000930`). `0x02000944` is no longer decoded; the 26
+  `runtime_coproc_write` sites are the three real cache writes in `Entry` plus
+  23 in `func_02000ab0`, and `msr` still lowers to `runtime_msr_cpsr`.
+- **Runtime helpers (done):** `runtime_msr_cpsr` merges the MSR byte mask,
+  drops mode bits in User mode and switches banks through the CTR-042 state
+  container; `runtime_coproc_write/read` treat CP15 CRn 7 (cache maintenance)
+  as a documented no-op, because it cannot change game-visible bytes, and
+  record `DQ_RUNTIME_FAULT_UNIMPLEMENTED` for any other CP15 access, which
+  would reconfigure a memory map this runtime does not have;
+  `runtime_exception_return` restores CPSR from SPSR and sets PC, with the
+  User/System form setting PC only. Host tests cover all three.
+- **Gate (done):** `tools/ctr016/runtime_shim.c` supplies the ABI on the
+  comparison host, `--start`/`--stop` select and bound the bank, and the reset
+  bank now links and runs: `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (18536/18536)` up to its first
+  out-of-bank `bl` (`0x02000970`), ARMv6K attributes included. A `--stop` run
+  also needed the DS I/O carve-out (`IME`/`VCOUNT`) in the harness bus.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

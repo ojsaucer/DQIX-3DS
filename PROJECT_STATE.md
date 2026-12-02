@@ -320,3 +320,15 @@ than a bus fault. With `--arm9`, the entry word `0xE3A0C301` decodes to
 builds and audits clean (v6K/VFPv2, 0 findings) and the smoke twin still prints
 `mem_hash=0xB2B50AD4`. No address in the entry body is unmapped; a generated
 body for the startup is the remaining step.
+
+The reset-path bank now links and runs. `Entry`'s literal pool is an entry in
+the seed manifest's `unsupported` list, so the generator renders the function
+at its code-only `0x130` and the emitter stops at `0x02000930` instead of
+decoding pool words. The ndsrecomp ABI helpers the bank calls are implemented
+in the runtime (bank-switching MSR, CP15 CRn 7 as a documented no-op, any other
+CP15 access as a recorded fault, CPSR-from-SPSR exception return), with
+`tools/ctr016/runtime_shim.c` for the comparison host. `--start`/`--stop` in
+the CTR-016 gate select and bound the bank; the reset bank compares equal to
+the interpreter for 18,536 instructions (`insns=PASS (18536/18536)`) and passes
+the ARMv6K attribute and mnemonic checks. The wide bank is unchanged: 27
+functions, tail audit 20/20, gate PASS.

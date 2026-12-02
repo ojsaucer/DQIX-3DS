@@ -348,3 +348,106 @@ uint32_t runtime_clz(uint32_t value) {
     }
     return count;
 }
+
+static uint32_t msr_byte_mask(uint32_t mask) {
+    uint32_t bytes = 0u;
+    if (mask & 1u) {
+        bytes |= 0x000000FFu;
+    }
+    if (mask & 2u) {
+        bytes |= 0x0000FF00u;
+    }
+    if (mask & 4u) {
+        bytes |= 0x00FF0000u;
+    }
+    if (mask & 8u) {
+        bytes |= 0xFF000000u;
+    }
+    return bytes;
+}
+
+void runtime_msr_cpsr(uint32_t value, uint32_t mask) {
+    dq_guest_cpu *cpu = active_cpu();
+    if (!cpu || !dq_cpu_is_initialized(cpu)) {
+        return;
+    }
+    uint32_t bytes = msr_byte_mask(mask);
+    if ((cpu->cpsr & DQ_CPSR_MODE_MASK) == (uint32_t)DQ_CPU_MODE_USER) {
+        bytes &= 0xFF000000u;
+    }
+    if (bytes == 0u) {
+        return;
+    }
+    const uint32_t merged = (cpu->cpsr & ~bytes) | (value & bytes);
+    if ((merged & DQ_CPSR_MODE_MASK) == (cpu->cpsr & DQ_CPSR_MODE_MASK)) {
+        cpu->cpsr = merged;
+        return;
+    }
+    /* A mode change swaps R13/R14 between banks; User and System share one. */
+    if (!dq_cpu_set_cpsr(cpu, merged) && g_active_runtime) {
+        record_fault(g_active_runtime, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
+                     cpu->r[15]);
+    }
+}
+
+void runtime_coproc_write(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                          uint32_t crm, uint32_t op2, uint32_t value) {
+    (void)op1;
+    (void)crm;
+    (void)op2;
+    (void)value;
+    dq_runtime *rt = g_active_runtime;
+    if (!rt) {
+        return;
+    }
+    /* CRn 7 is cache maintenance (clean/invalidate by MVA). The recompiled
+     * code runs against this runtime's own memory, so there is no DS cache
+     * line to maintain and no game-visible byte changes: documented no-op. */
+    if (cp_num == 15u && crn == 7u) {
+        return;
+    }
+    record_fault(rt, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
+                 rt->cpu ? rt->cpu->r[15] : 0u);
+}
+
+uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                             uint32_t crm, uint32_t op2) {
+    (void)op1;
+    (void)crm;
+    (void)op2;
+    dq_runtime *rt = g_active_runtime;
+    if (!rt) {
+        return 0u;
+    }
+    /* As above: CRn 7 only reports cache-maintenance status. */
+    if (cp_num == 15u && crn == 7u) {
+        return 0u;
+    }
+    record_fault(rt, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
+                 rt->cpu ? rt->cpu->r[15] : 0u);
+    return 0u;
+}
+
+void runtime_exception_return(uint32_t new_pc) {
+    dq_guest_cpu *cpu = active_cpu();
+    if (!cpu || !dq_cpu_is_initialized(cpu)) {
+        return;
+    }
+    const dq_cpu_mode mode = (dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK);
+    if (mode == DQ_CPU_MODE_USER || mode == DQ_CPU_MODE_SYSTEM) {
+        /* User/System have no SPSR; the exception-return form is
+         * architecturally undefined there, so only PC is set. */
+        cpu->r[15] = new_pc;
+        return;
+    }
+    uint32_t spsr = 0u;
+    if (!dq_cpu_get_spsr(cpu, mode, &spsr) ||
+        !dq_cpu_set_cpsr(cpu, spsr)) {
+        if (g_active_runtime) {
+            record_fault(g_active_runtime, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
+                         new_pc);
+        }
+        return;
+    }
+    cpu->r[15] = new_pc;
+}
