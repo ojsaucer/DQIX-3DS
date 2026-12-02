@@ -103,9 +103,11 @@ failures on the extracted tree; string contents are referenced, not decoded.
 
 `tools/dqixnarc.py` reads the 76 NARCs (BTAF/BTNF/GMIF, FNT tree with numeric
 fallback) and reports entries, sizes and named coverage; the owner's aggregate
-run is pending. The 33 `SB2\0` files remain unparsed: no public specification
-exists for this container, so `dqixprobe.py --ext stb` gathers size and header
-field classes first. Guessing fields is explicitly out of scope.
+run is pending. The 33 `SB2\0` files now have a **container/table** parser in
+`tools/dqixsb2.py` (header, bounds, alignment, duplicate ids, distinct entry
+offset); no bytecode reader is claimed. The data-region encoding still has no
+public specification, so `dqixprobe.py --ext stb` gathers only structural
+fields. Guessing payload semantics is explicitly out of scope.
 
 ## Planning notes
 

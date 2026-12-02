@@ -152,16 +152,18 @@ instruction count, data offset, data length, string count; `dataOffset`
 16-byte aligned with `0xFF` padding), and `tools/dqixscript.py` parses all of
 them (see the script section above).
 
-## SB2 scripts (`.stb`, blocked)
+## SB2 scripts (`.stb`, container only)
 
-33 `data/scenario` files start with `SB2\0`. There is **no public specification**
-for this DQIX container: the only documented Level-5 `.stb` belongs to a
-different engine, and the decompilation's `Script::FileHeader` does not carry
-this magic. No parser is shipped rather than guessing fields.
+33 `data/scenario` files start with `SB2\0`. There is **no public bytecode
+specification** for this DQIX container: the only documented Level-5 `.stb`
+belongs to a different engine, and the decompilation's `Script::FileHeader`
+does not carry this magic. The structural container is parsed by
+`tools/dqixsb2.py` (fixed 0x40 header, table bounds/alignment, duplicate ids,
+separate entry offset), with synthetic tests and a 33-file structural scan;
+payload/bytecode decoding is not claimed.
 
 Evidence step: `tools/dqixprobe.py --rom … --only data/scenario --ext stb`
-reports those files' sizes, alignment, magic and u32 field classes. Those
-numbers decide whether a header parser can be written safely.
+reports those files' sizes, alignment, magic and u32 field classes.
 
 ## `.dqx3` container (implemented)
 

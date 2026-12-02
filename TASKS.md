@@ -8,8 +8,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
-- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,461
-  assertions, 0 failures); Python tooling suite (current: 155 passed).
+- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,749
+  assertions, 0 failures); Python tooling suite (current: 165 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
 ### CTR-002 — Baseline selection
@@ -36,7 +36,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-005 — ARMv6K verification pipeline
 - Status: **verified-host** (compile/audit only). Script: `scripts/check_arm.sh`.
-- Evidence: 13 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
+- Evidence: 14 core objects compile `-march=armv6k -mfloat-abi=hard`; ELF tags
   `v6K`, `VFPv2`, `VFP registers`; no NEON/Thumb-2/divide instructions found.
 
 ### CTR-006 — libctru compatibility
@@ -242,10 +242,12 @@ verified-emulator, verified-hardware, accepted, rejected.
   entry bytes, range `0x0208CF98`-`0x0208E824`; finder emitted 27/27, one body
   shard, no undefined or dispatch misses. 64- and 32-bit comparisons passed;
   ARMv6K `.text` 223,674 B, `.data` 192 B, dispatch 4,932 B, `v6K`, clean
-  mnemonic scan. All 20 confirmed post-return data-tail extents are excluded
-  and recorded in the seed manifest; the gate passes without aborting
-  SWI/coprocessor stubs. The tail audit now reports zero candidates. The
-  remaining finder diagnostic at `0x0208DA34` is `ADDLS PC, PC, R5, LSL #2`:
+  mnemonic scan. All 20 post-return data-tail extents are excluded and recorded
+  in the seed manifest; the gate passes without aborting SWI/coprocessor stubs.
+  `tools/ctr016/check_tail_exclusions.py --arm9 …` now independently re-decodes
+  each exclusion (return before tail, literal-load targets, no direct branch
+  into tail) and reports 20/20 passed; `--tail-audit` runs it after the gate.
+  The remaining finder diagnostic at `0x0208DA34` is `ADDLS PC, PC, R5, LSL #2`:
   its nine bounded targets are inside `func_0208da18` and are present in the
   generated dispatch; it is a resolver gap, not a missing runtime target.
   Targeted execution now covers the start function and all nine
@@ -264,16 +266,32 @@ verified-emulator, verified-hardware, accepted, rejected.
   memory and keeps MMIO/VRAM accesses explicit.
 - Implementation: `include/dqix3ds/memory.h` and `src/core/memory.c` provide
   one caller-owned RAM window, up to eight non-overlapping MMIO regions with
-  read/write callbacks, little-endian 8/16/32-bit accesses, fault counters, and
-  bytewise unaligned access at the bus layer. The first target is DS 4 MiB main
-  RAM at `0x02000000`; VRAM/DMA/paged overlays are not yet mapped.
+  read/write callbacks, little-endian 8/16/32-bit accesses, fault counters,
+  bytewise unaligned RAM access, and aligned-only MMIO access. The first target
+  is DS 4 MiB main RAM at `0x02000000`; VRAM/DMA/paged overlays are not yet
+  mapped.
 - Evidence: `tests/test_memory.c` covers init/bounds, endian and unaligned
   access, overlap/table rejection, MMIO direction faults, counters and
-  attach-before-init; `make -f Makefile.host test` reports 192,461 checks, 0
-  failures; `scripts/check_arm.sh` compiles 13 core objects with clean
+  attach-before-init; `make -f Makefile.host test` reports 192,749 checks, 0
+  failures; `scripts/check_arm.sh` compiles 14 core objects with clean
   ARMv6K/VFPv2 tags. Record: `ARCHITECTURE.md` and
   `docs/architecture/MEMORY_BUDGET.md`.
-- Non-goals: guest CPU state, DMA timing, VRAM, overlay paging, thread safety.
+- Non-goals: guest CPU execution, DMA timing, VRAM, overlay paging, thread
+  safety. Register/CPSR state is CTR-042.
+
+### CTR-042 — ARM9 guest CPU state container
+- Owner: runtime. Status: **verified-host** (2026-12-02). Depends: CTR-004.
+- Goal: model ARM9 architectural state before adding instruction execution.
+- Implementation: `include/dqix3ds/guest_cpu.h` and `src/core/guest_cpu.c`
+  provide r0-r15, CPSR NZCVQ/T/I/F/mode, User/System shared bank, FIQ/IRQ/
+  Supervisor/Abort/Undefined banked SP/LR and FIQ r8-r12, SPSR for exception
+  modes, Supervisor/ARM reset, validated mode/CPSR changes, checked register
+  access, and ARM condition-code evaluation. No bus access, instruction decode,
+  exception entry/return or timing is included.
+- Evidence: `tests/test_guest_cpu.c` covers reset, every bank, FIQ extras, SPSR
+  isolation, CPSR preservation, invalid modes and all 16 conditions;
+  `make -f Makefile.host test` reports 192,749 checks, 0 failures;
+  `scripts/check_arm.sh` reports 14 core objects, v6K/VFPv2, clean.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

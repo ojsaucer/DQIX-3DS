@@ -16,7 +16,10 @@ find_gcc() {
         command -v arm-none-eabi-gcc
         return
     fi
-    for candidate in "${HOME}"/toolchains/xpack-arm-none-eabi-gcc-*/bin/arm-none-eabi-gcc; do
+    for candidate in "${HOME}"/toolchains/xpack-arm-none-eabi-gcc-*/bin/arm-none-eabi-gcc \
+                     /opt/devkitpro/devkitARM/bin/arm-none-eabi-gcc \
+                     /c/devkitPro/devkitARM/bin/arm-none-eabi-gcc \
+                     "C:/devkitPro/devkitARM/bin/arm-none-eabi-gcc.exe"; do
         if [ -x "$candidate" ]; then
             echo "$candidate"
             return

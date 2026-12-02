@@ -36,6 +36,10 @@ static uint32_t width_mask(unsigned width) {
     return width == 4 ? UINT32_MAX : ((1u << (8u * width)) - 1u);
 }
 
+static bool naturally_aligned(uint32_t address, unsigned width) {
+    return width == 1 || (address % width) == 0;
+}
+
 static const dq_bus_io_region *find_io(const dq_bus *bus, uint32_t address,
                                         unsigned width) {
     for (uint32_t i = 0; i < bus->io_count; i++) {
@@ -60,6 +64,11 @@ static bool read_access(dq_bus *bus, uint32_t address, unsigned width,
         return true;
     }
 
+    if (!naturally_aligned(address, width)) {
+        bus->fault_count++;
+        return false;
+    }
+
     const dq_bus_io_region *region = find_io(bus, address, width);
     if (!region || !region->read) {
         bus->fault_count++;
@@ -75,6 +84,11 @@ static bool write_access(dq_bus *bus, uint32_t address, unsigned width,
     if (range_contains(bus->ram_base, bus->ram_size, address, width)) {
         store_le(bus->ram + (address - bus->ram_base), width, value);
         return true;
+    }
+
+    if (!naturally_aligned(address, width)) {
+        bus->fault_count++;
+        return false;
     }
 
     const dq_bus_io_region *region = find_io(bus, address, width);

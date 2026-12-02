@@ -33,10 +33,11 @@ retargetable: it is compiled by devkitARM for ARMv6K, not interpreted on a host
 CPU.
 
 Implemented today: the host-tested scaffolding (frame clock, timing,
-diagnostics) and a bounded guest memory bus (`src/core/memory.c`: one RAM
-window, eight MMIO regions, explicit faults). Not implemented: guest CPU state,
-dispatch, overlays, DMA/VRAM timing and interrupts. Those remain M2 work gated
-on CTR-016/CTR-015.
+diagnostics), a bounded guest memory bus (`src/core/memory.c`: one RAM window,
+eight MMIO regions with naturally aligned accesses, explicit faults), and an ARM9 register/
+CPSR state container (`src/core/guest_cpu.c`, no execution). Not implemented:
+instruction execution, dispatch, overlays, DMA/VRAM timing and interrupts.
+Those remain M2 work gated on CTR-016/CTR-015.
 
 Guest facts recorded from DQ9Recompiled's pinned `game.toml` and the
 decompilation projects (region Europe `YDQP`):

@@ -14,13 +14,15 @@
 # Usage:
 #   DQIX_ARM9_BIN=/path/to/arm9.bin \
 #     tools/ctr016/check_exact_size_boundary.sh [--config PATH]
-#       [--expected-functions N] [--no-32] [--switch-check] [--keep]
+#       [--expected-functions N] [--no-32] [--switch-check]
+#       [--tail-audit] [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
 #   --expected-functions N exact-size functions the finder must emit (default: 2)
 #   --no-32                skip the 32-bit host comparison
 #   --switch-check         exercise func_0208da18 selectors 0..8 (wide bank)
+#   --tail-audit           re-check the 20 recorded post-return exclusions
 #   --keep                 keep the temporary work directory
 #
 # Environment:
@@ -38,6 +40,7 @@ ARM9="${DQIX_ARM9_BIN:-}"
 RUN_32=1
 KEEP=0
 SWITCH_CHECK=0
+TAIL_AUDIT=0
 EXPECTED_FUNCTIONS=2
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
@@ -102,6 +105,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --switch-check)
             SWITCH_CHECK=1
+            shift
+            ;;
+        --tail-audit)
+            TAIL_AUDIT=1
             shift
             ;;
         --keep)
@@ -375,7 +382,7 @@ run_host_variant() {
         cat "$switch_output"
         grep -Fq 'switch: selectors=9 result=PASS' "$switch_output" ||
             die "switch execution test did not pass all nine selectors ($suffix)"
-        switch_passes=$(grep -cE '^switch\[[0-8]\]: .*regs=PASS cpsr=PASS memory=PASS dispatch=PASS' \
+        switch_passes=$(grep -cE '^switch\[[0-8]\]: .*regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS' \
             "$switch_output" || true)
         [ "$switch_passes" -eq 9 ] ||
             die "expected nine passing switch rows, saw $switch_passes ($suffix)"
@@ -421,5 +428,22 @@ forbidden=$("$ARM_OBJDUMP" -d "$WORK/arm9_block_armv6k.o" |
     sort -u || true)
 [ -z "$forbidden" ] ||
     die "forbidden ARMv6K mnemonics: $forbidden"
+
+if [ "$TAIL_AUDIT" -eq 1 ]; then
+    printf '\n== tail-exclusion audit ==\n'
+    PYTHON_BIN="${PYTHON:-}"
+    if [ -z "$PYTHON_BIN" ]; then
+        if command -v python3 >/dev/null 2>&1; then
+            PYTHON_BIN=python3
+        elif [ -x /c/msys64/ucrt64/bin/python.exe ]; then
+            PYTHON_BIN=/c/msys64/ucrt64/bin/python.exe
+        else
+            die "--tail-audit needs Python 3 (set PYTHON)"
+        fi
+    fi
+    "$PYTHON_BIN" "$REPO_ROOT/tools/ctr016/check_tail_exclusions.py" \
+        --manifest "$REPO_ROOT/tools/ctr016/arm9_wide_seeds.json" \
+        --arm9 "$ARM9" || die "tail-exclusion audit failed"
+fi
 
 printf '\nCTR-016 exact-size boundary: PASS\n'

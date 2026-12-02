@@ -58,7 +58,8 @@ Command:
 ```bash
 DQIX_ARM9_BIN=/tmp/ctr016/arm9.bin \
   bash tools/ctr016/check_exact_size_boundary.sh \
-  --config tools/ctr016/arm9_wide.toml --expected-functions 27 --switch-check
+  --config tools/ctr016/arm9_wide.toml --expected-functions 27 \
+  --switch-check --tail-audit
 ```
 
 Observed:
@@ -69,18 +70,18 @@ Observed:
 [emit] bank 'arm9_block': 27 functions (1 body shard)
 
 == host comparison ==
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS
 dispatch: table=308 entries=1 ... bad=0 misses=0
-switch[0]: r0=0x00000000 ref_r0=0x00000000 table=2 regs=PASS cpsr=PASS memory=PASS dispatch=PASS
-switch[1]: r0=0x00000500 ref_r0=0x00000500 table=2 regs=PASS cpsr=PASS memory=PASS dispatch=PASS
+switch[0]: ... regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (51/51)
+switch[1]: ... regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (54/54)
 ...
-switch[8]: r0=0x00000507 ref_r0=0x00000507 table=2 regs=PASS cpsr=PASS memory=PASS dispatch=PASS
+switch[8]: ... regs=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (53/53)
 switch: selectors=9 result=PASS
 normal: dispatch=PASS
 injected: exit 1, misses=1, dispatch=FAIL
 
 == 32-bit host comparison ==
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS
 dispatch: table=308 entries=1 ... bad=0 misses=0
 
 == ARMv6K compile ==
@@ -90,13 +91,20 @@ dispatch: table=308 entries=1 ... bad=0 misses=0
 Tag_CPU_arch: v6K
 forbidden instruction scan: clean
 
+== tail-exclusion audit ==
+tail audit: extents=20 passed=20 failures=0
+
 CTR-016 exact-size boundary: PASS
 ```
 
 The original two-function gate still passes with unchanged `.text` 21,784 B /
 dispatch 436 B. The 27-function gate passes without defensive SWI/coprocessor
-stubs, and a rerun of the post-return tail audit reports `selected=27
-candidates=0`.
+stubs. `--tail-audit` independently re-decodes all 20 exclusions and reports
+20/20 passed: each has a return immediately before its literal pool, at least
+one PC-relative load into the stated range, no direct B/BL/BLX target into the
+tail (inside the function or elsewhere in the image), and no unresolved
+register branch other than `BX LR`. This is static evidence only; computed
+branches and Thumb targets are outside its scope.
 
 ## Remaining boundary diagnostics
 

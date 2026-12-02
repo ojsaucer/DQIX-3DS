@@ -54,7 +54,7 @@ families     message_bank 135  message_entries 35  talk 42305  talk_debug_quest 
 # 0x0067 = message.entry (cmt/questmsg code-read); 0x0066 = count in banks, bookshelf entry otherwise
 
 $ ./scripts/check_arm.sh
-core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
+core: 14 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
 forbidden instruction scan: clean
 
 $ make              # devkitARM 16.1.0
@@ -124,8 +124,9 @@ fixed build's pacing on New 3DS XL.
 
 ## What exists
 
-- `src/core/` (13 modules) — host-tested, ARMv6K-clean; includes the bounded
-  guest memory bus (`memory.c`) with one RAM window and eight MMIO regions.
+- `src/core/` (14 modules) — host-tested, ARMv6K-clean; includes the bounded
+  guest memory bus (`memory.c`) and the ARM9 guest CPU state container
+  (`guest_cpu.c`).
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
@@ -250,14 +251,16 @@ CTR-016's multi-block bank matched the IR interpreter with 7 functions and a
 27-entry dispatch table, and the exact-size boundary fix now emits the same
 guest code as two whole functions with one runtime dispatch on both 64- and
 32-bit hosts. The wide bank is now 27 code-only functions (1,232 entry bytes):
-all 20 confirmed post-return data-tail extents are excluded, the tail audit
-reports zero candidates, and the 64/32-bit + ARMv6K gate passes with `.text`
-223,674 B and dispatch 4,932 B. The remaining finder diagnostic at
+all 20 post-return data-tail extents are excluded and now independently
+re-decoded by `tools/ctr016/check_tail_exclusions.py` (20/20 passed), and the
+64/32-bit + ARMv6K gate passes with `.text` 223,674 B and dispatch 4,932 B. The
+remaining finder diagnostic at
 `0x0208DA34` is a bounded `ADDLS PC, PC, R5, LSL #2` switch whose nine targets
 are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
-window, eight MMIO regions, 192,461 checks) and a measured budget plan. The SB2
-container parser is tested on synthetic fixtures and 33 local files, while its
-bytecode remains unknown. See `docs/re/CTR016_WIDE_BANK.md`,
+window, eight MMIO regions, 192,749 checks), an ARM9 register/CPSR state
+container (14 core objects), and a measured budget plan. The SB2 container
+parser is tested on synthetic fixtures and 33 local files, while its bytecode
+remains unknown. See `docs/re/CTR016_WIDE_BANK.md`,
 `docs/architecture/MEMORY_BUDGET.md` and `docs/re/SB2_PROBE.md`.

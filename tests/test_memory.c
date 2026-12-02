@@ -104,6 +104,37 @@ TEST_CASE(test_bus_endian_and_unaligned) {
     CHECK_EQ_INT(half, 0xBEEF);
 }
 
+TEST_CASE(test_bus_unaligned_mmio_faults) {
+    uint8_t ram[16];
+    dq_bus bus;
+    io_probe probe = {.value = 0x12345678u};
+    CHECK(dq_bus_init(&bus, ram, sizeof ram, RAM_BASE));
+    dq_bus_io_region region = {
+        .base = IO_BASE,
+        .size = 16,
+        .read = probe_read,
+        .write = probe_write,
+        .context = &probe,
+    };
+    CHECK(dq_bus_attach_io(&bus, &region));
+
+    uint16_t half = 0;
+    uint32_t word = 0;
+    CHECK(!dq_bus_read16(&bus, IO_BASE + 1u, &half));
+    CHECK(!dq_bus_write16(&bus, IO_BASE + 1u, 0x1234u));
+    CHECK(!dq_bus_read32(&bus, IO_BASE + 2u, &word));
+    CHECK(!dq_bus_write32(&bus, IO_BASE + 2u, 0x12345678u));
+    CHECK_EQ_INT(probe.reads, 0);
+    CHECK_EQ_INT(probe.writes, 0);
+    CHECK_EQ_INT(bus.fault_count, 4);
+
+    /* Aligned MMIO still reaches the callback with its original width. */
+    CHECK(dq_bus_read32(&bus, IO_BASE + 4u, &word));
+    CHECK_EQ_INT(word, 0x12345678u);
+    CHECK_EQ_INT(probe.reads, 1);
+    CHECK_EQ_INT(probe.last_width, 4);
+}
+
 TEST_CASE(test_bus_region_rejection) {
     uint8_t ram[64];
     io_probe probe = {0};
@@ -260,6 +291,7 @@ void test_memory_all(void);
 void test_memory_all(void) {
     test_bus_init_and_bounds();
     test_bus_endian_and_unaligned();
+    test_bus_unaligned_mmio_faults();
     test_bus_region_rejection();
     test_bus_mmio_callbacks();
     test_bus_counters();

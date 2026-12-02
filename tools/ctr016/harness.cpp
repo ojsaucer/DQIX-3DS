@@ -433,6 +433,7 @@ struct GenResult {
     uint32_t cpsr;
     uint32_t mem_hash;
     unsigned insn_count;
+    bool completed;
 };
 
 struct RefResult {
@@ -440,6 +441,7 @@ struct RefResult {
     uint32_t cpsr;
     uint32_t mem_hash;
     unsigned steps;
+    bool completed;
 };
 
 void init_generated_bus() {
@@ -474,6 +476,8 @@ GenResult run_generated() {
     out.cpsr = g_cpu.cpsr;
     out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
+    out.completed = g_stats.sentinel_dispatches > 0 &&
+                    g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
     return out;
 }
 
@@ -504,6 +508,8 @@ GenResult run_switch_generated(uint32_t selector) {
     out.cpsr = g_cpu.cpsr;
     out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
+    out.completed = g_stats.sentinel_dispatches > 0 &&
+                    g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
     return out;
 }
 
@@ -546,6 +552,7 @@ RefResult run_reference() {
     out.cpsr = ref_cpsr(cpu);
     out.mem_hash = fnv1a(mem.data(), mem.size());
     out.steps = steps;
+    out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
     g_ref_mem = std::move(mem);
     return out;
 }
@@ -591,6 +598,7 @@ RefResult run_switch_reference(uint32_t selector) {
     out.cpsr = ref_cpsr(cpu);
     out.mem_hash = fnv1a(mem.data(), mem.size());
     out.steps = steps;
+    out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
     g_ref_mem = std::move(mem);
     return out;
 }
@@ -615,13 +623,17 @@ int run_switch_checks() {
         const bool memory = gen.mem_hash == ref.mem_hash;
         const bool dispatch = g_stats.bad_entries == 0 &&
                               g_stats.dispatch_misses == 0;
-        const bool pass = regs && memory && dispatch;
-        std::printf("switch[%u]: r0=0x%08X ref_r0=0x%08X table=%u regs=%s cpsr=%s memory=%s dispatch=%s",
+        const bool completion = gen.completed && ref.completed;
+        const bool insns = gen.insn_count == ref.steps;
+        const bool pass = regs && memory && dispatch && completion && insns;
+        std::printf("switch[%u]: r0=0x%08X ref_r0=0x%08X table=%u regs=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
                     selector, gen.r[0], ref.r[0], g_stats.table_entries,
                     regs ? "PASS" : "FAIL",
                     gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
                     memory ? "PASS" : "FAIL",
-                    dispatch ? "PASS" : "FAIL");
+                    dispatch ? "PASS" : "FAIL",
+                    completion ? "PASS" : "FAIL",
+                    insns ? "PASS" : "FAIL", gen.insn_count, ref.steps);
         nl_out();
         if (!regs) {
             for (int i = 0; i < 16; ++i) {
@@ -691,9 +703,13 @@ int main(int argc, char** argv) {
     const bool mem = gen.mem_hash == ref.mem_hash;
     const bool dispatch = g_stats.bad_entries == 0 &&
                           g_stats.dispatch_misses == 0;
-    std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s",
+    const bool completion = gen.completed && ref.completed;
+    const bool insns = gen.insn_count == ref.steps;
+    std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
-                mem ? "PASS" : "FAIL", dispatch ? "PASS" : "FAIL");
+                mem ? "PASS" : "FAIL", dispatch ? "PASS" : "FAIL",
+                completion ? "PASS" : "FAIL", insns ? "PASS" : "FAIL",
+                gen.insn_count, ref.steps);
     nl_out();
     if (!regs) {
         for (int i = 0; i < 16; ++i)
@@ -708,5 +724,5 @@ int main(int argc, char** argv) {
         std::printf("first_mem_diff=0x%08X", first_mem_diff());
         nl_out();
     }
-    return (regs && mem && dispatch) ? 0 : 1;
+    return (regs && mem && dispatch && completion && insns) ? 0 : 1;
 }

@@ -119,7 +119,7 @@ No entry id, offset table or data byte is written to a tracked file.
 Use synthetic fixtures only; do not commit extracted files.
 
 1. Minimal valid file: `SB2\0`, `header_size=0x40`, `table_count=1`,
-   `data_offset=0x48`, one `(id, 0xa4)` entry, data region 16 bytes; accept and
+   `data_offset=0x48`, one `(id, 0x48)` entry, data region 16 bytes; accept and
    report one entry.
 2. `title_gyalel` shape: `entry_offset=0x10fa4`, `data_offset=0x48`,
    `table_count=1`; accept the distinct entry offset without rewriting it.
@@ -134,6 +134,40 @@ Use synthetic fixtures only; do not commit extracted files.
    exclude the observed id 0.
 6. Run the parser structurally over all 33 local files and require 0 failures;
    report only counts and offsets. Do not emit strings or payloads.
+
+## Data-region shape probe (2026-12-02)
+
+A read-only local analysis, using aggregate counts only, found a repeatable
+container-level record shape but no bytecode format. Every one of the 140
+table targets and all 33 entry points begins a fixed 56-byte record prefix.
+In every case the first word is a data-relative pointer to the same
+record-relative displacement, and the second and fourth words are zero. The
+third word is zero in 28/33 entry points and a small bounded value in the
+remaining five entry points and all 140 table records. For table records the
+pointer target lies inside the same target span, and its first word is a small
+value, never another pointer. This is a record/header structure only; it does
+not establish what the remaining fields mean.
+
+The table targets are sparse. Target-to-next-target intervals cover 300,864 of
+the 1,094,016 data bytes; 793,152 bytes precede the first target. A
+next-target gap therefore cannot be treated as a record length. Repeated
+16-byte blocks are common (18,754 blocks, 5,692 distinct), but 16-, 24- and
+32-byte alignments do not yield a stable record size; only 44 of 140 spans are
+16-byte aligned. The repeats are not sufficient to identify records or code.
+
+The known `.bin` `Script` shape does not match. All 83 directly extracted
+`.bin` files parse with the established reader, but 0/140 table-target spans
+and 0/33 entry-to-end regions parse as `Script`; no table-target span satisfies
+the `Script` header invariants either. The data-region encoding is still
+unknown; the 56-byte prefix and its pointer are the only confirmed
+payload-level structure.
+
+Falsifiable next test: treat each 56-byte prefix as a record header whose
+first-word target begins a bounded payload, and require a synthetic parser to
+consume exactly to the next table target (or EOF) for all 140 records without
+leftover bytes or overlap. If that fails on any record, reject the
+header-as-payload-boundary model and keep CTR-035 at container-only. Do not
+promote this to a bytecode reader without that test and a synthetic fixture.
 
 ## Remaining uncertainty
 

@@ -5,8 +5,8 @@ hardware success.
 
 | Tier | Meaning | Current status |
 |---|---|---|
-| 1. Host | native build, deterministic fixtures | **passing** (192,461 assertions) |
-| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (13 core + 5 platform objects + linked `.3dsx`) |
+| 1. Host | native build, deterministic fixtures | **passing** (192,749 assertions) |
+| 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (14 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
 | 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS gates deferred until after the first public release |
 | 5. Differential | guest state/save/render vs oracle | not started |
@@ -28,7 +28,8 @@ hardware success.
 | Diag | ring wrap, oldest/newest order, counters |
 | Report | exact keys, p50, truncation failure, summary text |
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
-| Guest bus | bounded RAM, overlap/table rejection, MMIO direction faults, endian/unaligned access, counters |
+| Guest bus | bounded RAM, overlap/table rejection, MMIO direction/alignment faults, endian/unaligned RAM, counters |
+| Guest CPU | reset, register access, mode banks, FIQ extras, SPSR, CPSR, all conditions |
 | Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, string extraction, manifest hashes and opcode/tag naming (155 tests) |
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
@@ -44,9 +45,9 @@ hardware success.
   it the finder truncates at the first conditional return or in-body branch.
 - `tools/ctr016/check_exact_size_boundary.sh` is the clean-tree gate: pinned
   commits and hashes, disposable archive, patch application, recompiler build,
-  64/32-bit comparisons, optional `--switch-check`, injected-miss gate and
-  ARMv6K audit. It requires the owner’s decompressed ARM9 (SHA-1 pinned) and
-  never edits `references/`.
+  64/32-bit comparisons, optional `--switch-check`, optional `--tail-audit`,
+  injected-miss gate and ARMv6K audit. It requires the owner’s decompressed
+  ARM9 (SHA-1 pinned) and never edits `references/`.
 - The 27-function wide bank (`arm9_wide.toml`) emits 27/27 ARM functions and
   passes both host widths plus ARMv6K (`.text` 223,674 B, `.data` 192 B,
   dispatch 4,932 B) without SWI/coprocessor stubs. All 20 confirmed post-return
@@ -55,8 +56,10 @@ hardware success.
   `0x0208DA34` is a bounded nine-target `ADDLS PC, PC, R5, LSL #2` switch inside
   `func_0208da18`, not a missing dispatch target. The optional
   `--switch-check` executes all nine selectors against the IR interpreter at
-  both host widths; the known start remains separately covered, while the
-  other emitted functions have no per-function execution yet. See
+  both host widths and requires sentinel completion plus matching step counts;
+  the known start remains separately covered, while the other emitted
+  functions have no per-function execution yet. The optional `--tail-audit`
+  independently re-decodes all 20 exclusions. See
   `docs/re/CTR016_WIDE_BANK.md`.
 - ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
   `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,

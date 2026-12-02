@@ -5,8 +5,10 @@
  * regions with callbacks. The first target is the DS 4 MiB main RAM at
  * 0x02000000, but the base and size are supplied by the caller.
  *
- * The bus is byte-lane little-endian. Unaligned accesses are accepted and
- * composed/decomposed bytewise; guest-core alignment faults and ARM rotated
+ * The bus is byte-lane little-endian. Unaligned RAM accesses are accepted and
+ * composed/decomposed bytewise. MMIO callbacks receive only naturally aligned
+ * accesses; an unaligned MMIO access faults rather than exposing a synthetic
+ * width/address pair to a device. Guest-core alignment faults and ARM rotated
  * load semantics belong above this layer, not in shared memory storage.
  */
 #ifndef DQIX3DS_MEMORY_H
