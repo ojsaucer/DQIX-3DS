@@ -26,6 +26,11 @@ constexpr uint32_t kList = 0x02100000u;
 constexpr uint32_t kRecords = 0x02100100u;
 constexpr uint32_t kStack = 0x022FFF00u;
 constexpr uint32_t kStart = 0x0208D9E8u;
+constexpr uint32_t kSwitchStart = 0x0208DA18u;
+constexpr uint32_t kSwitchObject = 0x02110000u;
+constexpr uint32_t kSwitchRecords = 0x02111000u;
+constexpr uint32_t kSwitchValues = 0x02112000u;
+constexpr uint32_t kSwitchIndex = 12u;
 constexpr uint32_t kSentinel = 0xDEADBEEFu;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
@@ -106,6 +111,29 @@ void fixture(uint8_t* mem) {
     for (int i = 0; i < 4; ++i) {
         put16(kRecords + i * 24, static_cast<uint16_t>(i + 1));
         put32(kRecords + i * 24 + 4, 0x10u * static_cast<uint32_t>(i + 1));
+    }
+}
+
+void switch_fixture(uint8_t* mem) {
+    auto put32 = [&](uint32_t addr, uint32_t v) {
+        std::memcpy(mem_at(mem, addr), &v, 4);
+    };
+    auto put16 = [&](uint32_t addr, uint16_t v) {
+        std::memcpy(mem_at(mem, addr), &v, 2);
+    };
+
+    // func_0208d994 walks a 24-byte record table and returns the record whose
+    // first int16 equals the requested index. func_0208da18 then reads the
+    // record's +12 pointer and selects one of eight 32-bit fields. All values
+    // are synthetic; no guest data is used.
+    put32(kSwitchObject, kSwitchRecords);
+    put16(kSwitchObject + 4u, 4u);
+    for (uint32_t i = 0; i < 4u; ++i) {
+        put16(kSwitchRecords + i * 24u, static_cast<uint16_t>(10u + i));
+        put32(kSwitchRecords + i * 24u + 12u, kSwitchValues);
+    }
+    for (uint32_t i = 0; i < 8u; ++i) {
+        put32(kSwitchValues + i * 4u, 0x500u + i);
     }
 }
 
@@ -449,6 +477,36 @@ GenResult run_generated() {
     return out;
 }
 
+GenResult run_switch_generated(uint32_t selector) {
+    std::memset(g_written.data(), 0, g_written.size());
+    std::memset(g_gen.data(), 0, g_gen.size() * sizeof(uint32_t));
+    std::memset(&g_cpu, 0, sizeof(g_cpu));
+    g_cpu.R[0] = kSwitchObject;
+    g_cpu.R[1] = kSwitchIndex;
+    g_cpu.R[2] = selector;
+    g_cpu.R[13] = kStack;
+    g_cpu.R[14] = kSentinel;
+    g_cpu.R[15] = kSwitchStart;
+    g_cpu.cpsr = 0x10u;
+    g_insn_count[0] = 0;
+    g_insn_count[1] = 0;
+    g_runtime_cycles = 0;
+    g_return_stack.clear();
+    g_stats = {};
+    init_generated_bus();
+    fixture(g_mem.data());
+    switch_fixture(g_mem.data());
+
+    call_generated_at(kSwitchStart);
+
+    GenResult out{};
+    for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
+    out.cpsr = g_cpu.cpsr;
+    out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
+    out.insn_count = static_cast<unsigned>(g_insn_count[0]);
+    return out;
+}
+
 RefResult run_reference() {
     std::vector<uint8_t> mem(kMainSize);
     fixture(mem.data());
@@ -492,6 +550,51 @@ RefResult run_reference() {
     return out;
 }
 
+RefResult run_switch_reference(uint32_t selector) {
+    std::vector<uint8_t> mem(kMainSize);
+    fixture(mem.data());
+    switch_fixture(mem.data());
+    RefBus bus;
+    bus.mem = &mem;
+
+    armv4t::CPUState cpu{};
+    cpu.R[0] = kSwitchObject;
+    cpu.R[1] = kSwitchIndex;
+    cpu.R[2] = selector;
+    cpu.R[13] = kStack;
+    cpu.R[14] = kSentinel;
+    cpu.R[15] = kSwitchStart;
+    cpu.cpsr.mode = 0x10;
+    cpu.thumb = false;
+
+    unsigned steps = 0;
+    while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) && steps < 1000) {
+        const uint32_t word = bus.read32(cpu.R[15]);
+        const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
+        uint32_t cycles = 0;
+        const auto res = armv4t::Interpreter::step(cpu, bus, instr, &cycles);
+        if (res == armv4t::Interpreter::Result::Normal) {
+            // The interpreter advanced PC itself.
+        } else if (res == armv4t::Interpreter::Result::Branched) {
+            // PC already set.
+        } else {
+            std::fprintf(stderr, "switch interpreter stopped: res=%u pc=0x%08X raw=0x%08X",
+                         static_cast<unsigned>(res), cpu.R[15], word);
+            nl_err();
+            break;
+        }
+        ++steps;
+    }
+
+    RefResult out{};
+    for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
+    out.cpsr = ref_cpsr(cpu);
+    out.mem_hash = fnv1a(mem.data(), mem.size());
+    out.steps = steps;
+    g_ref_mem = std::move(mem);
+    return out;
+}
+
 uint32_t first_mem_diff() {
     for (uint32_t i = 0; i < kMainSize; ++i) {
         if (g_ref_mem.size() != kMainSize) break;
@@ -500,16 +603,61 @@ uint32_t first_mem_diff() {
     return 0;
 }
 
+int run_switch_checks() {
+    bool all = true;
+    for (uint32_t selector = 0; selector <= 8u; ++selector) {
+        const GenResult gen = run_switch_generated(selector);
+        const RefResult ref = run_switch_reference(selector);
+        bool regs = gen.cpsr == ref.cpsr;
+        for (int i = 0; i < 16; ++i) {
+            if (gen.r[i] != ref.r[i]) regs = false;
+        }
+        const bool memory = gen.mem_hash == ref.mem_hash;
+        const bool dispatch = g_stats.bad_entries == 0 &&
+                              g_stats.dispatch_misses == 0;
+        const bool pass = regs && memory && dispatch;
+        std::printf("switch[%u]: r0=0x%08X ref_r0=0x%08X table=%u regs=%s cpsr=%s memory=%s dispatch=%s",
+                    selector, gen.r[0], ref.r[0], g_stats.table_entries,
+                    regs ? "PASS" : "FAIL",
+                    gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
+                    memory ? "PASS" : "FAIL",
+                    dispatch ? "PASS" : "FAIL");
+        nl_out();
+        if (!regs) {
+            for (int i = 0; i < 16; ++i) {
+                if (gen.r[i] != ref.r[i]) {
+                    std::printf("switch[%u]_first_register_diff=r%d gen=0x%08X ref=0x%08X",
+                                selector, i, gen.r[i], ref.r[i]);
+                    nl_out();
+                    break;
+                }
+            }
+        }
+        if (!memory) {
+            std::printf("switch[%u]_first_mem_diff=0x%08X", selector,
+                        first_mem_diff());
+            nl_out();
+        }
+        all = all && pass;
+    }
+    std::printf("switch: selectors=9 result=%s", all ? "PASS" : "FAIL");
+    nl_out();
+    return all ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2 || argc > 3) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--inject-dispatch-miss|--check-switch]", argv[0]);
         nl_err();
         return 2;
     }
     g_arm9_image = argv[1];
     if (argc == 3) {
+        if (std::strcmp(argv[2], "--check-switch") == 0) {
+            return run_switch_checks();
+        }
         if (std::strcmp(argv[2], "--inject-dispatch-miss") != 0) {
             std::fprintf(stderr, "unknown option: %s", argv[2]);
             nl_err();

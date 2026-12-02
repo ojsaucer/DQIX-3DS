@@ -2,8 +2,8 @@
 
 Updated: 2026-12-02. Scope: the 33 `data/scenario/*.stb` files in the owner's
 USA extraction. This is structural evidence only; no payload bytes, strings or
-game data are recorded here. CTR-035 remains a parser task, not a completed
-reader.
+game data are recorded here. A container/table parser is implemented; the
+payload bytecode remains undecoded, so CTR-035 is not a completed reader.
 
 ## Command and aggregate shape
 
@@ -72,8 +72,8 @@ must be kept as a separate field rather than derived from the table.
 
 ## Format hypothesis
 
-A container/table parser is justified by the evidence; a bytecode parser is
-not.
+A container/table parser is justified by the evidence and is implemented in
+`tools/dqixsb2.py`; a bytecode parser is not.
 
 ```text
 0x00  u32  magic 'SB2\0'
@@ -90,7 +90,31 @@ Do not assume `entry_offset == data_offset`; 32 files do, `title_gyalel.stb`
 does not. Do not assume table ids are sorted. Do not decode or print the data
 region yet.
 
-## Parser acceptance tests before implementation
+## Container parser (2026-12-02)
+
+`tools/dqixsb2.py` validates the header, table bounds/alignment, duplicate ids
+and the separate `entry_offset` without reading or exposing the data region.
+The API returns `Sb2Archive`/`Sb2Entry` structural metadata only. The CLI
+accepts one file or `--dir`, and its summary prints counts, table-count range,
+data bytes and the number of files where `entry_offset != data_offset`; it never
+prints payload bytes or strings.
+
+The 22 synthetic tests in `tools/tests/test_sb2.py` cover minimal, 32-entry,
+unsorted/id-zero, distinct entry-offset, `title_gyalel`-shaped, and all listed
+rejection paths. A structural run over the local extraction reports:
+
+```text
+files        33 (0 failed)
+entries      140
+table_count  min 1  median 1  max 32
+data bytes   1094016
+entry offset differs 1/33
+```
+
+The separate `title_gyalel.stb` exception is accepted rather than normalized.
+No entry id, offset table or data byte is written to a tracked file.
+
+## Parser acceptance tests (implemented)
 
 Use synthetic fixtures only; do not commit extracted files.
 
@@ -117,4 +141,4 @@ The data-region encoding is still unknown. The next step is to inspect the
 entry at `entry_offset` and the table offsets for repeated command/record
 shape, then compare that shape with the parsed `.bin` `Script` stream. Until
 that has an independently checked hypothesis and a synthetic regression test,
-CTR-035 stays evidence-only.
+CTR-035 stays a **container parser only**, not a bytecode reader.

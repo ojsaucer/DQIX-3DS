@@ -14,12 +14,13 @@
 # Usage:
 #   DQIX_ARM9_BIN=/path/to/arm9.bin \
 #     tools/ctr016/check_exact_size_boundary.sh [--config PATH]
-#       [--expected-functions N] [--no-32] [--keep]
+#       [--expected-functions N] [--no-32] [--switch-check] [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
 #   --expected-functions N exact-size functions the finder must emit (default: 2)
 #   --no-32                skip the 32-bit host comparison
+#   --switch-check         exercise func_0208da18 selectors 0..8 (wide bank)
 #   --keep                 keep the temporary work directory
 #
 # Environment:
@@ -36,6 +37,7 @@ REF="${NDSRECOMP_DIR:-$REPO_ROOT/references/ndsrecomp}"
 ARM9="${DQIX_ARM9_BIN:-}"
 RUN_32=1
 KEEP=0
+SWITCH_CHECK=0
 EXPECTED_FUNCTIONS=2
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
@@ -96,6 +98,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --no-32)
             RUN_32=0
+            shift
+            ;;
+        --switch-check)
+            SWITCH_CHECK=1
             shift
             ;;
         --keep)
@@ -359,6 +365,21 @@ run_host_variant() {
         die "expected no runtime fall-through dispatch ($suffix)"
     grep -Fq 'bad=0 misses=0' "$output" ||
         die "dispatch gate reported a failure ($suffix)"
+
+    if [ "$SWITCH_CHECK" -eq 1 ]; then
+        local switch_output="$WORK/switch$suffix.out"
+        if ! "$WORK/harness$suffix" "$ARM9" --check-switch >"$switch_output" 2>&1; then
+            cat "$switch_output"
+            die "switch execution test failed ($suffix)"
+        fi
+        cat "$switch_output"
+        grep -Fq 'switch: selectors=9 result=PASS' "$switch_output" ||
+            die "switch execution test did not pass all nine selectors ($suffix)"
+        switch_passes=$(grep -cE '^switch\[[0-8]\]: .*regs=PASS cpsr=PASS memory=PASS dispatch=PASS' \
+            "$switch_output" || true)
+        [ "$switch_passes" -eq 9 ] ||
+            die "expected nine passing switch rows, saw $switch_passes ($suffix)"
+    fi
 
     if ! "$REPO_ROOT/tools/ctr016/check_dispatch_regression.sh" \
             "$WORK/harness$suffix" "$ARM9" >"$WORK/regression$suffix.log" 2>&1; then

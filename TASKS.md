@@ -9,7 +9,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
 - Evidence: this tree; `git log`; `make -f Makefile.host check` (192,461
-  assertions, 0 failures); Python tooling suite (current: 133 passed).
+  assertions, 0 failures); Python tooling suite (current: 155 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
 ### CTR-002 — Baseline selection
@@ -247,12 +247,14 @@ verified-emulator, verified-hardware, accepted, rejected.
   SWI/coprocessor stubs. The tail audit now reports zero candidates. The
   remaining finder diagnostic at `0x0208DA34` is `ADDLS PC, PC, R5, LSL #2`:
   its nine bounded targets are inside `func_0208da18` and are present in the
-  generated dispatch; it is a resolver gap, not a missing runtime target. Only
-  the known start function has runtime comparison evidence. Record:
+  generated dispatch; it is a resolver gap, not a missing runtime target.
+  Targeted execution now covers the start function and all nine
+  `func_0208da18` switch selectors (0..8) against the IR interpreter, with
+  matching R0-R15, CPSR, RAM and dispatch health at both host widths. Record:
   `docs/re/CTR016_WIDE_BANK.md`.
-- Remaining scale work: add targeted execution coverage for the
-  `func_0208da18` switch, add per-function runtime evidence, and widen beyond
-  this window before whole-ARM9 claims. The patch is not upstreamed.
+- Remaining scale work: add per-function runtime evidence for the other
+  emitted functions and widen beyond this window before whole-ARM9 claims. The
+  patch is not upstreamed.
 - Acceptance met for the bounded probes and the 27-function code-only wide
   bank; general bank acceptance remains open.
 
@@ -343,17 +345,20 @@ verified-emulator, verified-hardware, accepted, rejected.
   set on this machine.
 
 ### CTR-035 — SB2 (`.stb`) reader
-- Owner: RE. Status: **blocked — no bytecode spec**; container evidence now
-  recorded. The documented Level-5 `.stb` is a different engine's bytecode and
-  `Script::FileHeader` has no such magic, so the 33 files cannot be executed or
-  decoded as Script streams yet.
+- Owner: RE. Status: **verified-host — container parser only** (2026-12-02);
+  bytecode is still blocked. The documented Level-5 `.stb` is a different
+  engine's bytecode and `Script::FileHeader` has no such magic, so the 33 files
+  cannot be executed or decoded as Script streams yet.
 - Evidence (2026-12-02): `docs/re/SB2_PROBE.md` records 33 files, 1,097,248
   bytes, a fixed 0x40 header, `data_offset = 0x40 + 8 * table_count`, 140/140
   absolute table offsets in range, and the one `title_gyalel.stb` entry-offset
-  exception. Synthetic acceptance tests for a container/table parser are
-  specified; the data-region encoding remains unknown.
-- A container parser is justified next, but CTR-035 stays evidence-only until
-  the bytecode shape is independently established.
+  exception. `tools/dqixsb2.py` validates the header, table bounds/alignment,
+  duplicate ids and the separate entry offset without exposing payload bytes;
+  22 synthetic tests in `tools/tests/test_sb2.py` pass, and a structural scan
+  reports 33/33 files, 140 entries, 0 failures.
+- Remaining: the data-region encoding is unknown. CTR-035 does not claim a
+  bytecode reader until the entry shape is independently established and has a
+  synthetic regression test.
 
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **verified-host**. Depends: CTR-021.

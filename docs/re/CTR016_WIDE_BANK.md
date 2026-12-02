@@ -58,7 +58,7 @@ Command:
 ```bash
 DQIX_ARM9_BIN=/tmp/ctr016/arm9.bin \
   bash tools/ctr016/check_exact_size_boundary.sh \
-  --config tools/ctr016/arm9_wide.toml --expected-functions 27
+  --config tools/ctr016/arm9_wide.toml --expected-functions 27 --switch-check
 ```
 
 Observed:
@@ -71,6 +71,11 @@ Observed:
 == host comparison ==
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
 dispatch: table=308 entries=1 ... bad=0 misses=0
+switch[0]: r0=0x00000000 ref_r0=0x00000000 table=2 regs=PASS cpsr=PASS memory=PASS dispatch=PASS
+switch[1]: r0=0x00000500 ref_r0=0x00000500 table=2 regs=PASS cpsr=PASS memory=PASS dispatch=PASS
+...
+switch[8]: r0=0x00000507 ref_r0=0x00000507 table=2 regs=PASS cpsr=PASS memory=PASS dispatch=PASS
+switch: selectors=9 result=PASS
 normal: dispatch=PASS
 injected: exit 1, misses=1, dispatch=FAIL
 
@@ -132,14 +137,24 @@ not a missing dispatch entry. No exact-size patch change is needed. A manual
 `[[jump_table]]` is not a safe fix here: the current config expansion reads each
 32-bit slot as an absolute target regardless of the declared `format`, so a
 `pcrel_arm` declaration over these branch instructions would seed branch words
-(`0xEA...`) as addresses. The correct future improvement is either finder
-support for PC-relative branch tables or a targeted execution test, neither of
-which belongs in the boundary patch.
+(`0xEA...`) as addresses. The harness now covers the path with the targeted
+execution test below, without touching the boundary patch; finder support for
+PC-relative branch tables remains a future improvement.
 
-The harness still executes only the known start `0x0208D9E8`; `func_0208da18`
-and its switch are emitted, linked and ARMv6K-compiled but have no runtime
-comparison evidence. The gate's `entries=1` result is the known-start result,
-not per-function coverage.
+Targeted execution coverage (2026-12-02): the harness option
+`--check-switch` builds a synthetic 24-byte record table at `0x02110000`, a
+matching record at index 12, and eight distinct values. It executes
+`func_0208da18` for selectors 0 through 8 against the IR interpreter using the
+same generated dispatch table. All nine rows match R0-R15, CPSR, 16 MiB RAM and
+dispatch health; selector 0 returns 0, while selectors 1-8 return the eight
+distinct synthetic values. The check is enabled explicitly with
+`--switch-check` because the two-function config does not contain
+`func_0208da18`.
+
+The harness still has runtime comparison evidence only for the known start and
+this switch path; the other functions remain emitted, linked and
+ARMv6K-compiled without execution. The gate's `entries=1` result is the
+known-start result, not per-function coverage.
 
 One symbol-map overlap exists outside this window: `func_020C0E9C` overlaps
 `Mat2x2_ApplyScale` at `0x020C1128`. It is excluded by the window and must be
@@ -148,8 +163,9 @@ rejected if the bank is widened later.
 ## Verdict
 
 The 27-function code-only scale probe passes emission, host-state comparison at
-both widths, dispatch-miss regression and ARMv6K compilation. It does **not**
-close general-bank acceptance or whole-ARM9 claims: the finder's unresolved
-`ADD-to-PC` diagnostic, missing per-unit delinks and the lack of per-function
-runtime evidence remain. The next boundary step is targeted execution coverage
-for the switch path, then widening the audited window.
+both widths, all nine switch selectors, dispatch-miss regression and ARMv6K
+compilation. It does **not** close general-bank acceptance or whole-ARM9
+claims: the finder's `ADD-to-PC` diagnostic remains a static-resolution gap,
+per-unit delinks are absent, and most functions still lack runtime evidence.
+The next boundary step is broader per-function execution coverage, then
+widening the audited window.

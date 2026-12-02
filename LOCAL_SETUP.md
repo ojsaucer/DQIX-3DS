@@ -36,21 +36,95 @@ or download [dqix3ds-source.zip](dist/dqix3ds-source.zip) and extract it to
 
 Keep your ROM **outside** this folder. The build does not read it.
 
-## 3. Open the devkitPro shell
+## 3. Build with the official toolchain
 
-Windows Start menu → **MSYS2 MSYS** (installed with devkitPro). Then:
+### Windows (verified path)
+
+The recursive devkitARM make expects to run inside devkitPro's MSYS shell, not
+the Git Bash shell used for the Python tools. From **Git Bash**, enter that
+shell with the project path and build:
 
 ```sh
-cd /c/dqix3ds
-export DEVKITPRO=/opt/devkitpro
-export DEVKITARM=/opt/devkitpro/devkitARM
-make -j2
+"/c/devkitPro/msys2/usr/bin/bash.exe" -lc '
+  cd /c/path/to/DQ9-Modern-3DS-main &&
+  export DEVKITPRO=/opt/devkitpro &&
+  export DEVKITARM=/opt/devkitpro/devkitARM &&
+  make clean &&
+  make -j2
+'
 ```
 
-You should end up with `dqix3ds.3dsx` and `dqix3ds.elf` in `C:\dqix3ds`.
+Or open **MSYS2 MSYS** from the Start menu and run the same three lines:
+
+```sh
+cd /c/path/to/DQ9-Modern-3DS-main
+export DEVKITPRO=/opt/devkitpro
+export DEVKITARM=/opt/devkitpro/devkitARM
+make clean && make -j2
+```
+
+A successful build writes `dqix3ds.elf`, `dqix3ds.3dsx` and `dqix3ds.smdh` in
+the project folder. The last lines should include `linking dqix3ds.elf` and
+`built ... dqix3ds.3dsx`. The map is `build/ctr/dqix3ds.map`.
+
+Check the important attributes and the local ARMv6K barrier:
+
+```sh
+/c/devkitPro/devkitARM/bin/arm-none-eabi-readelf -A dqix3ds.elf |
+  grep -E 'Tag_CPU_arch|Tag_THUMB|Tag_FP_arch|Tag_ABI_VFP'
+```
+
+Expected:
+
+```text
+Tag_CPU_arch: v6K
+Tag_THUMB_ISA_use: Thumb-1
+Tag_FP_arch: VFPv2
+Tag_ABI_VFP_args: VFP registers
+```
+
+The current Makefile supplies `__sync_synchronize_dmb` locally, so the v7-tagged
+libgcc member must not appear. Check with:
+
+```sh
+if grep -q '_sync_dmb.o' build/ctr/dqix3ds.map; then
+  echo 'unexpected: v7 libgcc _sync_dmb.o was linked'
+else
+  echo 'no _sync_dmb.o; local barrier is in use'
+fi
+```
+
+### Windows ELF audit (run outside the devkitPro shell)
+
+The devkitPro MSYS shell has no Python in this local setup. Run the audit from
+**Git Bash** (or any shell with the MSYS2 Python), using the absolute Python
+path so it still works when `python` is not on `PATH`:
+
+```sh
+cd /c/path/to/DQ9-Modern-3DS-main
+PYTHON=/c/msys64/ucrt64/bin/python.exe \
+  bash scripts/check_elf_audit.sh dqix3ds.elf
+```
+
+Expected: the compiled VFP fixture is rejected with exactly two operand
+findings, then `linked ELF passed` appears. The linked ELF must report
+`v6K`/`Thumb-1` and zero instruction findings.
+
+### macOS/Linux
+
+Install devkitPro plus the 3DS package set, then from the project folder:
+
+```sh
+make clean && make -j2
+```
 
 If `make` is missing: `pacman -S make`. If `arm-none-eabi-gcc` is missing, the
 3DS package was not installed; rerun the devkitPro installer.
+
+**Known local caveat:** running `make` directly from Git Bash can fail with
+`Please set DEVKITARM` or resolve the wrong recursive make. Set `DEVKITARM` and
+run `make` inside the devkitPro MSYS shell as shown above; do not treat an
+export in Git Bash as sufficient.
 
 ## 4. Optional: host tests (no 3DS needed)
 
@@ -184,7 +258,11 @@ which installs on Luma3DS with signature patches (the default).
 ## Troubleshooting
 
 - **`make` builds nothing / wrong compiler:** check `echo $DEVKITARM` prints
-  `/opt/devkitpro/devkitARM`.
+  `/opt/devkitpro/devkitARM` **inside the devkitPro MSYS shell**. A Git Bash
+  export may not reach the recursive make.
+- **`scripts/check_elf_audit.sh` says `Python 3 not found`:** the devkitPro MSYS
+  shell has no Python here; run the audit from Git Bash with
+  `PYTHON=/c/msys64/ucrt64/bin/python.exe` as shown in section 3.
 - **`smdhtool: command not found`:** the 3DS tools are not installed; rerun the
   devkitPro installer with 3DS support.
 - **`makerom not found`:** run `sh scripts/fetch_makerom.sh` first, or set

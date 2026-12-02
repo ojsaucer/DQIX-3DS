@@ -29,7 +29,7 @@ hardware success.
 | Report | exact keys, p50, truncation failure, summary text |
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
 | Guest bus | bounded RAM, overlap/table rejection, MMIO direction faults, endian/unaligned access, counters |
-| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, string extraction, manifest hashes and opcode/tag naming |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, string extraction, manifest hashes and opcode/tag naming (155 tests) |
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
 
@@ -44,16 +44,20 @@ hardware success.
   it the finder truncates at the first conditional return or in-body branch.
 - `tools/ctr016/check_exact_size_boundary.sh` is the clean-tree gate: pinned
   commits and hashes, disposable archive, patch application, recompiler build,
-  64/32-bit comparisons, injected-miss gate and ARMv6K audit. It requires the
-  owner’s decompressed ARM9 (SHA-1 pinned) and never edits `references/`.
+  64/32-bit comparisons, optional `--switch-check`, injected-miss gate and
+  ARMv6K audit. It requires the owner’s decompressed ARM9 (SHA-1 pinned) and
+  never edits `references/`.
 - The 27-function wide bank (`arm9_wide.toml`) emits 27/27 ARM functions and
   passes both host widths plus ARMv6K (`.text` 223,674 B, `.data` 192 B,
   dispatch 4,932 B) without SWI/coprocessor stubs. All 20 confirmed post-return
   data-tail extents are excluded and recorded in the seed manifest; the tail
   audit reports zero candidates. The remaining finder diagnostic at
   `0x0208DA34` is a bounded nine-target `ADDLS PC, PC, R5, LSL #2` switch inside
-  `func_0208da18`, not a missing dispatch target; only the known start function
-  has runtime comparison evidence. See `docs/re/CTR016_WIDE_BANK.md`.
+  `func_0208da18`, not a missing dispatch target. The optional
+  `--switch-check` executes all nine selectors against the IR interpreter at
+  both host widths; the known start remains separately covered, while the
+  other emitted functions have no per-function execution yet. See
+  `docs/re/CTR016_WIDE_BANK.md`.
 - ARMv6K whole-function bank: 21,784 B `.text` + 436 B dispatch table,
   `Tag_CPU_arch v6K`, no forbidden mnemonic. This is host/compile evidence,
   not hardware or cycle evidence.

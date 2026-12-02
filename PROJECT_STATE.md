@@ -236,8 +236,8 @@ quest accessors; the 0-7 log field leaves the `value10` slot unreached).
 Bookshelf `0x66` records are `map, bookcase, book_type, recipe_book, text0,
 text1, text2` plus recipes;
 all 525 seven-word records are plain books, and the 290 longer records are
-recipe books. The 33 `SB2` files still have no public spec (probe `--ext stb`
-collects evidence).
+recipe books. The 33 `SB2` files still have no public bytecode spec; their container is now
+read structurally by `tools/dqixsb2.py` (33/33 files, 140 entries, 0 failures).
 
 2026-12-02 orchestration batch: CTR-028 is verified-host (35 overlay entries,
 four 0x20-byte units explain the “31” subset); CTR-038 now has two loader
@@ -254,8 +254,10 @@ all 20 confirmed post-return data-tail extents are excluded, the tail audit
 reports zero candidates, and the 64/32-bit + ARMv6K gate passes with `.text`
 223,674 B and dispatch 4,932 B. The remaining finder diagnostic at
 `0x0208DA34` is a bounded `ADDLS PC, PC, R5, LSL #2` switch whose nine targets
-are inside `func_0208da18`; the lack of per-function runtime evidence remains.
-The M2 foundation now has a host-tested guest bus (one RAM window, eight MMIO
-regions, 192,461 checks) and a measured budget plan; SB2 container evidence is
-recorded but its bytecode is still unknown. See `docs/re/CTR016_WIDE_BANK.md`,
+are inside `func_0208da18`; all nine selectors now match the IR interpreter at
+both host widths, while most other emitted functions still lack per-function
+runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
+window, eight MMIO regions, 192,461 checks) and a measured budget plan. The SB2
+container parser is tested on synthetic fixtures and 33 local files, while its
+bytecode remains unknown. See `docs/re/CTR016_WIDE_BANK.md`,
 `docs/architecture/MEMORY_BUDGET.md` and `docs/re/SB2_PROBE.md`.
