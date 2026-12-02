@@ -16,6 +16,7 @@ import dqixfs  # noqa: E402
 import dqixgpc  # noqa: E402
 import dqixnarc  # noqa: E402
 import dqixnat  # noqa: E402
+import dqixopcodes  # noqa: E402
 import dqixscript  # noqa: E402
 import dqixprobe  # noqa: E402
 import l5compress  # noqa: E402
@@ -615,6 +616,66 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("Hello", result.stdout)
         self.assertNotIn(b"Hello".hex(), result.stdout)
+
+
+class OpcodeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.script = self.root / "sample-script.bin"
+        self.script.write_bytes(gen_fixtures.build_script())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_signatures_are_recorded(self):
+        script = dqixscript.parse(self.script.read_bytes())
+        self.assertEqual(dict(script.signatures), {"0x0001 i": 1, "0x0002 s": 1})
+
+    def test_names_talk_tags_and_parameters(self):
+        self.assertEqual(
+            dqixopcodes.describe(0x0001, "iiis"),
+            ("talk.substage_line", ("stage_lo", "stage_hi", "label", "text")),
+        )
+        self.assertEqual(
+            dqixopcodes.describe(0x0002, "iiiis"),
+            ("talk.quest_line", ("quest", "state_test", "time", "label", "text")),
+        )
+
+    def test_unmatched_arity_falls_back_to_value_names(self):
+        name, params = dqixopcodes.describe(0x0002, "iiiss")
+        self.assertEqual(name, "talk.quest_line")
+        self.assertEqual(
+            params, ("value0", "value1", "value2", "value3", "value4")
+        )
+
+    def test_unknown_tag_is_not_named(self):
+        name, params = dqixopcodes.describe(0x0123, "is")
+        self.assertEqual(name, "unknown")
+        self.assertEqual(params, ("value0", "value1"))
+
+    def test_cli_summary_never_prints_text(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixopcodes.py"),
+             "--dir", str(self.root)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("talk.substage_line", result.stdout)
+        self.assertIn("0x0001", result.stdout)
+        self.assertNotIn("Hello", result.stdout)
+
+    def test_cli_json(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixopcodes.py"),
+             "--dir", str(self.root), "--json"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        rows = {row["opcode"]: row for row in report["opcodes"]}
+        self.assertEqual(rows["0x0001"]["name"], "talk.substage_line")
+        self.assertEqual(rows["0x0002"]["signatures"][0]["types"], "s")
 
 
 class PackageTests(unittest.TestCase):

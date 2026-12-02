@@ -28,7 +28,7 @@ hardware success.
 | Diag | ring wrap, oldest/newest order, counters |
 | Report | exact keys, p50, truncation failure, summary text |
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
-| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, string extraction and manifest hashes |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, string extraction, manifest hashes and opcode/tag naming |
 
 ### ARM compile (tier 2) — `scripts/check_arm.sh`
 

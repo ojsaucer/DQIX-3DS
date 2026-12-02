@@ -107,6 +107,10 @@ manifest hash re-verified with 0 mismatches. No encoding is assumed: 95
 strings are not valid UTF-8 and look like Shift-JIS, so text decoding remains
 a separate step.
 
+Tag names and parameter roles are recorded in
+[SCRIPT_OPCODES.md](SCRIPT_OPCODES.md); they are family-scoped because the same
+container carries unrelated tables.
+
 ## NAT measurement
 
 The 115 `.nat` files hold 3,495 entries and 352,310 string bytes (`~344 KiB`),

@@ -49,6 +49,7 @@ import dqixfs
 from dqixrom import RomError, parse as parse_rom
 
 TYPE_NAMES = {0: "string", 1: "int", 2: "float"}
+TYPE_LETTERS = {0: "s", 1: "i", 2: "f"}
 NULL_STRING = 0xFFFFFFFF
 MAX_INSTRUCTIONS = 200000
 
@@ -62,6 +63,7 @@ class Script:
     path: str
     instructions: int = 0
     opcodes: Counter = field(default_factory=Counter)
+    signatures: Counter = field(default_factory=Counter)
     params: Counter = field(default_factory=Counter)
     string_refs: int = 0
     null_string_refs: int = 0
@@ -116,12 +118,14 @@ def parse(data: bytes, path: str = "") -> Script:
             raise ScriptError(f"instruction {index} overlaps the data section")
         script.opcodes[opcode] += 1
         types_at = pos + 3
+        types = []
         for slot in range(param_count):
             byte = data[types_at + slot // 4]
             kind = (byte >> (2 * (slot % 4))) & 3
             name = TYPE_NAMES.get(kind)
             if name is None:
                 raise ScriptError(f"instruction {index} has parameter type {kind}")
+            types.append(TYPE_LETTERS[kind])
             script.params[name] += 1
             if kind == 0:
                 value = _u32(data, pos + _align4(3 + (2 * param_count + 7) // 8) + 4 * slot)
@@ -142,6 +146,8 @@ def parse(data: bytes, path: str = "") -> Script:
                     seen_offsets.add(value)
                     script.strings.append(data_section[value:end])
                 script.string_refs += 1
+        # Signature keys stay strings so --json can serialise them.
+        script.signatures[f"0x{opcode:04x} {''.join(types)}"] += 1
         pos += size
 
     if pos > data_offset:

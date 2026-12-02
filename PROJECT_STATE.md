@@ -1,10 +1,9 @@
 # Project state
 
-Updated: 2026-12-02. The local copy has no `.git` metadata, so the recorded
-branch `freebuff/710e3da86c73d0f2ad8b4a7a` and its history are not available
-here and nothing can be committed until a repository is restored. No
-repository has been pushed; a preview install page was deployed earlier from
-the hosted workspace (see "What exists").
+Updated: 2026-12-02. Branch `main`, fresh local history starting at `593f9cb`;
+the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
+deliberately not recreated. No repository has been pushed; a preview install
+page was deployed earlier from the hosted workspace (see "What exists").
 
 ## Environment
 
@@ -47,6 +46,11 @@ strings      190422 unique per script, 40054 distinct
 length       min 4  median 244  max 2375
 bytes        72403374
 # 43,395 files + manifest, all 43,395 hashes re-verified, 0 mismatches
+
+$ python3 tools/dqixopcodes.py --dir <extracted data/scenario>
+scripts      43395 (0 failed)
+families     message_table 170  talk 42305  talk_debug_quest 920
+# tags named from recorded evidence; 0x0067 remains unknown
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -103,8 +107,8 @@ and the fixed build's pacing on New 3DS XL.
 - `src/ctr/` — boot, display, input, NDSP bootstrap, environment probe, report
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
-  readers plus local script-string extraction, all validated on the owner's
-  dump.
+  readers, local script-string extraction, and the tag/parameter inventory,
+  all validated on the owner's dump.
 - `tests/` — 192k assertions, synthetic fixtures only.
 - `dist/` — prebuilt `.3dsx` and `.cia` plus the FBI QR code, for the owner.
 - `site/` — the preview install page and its static assets
@@ -176,6 +180,8 @@ reads the NAT files (3,495 entries, 352 KB — supplementary), and
 `tools/dqixscript.py` reads the 43,395 scripts' instructions and string
 references. Script reading (CTR-037) and local string extraction (CTR-039) are done:
 43,395/43,395 scripts parse, and the extracted strings' 43,395 manifest hashes
-re-verified with 0 mismatches. Next: opcode semantics (CTR-038) to give those
-strings context. The 33 `SB2` files still have no public spec (probe `--ext
-stb` collects evidence).
+re-verified with 0 mismatches. CTR-038 is in progress: tags `0x0001`-`0x0005`
+are named from the wiki's USA-code handlers, `0x0064`/`0x0065` are inferred,
+and `0x0067` is left unknown (6,585 uses). Next: the message-table family and
+`0x0066`'s leading integers. The 33 `SB2` files still have no public spec
+(probe `--ext stb` collects evidence).

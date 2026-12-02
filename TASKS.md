@@ -92,13 +92,20 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Next (unblocked)
 
 ### CTR-038 — Script opcode inventory and semantics
-- Owner: RE. Status: queued. Depends: CTR-037.
-- Goal: name the opcodes this scenario slice actually uses (8 distinct:
-  0x0001-0x0005, 0x0064-0x0067) and their parameter meaning, from the public
-  decompilation and the measured parameter types.
-- Acceptance: a table with per-opcode instruction counts, parameter types and
-  string/int usage, cross-checked against the aggregate; unknown opcodes are
-  listed as unknown rather than guessed.
+- Owner: RE. Status: **in progress**. Depends: CTR-037.
+- Implementation: `tools/dqixscript.py` now records every instruction's type
+  signature; `tools/dqixopcodes.py` aggregates per tag and names it from the
+  recorded evidence, scoped to a table family. Unknown tags stay `unknown`.
+- Evidence (2026-12-02, full extract): 43,395 scripts, 0 failures; 42,305 talk
+  tables, 920 `dbg_quest` tables, 170 message tables. Named from the wiki's
+  USA-code handlers: `0x0001`/`0x0002`/`0x0004`/`0x0005` talk lines; inferred
+  from the Accolades tag table: `0x0064` version, `0x0065` date.
+- Found on real data: tag `0x0002` carries an extra map-id string in the 920
+  `dbg_quest` tables, so parameters are family-scoped; the tool falls back to
+  `valueN` when a signature does not match.
+- Remaining: `0x0066`'s four leading integers and `0x0067` (6,585 uses, no
+  reading); the 170-file message-table family has no public documentation.
+- Record: `docs/re/SCRIPT_OPCODES.md`.
 - Non-goals: executing opcodes, dialogue text.
 
 ### CTR-039 — Local string extraction from script data sections
