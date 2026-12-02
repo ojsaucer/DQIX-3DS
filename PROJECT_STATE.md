@@ -185,9 +185,10 @@ are named from the wiki's USA-code handlers; `0x0064`/`0x0065` are inferred.
 The 170 message files split into 135 `message_bank` files, where the single-int
 `0x0066` equals the `0x67` record count in every file, and 35
 `message_entries` (`htana*`) bookshelf files. `0x67` is named
-`message.entry`: `(quest, message_id, text)` in `btl_qmes` (filename inferred
-from the only `iis` table; overlay 23's quest-battle end path filters on the
-quest and looks up by the message id), `(id, male_text, female_text)` in
+`message.entry`: `(quest, message_id, text)` in `btl_qmes` (overlay 23's
+loader names `data/scenario/btl_qmes.gp2`; its quest-battle end path filters
+on the quest and looks up by the message id), `(id, male_text,
+female_text)` in
 `cmt*` (3,180/3,855 identical, 675 mostly gendered substitutions; the loader
 reads the first string for sex 0 and the second for sex 1), `(page, text)` in
 `str_ol` (the Story So Far's progress number), and `(quest, name, offer,

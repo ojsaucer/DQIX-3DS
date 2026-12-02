@@ -127,8 +127,8 @@ TAG_NAMES[("message_bank", 0x0066)] = TagName(
 )
 TAG_NAMES[("message_bank", 0x0067)] = TagName(
     "message.entry",
-    "code: iis quest filter/message lookup (btl_qmes identity inferred); "
-    "cmt* text chosen by sex; questmsg accessors; str_ol story page",
+    "code: btl_qmes loader names data/scenario/btl_qmes.gp2; quest/message "
+    "lookup; cmt* text chosen by sex; questmsg accessors; str_ol story page",
     {
         "iis": ("quest", "message_id", "text"),
         "is": ("page", "text"),

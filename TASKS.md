@@ -110,13 +110,13 @@ verified-emulator, verified-hardware, accepted, rejected.
   `0x67` holds entries: `quest, message_id, text` in `btl_qmes`,
   `id, male_text, female_text` in `cmt*` (3,180/3,855 identical, 675 mostly
   gendered substitutions), `page, text` in `str_ol`, and `quest, name, offer,
-  progress1..progress7, value10, clear, hint` in `questmsg`. The `btl_qmes`
-  filename is inferred from the only `iis` table; the field roles are confirmed
-  by overlay 23's quest-battle end path (`func_ov023_021f2e6c` →
-  `func_020d7870`): `func_020d7754` filters on the first integer (the
-  accepted quest) and `func_020d794c` looks up by the second (the message
-  id). `str_ol`'s page is the story progress passed to `FindStringInList` in
-  `func_ov004_0216aaec`. The `cmt*` order is confirmed by
+  progress1..progress7, value10, clear, hint` in `questmsg`. Overlay 23's
+  loader names `btl_qmes` directly (`data/scenario/btl_qmes.gp2` ›
+  `btl_qmes_<LG>.bin`); its quest-battle end path (`func_ov023_021f2e6c` →
+  `func_020d7870`) confirms the field roles: `func_020d7754` filters on the
+  first integer (the accepted quest) and `func_020d794c` looks up by the
+  second (the message id). `str_ol`'s page is the story progress passed to
+  `FindStringInList` in `func_ov004_0216aaec`. The `cmt*` order is confirmed by
   `func_ov008_02185dc0`, which calls `LoadStringById_02072928(..., sex)` and
   so reads the first string for sex 0 (male) and the second for sex 1
   (female). The `questmsg` slot roles are confirmed by the accessors
