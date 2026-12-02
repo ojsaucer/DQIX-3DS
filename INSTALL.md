@@ -95,7 +95,7 @@ FBI can install an app from a QR code. That package now exists:
 - Install page: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site>
 - Direct file: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia>
 
-Steps:
+Steps (reinstalling over an older build is fine; the title ID is unchanged):
 
 1. Open **FBI** → **Remote Install** → **Scan QR Code**.
 2. Scan the QR code shown in the chat (or open the install page on your

@@ -165,8 +165,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   the owner explicitly authorises.
 - Non-goals: publishing anything without explicit owner authorisation; putting
   game data in any package.
-- Evidence: `dist/dqix3ds.cia` (147,904 B, sha256 `a59a7267…b3e6`) built by
-  makerom 0.19.0 from the linked ELF with `packaging/dqix3ds.rsf`; SMDH icon
+- Evidence: `dist/dqix3ds.cia` (148,416 B, build `de3b9c3`, sha256
+  `4006604f…1e31`) built by makerom 0.19.0 from the linked ELF with
+  `packaging/dqix3ds.rsf`; SMDH icon
   from `packaging/make_icon.py`; QR (version 5, ECC M) at
   `dist/qr-install.png`; hosted preview at
   `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia`
