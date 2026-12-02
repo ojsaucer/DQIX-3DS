@@ -708,7 +708,7 @@ class OpcodeTests(unittest.TestCase):
             params,
             ("quest", "name", "offer",
              "progress1", "progress2", "progress3", "progress4",
-             "progress5", "progress6", "progress7", "progress8",
+             "progress5", "progress6", "progress7", "value10",
              "clear", "hint"),
         )
         self.assertIn("questmsg accessors", evidence)

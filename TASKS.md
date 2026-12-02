@@ -110,8 +110,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   `0x67` holds entries: `quest, message_id, text` in `btl_qmes`,
   `id, male_text, female_text` in `cmt*` (3,180/3,855 identical, 675 mostly
   gendered substitutions), `page, text` in `str_ol`, and `quest, name, offer,
-  progress1..progress8, clear, hint` in `questmsg`. The `btl_qmes` pair is
-  confirmed by overlay 23's quest-battle end path (`func_ov023_021f2e6c` →
+  progress1..progress7, value10, clear, hint` in `questmsg`. The `btl_qmes`
+  filename is inferred from the only `iis` table; the field roles are confirmed
+  by overlay 23's quest-battle end path (`func_ov023_021f2e6c` →
   `func_020d7870`): `func_020d7754` filters on the first integer (the
   accepted quest) and `func_020d794c` looks up by the second (the message
   id). `str_ol`'s page is the story progress passed to `FindStringInList` in
@@ -126,7 +127,7 @@ verified-emulator, verified-hardware, accepted, rejected.
   All 525 seven-word records are plain books; the 290 longer records are
   recipe books whose tails are recipe ids 1-470.
 - Remaining: `0x64`/`0x65` remain inferred; whether `questmsg`'s
-  `progress8` slot has another caller.
+  `value10` slot has another caller.
 - Record: `docs/re/SCRIPT_OPCODES.md`.
 - Non-goals: executing opcodes, dialogue text.
 

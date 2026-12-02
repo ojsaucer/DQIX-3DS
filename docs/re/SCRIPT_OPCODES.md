@@ -33,7 +33,7 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0065` | 170 | `metadata.date` | `date` | **inferred**: Accolades tag table says 0x65 is a date; samples are timestamps |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
 | `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code): 0 map, 1 bookcase, 2 recipe-book flag, 3 book number, 4-6 texts, 7+ recipes |
-| `0x0067` | 6,585 | `message.entry` | `quest, message_id, text` (`iis`); `page, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress8, clear, hint` (`issssssssssss`) | **code**: `btl_qmes` quest filter and message lookup; `str_ol` story page; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
+| `0x0067` | 6,585 | `message.entry` | `quest, message_id, text` (`iis`); `page, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress7, value10, clear, hint` (`issssssssssss`) | **code**: `iis` quest filter and message lookup (`btl_qmes` identity inferred); `str_ol` story page; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
 
 Measured signatures:
 
@@ -73,14 +73,16 @@ set, and tag `0x0066` means different things in each half:
 `0x67` payloads differ by table:
 
 - `btl_qmes` — `iis`: `(quest, message_id, text)`, e.g. `(152, 15200, …)`
-  and `(33, 3301, …)`. Overlay 23's quest-battle end path
+  and `(33, 3301, …)`. The filename is inferred: the matching decomp has no
+  literal path, but this is the only `iis` table in the 170 message files and
+  its 975 records are five 195-record copies whose quest range and unique
+  `message_id` match the loader. Overlay 23's quest-battle end path
   (`func_ov023_021f2e6c`) fills a filter with the accepted quests, then loads
-  this table through `func_020d7870`. Its `0x67` handler `func_020d7754`
+  the table through `func_020d7870`. Its `0x67` handler `func_020d7754`
   keeps only records whose first integer is in that filter and stores the
   first integer beside the second and the text. `func_020d794c` then looks a
   message up by the second integer alone, which the quest-battle script
-  supplies. The 975 records are five language copies of 195, with quest
-  numbers in 0-198 and a unique `message_id` in each copy.
+  supplies.
 - `cmt*` — `iss`: `(id, male_text, female_text)`. `func_ov008_02185dc0`
   loads the comment file, then calls `LoadStringById_02072928(..., sex)`,
   where the handler skips `sex` strings before taking one. Sex 0 therefore
@@ -94,18 +96,18 @@ set, and tag `0x0066` means different things in each half:
   on menu object `0x192`'s string list; the wiki identifies that resource as
   `str_ol`. The 148 pages are 1-148 (no 137) plus 1000, the multiplayer
   variant.
-- `questmsg` — `issssssssssss`: `(quest, name, offer, progress1..progress8,
-  clear, hint)`. `func_0208d9e8` returns slot 0, `func_0208da00` slot 1,
-  `func_0208da18` cases 1-8 return slots 2-9, `func_0208dac4` slot 10 and
-  `func_0208dadc` slot 11. `func_0208bf78` uses them as name, offer, progress,
-  clear and hint in that order. The quest log field is three bits (0-7), and
-  the only caller passes it directly, so cases 1-7 use slots 2-8; case 8
-  (slot 9) is not reached by this path, though it stays named by the accessor
-  argument.
+- `questmsg` — `issssssssssss`: `(quest, name, offer, progress1..progress7,
+  value10, clear, hint)`. `func_0208d9e8` returns slot 0, `func_0208da00`
+  slot 1, `func_0208da18` cases 1-8 return slots 2-9, `func_0208dac4` slot 10
+  and `func_0208dadc` slot 11. `func_0208bf78` uses them as name, offer,
+  progress, clear and hint in that order. The quest log field is three bits
+  (0-7), and the only caller passes it directly, so cases 1-7 use slots 2-8;
+  case 8 (slot 9) is not reached by this path and stays positional as
+  `value10`.
 
 ## Not established
 
-- Whether the unused `progress8` slot (9) has another caller; only
+- Whether the unreachable `value10` slot (9) has another caller; only
   `func_0208bf78` was found.
 - `0x64`/`0x65` remain inferred from Accolades; the `0x66` count is the only
   proven bank-level fact.
