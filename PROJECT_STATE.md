@@ -36,8 +36,8 @@ built ... dqix3ds.3dsx
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dist/dqix3ds.3dsx` | 169,204 B | build `de3b9c3`; sha256 `bde90fc0c9712ad7e3a03607412ca1530cb9260ec527d8646b54414e688a9575` |
-| `dist/dqix3ds.cia` | 148,416 B | build `de3b9c3`, makerom 0.19.0, title `0x000400000F093300`; sha256 `4006604f4ebb569c4e5dfec2b79f3faaafc9a0f37fb3450ef0fd9a44ce221e31` |
+| `dist/dqix3ds.3dsx` | 169,472 B | build `e3626a3`; sha256 `ddcc39fd9333d6d658b969bcc0e33b5fb8ae3a67e2628756f0c2db438f247671` |
+| `dist/dqix3ds.cia` | 148,416 B | build `e3626a3`, makerom 0.19.0, title `0x000400000F093300`; sha256 `d0a26e8d20867fb287f9eb00c2ed30e0125d89e610f21b9a23179c2b4c293139` |
 | `dist/qr-install.png` | 745 B | QR v5/ECC-M of the hosted CIA URL |
 | `dqix3ds.elf` | 1,211,904 B | 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
