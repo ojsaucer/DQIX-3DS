@@ -5,7 +5,7 @@ hardware success.
 
 | Tier | Meaning | Current status |
 |---|---|---|
-| 1. Host | native build, deterministic fixtures | **passing** (192,749 assertions) |
+| 1. Host | native build, deterministic fixtures | **passing** (192,795 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (14 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
 | 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`). Old/2DS gates deferred until after the first public release |
@@ -30,7 +30,8 @@ hardware success.
 | Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
 | Guest bus | bounded RAM, overlap/table rejection, MMIO direction/alignment faults, endian/unaligned RAM, counters |
 | Guest CPU | reset, register access, mode banks, FIQ extras, SPSR, CPSR, all conditions |
-| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, string extraction, manifest hashes and opcode/tag naming (155 tests) |
+| CPU ABI | 45-word/180-byte layout, field offsets, read/write-through, mode-switch visibility, `dq_cpu_bind` rejection |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary model, string extraction, manifest hashes and opcode/tag naming (163 tests) |
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
 

@@ -35,7 +35,10 @@ CPU.
 Implemented today: the host-tested scaffolding (frame clock, timing,
 diagnostics), a bounded guest memory bus (`src/core/memory.c`: one RAM window,
 eight MMIO regions with naturally aligned accesses, explicit faults), and an
-ARM9 register/CPSR state container (`src/core/guest_cpu.c`, no execution).
+ARM9 register/CPSR state container (`src/core/guest_cpu.c`, no execution). Its
+struct is byte-for-byte the generated `ArmCpuState` (45 words, 180 bytes);
+`include/dqix3ds/cpu_abi.h` fails the build if that layout ever diverges, so the
+bridge can share storage instead of copying registers at dispatch boundaries.
 Not implemented: instruction execution, dispatch, overlays, DMA/VRAM timing
 and interrupts. Those remain M2 work gated on CTR-016/CTR-015; the proposed
 bridge is in [M2_RUNTIME.md](docs/architecture/M2_RUNTIME.md).

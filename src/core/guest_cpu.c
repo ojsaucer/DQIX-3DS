@@ -12,8 +12,12 @@ static bool mode_is_valid(dq_cpu_mode mode) {
     return dq_cpu_bank_for_mode(mode) != DQ_CPU_BANK_COUNT;
 }
 
+/* There is no separate initialization flag: the struct is the generated-code
+ * ABI and cannot carry an extra word. A zeroed object (mode 0) and any illegal
+ * mode are rejected, which is the same guarantee the old flag provided while
+ * remaining compatible with generated code that writes CPSR directly. */
 static bool cpu_is_valid(const dq_guest_cpu *cpu) {
-    if (!cpu || !cpu->initialized) {
+    if (!cpu) {
         return false;
     }
     return mode_is_valid((dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK));
@@ -60,7 +64,6 @@ bool dq_cpu_init(dq_guest_cpu *cpu) {
     }
     memset(cpu, 0, sizeof *cpu);
     cpu->cpsr = DQ_CPU_CPSR_RESET;
-    cpu->initialized = true;
     return true;
 }
 
@@ -69,7 +72,12 @@ bool dq_cpu_reset(dq_guest_cpu *cpu) {
 }
 
 bool dq_cpu_is_initialized(const dq_guest_cpu *cpu) {
-    return cpu && cpu->initialized;
+    return cpu_is_valid(cpu);
+}
+
+dq_guest_cpu *dq_cpu_bind(void *arm_cpu_state) {
+    dq_guest_cpu *cpu = (dq_guest_cpu *)arm_cpu_state;
+    return cpu_is_valid(cpu) ? cpu : NULL;
 }
 
 dq_cpu_bank dq_cpu_bank_for_mode(dq_cpu_mode mode) {

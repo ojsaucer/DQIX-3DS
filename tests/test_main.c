@@ -7,12 +7,14 @@ void test_core_all(void);
 void test_assets_all(void);
 void test_memory_all(void);
 void test_guest_cpu_all(void);
+void test_cpu_abi_all(void);
 
 int main(void) {
     test_core_all();
     test_assets_all();
     test_memory_all();
     test_guest_cpu_all();
+    test_cpu_abi_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

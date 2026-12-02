@@ -214,6 +214,53 @@ records; if no interpretation covers all records, reject the record-boundary
 model and keep CTR-035 container-only. A synthetic parser test must be added
 before any payload/bytecode claim.
 
+## Record-boundary hypothesis test (2026-12-02)
+
+The falsifiable test above was implemented as `tools/dqixsb2_records.py`. It
+enumerates all 173 records (140 table targets + 33 entry points; 145 distinct
+starts), computes each span to the next distinct start or EOF, and searches the
+inline window (a 56-byte prefix plus up to 8 words, i.e. headers 56-88 bytes)
+for one model that predicts every span. Models cover a fixed size, a length
+field, or a count times a fixed entry size, with the field read as a full word,
+a low halfword or a high halfword, and entry sizes 1/2/4/8/12/16.
+
+Observed over the 33 local files:
+
+```text
+files        33 (0 failed)
+records      173 (140 table, 33 entry; 145 distinct starts)
+span         min 92  max 108692 bytes
+prefix       173/173 satisfy 14-word invariants
+subheader    173/173 have all 8 words inline
+sub zeros    [0, 145, 28, 0, 28, 173, 28, 173]
+sub distinct [2, 2, 2, 2, 2, 1, 2, 1]
+best model   H=68 word[0].word x 8 covers 2/173
+verdict      REJECTED - no uniform inline-subheader model covers every record
+```
+
+The hypothesis is **rejected**: the best candidate consumes only 2 of 173
+spans, so a single uniform inline-subheader-plus-length model does not describe
+the record layout. CTR-035 stays a container parser. This is the rejection path
+the earlier note specified, not a new open question.
+
+The run also pinned the prefix pointer rule mechanically. Word 0 is a
+data-region-relative pointer whose value is `(record_start - data_offset) + 56`.
+It equals 56 only for the 32 records sitting at the data base; the first
+implementation of the tool assumed a constant and consequently matched 32/173.
+With the relative rule all 173 records satisfy word 0 == data_rel + 56, word 1
+== 0 and words 3-13 == 0.
+
+The eight subheader words are extremely low-entropy (at most two distinct
+values each; words 5 and 7 are always zero, word 0 never is), which is why a
+size/length reading looked plausible and why testing it was worthwhile. Low
+entropy does not make it a length field.
+
+8 synthetic tests in `tools/tests/test_sb2_records.py` cover a uniform fixture
+that must be accepted, a single-span mismatch and a prefix violation that must
+be rejected, the data-relative pointer rule, a full-word count model, a low16
+count model with high bits set, and the guarantee that the report contains no
+payload bytes.
+
 ## Remaining uncertainty
 
 The data-region encoding is still unknown. The next step is to inspect the

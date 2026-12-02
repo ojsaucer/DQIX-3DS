@@ -8,7 +8,7 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
-- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,749
+- Evidence: this tree; `git log`; `make -f Makefile.host check` (192,795
   assertions, 0 failures); Python tooling suite (current: 165 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
@@ -272,7 +272,7 @@ verified-emulator, verified-hardware, accepted, rejected.
   mapped.
 - Evidence: `tests/test_memory.c` covers init/bounds, endian and unaligned
   access, overlap/table rejection, MMIO direction faults, counters and
-  attach-before-init; `make -f Makefile.host test` reports 192,749 checks, 0
+  attach-before-init; `make -f Makefile.host test` reports 192,795 checks, 0
   failures; `scripts/check_arm.sh` compiles 14 core objects with clean
   ARMv6K/VFPv2 tags. Record: `ARCHITECTURE.md` and
   `docs/architecture/MEMORY_BUDGET.md`.
@@ -288,14 +288,28 @@ verified-emulator, verified-hardware, accepted, rejected.
   modes, Supervisor/ARM reset, validated mode/CPSR changes, checked register
   access, and ARM condition-code evaluation. No bus access, instruction decode,
   exception entry/return or timing is included.
+- ABI decision (2026-12-02): `dq_guest_cpu` is now byte-for-byte the generated
+  `ArmCpuState` — 45 contiguous words, 180 bytes, fields at 0x00/0x40/0x44/
+  0x5c/0x74/0x8c/0xa0. The leading `initialized` flag was **removed**, not
+  moved: generated code writes CPSR directly and never calls `dq_cpu_init`, and
+  mode 0 is already an illegal ARM mode, so a zeroed struct is still rejected.
+  This is a shared layout rather than an adapter, so there is no
+  synchronization boundary and no stale-register window between dispatch
+  points. `include/dqix3ds/cpu_abi.h` (`DQ_CPU_ABI_ASSERT`) turns any drift into
+  a build error, `dq_cpu_bind()` is the only sanctioned cast point, and
+  `scripts/check_cpu_abi.sh` compiles that proof against the real
+  `references/ndsrecomp/.../runtime_arm_types.h`.
 - Evidence: `tests/test_guest_cpu.c` covers reset, every bank, FIQ extras, SPSR
   isolation, CPSR preservation, invalid modes and all 16 conditions;
-  `make -f Makefile.host test` reports 192,749 checks, 0 failures;
+  `tests/test_cpu_abi.c` adds 46 checks (compile-time layout, read-through,
+  write-through, mode-switch visibility, `dq_cpu_bind` rejection);
+  `make -f Makefile.host test` reports 192,795 checks, 0 failures;
+  `scripts/check_cpu_abi.sh` passes against the reference header;
   `scripts/check_arm.sh` reports 14 core objects, v6K/VFPv2, clean.
-- Proposed next boundary (design only, not accepted):
-  `docs/architecture/M2_RUNTIME.md` separates the harness ABI facts from the
-  smallest target bridge and lists the open CPU-layout/registration/reset
-  questions. No generated bank runs inside the CTR application yet.
+- Next boundary (design only, not accepted): `docs/architecture/M2_RUNTIME.md`
+  separates the harness ABI facts from the smallest target bridge and lists the
+  remaining registration/reset/stop questions. No generated bank runs inside
+  the CTR application yet.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
@@ -378,6 +392,15 @@ verified-emulator, verified-hardware, accepted, rejected.
   duplicate ids and the separate entry offset without exposing payload bytes;
   22 synthetic tests in `tools/tests/test_sb2.py` pass, and a structural scan
   reports 33/33 files, 140 entries, 0 failures.
+- Record-boundary test (2026-12-02): `tools/dqixsb2_records.py` enumerates all
+  173 records (140 table targets + 33 entry points) and asks whether one
+  uniform inline subheader plus a length or count field predicts every span.
+  Best coverage is 2/173, so the record-boundary model is **rejected** and
+  CTR-035 stays container-only. The run also pinned the prefix rule
+  mechanically: word 0 is a **data-region-relative** pointer
+  (`start - data_offset + 56`); treating it as a constant 56 matches only the
+  32 records at the data base, while the relative rule verifies 173/173. 8
+  synthetic tests in `tools/tests/test_sb2_records.py`.
 - Remaining: the data-region encoding is unknown. CTR-035 does not claim a
   bytecode reader until the entry shape is independently established and has a
   synthetic regression test.

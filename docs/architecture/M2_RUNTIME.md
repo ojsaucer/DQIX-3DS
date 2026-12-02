@@ -252,17 +252,35 @@ uint32_t r8_12_user[5];
 uint32_t r8_12_fiq[5];
 ```
 
-`dq_guest_cpu` currently places `bool initialized` before `r[16]`; its fields
-after that prefix mirror `ArmCpuState`, but the struct is not layout-compatible
-with it. The generated code needs the `ArmCpuState` view at global `g_cpu`.
+**Decided and implemented (2026-12-02): shared layout, no adapter.**
+`dq_guest_cpu` is now byte-for-byte `ArmCpuState`: the same 45 words in the same
+order at 0x00/0x40/0x44/0x5c/0x74/0x8c/0xa0, total 180 bytes, alignment 4 and
+no padding.
 
-Preferred design (not implemented): make `ArmCpuState` the authoritative
-generated-code view and make the `dq_guest_cpu` API an ABI-compatible view of
-the same storage, moving `initialized` out of the measured prefix or putting it
-after the `ArmCpuState` fields. A second option is to keep `g_cpu` authoritative
-and explicitly import/export `dq_guest_cpu` at dispatch boundaries, but that
-risks stale state when generated code changes registers between boundaries.
-This choice is an open interface question, not a completed change.
+The leading `bool initialized` was removed rather than relocated. Two facts
+forced that: generated code writes CPSR directly and never calls `dq_cpu_init`,
+so any init flag would have to be maintained outside the guest-visible object;
+and CPSR mode 0 is not a legal ARM mode, so a zeroed struct is already rejected
+by the same validity test that the flag provided. Validity is therefore derived
+from the mode bits, and the struct carries no bookkeeping field.
+
+A shared layout was chosen over the sync-at-boundary alternative because
+synchronizing two structs leaves a window where a bank's register writes are
+not visible to the runtime, and every dispatch point would need a correct
+import/export pair. With one layout there is no boundary to get wrong.
+
+Enforcement:
+
+- `include/dqix3ds/cpu_abi.h` defines `DQ_CPU_ABI_ASSERT(TYPE)`, which asserts
+  size and every field offset against an external type.
+- `tools/m2/abi_check.c` invokes it against the real reference
+  `runtime_arm_types.h`; `scripts/check_cpu_abi.sh` builds and runs it (and
+  skips cleanly when `references/` is absent).
+- `dq_cpu_bind(void *)` is the only sanctioned cast point and returns NULL for
+  a NULL pointer or an illegal CPSR mode.
+- `tests/test_cpu_abi.c` checks the layout at compile time and proves byte
+  correspondence in both directions with `memcpy`, avoiding pointer type
+  punning.
 
 ## 3. Staged acceptance
 
@@ -305,10 +323,10 @@ M2 game-boot acceptance remains separate and is not met by any step above.
 
 ## 5. Open ABI questions
 
-1. **CPU layout/ownership:** Should `dq_guest_cpu` become an overlay of
-   `ArmCpuState`, or should the bridge maintain two structs and synchronize at
-   every dispatch boundary? The current leading `initialized` field makes
-   aliasing unsafe.
+1. **CPU layout/ownership — resolved.** `dq_guest_cpu` is an ABI-identical
+   view of `ArmCpuState` (no leading flag, no adapter, no sync boundary); see
+   section 2.8 and CTR-042. Still open: whether the bridge defines
+   `ArmCpuState g_cpu` itself or aliases a core-owned object at link time.
 2. **Bank registration:** Is the generated table a single link-time symbol, or
    should the bridge expose a registration API from the start? The first bridge
    can be single-bank, but the API must not bake in `g_dispatch_arm9_block`

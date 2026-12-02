@@ -31,7 +31,7 @@ through MSYS2 Python and LLVM clang.
 
 ```
 $ make -f Makefile.host test
-192461 checks, 0 failures
+192795 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
 Ran 133 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank coverage
@@ -259,7 +259,7 @@ remaining finder diagnostic at
 are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
-window, eight MMIO regions, 192,749 checks), an ARM9 register/CPSR state
+window, eight MMIO regions, 192,795 checks), an ARM9 register/CPSR state
 container (14 core objects), and a measured budget plan. Targeted execution
 now covers the switch plus one additional bounded leaf; the SB2 container
 parser is tested on synthetic fixtures and 33 local files, while its bytecode
