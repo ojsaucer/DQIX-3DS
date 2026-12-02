@@ -1,0 +1,38 @@
+# Host build and tests. No devkitARM, no ROM, no game data required.
+#
+#   make -f Makefile.host test
+#   make -f Makefile.host clean
+CC      ?= cc
+PYTHON  ?= python3
+
+WARN    := -Wall -Wextra -Werror -Wpedantic -Wshadow -Wstrict-prototypes
+CFLAGS  := -std=c11 -O2 -g $(WARN) -Iinclude
+CORE    := $(wildcard src/core/*.c)
+TESTS   := $(wildcard tests/*.c)
+FIXDIR  := build/host/fixtures
+BIN     := build/host/dqix3ds_tests
+
+.PHONY: all test clean fixtures python-test check
+
+all: test
+
+$(BIN): $(CORE) $(TESTS) | fixtures
+	@mkdir -p build/host
+	$(CC) $(CFLAGS) -DDQ_TEST_FIXTURE_DIR=\"$(CURDIR)/$(FIXDIR)\" \
+		-o $@ $(CORE) $(TESTS)
+
+fixtures: $(FIXDIR)
+
+$(FIXDIR): tests/fixtures/gen_fixtures.py
+	$(PYTHON) tests/fixtures/gen_fixtures.py $(CURDIR)/$(FIXDIR)
+
+test: $(BIN)
+	./$(BIN)
+
+python-test: fixtures
+	$(PYTHON) -m unittest discover -s tools/tests -v
+
+check: test python-test
+
+clean:
+	rm -rf build/host

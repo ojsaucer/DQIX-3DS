@@ -1,0 +1,54 @@
+/* Platform services: environment probe, monotonic time, SD access, reports.
+ *
+ * Time is measured with svcGetSystemTick calibrated against svcSleepThread,
+ * because the tick frequency follows the CPU clock mode (268 MHz stock vs the
+ * New 3DS high-speed mode). A hard-coded frequency would silently mis-measure
+ * every benchmark on one of the tiers. */
+#ifndef DQIX3DS_CTR_SYS_H
+#define DQIX3DS_CTR_SYS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dqix3ds/report.h"
+
+typedef struct dq_env {
+    bool is_new3ds;
+    bool model_known;
+    char model[24];
+    char launch[8];
+    uint32_t app_mem_kb;
+    uint32_t app_mem_free_kb;
+    uint32_t linear_free_kb;
+    bool speedup_requested;
+    bool speedup_enabled;
+    uint32_t ticks_per_ms_before;
+    uint32_t ticks_per_ms;
+    uint32_t cpu_mhz_estimate;
+    bool sdmc_available;
+    bool dsp_available;
+} dq_env;
+
+/* Probes model, memory, clock and (on New 3DS) requests the high-speed mode.
+ * Must run before dq_sys_init() writes anything; safe to call once. */
+void dq_env_probe(dq_env *env);
+
+/* Mounts SD and creates sdmc:/3ds/dqix3ds/. Returns false when SD is
+ * unavailable; the caller still runs the benchmark and reports locally. */
+bool dq_sys_init(void);
+void dq_sys_shutdown(void);
+
+uint64_t dq_sys_now_ticks(void);
+uint64_t dq_sys_now_us(void);
+void dq_sys_sleep_ms(uint32_t milliseconds);
+
+/* Writes the report (atomically via temp + rename) and returns the path used,
+ * or NULL on failure. Never overwrites a previous run's report silently: each
+ * run gets dqix3ds-report.json plus a numbered previous copy. */
+const char *dq_sys_write_report(const char *json, size_t length);
+
+/* Fills the report's device block from the probe. */
+void dq_env_fill_report(const dq_env *env, dq_device_info *out);
+
+#endif /* DQIX3DS_CTR_SYS_H */

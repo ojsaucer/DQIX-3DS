@@ -1,0 +1,61 @@
+# Test matrix
+
+Five tiers. A test's tier is part of its result: host success never implies
+hardware success.
+
+| Tier | Meaning | Current status |
+|---|---|---|
+| 1. Host | native build, deterministic fixtures | **passing** (192,336 assertions) |
+| 2. ARM compile | ARMv6K objects, ABI tags, instruction audit | **passing** (12 core + 5 platform objects) |
+| 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no ROM, no emulator) |
+| 4. Hardware | real Old/New 3DS | not run (no console) |
+| 5. Differential | guest state/save/render vs oracle | not started |
+
+## Suites
+
+### Core (tier 1) — `tests/`
+
+| Area | What is checked |
+|---|---|
+| Arena | alignment, overflow, exhaustion without state change, mark/rewind, high water |
+| Frame clock | rate rounding, sub-step remainders, alpha, stall cap and dropped-step accounting |
+| JSON | exact document bytes, escaping, nesting, truncation flag, NUL termination |
+| Hashes | CRC-32 `123456789` = `0xCBF43926`; SHA-1 empty/`abc`; streaming vs one-shot |
+| ROM header | three regions, field decoding, six rejection paths |
+| Asset pack | structural validation, bounds, alignment, CRC mismatch, lookup, Python-written fixture |
+| Input | touch scaling/clamping, key mapping, analog, 8-way synthesis, hysteresis |
+| Timing | percentiles, misses, on-time ratio, empty histogram |
+| Diag | ring wrap, oldest/newest order, counters |
+| Report | exact keys, p50, truncation failure, summary text |
+| Framebuffer | derived rotation is a bijection over 400x240 and 320x240 |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection |
+
+### ARM compile (tier 2) — `scripts/check_arm.sh`
+
+- Every core module compiles `-march=armv6k -mfloat-abi=hard -mfpu=vfp`
+  freestanding with `-Werror`.
+- ELF attributes: `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`,
+  `Tag_ABI_VFP_args VFP registers`.
+- Disassembly scan rejects NEON, Thumb-2-only, and ARMv7-only divide mnemonics.
+- Platform sources compile against pinned libctru headers with `-D__3DS__`.
+
+**Not covered:** linking, crt0, libctru/libctro3d behavior, anything that needs
+the real compiler's newlib.
+
+### On-device (tier 4) — M1 packet
+
+| Check | Expected |
+|---|---|
+| Boot | title, model, memory, clock, storage, audio lines visible on top |
+| Bottom screen | upright 4:3 pattern, frame progress bar advancing, no tearing |
+| Touch | crosshair follows the stylus and stays inside the DS coordinate range |
+| START | aborts the benchmark and still writes a report |
+| Exit | returns to the Homebrew Launcher without a crash (20 s auto-exit) |
+| Report | JSON on SD matches the on-screen summary; `.prev.json` preserved |
+| Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash |
+
+## Missing test infrastructure
+
+- No emulator build or lawful ROM in this environment (tier 3).
+- No console (tier 4).
+- No oracle harness yet (tier 5); protocol sketched in benchmarks/PROTOCOL.md.

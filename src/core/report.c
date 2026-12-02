@@ -1,0 +1,102 @@
+#include "dqix3ds/report.h"
+
+#include "dqix3ds/json.h"
+#include "dqix3ds/version.h"
+
+#include <stdio.h>
+#include <string.h>
+
+bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
+    if (!buf || cap == 0 || !report) {
+        return false;
+    }
+    dq_json json;
+    dq_json_init(&json, buf, cap);
+
+    dq_json_obj_begin(&json, NULL);
+    dq_json_u32(&json, "schema", DQIX3DS_REPORT_SCHEMA);
+    dq_json_str(&json, "tool", "dqix3ds");
+    dq_json_str(&json, "version", DQIX3DS_VERSION);
+    dq_json_str(&json, "build_id", DQIX3DS_BUILD_ID);
+    dq_json_str(&json, "test_id", report->test_id);
+    dq_json_str(&json, "workload", report->workload);
+    dq_json_str(&json, "result", report->result);
+
+    dq_json_obj_begin(&json, "frame");
+    dq_json_u32(&json, "frames", report->frames);
+    dq_json_u32(&json, "sim_steps", report->sim_steps);
+    dq_json_u32(&json, "dropped_steps", report->dropped_steps);
+    dq_json_u32(&json, "budget_us", report->timing.budget_us);
+    dq_json_u32(&json, "p50_us", dq_timing_percentile_us(&report->timing, 50));
+    dq_json_u32(&json, "p95_us", dq_timing_percentile_us(&report->timing, 95));
+    dq_json_u32(&json, "p99_us", dq_timing_percentile_us(&report->timing, 99));
+    dq_json_u32(&json, "min_us", report->timing.min_us == UINT32_MAX ? 0
+                                                                     : report->timing.min_us);
+    dq_json_u32(&json, "max_us", report->timing.max_us);
+    dq_json_u32(&json, "mean_us", dq_timing_mean_us(&report->timing));
+    dq_json_u32(&json, "missed", report->timing.missed);
+    dq_json_u32(&json, "on_time_bp", dq_timing_on_time_ratio_bp(&report->timing));
+    dq_json_obj_end(&json);
+
+    dq_json_obj_begin(&json, "device");
+    dq_json_str(&json, "model", report->device.model);
+    dq_json_str(&json, "launch", report->device.launch);
+    dq_json_bool(&json, "new3ds", report->device.is_new3ds);
+    dq_json_bool(&json, "stereo", report->device.stereo);
+    dq_json_bool(&json, "speedup_requested", report->device.speedup_requested);
+    dq_json_bool(&json, "speedup_enabled", report->device.speedup_enabled);
+    dq_json_u32(&json, "app_mem_kb", report->device.app_mem_kb);
+    dq_json_u32(&json, "app_mem_free_kb", report->device.app_mem_free_kb);
+    dq_json_u32(&json, "linear_free_kb", report->device.linear_free_kb);
+    dq_json_u32(&json, "ticks_per_ms", report->device.ticks_per_ms);
+    dq_json_u32(&json, "cpu_mhz_estimate", report->device.cpu_mhz_estimate);
+    dq_json_str(&json, "display_mode", report->device.display_mode);
+    dq_json_obj_end(&json);
+
+    dq_json_obj_begin(&json, "audio");
+    dq_json_bool(&json, "available", report->audio.available);
+    dq_json_u32(&json, "channels", report->audio.channels);
+    dq_json_u32(&json, "underruns", report->audio.underruns);
+    dq_json_u32(&json, "sample_rate", report->audio.sample_rate);
+    dq_json_obj_end(&json);
+
+    dq_json_obj_begin(&json, "memory");
+    dq_json_u32(&json, "arena_capacity", report->arena_capacity);
+    dq_json_u32(&json, "arena_high_water", report->arena_high_water);
+    dq_json_u32(&json, "asset_entries", report->asset_entries);
+    dq_json_obj_end(&json);
+
+    dq_json_obj_begin(&json, "events");
+    if (report->diag) {
+        for (unsigned code = 0; code < DQ_DIAG_CODE_MAX; code++) {
+            const uint32_t count = report->diag->counters[code];
+            if (count != 0) {
+                dq_json_u32(&json, dq_diag_code_str((dq_diag_code)code), count);
+            }
+        }
+    }
+    dq_json_obj_end(&json);
+
+    dq_json_obj_end(&json);
+    return dq_json_ok(&json);
+}
+
+void dq_report_summary(char *buf, size_t cap, const dq_report *report) {
+    if (!buf || cap == 0) {
+        return;
+    }
+    buf[0] = '\0';
+    if (!report) {
+        return;
+    }
+    const uint32_t p50 = dq_timing_percentile_us(&report->timing, 50);
+    const uint32_t p99 = dq_timing_percentile_us(&report->timing, 99);
+    /* uint32_t is unsigned long on ARM EABI newlib, so cast to unsigned for
+     * the portable %u format. */
+    (void)snprintf(buf, cap, "%s frames=%u p50=%u.%ums p99=%u.%ums misses=%u",
+                   report->result ? report->result : "unknown",
+                   (unsigned)report->frames, (unsigned)(p50 / 1000u),
+                   (unsigned)((p50 % 1000u) / 10u), (unsigned)(p99 / 1000u),
+                   (unsigned)((p99 % 1000u) / 10u),
+                   (unsigned)report->timing.missed);
+}

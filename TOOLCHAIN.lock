@@ -1,0 +1,39 @@
+# Toolchain lock
+
+Reproduce these versions exactly. A toolchain change is a task with a
+re-benchmark, not an incidental upgrade.
+
+## Target (shipping)
+
+| Component | Version | Source | Status |
+|---|---|---|---|
+| devkitARM | current devkitPro release, pinned when available | https://devkitpro.org/wiki/Getting_Started | **not installed here** (host blocked, HTTP 403) |
+| libctru | commit `0347d0da6891` (2026-11-14) | https://github.com/devkitPro/libctru | pinned source, not built |
+| citro3d | commit `9f21cf7b380c` (2023-10-28) | https://github.com/devkitPro/citro3d | pinned source, not built |
+| citro2d | commit `147b02aae021` (2025-01-26) | https://github.com/devkitPro/citro2d | pinned source, not built |
+| Picasso | commit `d522455ea59c` (2023-10-11) | https://github.com/devkitPro/picasso | pinned source, not built |
+| tex3ds / 3ds-tools | part of devkitPro `3ds-dev` | devkitPro packages | not installed |
+| ARM flags | `-march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft` | libctru Makefile | matches upstream |
+| C standard | `gnu11` | this project | |
+
+Pinning requirement: when devkitARM becomes available, record the
+`dkp-pacman` package versions, the compiler banner and the container image
+digest here, and pin them in CI (CTR-025). A linked binary is not reproducible
+until this is filled in.
+
+## Verification (compile/audit only)
+
+| Component | Version | Integrity | Purpose |
+|---|---|---|---|
+| xpack ARM EABI GCC | 15.2.1-1.1 (GCC 15.2.1, 2025-12-03) | sha256 `da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6` | ARMv6K compile, ABI tags, instruction audit, libctru header compile |
+| host gcc | 13.3.0 (Ubuntu 24.04) | distribution package | host tests |
+| Python | 3.12.3 | distribution package | host tooling + fixtures |
+
+`scripts/bootstrap_toolchain.sh` installs the xpack toolchain into
+`$HOME/toolchains` and verifies the digest. It cannot link a 3DS executable.
+
+## Reference revisions
+
+Pinned in REFERENCES.md. Reference checkouts are read-only inputs for research;
+none is a build dependency of the shipped binary except where REUSE_MATRIX.md
+says so explicitly (currently: none).

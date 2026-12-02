@@ -1,0 +1,30 @@
+# Build output
+build/
+*.o
+*.d
+*.elf
+*.3dsx
+*.cia
+*.smdh
+*.map
+
+# Reference checkouts: read-only, local, never part of the project
+references/
+
+# Game-derived data must never be committed: ROMs, extracted assets,
+# generated code, saves, reports and screenshots from hardware.
+*.nds
+*.sav
+*.dsv
+assets/
+generated/
+rom/
+out/
+reports/
+*.dqx3
+dqix3ds-report*.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/

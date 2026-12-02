@@ -1,0 +1,63 @@
+/* Benchmark report assembly (dqix3ds-report.json).
+ *
+ * The report is written by the console, on the SD card, with no manual timing
+ * and no ROM/save/credential content (AGENTS.md section 5, owner packet).
+ */
+#ifndef DQIX3DS_REPORT_H
+#define DQIX3DS_REPORT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dqix3ds/diag.h"
+#include "dqix3ds/timing.h"
+
+typedef struct dq_device_info {
+    const char *model;          /* "new3ds", "old3ds", "new2ds", "2ds", "unknown" */
+    const char *launch;         /* "3dsx", "cia", "unknown" */
+    bool is_new3ds;
+    bool stereo;
+    bool speedup_requested;
+    bool speedup_enabled;
+    bool dsp_available;
+    uint32_t app_mem_kb;
+    uint32_t app_mem_free_kb;
+    uint32_t linear_free_kb;
+    uint32_t ticks_per_ms;      /* measured, 0 when not measured */
+    uint32_t cpu_mhz_estimate;  /* derived from ticks_per_ms; 0 when unknown */
+    const char *display_mode;   /* "dual-native", "top-only" */
+} dq_device_info;
+
+typedef struct dq_audio_stats {
+    bool available;
+    uint32_t channels;
+    uint32_t underruns;
+    uint32_t sample_rate;
+} dq_audio_stats;
+
+typedef struct dq_report {
+    const char *test_id;
+    const char *workload;
+    const char *result;         /* "pass", "fail", "incomplete" */
+    uint32_t frames;
+    uint32_t sim_steps;
+    uint32_t dropped_steps;
+    dq_device_info device;
+    dq_timing timing;
+    dq_audio_stats audio;
+    uint32_t arena_high_water;
+    uint32_t arena_capacity;
+    uint32_t asset_entries;
+    const dq_diag *diag;
+} dq_report;
+
+/* Writes a complete JSON document. Returns false when the buffer was too small
+ * (the document is then truncated but still NUL-terminated). */
+bool dq_report_write(char *buf, size_t cap, const dq_report *report);
+
+/* Human-readable one-line summary for the boot console, e.g.
+ * "PASS frames=600 p50=16.6ms p99=16.9ms misses=1". */
+void dq_report_summary(char *buf, size_t cap, const dq_report *report);
+
+#endif /* DQIX3DS_REPORT_H */

@@ -1,0 +1,173 @@
+#include "dqix3ds/ctr/sys.h"
+
+#include <3ds.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#define DQ_REPORT_DIR "/3ds/dqix3ds"
+#define DQ_REPORT_PATH DQ_REPORT_DIR "/dqix3ds-report.json"
+#define DQ_REPORT_TMP DQ_REPORT_DIR "/dqix3ds-report.json.tmp"
+#define DQ_REPORT_PREV DQ_REPORT_DIR "/dqix3ds-report.prev.json"
+
+static uint32_t s_ticks_per_ms = 268000;
+static bool s_sdmc;
+
+static uint32_t measure_ticks_per_ms(void) {
+    const uint64_t start = svcGetSystemTick();
+    svcSleepThread(50000000LL); /* 50 ms: long enough to average scheduler jitter */
+    const uint64_t end = svcGetSystemTick();
+    const uint64_t delta = end - start;
+    const uint64_t per_ms = delta / 50u;
+    if (per_ms == 0 || per_ms > UINT32_MAX) {
+        return 0;
+    }
+    return (uint32_t)per_ms;
+}
+
+static const char *model_name(u8 model, bool *new3ds) {
+    switch (model) {
+    case CFG_MODEL_3DS: *new3ds = false; return "old3ds";
+    case CFG_MODEL_3DSXL: *new3ds = false; return "old3ds_xl";
+    case CFG_MODEL_2DS: *new3ds = false; return "2ds";
+    case CFG_MODEL_N3DS: *new3ds = true; return "new3ds";
+    case CFG_MODEL_N3DSXL: *new3ds = true; return "new3ds_xl";
+    case CFG_MODEL_N2DSXL: *new3ds = true; return "new2ds_xl";
+    default: return "unknown";
+    }
+}
+
+void dq_env_probe(dq_env *env) {
+    if (!env) {
+        return;
+    }
+    memset(env, 0, sizeof *env);
+    strcpy(env->model, "unknown");
+    strcpy(env->launch, envIsHomebrew() ? "3dsx" : "cia");
+
+    bool new3ds = false;
+    APT_CheckNew3DS(&new3ds);
+
+    if (R_SUCCEEDED(cfguInit())) {
+        u8 model = 0xFF;
+        if (R_SUCCEEDED(CFGU_GetSystemModel(&model))) {
+            bool model_new = false;
+            const char *name = model_name(model, &model_new);
+            if (strcmp(name, "unknown") != 0) {
+                strncpy(env->model, name, sizeof env->model - 1);
+                env->model_known = true;
+                new3ds = model_new;
+            }
+        }
+        cfguExit();
+    }
+    env->is_new3ds = new3ds;
+
+    env->app_mem_kb = osGetMemRegionSize(MEMREGION_APPLICATION) / 1024u;
+    env->app_mem_free_kb = osGetMemRegionFree(MEMREGION_APPLICATION) / 1024u;
+    env->linear_free_kb = linearSpaceFree() / 1024u;
+
+    env->ticks_per_ms_before = measure_ticks_per_ms();
+    if (env->is_new3ds) {
+        env->speedup_requested = true;
+        osSetSpeedupEnable(true);
+    }
+    env->ticks_per_ms = measure_ticks_per_ms();
+    if (env->ticks_per_ms == 0) {
+        env->ticks_per_ms = env->ticks_per_ms_before;
+    }
+    if (env->ticks_per_ms == 0) {
+        env->ticks_per_ms = 268000;
+    }
+    s_ticks_per_ms = env->ticks_per_ms;
+    env->speedup_enabled =
+        env->speedup_requested && env->ticks_per_ms_before != 0 &&
+        env->ticks_per_ms > env->ticks_per_ms_before +
+                               env->ticks_per_ms_before / 2u;
+    /* The system tick follows the CPU clock; this is an estimate, labelled as
+     * such in the report, not a claim about the actual clock. */
+    env->cpu_mhz_estimate = env->ticks_per_ms / 1000u;
+}
+
+bool dq_sys_init(void) {
+    /* libctru mounts the sdmc archive during library init; there is no
+     * sdmcInit in current revisions (see services/fs.h). A writable report
+     * directory is the real test of SD availability. */
+    mkdir("/3ds", 0777);
+    if (mkdir(DQ_REPORT_DIR, 0777) != 0 && errno != EEXIST) {
+        s_sdmc = false;
+        return false;
+    }
+    s_sdmc = true;
+    return true;
+}
+
+void dq_sys_shutdown(void) {
+    s_sdmc = false;
+}
+
+uint64_t dq_sys_now_ticks(void) {
+    return svcGetSystemTick();
+}
+
+uint64_t dq_sys_now_us(void) {
+    return (svcGetSystemTick() * 1000ull) / s_ticks_per_ms;
+}
+
+void dq_sys_sleep_ms(uint32_t milliseconds) {
+    svcSleepThread((int64_t)milliseconds * 1000000ll);
+}
+
+static bool write_file(const char *path, const char *json, size_t length) {
+    FILE *fp = fopen(path, "wb");
+    if (!fp) {
+        return false;
+    }
+    const size_t written = fwrite(json, 1, length, fp);
+    const bool ok = written == length;
+    if (fflush(fp) != 0) {
+        fclose(fp);
+        return false;
+    }
+    if (fclose(fp) != 0) {
+        return false;
+    }
+    return ok;
+}
+
+const char *dq_sys_write_report(const char *json, size_t length) {
+    if (!s_sdmc || !json) {
+        return NULL;
+    }
+    if (!write_file(DQ_REPORT_TMP, json, length)) {
+        return NULL;
+    }
+    /* Keep the previous run instead of losing it to a partial write. */
+    remove(DQ_REPORT_PREV);
+    rename(DQ_REPORT_PATH, DQ_REPORT_PREV);
+    if (rename(DQ_REPORT_TMP, DQ_REPORT_PATH) != 0) {
+        return NULL;
+    }
+    return DQ_REPORT_PATH;
+}
+
+void dq_env_fill_report(const dq_env *env, dq_device_info *out) {
+    if (!env || !out) {
+        return;
+    }
+    memset(out, 0, sizeof *out);
+    out->model = env->model;
+    out->launch = env->launch;
+    out->is_new3ds = env->is_new3ds;
+    out->stereo = false;
+    out->speedup_requested = env->speedup_requested;
+    out->speedup_enabled = env->speedup_enabled;
+    out->dsp_available = env->dsp_available;
+    out->app_mem_kb = env->app_mem_kb;
+    out->app_mem_free_kb = env->app_mem_free_kb;
+    out->linear_free_kb = env->linear_free_kb;
+    out->ticks_per_ms = env->ticks_per_ms;
+    out->cpu_mhz_estimate = env->cpu_mhz_estimate;
+    out->display_mode = "top-console/bottom-rgb565";
+}
