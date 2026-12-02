@@ -88,6 +88,16 @@ RLE and Huffman8 against real data. `D06G0.gp2` and `X04P0.gp2` are `0x1C`-byte
 archives with a zero count and empty table/name blocks: valid empty archives,
 not parse errors.
 
+## Decoded `data/scenario` entries
+
+| Format | Entries | Matches |
+|---|---:|---|
+| `Script` (`.bin`) | 43,395 | `Script::FileHeader` (4 u32; data offset always 4-aligned) |
+| `StringList` NAT (`.nat`) | 115 | `StringList::NATData` (control bitfield + 8-byte table) |
+
+This is the dialogue/script surface. NAT is parsed by `tools/dqixnat.py`; the
+Script reader is next and its strings are referenced from the data section.
+
 ## NARC and SB2 status
 
 `tools/dqixnarc.py` reads the 76 NARCs (BTAF/BTNF/GMIF, FNT tree with numeric

@@ -127,6 +127,16 @@ The first reports entry counts, sizes and name coverage for the 76 NARCs. The
 second reports the structure of the 33 `SB2` files, whose format is not yet
 documented; no contents are printed.
 
+## 5f. Read the string tables (metadata only)
+
+```powershell
+python tools\dqixnat.py --dir "C:\Users\johnn\dqix-gp2"
+```
+
+This scans the 115 `.nat` files and prints entry counts, string-length ranges,
+empty strings and index ranges — never the text itself. The other 43,395 decoded
+files are script bytecode, whose reader comes next.
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it

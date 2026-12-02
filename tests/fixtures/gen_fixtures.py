@@ -204,6 +204,22 @@ def build_narc() -> bytes:
     return bytes(header) + bytes(btaf) + btfn + gmif
 
 
+def build_nat(strings: tuple[str, ...] = ("Hello", "Hi", "")) -> bytes:
+    """A synthetic NAT string list: control word, table, string section."""
+    section = bytearray()
+    offsets = []
+    for text in strings:
+        offsets.append(len(section))
+        section += text.encode("ascii") + b"\x00"
+
+    control = len(strings) | (len(section) << 12)
+    out = bytearray(struct.pack("<I", control))
+    for index, offset in enumerate(offsets, start=1):
+        out += struct.pack("<hH I", index, 0, offset)
+    out += section
+    return bytes(out)
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "build/host/fixtures")
     out.mkdir(parents=True, exist_ok=True)
@@ -214,6 +230,7 @@ def main() -> int:
     (out / "sample-blocked.gp2").write_bytes(build_gpc2(raw=False))
     (out / "empty.gp2").write_bytes(build_empty_gpc2())
     (out / "sample.narc").write_bytes(build_narc())
+    (out / "sample.nat").write_bytes(build_nat())
     print(f"wrote fixtures to {out}")
     return 0
 

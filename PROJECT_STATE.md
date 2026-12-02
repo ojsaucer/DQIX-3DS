@@ -22,7 +22,7 @@ $ make -f Makefile.host test
 192337 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 39 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, verify
+Ran 42 tests ... OK   # NitroFS, extraction, probe, GPC2, NARC, NAT
 
 $ ./scripts/check_arm.sh
 core: 12 objects; Tag_CPU_arch v6K; Tag_FP_arch VFPv2; VFP args
@@ -128,6 +128,8 @@ SB2 files, so `tools/dqixgpc.py` + `tools/l5compress.py` now read GPC2 headers,
 entry tables and compression methods. All 791 archives parse and `--verify` decoded 43,510
 entries with 0 failures, so LZ10, RLE and Huffman8 are validated on real data.
 Two 0x1C-byte archives are legitimately empty. Entries can be extracted locally
-(`--extract`) with a SHA-256 manifest. `tools/dqixnarc.py` now reads the 76
-NARCs. The 33 `SB2` files have no public spec, so the probe gained `--ext stb`
-to collect evidence instead of guessing a parser.
+(`--extract`) with a SHA-256 manifest. `tools/dqixnarc.py` reads the 76
+NARCs, and the decoded entries turn out to be 43,395 Script `.bin` files plus
+115 NAT `.nat` string lists — the dialogue/script surface. `tools/dqixnat.py` now
+reads the NAT files. Next: the Script header/instruction reader, then the 33
+`SB2` files, which have no public spec (probe `--ext stb` collects evidence).

@@ -71,6 +71,28 @@ ids, cycles and names, falls back to numeric names when the tree is empty, and
 reports counts/sizes/named coverage. `--rom … --only …` aggregates a subtree.
 Host tests use a synthetic archive with a sub-directory.
 
+## NAT string lists (`.nat`, implemented)
+
+The 43,510 files decoded from `data/scenario`'s GPC2 archives are two formats.
+115 are `.nat`, matching the decompilation's `StringList::NATData`:
+
+```
+0x00  u32 control: entry count (bits 0-11), string-section size
+      (bits 12-30), initialized (bit 31)
+0x04  n * 8 B: int16 index, 2 B padding, u32 offset into strings
+...   string section: NUL-terminated strings
+file  length == 4 + n*8 + string_section_size
+```
+
+`tools/dqixnat.py` validates the declared size, every offset and every
+terminator, then reports counts, length statistics, empty strings, index range
+and trailing bytes. String contents are never printed or written. Host tests cover
+parsing, an offset outside the section, and the CLI summary.
+
+The other 43,395 `.bin` files match `Script::FileHeader` exactly (four u32:
+instruction count, data offset, data length, string count; `dataOffset` always
+4-aligned and `dataLength` not), so the script reader is the next step.
+
 ## SB2 scripts (`.stb`, blocked)
 
 33 `data/scenario` files start with `SB2\0`. There is **no public specification**

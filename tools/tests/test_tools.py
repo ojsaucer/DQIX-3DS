@@ -14,6 +14,7 @@ import dqx3  # noqa: E402
 import dqixfs  # noqa: E402
 import dqixgpc  # noqa: E402
 import dqixnarc  # noqa: E402
+import dqixnat  # noqa: E402
 import dqixprobe  # noqa: E402
 import l5compress  # noqa: E402
 import dqixrom  # noqa: E402
@@ -415,6 +416,41 @@ class NarcTests(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertIn("sub/b.bin", listing.stdout)
+
+
+class NatTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.nat = self.root / "sample.nat"
+        self.nat.write_bytes(gen_fixtures.build_nat())
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_parse_entries(self):
+        nat = dqixnat.parse(self.nat.read_bytes())
+        self.assertEqual([entry.index for entry in nat.entries], [1, 2, 3])
+        self.assertEqual([entry.length for entry in nat.entries], [5, 2, 0])
+        self.assertEqual(nat.string_bytes, 10)
+        self.assertEqual(nat.trailing, 0)
+
+    def test_rejects_offset_outside_section(self):
+        data = bytearray(gen_fixtures.build_nat())
+        struct.pack_into("<I", data, 8, 0x1000)
+        with self.assertRaises(dqixnat.NatError):
+            dqixnat.parse(bytes(data))
+
+    def test_cli_summary(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixnat.py"), str(self.nat)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("files        1 (0 failed)", result.stdout)
+        self.assertIn("entries      3", result.stdout)
+        self.assertIn("length       min 0  median 2  max 5", result.stdout)
+        self.assertNotIn("Hello", result.stdout)
 
 
 class PackageTests(unittest.TestCase):

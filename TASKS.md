@@ -152,6 +152,15 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Review: dropped the redundant `empty` field (an archive with no entries is
   already empty), the unused longest-name stat and a needless local.
 
+### CTR-036 — NAT string-list reader
+- Owner: RE. Status: **implemented-verified-host**. Depends: CTR-032.
+- Implementation: `tools/dqixnat.py` reads the control bitfield, the 8-byte
+  table and the NUL-terminated string section, validates the declared size,
+  every offset and terminator, and reports counts, lengths, empty strings,
+  index range and trailing bytes. `--dir` scans extracted `.nat` files; string
+  contents are never printed. Host tests cover parsing, a bad offset and CLI.
+- Remaining: owner runs it over the 115 extracted `.nat` files.
+
 ### CTR-034 — NARC archive reader
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-032.
 - Implementation: `tools/dqixnarc.py` parses the header and BTAF/BTNF/GMIF
