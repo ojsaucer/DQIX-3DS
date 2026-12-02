@@ -72,8 +72,8 @@ built ... dqix3ds.3dsx
 | `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
 
 A **current-source local** build (2026-12-02, not the shipped dist artifact) is
-1,212,616 B with sha256 `061902…6b769b`; `.text`/`.data`/`.bss` are
-146,292/7,600/862,384 B and the 3DSX is 169,488 B. It contains the local
+1,212,616 B with sha256 `668e9e…3f2e`; `.text`/`.data`/`.bss` are
+146,308/7,600/862,384 B and the 3DSX is 169,504 B. It contains the local
 ARMv6K CP15 DMB barrier, merges to `Tag_CPU_arch: v6K` / `Thumb-1`, has no
 `_sync_dmb.o` map member, and `scripts/check_elf_audit.sh` passes with 0
 instruction findings. The previous source linked at 1,212,008 B with sha256

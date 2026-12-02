@@ -498,7 +498,7 @@ verified-emulator, verified-hardware, accepted, rejected.
   `__sync_synchronize_dmb` with the ARMv6K CP15 DMB instruction
   (`mcr p15, 0, r0, c7, c10, 5`), and the Makefile keeps it alive with
   `-Wl,--undefined=__sync_synchronize_dmb`. A clean `make` build in the
-  devkitPro MSYS shell produced a 1,212,616-byte ELF (sha256 `061902…6b769b`)
+  devkitPro MSYS shell produced a 1,212,616-byte ELF (sha256 `668e9e…3f2e`)
   that merges to `Tag_CPU_arch: v6K` / `Thumb-1`, has no `_sync_dmb.o` map
   member, and passes `scripts/check_elf_audit.sh` with 0 instruction findings.
   The local function disassembles to `mov r3,#0; mcr 15,0,r3,cr7,cr10,{5};
