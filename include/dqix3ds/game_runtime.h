@@ -18,11 +18,18 @@
  *
  *   - `g_cpu`, the guest-visible CPU state;
  *   - one 4 MiB guest main-RAM array at guest base 0x02000000, wired to one
- *     `dq_bus` with no MMIO regions attached;
+ *     `dq_bus`;
+ *   - the three main-RAM mirrors (0x02400000, 0x02800000, 0x02C00000) as RAM
+ *     aliases of that one array, so the startup's uncached stacks at
+ *     0x027E3FC0 are the same bytes as 0x023E3FC0 and cannot diverge;
+ *   - the DS I/O registers the reset path touches (ds_mmio.h: DISPCNT,
+ *     DISPSTAT, VCOUNT, IME, IE, IF);
  *   - one `dq_runtime` bound to `g_cpu` and that bus.
  *
- * Not modeled here: MMIO devices, VRAM, TCM, overlay paging, DMA, cache and
- * access timing, interrupts, instruction decode, or any performance claim.
+ * Not modeled here: VRAM (palette RAM at 0x05000000 and OAM at 0x07000000 are
+ * left unmapped on purpose, so the fault names the gap), TCM, overlay paging,
+ * DMA, cache and access timing, IRQ delivery, instruction decode, or any
+ * performance claim.
  * There is no dynamic allocation, no per-frame allocation, no file or ROM
  * access and no libctru dependency. Loading an image is the caller's explicit
  * step; this module never reads a ROM.
@@ -34,6 +41,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/generated_runtime.h"
 #include "dqix3ds/guest_cpu.h"
 #include "dqix3ds/memory.h"
@@ -46,11 +54,19 @@ extern "C" {
 #define DQ_GAME_RAM_BASE 0x02000000u
 #define DQ_GAME_RAM_SIZE 0x00400000u
 
-/* Prepares the CPU, bus and runtime. Zero-fills main RAM and resets the guest
- * CPU to the ARM reset contract. Idempotent: a second call returns true and
- * keeps the existing state, so a failed setup is retried only by fixing the
- * link, never by re-initializing around it. Returns false only if an internal
- * ABI bind fails (which is a build/link defect, not an input error). */
+/* Main RAM appears four times in the DS address space. The window above is the
+ * 0x02000000 view; these are the mirrors the startup points its stacks at. */
+#define DQ_GAME_RAM_MIRROR_0 0x02400000u
+#define DQ_GAME_RAM_MIRROR_1 0x02800000u
+#define DQ_GAME_RAM_MIRROR_2 0x02C00000u
+#define DQ_GAME_RAM_MIRROR_COUNT 3u
+
+/* Prepares the CPU, bus and runtime: zero-fills main RAM, attaches the three
+ * main-RAM mirrors and the DS I/O block, then resets the guest CPU to the ARM
+ * reset contract. Idempotent: a second call returns true and keeps the
+ * existing state, so a failed setup is retried only by fixing the link, never
+ * by re-initializing around it. Returns false only if an internal ABI bind or
+ * a bus attach fails (which is a build/link defect, not an input error). */
 bool dq_game_runtime_init(void);
 
 /* True after a successful init. Every other entry point rejects calls made
@@ -58,9 +74,10 @@ bool dq_game_runtime_init(void);
 bool dq_game_runtime_is_ready(void);
 
 /* Guest reset: Supervisor/ARM with IRQ/FIQ disabled, zeroed R0-R15, empty
- * call-return stack, cleared fault/stop state and counters. Keeps the
- * registered bank and does not touch main RAM, because a guest reset is
- * normally followed by an explicit image load. Returns false before init. */
+ * call-return stack, cleared fault/stop state and counters, and the DS I/O
+ * register file back at its reset values. Keeps the registered bank and does
+ * not touch main RAM, because a guest reset is normally followed by an
+ * explicit image load. Returns false before init. */
 bool dq_game_runtime_reset(void);
 
 /* Registers the single generated bank for this runtime. Same contract as
@@ -87,6 +104,10 @@ bool dq_game_runtime_enter(uint32_t pc);
 dq_bus *dq_game_runtime_bus(void);
 dq_guest_cpu *dq_game_runtime_cpu(void);
 dq_runtime *dq_game_runtime_state(void);
+
+/* The DS I/O register file attached to the bus, or NULL before init. For
+ * inspection in tests and diagnostics; guest code reaches it through the bus. */
+dq_ds_io *dq_game_runtime_io(void);
 
 #ifdef __cplusplus
 }

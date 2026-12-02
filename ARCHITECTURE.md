@@ -33,8 +33,10 @@ retargetable: it is compiled by devkitARM for ARMv6K, not interpreted on a host
 CPU.
 
 Implemented today: the host-tested scaffolding (frame clock, timing,
-diagnostics), a bounded guest memory bus (`src/core/memory.c`: one RAM window,
-eight MMIO regions with naturally aligned accesses, explicit faults), and an
+diagnostics), a bounded guest memory bus (`src/core/memory.c`: one 4 MiB RAM
+window plus RAM aliases for the DS mirrors, sixteen MMIO regions with
+naturally aligned accesses, explicit faults) with the DS I/O block the reset
+path needs (`src/core/ds_mmio.c`), and an
 ARM9 register/CPSR state container (`src/core/guest_cpu.c`, no execution). Its
 struct is byte-for-byte the generated `ArmCpuState` (45 words, 180 bytes);
 `include/dqix3ds/cpu_abi.h` fails the build if that layout ever diverges, so the

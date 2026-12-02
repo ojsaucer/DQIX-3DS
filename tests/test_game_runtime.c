@@ -4,6 +4,7 @@
  * here while tools/m2/replay.cpp covers real generated code. */
 #include "harness.h"
 
+#include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/game_runtime.h"
 
 #include <stddef.h>
@@ -70,14 +71,59 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(offsetof(dq_guest_cpu, r8_12_user), 0x8cu);
     CHECK_EQ_INT(offsetof(dq_guest_cpu, r8_12_fiq), 0xa0u);
 
-    /* The owned bus is the 4 MiB main-RAM window. */
+    /* The owned bus is the 4 MiB main-RAM window, its three DS mirrors, and the
+     * DS I/O block the reset path needs. */
     dq_bus *bus = dq_game_runtime_bus();
     CHECK(bus != NULL);
     CHECK_EQ_INT(bus->ram_base, DQ_GAME_RAM_BASE);
     CHECK_EQ_INT(bus->ram_size, DQ_GAME_RAM_SIZE);
-    CHECK_EQ_INT(bus->io_count, 0u);
+    CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
+    CHECK_EQ_INT(bus->io_count, DQ_DS_IO_REGION_COUNT);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
+    CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 3u);
+    CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_1 - DQ_GAME_RAM_MIRROR_0, DQ_GAME_RAM_SIZE);
+}
+
+TEST_CASE(test_game_runtime_ds_bus_map) {
+    dq_bus *bus = dq_game_runtime_bus();
+    dq_ds_io *io = dq_game_runtime_io();
+    CHECK(bus != NULL);
+    CHECK(io != NULL);
+
+    /* The startup's Supervisor stack: 0x027E3FC0 is the uncached mirror of
+     * 0x023E3FC0, so a push through one window is visible through the other.
+     * A copy-based mirror would diverge on the first instruction that uses it. */
+    CHECK(dq_bus_write32(bus, 0x027E3FC0u, 0x11223344u));
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(bus, 0x023E3FC0u, &word));
+    CHECK_EQ_INT(word, 0x11223344u);
+    CHECK(dq_bus_write32(bus, 0x023E3FFCu, 0x01FF8000u));
+    CHECK(dq_bus_read32(bus, 0x027E3FFCu, &word));
+    CHECK_EQ_INT(word, 0x01FF8000u);
+
+    /* The full 4 MiB is reachable through every mirror, not just the stack. */
+    CHECK(dq_bus_write8(bus, 0x02C00000u, 0x7Eu));
+    uint8_t byte = 0u;
+    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE, &byte));
+    CHECK_EQ_INT(byte, 0x7Eu);
+    CHECK(dq_bus_read8(bus, 0x02800000u, &byte));
+    CHECK_EQ_INT(byte, 0x7Eu);
+
+    /* The two I/O accesses that precede every other instruction in the crt0. */
+    CHECK(dq_bus_write32(bus, DQ_DS_REG_IME, 0x04000000u));
+    CHECK_EQ_INT(io->ime, 0u);
+    uint16_t half = 0xFFFFu;
+    CHECK(dq_bus_read16(bus, DQ_DS_REG_VCOUNT, &half));
+    CHECK_EQ_INT(half, 0u);
+
+    /* Deliberately still unmapped: the next blockers on the reset path. The
+     * fault is the record, not a silent zero. */
+    const uint32_t faults = bus->fault_count;
+    CHECK(!dq_bus_write32(bus, 0x05000000u, 0u)); /* palette RAM */
+    CHECK(!dq_bus_write32(bus, 0x07000000u, 0u)); /* OAM */
+    CHECK(!dq_bus_read32(bus, 0x04000100u, &word)); /* timers */
+    CHECK_EQ_INT(bus->fault_count, faults + 3u);
 }
 
 TEST_CASE(test_game_runtime_reset_contract) {
@@ -90,7 +136,13 @@ TEST_CASE(test_game_runtime_reset_contract) {
     CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000800u));
     CHECK(dq_cpu_set_cpsr(cpu, DQ_CPU_MODE_USER));
 
+    /* A guest reset also puts the modeled I/O registers back at reset values. */
+    CHECK(dq_bus_write32(dq_game_runtime_bus(), DQ_DS_REG_IME, 1u));
+    CHECK(dq_bus_write32(dq_game_runtime_bus(), DQ_DS_REG_IE, 0x0000A000u));
+
     CHECK(dq_game_runtime_reset());
+    CHECK_EQ_INT(dq_game_runtime_io()->ime, 0u);
+    CHECK_EQ_INT(dq_game_runtime_io()->ie, 0u);
     CHECK_EQ_INT(cpu->cpsr, DQ_CPU_CPSR_RESET);
     CHECK_EQ_INT(cpu->cpsr, 0x000000D3u);
     CHECK_EQ_INT(dq_cpu_get_mode(cpu), DQ_CPU_MODE_SUPERVISOR);
@@ -114,13 +166,15 @@ TEST_CASE(test_game_runtime_ram_window) {
     CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE + 0x10u, &byte));
     CHECK_EQ_INT(byte, 0xA5u);
 
-    /* Outside the window: faults, no fabricated value, RAM untouched. */
+    /* Outside the window: faults, no fabricated value, RAM untouched. Note that
+     * 0x02400000 is no longer "outside": it is the first main-RAM mirror. */
     const uint32_t faults = bus->fault_count;
     uint8_t before = byte;
     CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_BASE - 1u, &byte));
-    CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_BASE + DQ_GAME_RAM_SIZE, &byte));
+    CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_2 + DQ_GAME_RAM_SIZE, &byte));
     CHECK_EQ_INT(byte, before);
     CHECK(bus->fault_count >= faults + 2u);
+    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_2 + DQ_GAME_RAM_SIZE - 1u, &byte));
 }
 
 TEST_CASE(test_game_runtime_image_load) {
@@ -184,6 +238,7 @@ void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
     test_game_runtime_owns_one_cpu_object();
+    test_game_runtime_ds_bus_map();
     test_game_runtime_reset_contract();
     test_game_runtime_ram_window();
     test_game_runtime_image_load();

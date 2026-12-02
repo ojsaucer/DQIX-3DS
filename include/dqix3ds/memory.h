@@ -10,6 +10,13 @@
  * accesses; an unaligned MMIO access faults rather than exposing a synthetic
  * width/address pair to a device. Guest-core alignment faults and ARM rotated
  * load semantics belong above this layer, not in shared memory storage.
+ *
+ * RAM aliases map extra guest windows onto the same backing bytes. The DS
+ * exposes main RAM four times (0x02000000 and the 0x02400000/0x02800000/
+ * 0x02C00000 mirrors), and the startup's stacks live in the uncached mirror, so
+ * the alias table is what makes those addresses real rather than a second copy
+ * that would immediately diverge. An alias is a window, not a device: accesses
+ * are plain RAM reads and writes at `offset + (address - base)`.
  */
 #ifndef DQIX3DS_MEMORY_H
 #define DQIX3DS_MEMORY_H
@@ -22,7 +29,8 @@
 extern "C" {
 #endif
 
-#define DQ_BUS_MAX_IO_REGIONS 8
+#define DQ_BUS_MAX_IO_REGIONS 16
+#define DQ_BUS_MAX_RAM_ALIASES 4
 
 typedef uint32_t (*dq_bus_io_read_fn)(void *context, uint32_t address,
                                       unsigned width);
@@ -37,12 +45,23 @@ typedef struct dq_bus_io_region {
     void *context;
 } dq_bus_io_region;
 
+/* One extra guest window onto the RAM backing store: guest [base, base+size)
+ * reads and writes ram[offset, offset+size). `size` may be smaller than the
+ * RAM window, but never larger than what remains after `offset`. */
+typedef struct dq_bus_ram_alias {
+    uint32_t base;
+    uint32_t size;
+    uint32_t offset;
+} dq_bus_ram_alias;
+
 typedef struct dq_bus {
     uint8_t *ram;
     uint32_t ram_base;
     uint32_t ram_size;
     dq_bus_io_region io[DQ_BUS_MAX_IO_REGIONS];
     uint32_t io_count;
+    dq_bus_ram_alias alias[DQ_BUS_MAX_RAM_ALIASES];
+    uint32_t alias_count;
 
     /* Every access attempt is counted, including failed attempts. */
     uint32_t read_count;
@@ -55,10 +74,18 @@ typedef struct dq_bus {
  * sizes that do not fit a 32-bit guest address space, and base+size overflow. */
 bool dq_bus_init(dq_bus *bus, void *ram, size_t ram_size, uint32_t ram_base);
 
-/* Adds an MMIO region. Regions must not overlap RAM or another IO region, must
- * be non-empty, must fit the 32-bit address space, and must have at least one
- * callback. The table is fixed-size; a full table rejects the new region. */
+/* Adds an MMIO region. Regions must not overlap RAM, a RAM alias or another IO
+ * region, must be non-empty, must fit the 32-bit address space, and must have
+ * at least one callback. The table is fixed-size; a full table rejects the new
+ * region. */
 bool dq_bus_attach_io(dq_bus *bus, const dq_bus_io_region *region);
+
+/* Adds a RAM alias window. Rejects an overlap with RAM, another alias or an IO
+ * region, a zero size, a window that runs past the end of the address space,
+ * and an offset+size beyond the RAM backing store. Aliases are RAM: unaligned
+ * and byte-composed accesses are accepted exactly as on the primary window. */
+bool dq_bus_attach_ram_alias(dq_bus *bus, uint32_t base, uint32_t size,
+                             uint32_t offset);
 
 /* Little-endian guest accesses. Each returns false and increments fault_count
  * when the access is unmapped, crosses the end of RAM/IO, or lacks a callback

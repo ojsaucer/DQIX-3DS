@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "dqix3ds/ds_mmio.h"
+
 /* The generated-code ABI object. The symbol name is load-bearing: a generated
  * bank declares `extern ArmCpuState g_cpu;` (C++ linkage for a C symbol of the
  * same name), and this definition must resolve it. `dq_guest_cpu` is
@@ -13,8 +15,18 @@ dq_guest_cpu g_cpu;
 
 static uint8_t g_game_ram[DQ_GAME_RAM_SIZE];
 static dq_bus g_game_bus;
+static dq_ds_io g_game_io;
 static dq_runtime g_game_runtime;
 static bool g_game_ready;
+
+/* The DS maps main RAM four times. These are the three mirrors of the window
+ * above, all aliasing offset 0, so a store through any of them is visible at
+ * 0x02000000 and vice versa. The startup's stacks live in the first. */
+static const uint32_t g_game_mirror_bases[DQ_GAME_RAM_MIRROR_COUNT] = {
+    DQ_GAME_RAM_MIRROR_0,
+    DQ_GAME_RAM_MIRROR_1,
+    DQ_GAME_RAM_MIRROR_2,
+};
 
 bool dq_game_runtime_init(void) {
     if (g_game_ready) {
@@ -27,6 +39,16 @@ bool dq_game_runtime_init(void) {
 
     if (!dq_bus_init(&g_game_bus, g_game_ram, sizeof g_game_ram,
                      DQ_GAME_RAM_BASE)) {
+        return false;
+    }
+    for (unsigned i = 0; i < DQ_GAME_RAM_MIRROR_COUNT; i++) {
+        if (!dq_bus_attach_ram_alias(&g_game_bus, g_game_mirror_bases[i],
+                                     (uint32_t)sizeof g_game_ram, 0u)) {
+            return false;
+        }
+    }
+    dq_ds_io_init(&g_game_io);
+    if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
         return false;
     }
     if (!dq_cpu_init(&g_cpu)) {
@@ -54,6 +76,7 @@ bool dq_game_runtime_reset(void) {
         return false;
     }
     dq_runtime_reset(&g_game_runtime);
+    dq_ds_io_init(&g_game_io);
     return dq_cpu_is_initialized(&g_cpu);
 }
 
@@ -100,4 +123,8 @@ dq_guest_cpu *dq_game_runtime_cpu(void) {
 
 dq_runtime *dq_game_runtime_state(void) {
     return g_game_ready ? &g_game_runtime : NULL;
+}
+
+dq_ds_io *dq_game_runtime_io(void) {
+    return g_game_ready ? &g_game_io : NULL;
 }

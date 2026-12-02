@@ -287,6 +287,86 @@ TEST_CASE(test_bus_counters) {
     CHECK_EQ_INT(bus.read_count, 3);
 }
 
+TEST_CASE(test_bus_ram_alias) {
+    uint8_t ram[64];
+    dq_bus bus;
+    CHECK(dq_bus_init(&bus, ram, sizeof ram, RAM_BASE));
+
+    /* The DS mirror shape: a second window onto the same bytes. */
+    CHECK(dq_bus_attach_ram_alias(&bus, 0x02400000u, sizeof ram, 0u));
+    CHECK_EQ_INT(bus.alias_count, 1);
+
+    CHECK(dq_bus_write32(&bus, 0x02400010u, 0x11223344u));
+    CHECK_EQ_INT(ram[0x10], 0x44);
+    CHECK_EQ_INT(ram[0x13], 0x11);
+
+    uint32_t word = 0;
+    CHECK(dq_bus_read32(&bus, RAM_BASE + 0x10u, &word));
+    CHECK_EQ_INT(word, 0x11223344u);
+
+    CHECK(dq_bus_write8(&bus, RAM_BASE + 1u, 0x5A));
+    uint8_t byte = 0;
+    CHECK(dq_bus_read8(&bus, 0x02400001u, &byte));
+    CHECK_EQ_INT(byte, 0x5A);
+
+    /* Aliases are RAM: unaligned and byte-composed like the primary window. */
+    CHECK(dq_bus_write32(&bus, 0x02400003u, 0x01020304u));
+    CHECK(dq_bus_read32(&bus, RAM_BASE + 3u, &word));
+    CHECK_EQ_INT(word, 0x01020304u);
+
+    /* Past the end of the alias window faults, and changes nothing. */
+    const uint32_t before = bus.fault_count;
+    CHECK(!dq_bus_read8(&bus, 0x02400000u + sizeof ram, &byte));
+    CHECK_EQ_INT(bus.fault_count, before + 1u);
+
+    /* An alias may start part-way into RAM. */
+    CHECK(dq_bus_attach_ram_alias(&bus, 0x02800000u, 16u, 32u));
+    CHECK(dq_bus_write32(&bus, 0x02800000u, 0xAABBCCDDu));
+    CHECK(dq_bus_read32(&bus, RAM_BASE + 32u, &word));
+    CHECK_EQ_INT(word, 0xAABBCCDDu);
+}
+
+TEST_CASE(test_bus_ram_alias_rejection) {
+    uint8_t ram[64];
+    dq_bus bus;
+    io_probe probe = {0};
+    CHECK(dq_bus_init(&bus, ram, sizeof ram, RAM_BASE));
+
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x02400000u, 0u, 0u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x02400000u, sizeof ram, 1u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, RAM_BASE + 4u, 8u, 0u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0xFFFFFFF0u, 0x20u, 0u));
+    CHECK_EQ_INT(bus.alias_count, 0);
+
+    CHECK(dq_bus_attach_ram_alias(&bus, 0x02400000u, sizeof ram, 0u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x02400020u, 8u, 0u));
+    CHECK_EQ_INT(bus.alias_count, 1);
+
+    /* IO regions and aliases reject each other in both orders. */
+    dq_bus_io_region region = {
+        .base = 0x02400000u,
+        .size = 4u,
+        .read = probe_read,
+        .context = &probe,
+    };
+    CHECK(!dq_bus_attach_io(&bus, &region));
+    region.base = 0x03000000u;
+    CHECK(dq_bus_attach_io(&bus, &region));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x03000000u, 8u, 0u));
+
+    /* The alias table is bounded, not dynamically grown. */
+    dq_bus full;
+    CHECK(dq_bus_init(&full, ram, sizeof ram, RAM_BASE));
+    for (unsigned i = 0; i < DQ_BUS_MAX_RAM_ALIASES; i++) {
+        CHECK(dq_bus_attach_ram_alias(&full, 0x02400000u + i * 0x1000u,
+                                      sizeof ram, 0u));
+    }
+    CHECK(!dq_bus_attach_ram_alias(&full,
+                                   0x02400000u + DQ_BUS_MAX_RAM_ALIASES * 0x1000u,
+                                   sizeof ram, 0u));
+    CHECK_EQ_INT(full.alias_count, (int)DQ_BUS_MAX_RAM_ALIASES);
+}
+
 void test_memory_all(void);
 void test_memory_all(void) {
     test_bus_init_and_bounds();
@@ -295,4 +375,6 @@ void test_memory_all(void) {
     test_bus_region_rejection();
     test_bus_mmio_callbacks();
     test_bus_counters();
+    test_bus_ram_alias();
+    test_bus_ram_alias_rejection();
 }

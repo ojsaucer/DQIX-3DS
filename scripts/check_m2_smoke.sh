@@ -63,7 +63,8 @@ cflags=(-std=c11 -O2 -Iinclude -I"$BANK" -I"$armv4t" -I"$common"
     -c "$BANK/arm9_block_dispatch.c" -o "$out/arm9_block_dispatch.o"
 for unit in "src/m2/smoke_bank.c" "src/ctr/smoke.c" \
             "src/core/game_runtime.c" "src/core/generated_runtime.c" \
-            "src/core/guest_cpu.c" "src/core/memory.c"; do
+            "src/core/guest_cpu.c" "src/core/memory.c" \
+            "src/core/ds_mmio.c"; do
     base="$(basename "${unit%.c}")"
     "$CC" "${cflags[@]}" -Wall -Wextra -Werror -c "$unit" -o "$out/$base.o"
 done
@@ -73,7 +74,7 @@ done
 "$CC" -o "$out/smoke_host" \
     "$out/smoke_host.o" "$out/smoke_bank.o" "$out/smoke.o" \
     "$out/game_runtime.o" "$out/generated_runtime.o" \
-    "$out/guest_cpu.o" "$out/memory.o" \
+    "$out/guest_cpu.o" "$out/memory.o" "$out/ds_mmio.o" \
     "$out/arm9_block.o" "$out/arm9_block_dispatch.o"
 
 echo "bank: $BANK"

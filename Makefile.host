@@ -34,8 +34,9 @@ CORE    := $(wildcard src/core/*.c)
 TESTS   := $(wildcard tests/*.c)
 FIXDIR  := build/host/fixtures
 BIN     := build/host/dqix3ds_tests
+PROBE   := build/host/reset_probe
 
-.PHONY: all test clean fixtures python-test check
+.PHONY: all test clean fixtures python-test check reset-probe
 
 all: test
 
@@ -43,6 +44,15 @@ $(BIN): $(CORE) $(TESTS) | fixtures
 	@mkdir -p build/host
 	"$(CC)" $(CFLAGS) -DDQ_TEST_FIXTURE_DIR=\"$(NATIVE_CURDIR)/$(FIXDIR)\" \
 		-o $@ $(CORE) $(TESTS)
+
+# Reset-path bus preflight: no generated bank, no game data. Links the same
+# core the target uses, so the bus is the one generated code will see.
+$(PROBE): $(CORE) tools/m2/reset_probe.c | fixtures
+	@mkdir -p build/host
+	"$(CC)" $(CFLAGS) -o $@ $(CORE) tools/m2/reset_probe.c
+
+reset-probe: $(PROBE)
+	./$(PROBE)
 
 fixtures: $(FIXDIR)
 

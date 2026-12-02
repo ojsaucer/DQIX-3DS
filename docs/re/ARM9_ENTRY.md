@@ -1,10 +1,12 @@
 # ARM9 entry and reset path
 
-Status: **verified-host, static decode only** (2026-12-02). One USA dump, one
-bounded ARM9 image, no execution. This answers open question 4 in
+Status: **verified-host, static decode plus bus preflight** (2026-12-02). One
+USA dump, one bounded ARM9 image, no execution. This answers open question 4 in
 [M2_RUNTIME.md](../architecture/M2_RUNTIME.md) ("how does the real reset entry
-reach a generated bank") as far as static control flow can answer it, and
-records the stack/register contract the startup establishes.
+reach a generated bank") as far as static control flow can answer it, records
+the stack/register contract the startup establishes, and (CTR-048, §5.1)
+records the bus map the entry needs and the first address it still cannot
+reach.
 
 Tool: `tools/dqixboot.py` (dependency-free, same style as the other
 `tools/dqix*.py` readers). Tests: `tools/tests/test_boot.py` (18 synthetic
@@ -282,19 +284,63 @@ Other contract facts:
    starting at the reset vector" is therefore not a valid next step with this
    bank; the bank needs a fixture entry (as `tools/m2/replay.cpp` already does)
    or a bank selected from the startup's own call tree.
-3. **The bus must map the uncached mirror.** `dq_bus` currently exposes one
-   4 MiB window at `0x02000000`. The first stack write of the real startup
-   targets `0x027E3FC0`, which is outside that window; a reset-path run would
-   record a bus fault before the second `bl`. Either the mirror is mapped
-   explicitly (same backing, uncached semantics noted) or the startup cannot be
-   entered at all.
+3. **The bus must map the uncached mirror.** *(Resolved, CTR-048.)* The first
+   stack write of the real startup targets `0x027E3FC0`, which is outside the
+   `0x02000000` window. `dq_bus` now supports RAM aliases, and the game runtime
+   attaches `0x02400000`, `0x02800000` and `0x02C00000` as windows onto the same
+   4 MiB backing store, so `0x027E3FC0` and `0x023E3FC0` are the same bytes and
+   cannot diverge. Cache semantics are not modeled: an alias is plain RAM.
 4. **Stop semantics.** The tail `bx` to `0x02000C9C` with `lr = 0xFFFF0000`
    means a return-based stop contract cannot be used for this entry; the
    runtime needs an explicit stop request (which `dq_runtime_request_stop()`
    already is) or a dispatch fault.
-5. **MMIO before code.** `0x04000208` write and `0x04000006` read precede all
-   code. Until those registers exist as MMIO regions, the startup cannot run
-   past `0x02000800`.
+5. **MMIO before code.** *(Resolved, CTR-048.)* The `0x04000208` write (IME)
+   and `0x04000006` read (VCOUNT) now exist as explicit bus regions
+   (`src/core/ds_mmio.c`). VCOUNT reads 0, so the startup's wait loop takes its
+   exit on the first poll; IME stores bit 0 only, so the `0x04000000` literal
+   the crt0 writes leaves interrupts masked. Every other offset in
+   `0x04000000-0x04000FFF` stays unmapped and faults.
+
+## 5.1 Bus map and the first remaining fault (CTR-048)
+
+`tools/m2/reset_probe.c` (`scripts/check_m2_reset.sh`) drives the decoded entry
+body's accesses through the same `dq_bus` the runtime hands to generated code.
+It is an access-sequence preflight, not execution: there is still no
+instruction decoder, and the entry attempt itself stops at the dispatch layer.
+
+| Access (pc) | Address | Mapped by | Result |
+|---|---|---|---|
+| `02000800` write32 | `04000208` IME | `ds_mmio.c` | ok, `ime` bit 0 = 0 |
+| `02000808` read16 | `04000006` VCOUNT | `ds_mmio.c` | ok, reads `0x0000` |
+| `02000874` write32 | `027E0000` / `027E3FFC` | RAM alias | ok, same bytes as `023E0000` / `023E3FFC` |
+| `02000884` write32 | `05000000` palette | **unmapped** | **fault** |
+| `02000894` write32 | `07000000` OAM | **unmapped** | **fault** |
+| `020008F0` write32 | `027FFF9C` | RAM alias | ok |
+| `02000904` write32 | `027E3FFC` | RAM alias | ok, `0x01FF8000` reads back at `023E3FFC` |
+
+So the first address the real reset path still cannot reach is **palette RAM at
+`0x05000000`**, then OAM at `0x07000000`. Both need a VRAM model with its own
+access-width and mirroring rules; a byte window that silently accepted them
+would hide the gap. Everything the entry body touches before its first `bl` is
+answered.
+
+Entering `0x02000800` records `DQ_RUNTIME_FAULT_DISPATCH` at that PC: the
+runtime reaches its dispatch layer and finds no generated body for the reset
+path. That is the accurate state — the CTR-016 bank was not selected from this
+call tree (§3) — and not a bus failure.
+
+Observed preflight output (host, no image):
+
+```text
+reset bus ram=0x02000000+0x400000 mirrors=3 io=6
+reset entry pc=0x02000800 result=dispatch-fault fault_pc=0x02000800
+reset first_unmapped=0x05000000
+reset ok=6 fault=2
+reset state=preflight
+```
+
+With `--arm9 <image>` the probe also loads the image and checks the first word
+at the entry, `0xE3A0C404` (`mov ip, #0x04000000`); it matched the local dump.
 
 ## 6. What this does not prove
 
@@ -311,6 +357,9 @@ Other contract facts:
   the constructor array, and Thumb interworking are not resolved.
 - `0x02000C9C` is described as "the startup tail target". Calling it `main` is
   an inference from the crt0 shape, not a proven symbol.
+- The bus map is a model, not hardware: VCOUNT always reads 0, so no beam
+  position or VBlank edge is proven, and cached versus uncached behaviour is
+  identical by construction because the mirrors are one array.
 - No game boot, no first town, no performance claim.
 
 ## 7. Reproduce

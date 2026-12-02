@@ -304,3 +304,15 @@ same R0-R3/R13-R15. That is the first recompiled DQ9 ARM9 code to run on
 hardware, through the shared `g_cpu` and the 4 MiB bus. It is one function
 with a synthetic fixture, not game boot. The same build re-passed the M1 gate:
 600/600 frames, 0 missed, 100.00% on time, 804 MHz, 0 audio underruns.
+
+2026-12-02 reset-path bus map (CTR-048): the guest bus gained RAM aliases, so
+`0x02400000`, `0x02800000` and `0x02C00000` are windows onto the one 4 MiB
+array, and `src/core/ds_mmio.c` models DISPCNT, DISPSTAT, VCOUNT, IME, IE and
+IF as six separate regions; every other offset in `0x04000000-0x04000FFF` still
+faults. `tools/m2/reset_probe.c` drives the decoded crt0 body's accesses
+through that bus and reports `ok=6 fault=2 first_unmapped=0x05000000
+state=preflight`: the SVC stack word written at `0x027E3FFC` reads back at
+`0x023E3FFC`, and entering `0x02000800` records a dispatch fault at that PC
+rather than a bus fault. Host suite 193,172 checks / 0 failures; the target ELF
+still audits clean (v6K/VFPv2, 0 findings) and the smoke twin still prints
+`mem_hash=0xB2B50AD4`. Palette RAM and OAM are the next mapping blockers.

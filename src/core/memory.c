@@ -40,6 +40,17 @@ static bool naturally_aligned(uint32_t address, unsigned width) {
     return width == 1 || (address % width) == 0;
 }
 
+static const dq_bus_ram_alias *find_alias(const dq_bus *bus, uint32_t address,
+                                          unsigned width) {
+    for (uint32_t i = 0; i < bus->alias_count; i++) {
+        const dq_bus_ram_alias *alias = &bus->alias[i];
+        if (range_contains(alias->base, alias->size, address, width)) {
+            return alias;
+        }
+    }
+    return NULL;
+}
+
 static const dq_bus_io_region *find_io(const dq_bus *bus, uint32_t address,
                                         unsigned width) {
     for (uint32_t i = 0; i < bus->io_count; i++) {
@@ -64,6 +75,13 @@ static bool read_access(dq_bus *bus, uint32_t address, unsigned width,
         return true;
     }
 
+    const dq_bus_ram_alias *alias = find_alias(bus, address, width);
+    if (alias) {
+        *out = load_le(bus->ram + alias->offset + (address - alias->base),
+                       width);
+        return true;
+    }
+
     if (!naturally_aligned(address, width)) {
         bus->fault_count++;
         return false;
@@ -83,6 +101,13 @@ static bool write_access(dq_bus *bus, uint32_t address, unsigned width,
     bus->write_count++;
     if (range_contains(bus->ram_base, bus->ram_size, address, width)) {
         store_le(bus->ram + (address - bus->ram_base), width, value);
+        return true;
+    }
+
+    const dq_bus_ram_alias *alias = find_alias(bus, address, width);
+    if (alias) {
+        store_le(bus->ram + alias->offset + (address - alias->base), width,
+                 value);
         return true;
     }
 
@@ -136,11 +161,53 @@ bool dq_bus_attach_io(dq_bus *bus, const dq_bus_io_region *region) {
             return false;
         }
     }
+    for (uint32_t i = 0; i < bus->alias_count; i++) {
+        if (ranges_overlap(bus->alias[i].base, bus->alias[i].size,
+                           region->base, region->size)) {
+            return false;
+        }
+    }
     if (bus->io_count >= DQ_BUS_MAX_IO_REGIONS) {
         return false;
     }
 
     bus->io[bus->io_count++] = *region;
+    return true;
+}
+
+bool dq_bus_attach_ram_alias(dq_bus *bus, uint32_t base, uint32_t size,
+                             uint32_t offset) {
+    if (!bus || !bus->ram || size == 0) {
+        return false;
+    }
+    if ((uint64_t)base + (uint64_t)size > 0x100000000ULL) {
+        return false;
+    }
+    if ((uint64_t)offset + (uint64_t)size > (uint64_t)bus->ram_size) {
+        return false;
+    }
+    if (ranges_overlap(bus->ram_base, bus->ram_size, base, size)) {
+        return false;
+    }
+    for (uint32_t i = 0; i < bus->alias_count; i++) {
+        if (ranges_overlap(bus->alias[i].base, bus->alias[i].size, base,
+                           size)) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < bus->io_count; i++) {
+        if (ranges_overlap(bus->io[i].base, bus->io[i].size, base, size)) {
+            return false;
+        }
+    }
+    if (bus->alias_count >= DQ_BUS_MAX_RAM_ALIASES) {
+        return false;
+    }
+
+    dq_bus_ram_alias *alias = &bus->alias[bus->alias_count++];
+    alias->base = base;
+    alias->size = size;
+    alias->offset = offset;
     return true;
 }
 
