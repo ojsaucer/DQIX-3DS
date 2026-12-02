@@ -305,6 +305,26 @@ class GpcTests(unittest.TestCase):
         with self.assertRaises(dqixgpc.GpcError):
             dqixgpc.parse(b"NARC" + b"\x00" * 60)
 
+    def test_empty_archive_is_valid(self):
+        archive = dqixgpc.parse(gen_fixtures.build_empty_gpc2(), "empty.gp2")
+        self.assertTrue(archive.empty)
+        self.assertEqual(archive.entries, [])
+
+    def test_extract_writes_entries_and_manifest(self):
+        out = self.root / "out"
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "dqixgpc.py"),
+             str(self.blocked), "--extract", str(out)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((out / "blocked" / "a.bin").read_bytes(), b"AAAA")
+        self.assertEqual((out / "blocked" / "sub" / "c.bin").read_bytes(), b"CC")
+        manifest = json.loads((out / "manifest.json").read_text())
+        self.assertEqual(manifest["entries"], 3)
+        self.assertEqual(manifest["total_bytes"], 12)
+        self.assertEqual(len(manifest["files"][0]["sha256"]), 64)
+
     def test_verify_decodes_every_entry(self):
         result = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "dqixgpc.py"),
@@ -335,7 +355,7 @@ class GpcTests(unittest.TestCase):
             capture_output=True, text=True,
         )
         self.assertEqual(summary.returncode, 0, summary.stderr)
-        self.assertIn("archives     1 (0 failed)", summary.stdout)
+        self.assertIn("archives     1 (0 failed, 0 empty)", summary.stdout)
         self.assertIn("entries      3", summary.stdout)
         self.assertIn("methods      stored 3", summary.stdout)
         listing = subprocess.run(

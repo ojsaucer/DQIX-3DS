@@ -23,6 +23,7 @@ methods. It never prints or writes entry contents.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import mmap
 import statistics
@@ -61,6 +62,7 @@ class Archive:
     entries: list[Entry] = field(default_factory=list)
     raw: bool = False
     data: bytes = b""
+    empty: bool = False
 
 
 def _u16(data, pos: int) -> int:
@@ -85,10 +87,12 @@ def parse(data: bytes | memoryview, path: str = "") -> Archive:
     count_bits = _u16(data, 0x04)
     count = count_bits & 0x0FFF
     if count == 0:
-        raise GpcError(
-            f"no entries (file 0x{len(data):x} B, count word 0x{count_bits:04x}, "
-            f"flags 0x{_u32(data, 0x10):08x})"
-        )
+        # Seen in the real dump: a 0x1C-byte GPC2 whose table and name blocks are
+        # empty. That is a valid empty archive, not a parse failure.
+        return Archive(path=path, entries=[], raw=bool(_u32(data, 0x10) & 0x10000000),
+                       data=bytes(data), empty=True)
+    if count_bits & 0xF000:
+        raise GpcError(f"unexpected entry-count flags 0x{count_bits:04x}")
     if count > 2048:
         raise GpcError(f"implausible entry count {count}")
 
@@ -158,6 +162,40 @@ def verify_archive(archive: Archive) -> tuple[int, list[str]]:
     return ok, problems
 
 
+def extract(archives: list[Archive], out_root: Path,
+            manifest_name: str = "manifest.json") -> dict:
+    """Write decoded entries under out_root/<archive stem>/<entry name>."""
+    out_root = out_root.resolve()
+    records = []
+    for archive in archives:
+        stem = Path(archive.path).stem or "archive"
+        for entry in archive.entries:
+            if archive.raw:
+                payload = archive.data[entry.offset:entry.offset + entry.stored]
+            else:
+                payload, _ = l5compress.decompress(archive.data, entry.offset)
+            target = (out_root / stem / entry.name).resolve()
+            if out_root not in target.parents:
+                raise GpcError(f"refusing to write outside the output directory: {entry.name}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(payload)
+            records.append({
+                "archive": archive.path,
+                "entry": entry.name,
+                "method": entry.method,
+                "size": len(payload),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            })
+    manifest = {
+        "archives": len(archives),
+        "entries": len(records),
+        "total_bytes": sum(record["size"] for record in records),
+        "files": records,
+    }
+    (out_root / manifest_name).write_text(json.dumps(manifest, indent=1))
+    return manifest
+
+
 def summarize(archives: list[Archive], failures: list[str],
               verified: tuple[int, list[str]] | None = None) -> dict:
     entries = [entry for archive in archives for entry in archive.entries]
@@ -185,6 +223,7 @@ def summarize(archives: list[Archive], failures: list[str],
         "ratio": (stored / total) if total else 0.0,
         "methods": dict(methods),
         "raw_archives": sum(1 for archive in archives if archive.raw),
+        "empty_archives": sum(1 for archive in archives if archive.empty),
         "names": {
             "max_length": max((len(entry.name) for entry in entries), default=0),
             "longest": max((entry.name for entry in entries), key=len, default=""),
@@ -205,7 +244,8 @@ def format_summary(report: dict) -> str:
         f"{name} {count}" for name, count in sorted(report["methods"].items())
     ) or "none"
     lines = [
-        f"archives     {report['archives']} ({report['failed']} failed)",
+        f"archives     {report['archives']} ({report['failed']} failed, "
+        f"{report['empty_archives']} empty)",
         f"entries      {report['entries']}",
         f"per archive  min {per['min']}  median {per['median']}  max {per['max']}",
         f"entry size   min 0x{size['min']:x}  median 0x{size['median']:x}  max 0x{size['max']:x}",
@@ -257,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", action="append", default=[], help="ROM path prefix")
     parser.add_argument("--summary", action="store_true",
                         help="aggregate shape report (default)")
+    parser.add_argument("--extract", type=Path,
+                        help="write decoded entries under this local directory")
     parser.add_argument("--verify", action="store_true",
                         help="decode every entry and check its declared size")
     parser.add_argument("--list", action="store_true", help="print entry names (local)")
@@ -303,6 +345,14 @@ def main(argv: list[str] | None = None) -> int:
 
     report = summarize(archives, failures, verified)
     print(json.dumps(report, indent=2) if args.json else format_summary(report))
+    if args.extract is not None:
+        try:
+            manifest = extract(archives, args.extract)
+        except (GpcError, l5compress.CompressError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"wrote {manifest['entries']} entries "
+              f"({manifest['total_bytes']} bytes) to {args.extract}")
     return 0 if not failures else 1
 
 

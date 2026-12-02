@@ -107,6 +107,15 @@ This reads the 791 GPC2 archives inside `data/scenario` and prints entry counts,
 sizes, compression methods and stored/expanded totals. No entry contents are
 shown. `--list` prints entry names and stays on your machine.
 
+To decode every entry and check it expands to its declared length (takes a
+minute or two), add `--verify`. To write the decoded entries locally with a
+hash manifest, then probe what formats they contain:
+
+```powershell
+python tools\dqixgpc.py --rom "C:\path\to\yourdump.nds" --only data/scenario --extract "C:\Users\johnn\dqix-gp2"
+python tools\dqixprobe.py --dir "C:\Users\johnn\dqix-gp2"
+```
+
 ## 6. Install without the internet
 
 **Homebrew Launcher (simplest):** copy `dqix3ds.3dsx` to `sd:/3ds/`, launch it

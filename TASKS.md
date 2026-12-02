@@ -142,11 +142,13 @@ verified-emulator, verified-hardware, accepted, rejected.
   formats) and `tools/dqixgpc.py` (header, table, names, entry extents, methods;
   `--rom … --only …` aggregates across a ROM subtree). Host tests cover raw and
   block-wrapped archives, LZ10 back-references, RLE runs, rejection and CLI.
-- Evidence (owner run): 789/791 archives parsed, 43,510 entries, 0.46
-  stored/expanded, methods 34,683 LZ10 / 7,044 RLE / 1,783 `huffman8`.
-- Remaining: `--verify` decodes every entry and checks its declared length, so
-  Huffman/RLE are exercised on real data; the two zero-count archives need their
-  printed size/header read before being treated as empty.
+- Evidence (owner runs): 791/791 archives, 43,510 entries, 0.46
+  stored/expanded; 34,683 LZ10 / 7,044 RLE / 1,783 `huffman8`. `--verify`
+  decoded all 43,510 with 0 failures, validating every method on real data.
+  The two 0x1C-byte archives are confirmed empty (zero count, empty blocks) and
+  are counted as empty, not failed.
+- Extraction: `--extract DIR` writes decoded entries under
+  `DIR/<archive stem>/<entry name>` with a SHA-256 manifest, locally only.
 
 ### CTR-032 — Scenario container structure probe
 - Owner: RE. Status: **implemented-verified-host**. Depends: CTR-021.

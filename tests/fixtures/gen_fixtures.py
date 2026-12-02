@@ -158,6 +158,13 @@ def build_gpc2(raw: bool = True) -> bytes:
     return bytes(out)
 
 
+def build_empty_gpc2() -> bytes:
+    """A 0x1C-byte GPC2 with no entries, as seen in the real dump."""
+    header = bytearray(0x14)
+    header[0:4] = b"GPC2"
+    return bytes(header) + _block(b"") + _block(b"")
+
+
 def main() -> int:
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "build/host/fixtures")
     out.mkdir(parents=True, exist_ok=True)
@@ -166,6 +173,7 @@ def main() -> int:
     (out / "nitrofs.nds").write_bytes(build_nitrofs_rom())
     (out / "sample.gp2").write_bytes(build_gpc2(raw=True))
     (out / "sample-blocked.gp2").write_bytes(build_gpc2(raw=False))
+    (out / "empty.gp2").write_bytes(build_empty_gpc2())
     print(f"wrote fixtures to {out}")
     return 0
 
