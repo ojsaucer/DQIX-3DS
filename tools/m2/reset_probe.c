@@ -3,9 +3,10 @@
  *
  * This is not execution. This project has no instruction decoder; bodies come
  * from a generated bank. What the probe does prove is that every address the
- * ARM9 startup touches before its first `bl` is now answered by the bus, that
- * the uncached stacks are the same bytes as main RAM, and that entering
- * 0x02000800 reaches the dispatch layer instead of failing on I/O.
+ * ARM9 startup touches before its first `bl` is answered by the bus — the
+ * uncached stacks are the same bytes as main RAM, and palette/OAM writes land
+ * in real stores — and that entering 0x02000800 reaches the dispatch layer
+ * instead of failing on I/O.
  *
  * The access list is the decoded entry body (docs/re/ARM9_ENTRY.md §1): one
  * representative access per distinct address, in program order.
@@ -23,7 +24,27 @@
 #include "dqix3ds/game_runtime.h"
 
 #define ENTRY_PC 0x02000800u
-#define ENTRY_FIRST_WORD 0xE3A0C404u /* mov ip, #0x04000000 */
+#define ENTRY_IMMEDIATE 0x04000000u
+
+/* `mov ip, #0x04000000` has more than one valid encoding: the immediate is an
+ * 8-bit value rotated right by twice the rotate field, so {imm8=1, rot=3} and
+ * {imm8=4, rot=4} both mean 0x04000000. Two assemblers disagree on which to
+ * emit (the local dump uses 0xE3A0C301), so decode the immediate rather than
+ * pinning one encoding. */
+static uint32_t rotate_right(uint32_t value, unsigned amount) {
+    amount &= 31u;
+    return amount ? (value >> amount) | (value << (32u - amount)) : value;
+}
+
+static bool is_entry_mov(uint32_t word) {
+    /* cond=E, 00111010 (mov immediate), Rd=ip(12). */
+    if ((word & 0xFFFFF000u) != 0xE3A0C000u) {
+        return false;
+    }
+    const unsigned rotate = (word >> 8) & 0xFu;
+    const uint32_t imm8 = word & 0xFFu;
+    return rotate_right(imm8, rotate * 2u) == ENTRY_IMMEDIATE;
+}
 
 typedef struct entry_access {
     uint32_t pc;
@@ -41,6 +62,9 @@ static const entry_access k_entry_accesses[] = {
     {0x02000874u, 0x027E3FFCu, 4u, true, 0u, "clear stack block (last word)"},
     {0x02000884u, 0x05000000u, 4u, true, 0u, "clear palette RAM"},
     {0x02000894u, 0x07000000u, 4u, true, 0u, "clear OAM"},
+    /* The clear loop's last word, through each device's +0x400 mirror. */
+    {0x02000884u, 0x050003FCu, 4u, true, 0u, "clear palette RAM (last word)"},
+    {0x02000894u, 0x070003FCu, 4u, true, 0u, "clear OAM (last word)"},
     {0x020008F0u, 0x027FFF9Cu, 4u, true, 0u, "store 0 at 0x027FFF9C"},
     {0x02000904u, 0x027E3FFCu, 4u, true, 0x01FF8000u, "store 0x01FF8000"},
 };
@@ -126,10 +150,10 @@ static int load_image(const char *path) {
                 ENTRY_PC);
         return 0;
     }
-    printf("reset image=%s bytes=%zu entry_word=0x%08X expect=0x%08X %s\n",
-           path, size, word, ENTRY_FIRST_WORD,
-           word == ENTRY_FIRST_WORD ? "ok" : "mismatch");
-    return word == ENTRY_FIRST_WORD ? 1 : -1;
+    printf("reset image=%s bytes=%zu entry_word=0x%08X expect=mov_ip_0x%08X %s\n",
+           path, size, word, ENTRY_IMMEDIATE,
+           is_entry_mov(word) ? "ok" : "mismatch");
+    return is_entry_mov(word) ? 1 : -1;
 }
 
 int main(int argc, char **argv) {
@@ -228,15 +252,19 @@ int main(int argc, char **argv) {
     printf("reset entry pc=0x%08X result=%s fault_pc=0x%08X\n",
            (unsigned)ENTRY_PC, result, (unsigned)runtime->fault_pc);
 
-    printf("reset io ime=%u ie=0x%08X if=0x%08X reads=%u writes=%u ignored=%u\n",
-           (unsigned)io->ime, (unsigned)io->ie, (unsigned)io->if_,
-           (unsigned)io->reads, (unsigned)io->writes,
+    printf("reset io ime=%u reads=%u writes=%u ignored=%u\n",
+           (unsigned)io->ime, (unsigned)io->reads, (unsigned)io->writes,
            (unsigned)io->ignored_writes);
-    printf("reset first_unmapped=0x%08X\n", (unsigned)first_unmapped);
+    if (first_unmapped != 0u) {
+        printf("reset first_unmapped=0x%08X\n", (unsigned)first_unmapped);
+    } else {
+        printf("reset first_unmapped=none\n");
+    }
     printf("reset ok=%u fault=%u\n", ok, faults);
 
-    pass = pass && ok == 6u && faults == 2u && first_unmapped == 0x05000000u &&
-           alias_ok && strcmp(result, "dispatch-fault") == 0 &&
+    pass = pass && ok == k_entry_access_count && faults == 0u &&
+           first_unmapped == 0u && alias_ok &&
+           strcmp(result, "dispatch-fault") == 0 &&
            runtime->fault_pc == ENTRY_PC;
     printf("reset state=%s\n", pass ? "preflight" : "unexpected");
     return pass ? 0 : 1;

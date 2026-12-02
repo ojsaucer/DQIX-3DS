@@ -22,14 +22,17 @@
  *   - the three main-RAM mirrors (0x02400000, 0x02800000, 0x02C00000) as RAM
  *     aliases of that one array, so the startup's uncached stacks at
  *     0x027E3FC0 are the same bytes as 0x023E3FC0 and cannot diverge;
- *   - the DS I/O registers the reset path touches (ds_mmio.h: DISPCNT,
- *     DISPSTAT, VCOUNT, IME, IE, IF);
+ *   - the two DS I/O registers the reset path touches (ds_mmio.h: VCOUNT and
+ *     IME);
+ *   - palette RAM at 0x05000000 and OAM at 0x07000000, each a 1 KiB store
+ *     with its +0x400 mirror (ds_vram.h), which is what the startup's first
+ *     two clears write;
  *   - one `dq_runtime` bound to `g_cpu` and that bus.
  *
- * Not modeled here: VRAM (palette RAM at 0x05000000 and OAM at 0x07000000 are
- * left unmapped on purpose, so the fault names the gap), TCM, overlay paging,
- * DMA, cache and access timing, IRQ delivery, instruction decode, or any
- * performance claim.
+ * Not modeled here: the other VRAM banks (0x06000000), TCM, overlay paging,
+ * DMA, cache and access timing, IRQ delivery, or any display behaviour of a
+ * palette/OAM write. Instruction decode and execution are M2 work outside this
+ * module.
  * There is no dynamic allocation, no per-frame allocation, no file or ROM
  * access and no libctru dependency. Loading an image is the caller's explicit
  * step; this module never reads a ROM.
@@ -42,6 +45,7 @@
 #include <stdint.h>
 
 #include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/ds_vram.h"
 #include "dqix3ds/generated_runtime.h"
 #include "dqix3ds/guest_cpu.h"
 #include "dqix3ds/memory.h"
@@ -62,8 +66,8 @@ extern "C" {
 #define DQ_GAME_RAM_MIRROR_COUNT 3u
 
 /* Prepares the CPU, bus and runtime: zero-fills main RAM, attaches the three
- * main-RAM mirrors and the DS I/O block, then resets the guest CPU to the ARM
- * reset contract. Idempotent: a second call returns true and keeps the
+ * main-RAM mirrors, the DS I/O block and palette/OAM, then resets the guest
+ * CPU to the ARM reset contract. Idempotent: a second call returns true and keeps the
  * existing state, so a failed setup is retried only by fixing the link, never
  * by re-initializing around it. Returns false only if an internal ABI bind or
  * a bus attach fails (which is a build/link defect, not an input error). */
@@ -108,6 +112,9 @@ dq_runtime *dq_game_runtime_state(void);
 /* The DS I/O register file attached to the bus, or NULL before init. For
  * inspection in tests and diagnostics; guest code reaches it through the bus. */
 dq_ds_io *dq_game_runtime_io(void);
+
+/* The palette RAM and OAM stores attached to the bus, or NULL before init. */
+dq_ds_vram *dq_game_runtime_vram(void);
 
 #ifdef __cplusplus
 }

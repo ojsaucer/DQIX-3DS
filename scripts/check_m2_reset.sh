@@ -10,8 +10,9 @@
 #
 #   * the crt0's first two instructions (IME write, VCOUNT poll) are mapped;
 #   * the startup's uncached stacks are the same bytes as main RAM;
-#   * palette RAM at 0x05000000 is the first address still unmapped, so the
-#     remaining gap is a VRAM model, not a hidden zero;
+#   * every address the entry body touches before its first `bl` resolves,
+#     including palette RAM and OAM and their mirror windows, so no clear
+#     silently lands in a discarded write;
 #   * entering 0x02000800 records a dispatch fault at that PC rather than a bus
 #     fault or a silent success.
 set -euo pipefail
@@ -21,8 +22,17 @@ cd "$root"
 
 make -s -f Makefile.host build/host/reset_probe >/dev/null
 
-out="$(./build/host/reset_probe "$@")"
+# Capture the status explicitly: an assignment failure under `set -e` would
+# otherwise swallow the probe's diagnostics and exit with no explanation.
+set +e
+out="$(./build/host/reset_probe "$@" 2>&1)"
+status=$?
+set -e
 printf '%s\n' "$out"
+if [ "$status" -ne 0 ]; then
+    echo "error: reset_probe exited $status" >&2
+    exit 1
+fi
 
 expect() {
     if ! grep -qF -- "$1" <<<"$out"; then
@@ -31,10 +41,10 @@ expect() {
     fi
 }
 
-expect "mirrors=3 io=6"
-expect "first_unmapped=0x05000000"
+expect "mirrors=3 io=4"
+expect "first_unmapped=none"
 expect "entry pc=0x02000800 result=dispatch-fault fault_pc=0x02000800"
-expect "ok=6 fault=2"
+expect "ok=10 fault=0"
 expect "state=preflight"
 
 echo "reset: result=PASS"

@@ -78,7 +78,9 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->ram_base, DQ_GAME_RAM_BASE);
     CHECK_EQ_INT(bus->ram_size, DQ_GAME_RAM_SIZE);
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
-    CHECK_EQ_INT(bus->io_count, DQ_DS_IO_REGION_COUNT);
+    CHECK_EQ_INT(bus->io_count,
+                 (int)(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT));
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 4);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 3u);
@@ -88,8 +90,10 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
 TEST_CASE(test_game_runtime_ds_bus_map) {
     dq_bus *bus = dq_game_runtime_bus();
     dq_ds_io *io = dq_game_runtime_io();
+    dq_ds_vram *vram = dq_game_runtime_vram();
     CHECK(bus != NULL);
     CHECK(io != NULL);
+    CHECK(vram != NULL);
 
     /* The startup's Supervisor stack: 0x027E3FC0 is the uncached mirror of
      * 0x023E3FC0, so a push through one window is visible through the other.
@@ -117,12 +121,20 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
     CHECK(dq_bus_read16(bus, DQ_DS_REG_VCOUNT, &half));
     CHECK_EQ_INT(half, 0u);
 
-    /* Deliberately still unmapped: the next blockers on the reset path. The
-     * fault is the record, not a silent zero. */
+    /* The startup's first two clears now land in real stores, and the +0x400
+     * mirror window is the same bytes rather than a second array. */
+    CHECK(dq_bus_write32(bus, 0x05000000u, 0x7C1F7C1Fu));
+    CHECK(dq_bus_read32(bus, 0x05000400u, &word));
+    CHECK_EQ_INT(word, 0x7C1F7C1Fu);
+    CHECK(dq_bus_write32(bus, 0x07000000u, 0u));
+    CHECK(dq_bus_read32(bus, 0x070007FCu, &word));
+    CHECK_EQ_INT(word, 0u);
+
+    /* Still unmapped, and recorded as such: I/O the reset path does not use. */
     const uint32_t faults = bus->fault_count;
-    CHECK(!dq_bus_write32(bus, 0x05000000u, 0u)); /* palette RAM */
-    CHECK(!dq_bus_write32(bus, 0x07000000u, 0u)); /* OAM */
+    CHECK(!dq_bus_read32(bus, 0x04000000u, &word)); /* DISPCNT */
     CHECK(!dq_bus_read32(bus, 0x04000100u, &word)); /* timers */
+    CHECK(!dq_bus_read32(bus, 0x06000000u, &word)); /* LCDC VRAM banks */
     CHECK_EQ_INT(bus->fault_count, faults + 3u);
 }
 
@@ -136,13 +148,15 @@ TEST_CASE(test_game_runtime_reset_contract) {
     CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000800u));
     CHECK(dq_cpu_set_cpsr(cpu, DQ_CPU_MODE_USER));
 
-    /* A guest reset also puts the modeled I/O registers back at reset values. */
+    /* A guest reset also puts the modeled I/O and VRAM back at reset values. */
     CHECK(dq_bus_write32(dq_game_runtime_bus(), DQ_DS_REG_IME, 1u));
-    CHECK(dq_bus_write32(dq_game_runtime_bus(), DQ_DS_REG_IE, 0x0000A000u));
+    CHECK(dq_bus_write32(dq_game_runtime_bus(), DQ_DS_PALETTE_BASE, 0xFFFFu));
 
     CHECK(dq_game_runtime_reset());
     CHECK_EQ_INT(dq_game_runtime_io()->ime, 0u);
-    CHECK_EQ_INT(dq_game_runtime_io()->ie, 0u);
+    uint32_t cleared = 0xFFFFFFFFu;
+    CHECK(dq_bus_read32(dq_game_runtime_bus(), DQ_DS_PALETTE_BASE, &cleared));
+    CHECK_EQ_INT(cleared, 0u);
     CHECK_EQ_INT(cpu->cpsr, DQ_CPU_CPSR_RESET);
     CHECK_EQ_INT(cpu->cpsr, 0x000000D3u);
     CHECK_EQ_INT(dq_cpu_get_mode(cpu), DQ_CPU_MODE_SUPERVISOR);

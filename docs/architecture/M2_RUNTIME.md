@@ -456,22 +456,26 @@ exist, and the map is deliberately narrow.
   `0x023E3FC0`, `0x023E3F7C`, `0x023E3B7C`. A copy would diverge on the first
   push; an alias cannot. Cached and uncached behaviour is identical by
   construction — a model choice, not a measured property.
-- **DS I/O block.** `src/core/ds_mmio.c` attaches six separate regions —
-  DISPCNT, DISPSTAT, VCOUNT, IME, IE, IF — with natural alignment, byte lanes
-  and each register's own semantics: VCOUNT reads 0 and counts writes as
-  ignored, IME stores bit 0 only, IF clears the bits written, DISPCNT,
-  DISPSTAT and IE store. Everything else in the 4 KiB window faults, so an
-  unmodeled device is a recorded address rather than a fabricated zero.
+- **DS I/O block.** `src/core/ds_mmio.c` attaches exactly the two registers
+  the entry uses — VCOUNT (reads 0, writes counted as ignored) and IME (bit 0
+  only) — with natural alignment and byte lanes. Everything else in the 4 KiB
+  window faults, so an unmodeled device is a recorded address rather than a
+  fabricated zero. The bus IO table stays at 8 regions: 2 I/O plus 2 VRAM now,
+  room for the next device without another resize.
+- **Palette RAM and OAM.** `src/core/ds_vram.c` gives each a 1 KiB store inside
+  a 2 KiB region whose upper half mirrors it by address wrap, so
+  `0x05000410` and `0x05000010` are one byte pair. The startup's two 1 KiB
+  clears therefore write real memory that reads back, and an unaligned VRAM
+  access faults like any I/O region.
 - **Preflight.** `tools/m2/reset_probe.c` (`scripts/check_m2_reset.sh`) runs the
   decoded entry body's access list through the real bus:
-  `ok=6 fault=2 first_unmapped=0x05000000`, `state=preflight`, and the stack
-  word round-trips between the two windows. `dq_game_runtime_enter(0x02000800)`
+  `ok=10 fault=0 first_unmapped=none`, `state=preflight`, and the stack word
+  round-trips between the two windows. `dq_game_runtime_enter(0x02000800)`
   records `DQ_RUNTIME_FAULT_DISPATCH` there: the dispatch layer is reached and
   the bank has no reset-path row. This remains an access-sequence test, not
   execution.
-- **Next blockers.** Palette RAM `0x05000000` and OAM `0x07000000`, which need
-  access-width and mirroring rules (CTR-049), then a generated body for the
-  startup itself (CTR-050).
+- **Next blocker.** Every address is mapped, so what remains is a generated
+  body for the startup itself (CTR-050).
 
 ## 3. Staged acceptance
 

@@ -29,7 +29,7 @@
 extern "C" {
 #endif
 
-#define DQ_BUS_MAX_IO_REGIONS 16
+#define DQ_BUS_MAX_IO_REGIONS 8
 #define DQ_BUS_MAX_RAM_ALIASES 4
 
 typedef uint32_t (*dq_bus_io_read_fn)(void *context, uint32_t address,

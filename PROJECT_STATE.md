@@ -305,14 +305,18 @@ hardware, through the shared `g_cpu` and the 4 MiB bus. It is one function
 with a synthetic fixture, not game boot. The same build re-passed the M1 gate:
 600/600 frames, 0 missed, 100.00% on time, 804 MHz, 0 audio underruns.
 
-2026-12-02 reset-path bus map (CTR-048): the guest bus gained RAM aliases, so
-`0x02400000`, `0x02800000` and `0x02C00000` are windows onto the one 4 MiB
-array, and `src/core/ds_mmio.c` models DISPCNT, DISPSTAT, VCOUNT, IME, IE and
-IF as six separate regions; every other offset in `0x04000000-0x04000FFF` still
-faults. `tools/m2/reset_probe.c` drives the decoded crt0 body's accesses
-through that bus and reports `ok=6 fault=2 first_unmapped=0x05000000
-state=preflight`: the SVC stack word written at `0x027E3FFC` reads back at
-`0x023E3FFC`, and entering `0x02000800` records a dispatch fault at that PC
-rather than a bus fault. Host suite 193,172 checks / 0 failures; the target ELF
-still audits clean (v6K/VFPv2, 0 findings) and the smoke twin still prints
-`mem_hash=0xB2B50AD4`. Palette RAM and OAM are the next mapping blockers.
+2026-12-02 reset-path bus map (CTR-048, CTR-049): the guest bus gained RAM
+aliases, so `0x02400000`, `0x02800000` and `0x02C00000` are windows onto the one
+4 MiB array; `src/core/ds_mmio.c` models just the two registers the entry uses
+(VCOUNT reads 0 and ignores writes, IME keeps bit 0), with every other offset in
+`0x04000000-0x04000FFF` faulting; and `src/core/ds_vram.c` maps palette RAM
+(`0x05000000`) and OAM (`0x07000000`) as 1 KiB stores with their `+0x400`
+mirror. `tools/m2/reset_probe.c` drives the decoded crt0 body's accesses through
+that bus and reports `ok=10 fault=0 first_unmapped=none state=preflight`: the
+stack word written at `0x027E3FFC` reads back at `0x023E3FFC`, both clears land
+in storage, and entering `0x02000800` records a dispatch fault at that PC rather
+than a bus fault. With `--arm9`, the entry word `0xE3A0C301` decodes to
+`mov ip, #0x04000000`. Host suite 193,200 checks / 0 failures; the target ELF
+builds and audits clean (v6K/VFPv2, 0 findings) and the smoke twin still prints
+`mem_hash=0xB2B50AD4`. No address in the entry body is unmapped; a generated
+body for the startup is the remaining step.

@@ -32,8 +32,9 @@ hardware success.
 | Guest CPU | reset, register access, mode banks, FIQ extras, SPSR, CPSR, all conditions |
 | CPU ABI | 45-word/180-byte layout, field offsets, read/write-through, mode-switch visibility, `dq_cpu_bind` rejection |
 | M2 bridge | dispatch + CPSR.T exchange, miss/dispatch fault, return stack and overflow, bus fault, budget, stop, ARM flag helpers, single-bank registration |
-| M2 game runtime | single `g_cpu` object identity, 180-byte layout at the definition, reset contract, 4 MiB read-back and out-of-window fault, three RAM mirrors aliasing one array, DS I/O attach and reset, image-load rejection and exact copy, synthetic bank entry, dispatch miss |
-| DS I/O block | DISPCNT/DISPSTAT byte lanes, VCOUNT read-only 0 with ignored writes, IME bit-0 masking, IE store, IF write-1-to-clear, six unmapped offsets fault, duplicate attach refused |
+| M2 game runtime | single `g_cpu` object identity, 180-byte layout at the definition, reset contract, 4 MiB read-back and out-of-window fault, three RAM mirrors aliasing one array, DS I/O plus palette/OAM attach and reset, image-load rejection and exact copy, synthetic bank entry, dispatch miss |
+| DS I/O block | VCOUNT read-only 0 with ignored writes, IME bit-0 masking and byte lanes, nine unmapped offsets fault (DISPCNT, IE/IF, timers, DMA), duplicate attach refused |
+| Palette RAM / OAM | storage read-back, halfword entries, `+0x400` mirror in both directions, device independence, window bounds, unaligned access faults, duplicate attach refused |
 | Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary and record-enumeration models, ARM9 entry tracing, string extraction, manifest hashes and opcode/tag naming (197 tests) |
 
 ### M2 bridge replay — `tools/m2/replay.cpp`
@@ -118,16 +119,19 @@ hardware success.
 ### Reset-path preflight (tier 1) — `scripts/check_m2_reset.sh`
 
 - Drives the decoded crt0 entry body's accesses (`docs/re/ARM9_ENTRY.md` §1)
-  through the same `dq_bus` generated code uses, with the DS mirrors and I/O
-  block attached. Prints `reset bus ram=0x02000000+0x400000 mirrors=3 io=6`,
+  through the same `dq_bus` generated code uses, with the DS mirrors, I/O block
+  and palette/OAM attached. Prints
+  `reset bus ram=0x02000000+0x400000 mirrors=3 io=4`,
   `reset entry pc=0x02000800 result=dispatch-fault fault_pc=0x02000800`,
-  `reset first_unmapped=0x05000000`, `reset ok=6 fault=2`,
+  `reset first_unmapped=none`, `reset ok=10 fault=0`,
   `reset state=preflight`.
 - Requires the stack word written at `0x027E3FFC` to read back at `0x023E3FFC`
-  (the mirror is one array, not a copy) and palette RAM at `0x05000000` to be
-  the first unmapped address, so a VRAM gap cannot regress into a silent zero.
-- `--arm9 PATH` additionally loads the image and asserts the first word at the
-  entry is `0xE3A0C404` (`mov ip, #0x04000000`); it matched the local dump.
+  (the mirror is one array, not a copy) and every entry-body access to resolve,
+  so a missing store cannot regress into a silently discarded clear.
+- `--arm9 PATH` additionally loads the image and decodes the first word at the
+  entry as `mov ip, #0x04000000` (the local dump holds `0xE3A0C301`, the
+  `{imm8=1, rotate=3}` encoding; the check decodes the immediate so either
+  valid encoding passes). Pass a Windows path: the probe is a native binary.
 - **Not execution:** there is no instruction decoder in this project, so the
   entry attempt stops at the dispatch layer because no bank has a reset-path
   row.

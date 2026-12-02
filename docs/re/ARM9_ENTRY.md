@@ -301,7 +301,7 @@ Other contract facts:
    the crt0 writes leaves interrupts masked. Every other offset in
    `0x04000000-0x04000FFF` stays unmapped and faults.
 
-## 5.1 Bus map and the first remaining fault (CTR-048)
+## 5.1 Bus map of the reset path (CTR-048, CTR-049)
 
 `tools/m2/reset_probe.c` (`scripts/check_m2_reset.sh`) drives the decoded entry
 body's accesses through the same `dq_bus` the runtime hands to generated code.
@@ -313,16 +313,16 @@ instruction decoder, and the entry attempt itself stops at the dispatch layer.
 | `02000800` write32 | `04000208` IME | `ds_mmio.c` | ok, `ime` bit 0 = 0 |
 | `02000808` read16 | `04000006` VCOUNT | `ds_mmio.c` | ok, reads `0x0000` |
 | `02000874` write32 | `027E0000` / `027E3FFC` | RAM alias | ok, same bytes as `023E0000` / `023E3FFC` |
-| `02000884` write32 | `05000000` palette | **unmapped** | **fault** |
-| `02000894` write32 | `07000000` OAM | **unmapped** | **fault** |
+| `02000884` write32 | `05000000` ... `050003FC` | `ds_vram.c` | ok, stored; visible at `05000400`+ |
+| `02000894` write32 | `07000000` ... `070003FC` | `ds_vram.c` | ok, stored |
 | `020008F0` write32 | `027FFF9C` | RAM alias | ok |
 | `02000904` write32 | `027E3FFC` | RAM alias | ok, `0x01FF8000` reads back at `023E3FFC` |
 
-So the first address the real reset path still cannot reach is **palette RAM at
-`0x05000000`**, then OAM at `0x07000000`. Both need a VRAM model with its own
-access-width and mirroring rules; a byte window that silently accepted them
-would hide the gap. Everything the entry body touches before its first `bl` is
-answered.
+No access in the entry body is unmapped any more: the clears land in real
+stores, and the stack block is the same bytes as main RAM. What still stops the
+startup is not an address but the absence of a generated body for `0x02000800`
+(CTR-050). Beyond this body, LCDC VRAM at `0x06000000` and the rest of the I/O
+page remain unmapped on purpose.
 
 Entering `0x02000800` records `DQ_RUNTIME_FAULT_DISPATCH` at that PC: the
 runtime reaches its dispatch layer and finds no generated body for the reset
@@ -332,15 +332,19 @@ call tree (§3) — and not a bus failure.
 Observed preflight output (host, no image):
 
 ```text
-reset bus ram=0x02000000+0x400000 mirrors=3 io=6
+reset bus ram=0x02000000+0x400000 mirrors=3 io=4
 reset entry pc=0x02000800 result=dispatch-fault fault_pc=0x02000800
-reset first_unmapped=0x05000000
-reset ok=6 fault=2
+reset first_unmapped=none
+reset ok=10 fault=0
 reset state=preflight
 ```
 
-With `--arm9 <image>` the probe also loads the image and checks the first word
-at the entry, `0xE3A0C404` (`mov ip, #0x04000000`); it matched the local dump.
+With `--arm9 <image>` the probe also loads the image and decodes the first word
+at the entry. The local dump holds `0xE3A0C301`, i.e. `mov ip, #0x04000000`
+through the `{imm8=1, rotate=3}` encoding. The probe checks the decoded
+immediate rather than one encoding, because `{imm8=4, rotate=4}` is equally
+valid: the first word of the image confirms the decoded instruction without
+over-specifying how the assembler spelled it.
 
 ## 6. What this does not prove
 

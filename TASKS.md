@@ -498,41 +498,59 @@ verified-emulator, verified-hardware, accepted, rejected.
   its first `bl` real on the bus, and record what is still unmapped instead of
   handing guest code a fabricated zero.
 - Implementation: `dq_bus` gained RAM aliases (`dq_bus_attach_ram_alias`: one
-  backing store, extra guest windows) and the IO table grew from 8 to 16
-  regions. `src/core/game_runtime.c` attaches `0x02400000`, `0x02800000` and
+  backing store, extra guest windows); the IO table stays at 8 regions, which
+  covers 2 I/O + 2 VRAM with room for the next device.
+  `src/core/game_runtime.c` attaches `0x02400000`, `0x02800000` and
   `0x02C00000` as full 4 MiB aliases of the single main-RAM array, so the
   startup's SVC/IRQ/System stacks at `0x027E3FC0`/`0x027E3F7C`/`0x027E3B7C`
-  *are* `0x023E*` and cannot diverge. `src/core/ds_mmio.c`, six explicit
-  regions, models DISPCNT, DISPSTAT, VCOUNT, IME, IE and IF: byte lanes,
-  VCOUNT read-only 0 with writes counted as ignored, IME keeping bit 0 only,
-  IF write-1-to-clear. Every other offset in `0x04000000-0x04000FFF` faults.
+  *are* `0x023E*` and cannot diverge. `src/core/ds_mmio.c` models exactly the
+  two registers the entry uses — VCOUNT (reads 0, writes counted as ignored)
+  and IME (bit 0 only) — and every other offset in `0x04000000-0x04000FFF`
+  faults. `src/core/ds_vram.c` maps palette RAM (`0x05000000`) and OAM
+  (`0x07000000`) as 1 KiB stores with their `+0x400` mirror inside a 2 KiB
+  region: writes read back, the mirror is the same bytes, and unaligned
+  accesses fault like any I/O region.
 - Evidence: `tests/test_memory.c` (alias read/write, unaligned and offset
-  windows, overlap/table rejection in both attach orders) and
-  `tests/test_ds_mmio.c` (reset values, IME masking, VCOUNT polling, IF
-  acknowledge, DISPCNT byte/half lanes, six unmapped offsets faulting,
-  duplicate attach) plus `tests/test_game_runtime.c` (mirror aliasing, IME
-  write, VCOUNT read, palette/OAM/timer faults, I/O reset on guest reset).
-  Host suite 193,172 checks / 0 failures; the target ELF still audits clean
-  (v6K/VFPv2, 0 findings) and the smoke twin still prints
+  windows, overlap/table rejection in both attach orders),
+  `tests/test_ds_mmio.c` (IME masking, VCOUNT polling, nine unmapped offsets
+  faulting, duplicate attach), `tests/test_ds_vram.c` (palette/OAM storage,
+  mirror as the same bytes, device independence, window bounds, unaligned
+  fault) and `tests/test_game_runtime.c` (mirror aliasing, IME write, VCOUNT
+  read, palette/OAM clears landing, DISPCNT/timer/LCDC faults, I/O and VRAM
+  reset). Host suite 193,200 checks / 0 failures; the target ELF builds and
+  audits clean (v6K/VFPv2, 0 findings) and the smoke twin still prints
   `mem_hash=0xB2B50AD4`, so the device digest stays comparable.
 - Preflight: `tools/m2/reset_probe.c` + `scripts/check_m2_reset.sh` drive the
   decoded entry body's accesses through the real bus:
-  `ok=6 fault=2 first_unmapped=0x05000000 state=preflight`, and the word
-  written at `0x027E3FFC` reads back at `0x023E3FFC`. Entering `0x02000800`
-  records `DQ_RUNTIME_FAULT_DISPATCH` at that PC: the dispatch layer is
-  reached, and no bank row covers the reset path.
-- Remaining: palette RAM (`0x05000000`) and OAM (`0x07000000`) are the next
-  mapping blockers and need a VRAM model (CTR-049), not a byte window. Nothing
-  executed: the probe is an access-sequence preflight, and no generated bank
-  covers the startup's call tree (CTR-050).
+  `ok=10 fault=0 first_unmapped=none state=preflight`, and the word written at
+  `0x027E3FFC` reads back at `0x023E3FFC`. With `--arm9` (Windows path — the
+  probe is a native binary) it decodes the entry word `0xE3A0C301` as
+  `mov ip, #0x04000000`. Entering `0x02000800` records
+  `DQ_RUNTIME_FAULT_DISPATCH` at that PC: the dispatch layer is reached, and no
+  bank row covers the reset path.
+- Remaining: every address the entry body touches before its first `bl` now
+  resolves, so the mapping work is done; nothing executed, because the probe is
+  an access-sequence preflight and no generated bank covers the startup's call
+  tree (CTR-050). Other VRAM banks (`0x06000000`) and the rest of the I/O page
+  stay unmapped until a run needs them.
 
-### CTR-049 — VRAM model for palette RAM and OAM
-- Owner: runtime. Status: **queued**. Depends: CTR-048.
-- Goal: map `0x05000000` (palette) and `0x07000000` (OAM) with their real
-  access rules so the crt0's first two clears complete.
-- Acceptance: width and mirroring rules stated and tested, byte/halfword
-  behaviour recorded, and the reset preflight reports the next unmapped
-  address rather than `0x05000000`.
+### CTR-049 — Palette RAM and OAM
+- Owner: runtime. Status: **verified-host** (2026-12-02). Depends: CTR-048.
+- Goal: map `0x05000000` (palette) and `0x07000000` (OAM) so the crt0's first
+  two clears complete into real storage.
+- Implementation: `include/dqix3ds/ds_vram.h`, `src/core/ds_vram.c`. Each is a
+  1 KiB store inside a 2 KiB region where the second kilobyte mirrors the
+  first by address wrap, so `0x05000410` and `0x05000010` are one byte pair and
+  a word access that reaches the end of the store continues into the mirror.
+  Accesses must be naturally aligned, as for any I/O region.
+- Evidence: `tests/test_ds_vram.c` covers storage read-back, halfword entries,
+  unaligned access faulting, the mirror in both directions, palette/OAM
+  independence, window bounds (including the last mapped byte) and duplicate
+  attach. `scripts/check_m2_reset.sh` now reports `ok=10 fault=0`,
+  `first_unmapped=none`, so both clears in the entry body land in memory.
+- Remaining: the 16-bit access rule is not enforced (byte and word accesses are
+  accepted, because the startup uses a word fill), and LCDC VRAM
+  (`0x06000000`), bank mapping and display effects are not modeled.
 
 ### CTR-050 — Select a bank from the startup's own call tree
 - Owner: recompilation. Status: **queued**. Depends: CTR-016 tooling, CTR-046.

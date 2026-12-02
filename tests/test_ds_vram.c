@@ -1,0 +1,138 @@
+/* Palette RAM and OAM tests.
+ *
+ * These two stores exist so the startup's first clears land in real memory.
+ * The tests pin the contract that matters for that: writes read back, the
+ * +0x400 window is the same bytes, the two devices are independent, and the
+ * modeled window ends where it should.
+ */
+#include "harness.h"
+
+#include "dqix3ds/ds_vram.h"
+#include "dqix3ds/memory.h"
+
+#include <stdint.h>
+
+#define RAM_BASE 0x02000000u
+
+static bool attach_vram(dq_bus *bus, uint8_t *ram, size_t size,
+                        dq_ds_vram *vram) {
+    if (!dq_bus_init(bus, ram, size, RAM_BASE)) {
+        return false;
+    }
+    dq_ds_vram_init(vram);
+    return dq_ds_vram_attach(vram, bus) == DQ_DS_VRAM_REGION_COUNT;
+}
+
+TEST_CASE(test_ds_vram_palette_storage) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_vram vram;
+    CHECK(attach_vram(&bus, ram, sizeof ram, &vram));
+    CHECK_EQ_INT(bus.io_count, (int)DQ_DS_VRAM_REGION_COUNT);
+    CHECK_EQ_INT(DQ_DS_VRAM_REGION_COUNT, 2);
+
+    CHECK(dq_bus_write32(&bus, DQ_DS_PALETTE_BASE, 0x11223344u));
+    uint32_t word = 0;
+    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE, &word));
+    CHECK_EQ_INT(word, 0x11223344u);
+    CHECK_EQ_INT(vram.palette[0], 0x44);
+    CHECK_EQ_INT(vram.palette[3], 0x11);
+
+    /* Halfword entries are how a palette is normally written. */
+    CHECK(dq_bus_write16(&bus, DQ_DS_PALETTE_BASE + 0x20u, 0x7C1Fu));
+    uint16_t half = 0;
+    CHECK(dq_bus_read16(&bus, DQ_DS_PALETTE_BASE + 0x20u, &half));
+    CHECK_EQ_INT(half, 0x7C1Fu);
+
+    /* VRAM is a device, not RAM: an unaligned access faults instead of being
+     * composed bytewise, as for any I/O region. */
+    CHECK(!dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + 1u, &word));
+    CHECK(dq_bus_read16(&bus, DQ_DS_PALETTE_BASE + 2u, &half));
+    CHECK_EQ_INT(half, 0x1122u);
+    CHECK(vram.palette_writes >= 2u);
+}
+
+TEST_CASE(test_ds_vram_mirror_is_same_bytes) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_vram vram;
+    CHECK(attach_vram(&bus, ram, sizeof ram, &vram));
+
+    CHECK(dq_bus_write32(&bus, DQ_DS_PALETTE_BASE + 0x10u, 0xAABBCCDDu));
+    uint32_t word = 0;
+    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + 0x410u, &word));
+    CHECK_EQ_INT(word, 0xAABBCCDDu);
+
+    /* And the other direction: a write through the mirror is the same store. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_PALETTE_BASE + 0x414u, 0x01020304u));
+    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE + 0x14u, &word));
+    CHECK_EQ_INT(word, 0x01020304u);
+
+    CHECK(dq_bus_write16(&bus, DQ_DS_OAM_BASE + 0x3FEu, 0xBEEFu));
+    uint16_t half = 0;
+    CHECK(dq_bus_read16(&bus, DQ_DS_OAM_BASE + 0x7FEu, &half));
+    CHECK_EQ_INT(half, 0xBEEFu);
+}
+
+TEST_CASE(test_ds_vram_devices_are_independent) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_vram vram;
+    CHECK(attach_vram(&bus, ram, sizeof ram, &vram));
+
+    CHECK(dq_bus_write32(&bus, DQ_DS_PALETTE_BASE, 0xDEADBEEFu));
+    CHECK(dq_bus_write32(&bus, DQ_DS_OAM_BASE, 0x00000000u));
+    uint32_t word = 0;
+    CHECK(dq_bus_read32(&bus, DQ_DS_OAM_BASE, &word));
+    CHECK_EQ_INT(word, 0u);
+    CHECK(dq_bus_read32(&bus, DQ_DS_PALETTE_BASE, &word));
+    CHECK_EQ_INT(word, 0xDEADBEEFu);
+    CHECK_EQ_INT(vram.oam_writes, 1u);
+    CHECK_EQ_INT(vram.palette_writes, 1u);
+}
+
+TEST_CASE(test_ds_vram_window_bounds) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_vram vram;
+    CHECK(attach_vram(&bus, ram, sizeof ram, &vram));
+
+    uint8_t byte = 0;
+    uint32_t faults = bus.fault_count;
+    CHECK(!dq_bus_read8(&bus, DQ_DS_PALETTE_BASE + DQ_DS_VRAM_WINDOW, &byte));
+    CHECK(!dq_bus_read8(&bus, DQ_DS_OAM_BASE + DQ_DS_VRAM_WINDOW, &byte));
+    CHECK(!dq_bus_read8(&bus, 0x06000000u, &byte)); /* LCDC VRAM: unmodeled */
+    CHECK_EQ_INT(bus.fault_count, faults + 3u);
+
+    /* The last mapped byte of each window is inside. */
+    CHECK(dq_bus_write8(&bus, DQ_DS_PALETTE_BASE + DQ_DS_VRAM_WINDOW - 1u,
+                        0x5Au));
+    CHECK(dq_bus_read8(&bus, DQ_DS_PALETTE_BASE + DQ_DS_VRAM_BYTES - 1u, &byte));
+    CHECK_EQ_INT(byte, 0x5Au);
+    CHECK(dq_bus_write8(&bus, DQ_DS_OAM_BASE + DQ_DS_VRAM_WINDOW - 1u, 0xA5u));
+    CHECK(dq_bus_read8(&bus, DQ_DS_OAM_BASE + DQ_DS_VRAM_BYTES - 1u, &byte));
+    CHECK_EQ_INT(byte, 0xA5u);
+}
+
+TEST_CASE(test_ds_vram_attach_rejects_second_block) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_vram vram;
+    dq_ds_vram other;
+    CHECK(attach_vram(&bus, ram, sizeof ram, &vram));
+
+    dq_ds_vram_init(&other);
+    CHECK_EQ_INT(dq_ds_vram_attach(&other, &bus), 0);
+    CHECK_EQ_INT(bus.io_count, (int)DQ_DS_VRAM_REGION_COUNT);
+    CHECK_EQ_INT(dq_ds_vram_attach(NULL, &bus), 0);
+    CHECK_EQ_INT(dq_ds_vram_attach(&vram, NULL), 0);
+}
+
+void test_ds_vram_all(void);
+void test_ds_vram_all(void) {
+    test_ds_vram_palette_storage();
+    test_ds_vram_mirror_is_same_bytes();
+    test_ds_vram_devices_are_independent();
+    test_ds_vram_window_bounds();
+    test_ds_vram_attach_rejects_second_block();
+}

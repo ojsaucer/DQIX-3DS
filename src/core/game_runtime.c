@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/ds_vram.h"
 
 /* The generated-code ABI object. The symbol name is load-bearing: a generated
  * bank declares `extern ArmCpuState g_cpu;` (C++ linkage for a C symbol of the
@@ -16,6 +17,7 @@ dq_guest_cpu g_cpu;
 static uint8_t g_game_ram[DQ_GAME_RAM_SIZE];
 static dq_bus g_game_bus;
 static dq_ds_io g_game_io;
+static dq_ds_vram g_game_vram;
 static dq_runtime g_game_runtime;
 static bool g_game_ready;
 
@@ -51,6 +53,10 @@ bool dq_game_runtime_init(void) {
     if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
         return false;
     }
+    dq_ds_vram_init(&g_game_vram);
+    if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {
+        return false;
+    }
     if (!dq_cpu_init(&g_cpu)) {
         return false;
     }
@@ -77,6 +83,7 @@ bool dq_game_runtime_reset(void) {
     }
     dq_runtime_reset(&g_game_runtime);
     dq_ds_io_init(&g_game_io);
+    dq_ds_vram_init(&g_game_vram);
     return dq_cpu_is_initialized(&g_cpu);
 }
 
@@ -127,4 +134,8 @@ dq_runtime *dq_game_runtime_state(void) {
 
 dq_ds_io *dq_game_runtime_io(void) {
     return g_game_ready ? &g_game_io : NULL;
+}
+
+dq_ds_vram *dq_game_runtime_vram(void) {
+    return g_game_ready ? &g_game_vram : NULL;
 }
