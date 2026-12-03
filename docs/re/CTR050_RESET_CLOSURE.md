@@ -100,6 +100,38 @@ either a corrected `_fadd` extent or a decision about the unlabelled code at
 `0x0200CAB0`; neither is invented here. That is the one honest gap in this
 step, not a fixture or decoder defect.
 
+## Recorded in-body escapes
+
+`gen_wide_bank.py` now decodes every seed's `B`/`BL` (and `BLX` immediate)
+from `--arm9` and refuses a run in which a branch target leaves the selected
+functions. Two are real here:
+
+| function | branch site | target | what it is |
+|---|---|---|---|
+| `_fadd` | `0x0200B9C4` | `0x0200CAB0` | soft-float special case; no symbol covers the target, and the branch is not taken on this path |
+| `func_02012200` | `0x02012218` | `0x0200F3A4` | tail transfer to the next closure target, i.e. the gate's derived stop |
+
+Each must be declared in the manifest's `escapes` array; it is then recorded
+in the generated config as a comment and printed on stdout. The image SHA-1
+and byte size must match the manifest, a declared escape that no longer
+decodes is refused, and a target inside another selected function is an
+inter-function branch, not an escape. Without `--arm9`, a manifest that
+declares escapes is refused rather than trusted.
+
+## Derived stop
+
+`check_reset_path.sh` no longer carries a hand-edited stop. Its first run has
+no `--stop`; the generated side reports `dispatch miss: pc=0x0200F3A4`, and a
+second run stops both sides there. The same miss run prints
+`dispatch: ... entries=2 ...`, and that count is passed as
+`--expected-entries`, so the runtime dispatch count is not hardcoded either.
+
+```
+reset-path gate: derived stop 0x0200F3A4 and 2 dispatch entries from the miss run
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526360/526360)
+CTR-016 exact-size boundary: PASS
+```
+
 ## Remaining closure
 
 To pass the constructor walk, the bank must contain the 42 static initializers

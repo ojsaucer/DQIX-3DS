@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -60,6 +61,93 @@ def _string(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value:
         raise ManifestError(f"{field} must be a non-empty string")
     return value
+
+
+def _branch_target(word: int, pc: int) -> int | None:
+    """Return a B/BL/BLX-immediate target for one ARM word, else None."""
+
+    condition = word >> 28
+    opcode = (word >> 25) & 0b111
+    if opcode != 0b101:
+        return None
+    offset = word & 0x00FFFFFF
+    if offset & 0x00800000:
+        offset -= 0x01000000
+    # BLX (cond = 0xF) folds bit 24 into the target as the H bit.
+    extra = ((word >> 24) & 1) << 1 if condition == 0xF else 0
+    return (pc + 8 + (offset << 2) + extra) & 0xFFFFFFFC
+
+
+def decode_escapes(image: bytes,
+                   manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """Find every B/BL in a seed whose target leaves the selected functions.
+
+    A target inside another selected function is a real inter-function branch,
+    not an escape. Indirect transfers (BX, LDR pc, table dispatch) cannot be
+    resolved statically and are not claimed here.
+    """
+
+    load_address = manifest["load_address"]
+    functions = manifest["functions"]
+    decoded: list[dict[str, Any]] = []
+    for function in functions:
+        start = function["addr"]
+        end = start + function["size"]
+        for pc in range(start, end, 4):
+            offset = pc - load_address
+            if offset < 0 or offset + 4 > len(image):
+                raise ManifestError(
+                    f"{function['name']} at {pc:#010x} is outside the image"
+                )
+            word = int.from_bytes(image[offset:offset + 4], "little")
+            target = _branch_target(word, pc)
+            if target is None or start <= target < end:
+                continue
+            if any(item is not function
+                   and item["addr"] <= target < item["addr"] + item["size"]
+                   for item in functions):
+                continue
+            decoded.append({"name": function["name"], "pc": pc, "target": target})
+    return decoded
+
+
+def verify_escapes(image: bytes, manifest: dict[str, Any]) -> None:
+    """Require the manifest's escapes to match the image exactly."""
+
+    sha1 = hashlib.sha1(image).hexdigest()
+    if sha1 != manifest["arm9_sha1"]:
+        raise ManifestError(
+            f"image SHA-1 {sha1} does not match the manifest's "
+            f"{manifest['arm9_sha1']}"
+        )
+    if len(image) != manifest["size"]:
+        raise ManifestError(
+            f"image is {len(image)} bytes; the manifest declares "
+            f"{manifest['size']}"
+        )
+    declared = sorted((row["name"], row["pc"], row["target"])
+                      for row in manifest.get("escapes", []))
+    decoded_rows = decode_escapes(image, manifest)
+    decoded = sorted((row["name"], row["pc"], row["target"])
+                     for row in decoded_rows)
+    if declared == decoded:
+        return
+    missing = [row for row in decoded if row not in declared]
+    stale = [row for row in declared if row not in decoded]
+    parts = []
+    if missing:
+        parts.append(
+            "undeclared in-body branches leave their function: "
+            + ", ".join(f"{name} {pc:#010x} -> {target:#010x}"
+                        for name, pc, target in missing)
+        )
+    if stale:
+        parts.append(
+            "declared escapes do not match a decoded branch: "
+            + ", ".join(f"{name} {pc:#010x} -> {target:#010x}"
+                        for name, pc, target in stale)
+        )
+    raise ManifestError("; ".join(parts))
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
@@ -150,6 +238,55 @@ def validate_manifest(payload: dict[str, Any],
             )
 
     starts = {item["addr"]: item for item in normalized}
+    by_name = {item["name"]: item for item in normalized}
+    escape_rows = payload.get("escapes", [])
+    if not isinstance(escape_rows, list):
+        raise ManifestError("escapes must be an array when present")
+    escapes: list[dict[str, Any]] = []
+    for index, row in enumerate(escape_rows):
+        if not isinstance(row, dict):
+            raise ManifestError(f"escapes[{index}] must be an object")
+        name = _string(row.get("name"), f"escapes[{index}].name")
+        pc = _integer(row.get("pc"), f"escapes[{index}].pc")
+        target = _integer(row.get("target"), f"escapes[{index}].target")
+        reason = _string(row.get("reason"), f"escapes[{index}].reason")
+        function = by_name.get(name)
+        if function is None:
+            raise ManifestError(
+                f"escapes[{index}] names an unknown function: {name}"
+            )
+        start = function["addr"]
+        end = start + function["size"]
+        if pc % 4 != 0 or not start <= pc < end:
+            raise ManifestError(
+                f"escapes[{index}] ({name}) branch site {pc:#010x} is not an "
+                "aligned address inside the function"
+            )
+        if target % 4 != 0:
+            raise ManifestError(
+                f"escapes[{index}] ({name}) target {target:#010x} is not aligned"
+            )
+        if start <= target < end:
+            raise ManifestError(
+                f"escapes[{index}] ({name}) target {target:#010x} is inside "
+                "the function; that is not an escape"
+            )
+        owner = next(
+            (item for item in normalized
+             if item is not function
+             and item["addr"] <= target < item["addr"] + item["size"]),
+            None,
+        )
+        if owner is not None:
+            raise ManifestError(
+                f"escapes[{index}] ({name}) target {target:#010x} is inside "
+                f"{owner['name']}; that is an inter-function branch, not an "
+                "escape"
+            )
+        escape = {"name": name, "pc": pc, "target": target, "reason": reason}
+        escapes.append(escape)
+        function.setdefault("escapes", []).append(escape)
+
     unsupported_rows = payload.get("unsupported", [])
     if not isinstance(unsupported_rows, list):
         raise ManifestError("unsupported must be an array when present")
@@ -214,6 +351,7 @@ def validate_manifest(payload: dict[str, Any],
         "load_address": load_address,
         "size": size,
         "functions": normalized,
+        "escapes": escapes,
     }
 
 
@@ -258,6 +396,13 @@ def render_config(manifest: dict[str, Any],
                 f"# {row['name']}: 0x{row['tail_start']:08x}-"
                 f"0x{row['tail_end']:08x} is a literal pool (data-in-code)"
             )
+        for escape in row.get("escapes", []):
+            reason = escape["reason"].replace(chr(10), " ").replace(chr(13), " ")
+            lines.append(
+                f"# {row['name']}: in-body branch at "
+                f"0x{escape['pc']:08x} leaves the function to "
+                f"0x{escape['target']:08x} ({reason})"
+            )
         lines.extend(
             [
                 "",
@@ -272,8 +417,23 @@ def render_config(manifest: dict[str, Any],
 
 
 def generate(seeds_path: Path = DEFAULT_SEEDS, out_path: Path = DEFAULT_OUT,
-             entry: int = HARNESS_START) -> dict[str, Any]:
+             entry: int = HARNESS_START,
+             arm9_path: Path | None = None) -> dict[str, Any]:
     manifest = validate_manifest(load_manifest(seeds_path), entry)
+    if arm9_path is None:
+        if manifest["escapes"]:
+            raise ManifestError(
+                "the manifest declares in-body branch escapes; pass --arm9 so "
+                "they are verified against the image"
+            )
+    else:
+        try:
+            image = Path(arm9_path).read_bytes()
+        except OSError as exc:
+            raise ManifestError(
+                f"cannot read ARM9 image {arm9_path}: {exc}"
+            ) from exc
+        verify_escapes(image, manifest)
     text = render_config(manifest, entry)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # Write bytes so the generated config has LF endings on Windows too; the
@@ -292,9 +452,15 @@ def main(argv: list[str] | None = None) -> int:
         default=HARNESS_START,
         help="bank entry/start address; must be one of the selected functions",
     )
+    parser.add_argument(
+        "--arm9",
+        type=Path,
+        help="decompressed ARM9 image; required to verify in-body branch "
+        "escapes (a seed whose branch leaves its function must be declared)",
+    )
     args = parser.parse_args(argv)
     try:
-        manifest = generate(args.seeds, args.out, args.entry)
+        manifest = generate(args.seeds, args.out, args.entry, args.arm9)
     except ManifestError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -302,6 +468,11 @@ def main(argv: list[str] | None = None) -> int:
         f"wrote {args.out}: {len(manifest['functions'])} functions, "
         f"ARM9 size 0x{manifest['size']:x}"
     )
+    for escape in manifest["escapes"]:
+        print(
+            f"escape: {escape['name']} {escape['pc']:#010x} -> "
+            f"{escape['target']:#010x} ({escape['reason']})"
+        )
     return 0
 
 

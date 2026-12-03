@@ -627,16 +627,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   `tools/ctr016/check_reset_path.sh` regenerates the bank from the seeds,
   derives the expected count and stops both sides at the first out-of-bank
   call: 15 functions, `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (526360/526360)`. The reset path
+  dispatch=PASS completion=PASS insns=PASS (526360/526360)`. The stop
+  (`0x0200F3A4`) and the `entries=2` dispatch count are both derived from
+  the no-stop run, not stored by hand. The reset path
   and the first initializer `__sinit_020e5920` (`0x020E5920`, 0xA8) run with
   its direct callees `_fadd`, `func_02012200`, `__register_global_object`
   and `func_02099898`; the stop is `func_0200F3A4` (`0x730`),
   `func_02012200`'s second call. **Honest gap recorded:** `_fadd`'s pinned
   size `0x21C` does not contain its own `bmi 0x0200CAB0`, and no symbol
   covers that address; the branch is not taken on this path, but a state that
-  takes it would dispatch to unlabelled code. The generator accepts a seed
-  whose in-body literal branch leaves the function, so this is a
-  runtime-decoded gap, not a generation-checked one. **What still needs a
+  takes it would dispatch to unlabelled code. The generator now enforces
+  this: `gen_wide_bank.py --arm9` decodes every seed's `B`/`BL` and refuses
+  an undeclared in-body escape; `_fadd` (`0x0200B9C4` -> `0x0200CAB0`) and
+  `func_02012200` (`0x02012218` -> `0x0200F3A4`) are declared in the
+  manifest `escapes` array and verified against the image (SHA-1 and size), so
+  they are recorded rather than silently accepted. The gate also derives its
+  stop and runtime entry count from the dispatch-miss run instead of storing
+  them by hand. **What still needs a
   closure:** `func_0200F3A4` and the other 41 initializers
   (`0x020E59C8`…`0x020E68F4`) with the game constructors they call.
   Record: `docs/re/CTR050_RESET_CLOSURE.md`.

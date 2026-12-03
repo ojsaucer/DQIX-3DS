@@ -14,13 +14,16 @@
 # Usage:
 #   DQIX_ARM9_BIN=/path/to/arm9.bin \
 #     tools/ctr016/check_exact_size_boundary.sh [--config PATH]
-#       [--expected-functions N] [--no-32] [--switch-check]
+#       [--expected-functions N] [--expected-entries N] [--no-32]
+#       [--switch-check]
 #       [--function-check] [--tail-audit] [--start ADDR] [--stop ADDR]
 #       [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
 #   --expected-functions N exact-size functions the finder must emit (default: 2)
+#   --expected-entries N runtime dispatch entries the run resolves (default: 1;
+#       a bank whose own bodies enter the generated code again needs more)
 #   --no-32                skip the 32-bit host comparison
 #   --switch-check         exercise func_0208da18 selectors 0..8 (wide bank)
 #   --function-check       exercise func_0208d540 leaf (wide bank)
@@ -51,6 +54,7 @@ SWITCH_CHECK=0
 FUNCTION_CHECK=0
 TAIL_AUDIT=0
 EXPECTED_FUNCTIONS=2
+EXPECTED_ENTRIES=1
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
 EXPECTED_CORE=90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
@@ -109,6 +113,15 @@ while [ "$#" -gt 0 ]; do
             esac
             [ "$2" -gt 0 ] || die "--expected-functions must be a positive integer"
             EXPECTED_FUNCTIONS=$2
+            shift 2
+            ;;
+        --expected-entries)
+            [ "$#" -ge 2 ] || die "--expected-entries needs a count"
+            case "$2" in
+                ''|*[!0-9]*) die "--expected-entries must be a positive integer" ;;
+            esac
+            [ "$2" -gt 0 ] || die "--expected-entries must be a positive integer"
+            EXPECTED_ENTRIES=$2
             shift 2
             ;;
         --no-32)
@@ -401,8 +414,8 @@ run_host_variant() {
     cat "$output"
     grep -Fq 'compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS' \
         "$output" || die "host comparison failed ($suffix)"
-    grep -Fq 'entries=1 ' "$output" ||
-        die "expected one runtime dispatch entry ($suffix)"
+    grep -Fq "entries=$EXPECTED_ENTRIES " "$output" ||
+        die "expected $EXPECTED_ENTRIES runtime dispatch entries ($suffix)"
     grep -Fq 'fallthrough=0' "$output" ||
         die "expected no runtime fall-through dispatch ($suffix)"
     grep -Fq 'bad=0 misses=0' "$output" ||

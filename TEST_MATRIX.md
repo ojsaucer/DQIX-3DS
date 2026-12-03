@@ -142,6 +142,13 @@ hardware success.
   (15 functions) and stops both sides at the first out-of-bank call
   (`func_0200F3A4`): `compare: registers=PASS cpsr=PASS memory=PASS
   dispatch=PASS completion=PASS insns=PASS (526360/526360)`.
+- The stop and the `entries=2` runtime dispatch count are both derived from
+  the no-stop dispatch-miss run, not hand-edited.
+- `gen_wide_bank.py --arm9` decodes every seed's B/BL and refuses an
+  undeclared in-body escape. `_fadd`'s `0x0200B9C4 -> 0x0200CAB0` and
+  `func_02012200`'s `0x02012218 -> 0x0200F3A4` are declared in the
+  manifest and verified against the image SHA-1/size; a stale escape is
+  refused, and the wide bank's config is byte-identical without escapes.
 - Covers the whole reset path: IME write, VCOUNT wait, both clears, the
   LZ77 null guard, region init, BSS clear, cache maintenance by range, the
   mapper writes, both stubs and `__do_global_ctors` to its first `blx`.

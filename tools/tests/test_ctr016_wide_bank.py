@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -123,6 +124,96 @@ class WideBankTests(unittest.TestCase):
         ]
         with self.assertRaisesRegex(gen_wide_bank.ManifestError, "harness entry point"):
             gen_wide_bank.generate(self.write(manifest(rows)), self.root / "wide.toml")
+
+    def image(self, branches=()):
+        """A zero-filled image with unconditional B at (pc -> target)."""
+
+        data = bytearray(SIZE)
+        for pc, target in branches:
+            word = 0xEA000000 | (((target - (pc + 8)) >> 2) & 0x00FFFFFF)
+            offset = pc - LOAD
+            data[offset:offset + 4] = word.to_bytes(4, "little")
+        path = self.root / "arm9.bin"
+        path.write_bytes(bytes(data))
+        return path, hashlib.sha1(data).hexdigest()
+
+    def with_escape(self, payload, pc, target, reason="soft-float exit"):
+        payload["escapes"] = [
+            {"name": "entry", "pc": pc, "target": target, "reason": reason}
+        ]
+        return payload
+
+    def test_rejects_undeclared_in_body_branch(self):
+        path, sha1 = self.image([(START + 8, LOAD + 0x100)])
+        payload = manifest()
+        payload["arm9_sha1"] = sha1
+        with self.assertRaisesRegex(gen_wide_bank.ManifestError, "undeclared in-body"):
+            gen_wide_bank.generate(
+                self.write(payload), self.root / "wide.toml", arm9_path=path
+            )
+
+    def test_records_declared_escape(self):
+        path, sha1 = self.image([(START + 8, LOAD + 0x100)])
+        payload = self.with_escape(manifest(), START + 8, LOAD + 0x100)
+        payload["arm9_sha1"] = sha1
+        out = self.root / "wide.toml"
+        result = gen_wide_bank.generate(
+            self.write(payload), out, arm9_path=path
+        )
+        self.assertEqual(len(result["escapes"]), 1)
+        self.assertEqual(result["escapes"][0]["target"], LOAD + 0x100)
+        text = out.read_text(encoding="utf-8")
+        self.assertIn(
+            f"# entry: in-body branch at 0x{START + 8:08x} leaves the "
+            f"function to 0x{LOAD + 0x100:08x}",
+            text,
+        )
+
+    def test_cli_prints_the_recorded_escape(self):
+        path, sha1 = self.image([(START + 8, LOAD + 0x100)])
+        payload = self.with_escape(manifest(), START + 8, LOAD + 0x100)
+        payload["arm9_sha1"] = sha1
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            result = gen_wide_bank.main(
+                ["--seeds", str(self.write(payload)),
+                 "--out", str(self.root / "wide.toml"), "--arm9", str(path)]
+            )
+        self.assertEqual(result, 0)
+        self.assertIn(
+            f"escape: entry {START + 8:#010x} -> {LOAD + 0x100:#010x}",
+            stdout.getvalue(),
+        )
+
+    def test_rejects_escape_without_image(self):
+        payload = self.with_escape(manifest(), START + 8, LOAD + 0x100)
+        with self.assertRaisesRegex(gen_wide_bank.ManifestError, "pass --arm9"):
+            gen_wide_bank.generate(self.write(payload), self.root / "wide.toml")
+
+    def test_rejects_stale_escape(self):
+        path, sha1 = self.image([(START + 8, LOAD + 0x100)])
+        payload = self.with_escape(manifest(), START + 0xC, LOAD + 0x100)
+        payload["arm9_sha1"] = sha1
+        with self.assertRaisesRegex(gen_wide_bank.ManifestError, "do not match"):
+            gen_wide_bank.generate(
+                self.write(payload), self.root / "wide.toml", arm9_path=path
+            )
+
+    def test_rejects_escape_into_another_function(self):
+        payload = self.with_escape(manifest(), START + 8, START + 0x28)
+        with self.assertRaisesRegex(gen_wide_bank.ManifestError, "inter-function branch"):
+            gen_wide_bank.validate_manifest(payload)
+
+    def test_accepts_branch_inside_the_function(self):
+        path, sha1 = self.image([(START + 8, START + 0x10)])
+        payload = manifest()
+        payload["arm9_sha1"] = sha1
+        out = self.root / "wide.toml"
+        result = gen_wide_bank.generate(
+            self.write(payload), out, arm9_path=path
+        )
+        self.assertEqual(result["escapes"], [])
+        self.assertNotIn("in-body branch", out.read_text(encoding="utf-8"))
 
     def test_cli_reports_generated_count(self):
         seeds = self.write(manifest())
