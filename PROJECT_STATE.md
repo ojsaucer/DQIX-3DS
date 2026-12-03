@@ -63,11 +63,11 @@ linking dqix3ds.elf
 built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> DQIX_ITCM_BIN=<itcm.bin> tools/ctr016/check_reset_path.sh
-reset-path gate: derived stop 0x02000C9C and 567 dispatch entries
+reset-path gate: derived stop 0x020C8548 and 568 dispatch entries
 [finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
 [finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (635917/635917)
+completion=PASS insns=PASS (635960/635960)
 CTR-016 exact-size boundary: PASS
 tail audit: extents=51 passed=51 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
@@ -80,8 +80,10 @@ tail audit: extents=51 passed=51 failures=0
 # harness resolves either. The ITCM's ARM9 calls, func_020d84f8 (0x2c, whose
 # CP15 clean/invalidate is a no-op on both sides) and the StringList
 # constructor closure (StringList::StringList/Reset/StopLoad plus
-# BackgroundLoader::GetInstance) execute and compare; the stop is now main
-# (0x02000C9C), the end of module init. Constructor survey in
+# BackgroundLoader::GetInstance) execute and compare; main is banked and
+# the stop is now inside the SDK init chain main enters (0x020C8548;
+# 243 functions, finder undefined=4 pool words in the new SDK bodies).
+# Constructor survey in
 # docs/re/CTR050_CTOR_TABLE.md, closure in CTR050_RESET_CLOSURE.md
 ```
 

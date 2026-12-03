@@ -148,11 +148,14 @@ hardware success.
   own dispatch table. The ITCM's ARM9 calls — `func_020d84f8` (`0x2c`,
   whose CP15 clean/invalidate is a documented no-op on both sides) and the
   `StringList` constructor closure (`0x020DFC2C`/`0x020DFC40`/`0x020DFE88`
-  plus `BackgroundLoader::GetInstance` `0x0202F798`) — are seeded (219
-  ARM9 functions), so both sides stop at `main` `0x02000C9C`, the end of
-  module init: `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (635917/635917)`, `entries=567`,
-  `table=6165`.
+  plus `BackgroundLoader::GetInstance` `0x0202F798`) — are seeded (243
+  ARM9 functions), together with `main` and the SDK init bodies it enters
+  (`func_020c8368`'s 16 straight-line callees), so both sides stop at
+  `func_020c8548` `0x020C8548`: `compare: registers=PASS cpsr=PASS
+  memory=PASS dispatch=PASS completion=PASS insns=PASS (635960/635960)`,
+  `entries=568`, `table=7408`. The finder reports `undefined=4` in-body
+  pool words across the new SDK bodies (a recorded diagnostic; the gate
+  does not execute them).
 - ITCM finder result: `[finder] functions=38 (arm=38 thumb=0) indirect=71
   undefined=0 auto_jump_tables=0 landing_pads=2`; no in-module branch
   escapes (the 38 pinned extents cover `.text` `0x1740` exactly). The four

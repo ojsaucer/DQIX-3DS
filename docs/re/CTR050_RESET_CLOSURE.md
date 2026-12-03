@@ -602,7 +602,40 @@ tail audit: extents=51 passed=51 failures=0
 static initializers, their constructor call-tree closure and the ITCM module
 all execute and compare on both sides up to the game's `main`.
 
-**Still open:** `main` itself and the game code it calls (outside the
-reset-path scope), the 17 unknown non-return indirect outcomes plus 11 stored
+### Game entry: `main` banked, stop moved into the SDK init chain
+
+`main` (`0x02000C9C`, `0x8DC`) was seeded with its seven straight-line
+callees (`GameState::GetInstance`, `func_02010828`, `func_020c3898`,
+`func_02012c34`, `func_020a0c0c`, `func_020a1838`, `func_020a1940`) and the
+17 SDK init bodies behind `func_020c8368` (`0x020C8368`, `0x48`: IPC, gamecard
+bus ownership, interrupt context, card reading). Gate result:
+
+```
+reset-path gate: derived stop 0x020C8548 and 568 dispatch entries
+[finder] functions=243 (arm=243 thumb=0) indirect=322 undefined=4
+dispatch: table=7408 entries=568 bad=0 misses=0
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (635960/635960)
+CTR-016 exact-size boundary: PASS
+```
+
++43 instructions over 635,917. But this round **cost ~10 minutes of gate for
++11 instructions** (the jump from 635,949 to 635,960 after the 17 SDK seeds):
+most of those bodies do not execute on the reset path. Per-miss seeding is the
+wrong tool for the game entry — it is a closure problem, not a boundary one.
+
+The next boundary is `func_020c8548` (`0x020C8548`, `0xE4`), and `main`'s first
+out-of-image transfer is `0x021D8E1C`: 18 of its call targets
+(`0x0218B5A0`…`0x022A2180`) have no symbol because they are **overlay
+modules**, whose bytes are not in `arm9.bin`.
+
+**Next step (not done here):** derive the executed closure the way the
+constructor closure was derived — a reference-only trace past `main`, mapping
+each executed PC to its containing extent, seeded in one batch — and then bank
+the overlay module the first transfer enters. The finder's `undefined=4`
+(in-body pool words in the new SDK bodies) is a recorded diagnostic, not a
+divergence; the gate does not execute those words.
+
+**Still open:** the 17 unknown non-return indirect outcomes plus 11 stored
 pointer seeds in the ARM9 bank, the 13 unknown ITCM indirect outcomes, and
 `_fadd`'s out-of-symbol `bmi` (recorded escape, not taken).

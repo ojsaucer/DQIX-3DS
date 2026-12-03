@@ -41,9 +41,10 @@ compare: entry 40 (`0x020E6790`) passes `func_01ff96d4` (`0x01FF96D4`) to
 `__cxa_vec_ctor`, the ITCM module is banked as a second image, and its
 constructor and ITCM callees (including the `StringList` constructor closure)
 execute and compare. The gate stop is now `main` (`0x02000C9C`, 0x8dc),
-the end of module init (635917/635917). The bank column below records the
-survey state (17 functions), not the current seed count (219 ARM9 + 38
-ITCM).
+the end of module init; `main` is now banked and the stop advanced into
+the SDK init chain (`0x020C8548`, 635960/635960). The bank column below
+records the survey state (17 functions), not the current seed count (243
+ARM9 + 38 ITCM).
 
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |
 |---:|---|---|---:|:--:|---|---|---|

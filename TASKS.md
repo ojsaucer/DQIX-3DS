@@ -725,8 +725,22 @@ verified-emulator, verified-hardware, accepted, rejected.
   Gate (2026-12-03): 219 ARM9 + 38 ITCM functions, derived stop
   **`main` `0x02000C9C`**, `entries=567`, `table=6165`, compare
   **635917/635917** (+189), tail audit 51/51. The reset path is complete
-  to `main`; `main` and the game code it calls are the next boundary
-  (outside this task).
+  to `main`.
+- **Game entry started (in progress, next task):** `main` is banked, plus
+  its seven straight-line callees (`GameState::GetInstance`,
+  `func_02010828`, `func_020c3898`, `func_02012c34`, `func_020a0c0c`,
+  `func_020a1838`, `func_020a1940`) and the 17 SDK init bodies behind
+  `func_020c8368` (243 ARM9 functions). Gate (2026-12-03): derived stop
+  `0x020C8548`, entries=568, table=7408, compare **635960/635960**.
+  **The boundary is not finishable by per-miss seeding:** that round cost
+  ~10 minutes of gate for +11 instructions, because most seeded SDK
+  bodies do not execute on this path. `main`'s first out-of-image
+  transfer is `0x021D8E1C` (18 addresses in `0x0218B5A0`…`0x022A2180`
+  have no symbol — overlay modules). Finishing the game entry needs the
+  reference-trace closure used for the constructor closure (executed PCs
+  → containing extents, seeded in one batch), and then an overlay bank.
+  The finder also reports `undefined=4` (in-body pool words in the new
+  SDK bodies), not yet attributed.
   The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
   validation refuses entry points outside `[program]` (`config.cpp:389`), and
   discovery (`authoritative_entry_points = false`) banks the entire 4,738-body
