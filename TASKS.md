@@ -743,12 +743,16 @@ verified-emulator, verified-hardware, accepted, rejected.
   the interrupt/VBlank status the poll waits on: a device/frame fixture,
   not seedable code. Overlay code (`0x0218B5A0`…`0x022A2180`, first
   transfer `0x021D8E1C`) remains behind it.
-- **I/O fixture (done, documented):** the placeholder stubs are
+- **I/O + IRQ fixture (done, documented):** the placeholder stubs are
   replaced by a deterministic VCOUNT/IPCSYNC/IE/IF/IME/DISPSTAT fixture
-  on both buses (`docs/re/CTR050_IO_FIXTURE.md`). The poll loop now
-  terminates, but seeding it still hangs: the wait is IRQ/VBlank delivery,
-  which the harness has no vector model for. The poll body stays unseeded
-  and the gate re-passes (`636147/636147`, stop `0x020CAD24`).
+  on both buses, and IRQ/VBlank delivery applies `Interpreter::enter_irq`
+  at bank entries on both sides (`--irq` / `CTR050_IRQ=1`,
+  `docs/re/CTR050_IO_FIXTURE.md`). Measured: with the poll body seeded
+  the miss run still derives no stop (~5 min, killed; `deliveries=0`), so
+  its remaining wait is the IPC FIFO/handshake and the BIOS `0x18`
+  trampoline to the `SetInterruptHandler` handler. The poll body stays
+  unseeded and the gate re-passes (`636147/636147`, stop `0x020CAD24`,
+  entries 578).
   The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
   validation refuses entry points outside `[program]` (`config.cpp:389`), and
   discovery (`authoritative_entry_points = false`) banks the entire 4,738-body

@@ -4,6 +4,7 @@
 #include "runtime_arm.h"
 #include "arm_decode.h"
 #include "interpreter.h"
+#include "packed_cpu_view.h"
 
 #include <array>
 #include <cstdint>
@@ -53,6 +54,15 @@ constexpr uint32_t kSentinel = 0xDEADBEEFu;
 constexpr unsigned kReferenceStepLimit = 2000000u;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
+// IRQ/VBlank delivery (CTR-050). The DS BIOS vector table is not emulated,
+// so the exception is applied with the interpreter's ARM IRQ entry,
+// identically on the reference and the generated bank: SPSR<-CPSR, IRQ mode
+// with its banked SP/LR, LR<-pc+4, CPSR I/F set and PC<-0x18. Delivery is
+// gated on the fixture's IME/IE/IF state (--irq) at a bank entry, so the
+// comparison then stops at the 0x18 vector. The BIOS trampoline from 0x18
+// to the handler SetInterruptHandler installs is the next fixture item.
+bool g_irq_delivery = false;
+unsigned g_irq_deliveries = 0;
 
 std::array<uint8_t, kMainSize> g_mem{};
 std::array<uint8_t, kMainSize> g_written{};
@@ -164,6 +174,11 @@ bool ds_io_read32(uint32_t addr, uint32_t* value) {
         return true;
     }
     return false;
+}
+
+bool irq_pending() {
+    return g_irq_delivery && (g_ds_io.ime & 1u) &&
+           ((g_ds_io.ie & g_ds_io.irq_pending) != 0u);
 }
 
 bool ds_io_write32(uint32_t addr, uint32_t value) {
@@ -514,6 +529,13 @@ static void call_generated_at(uint32_t pc) {
         return;
     }
     ++g_stats.table_entries;
+    if (irq_pending()) {
+        ++g_irq_deliveries;
+        armv4t::PackedCpuStateView view(g_cpu);
+        armv4t::Interpreter::enter_irq(view, addr);
+        call_generated_at(g_cpu.R[15]);
+        return;
+    }
     g_cpu.R[15] = addr;
     entry->fn();
 }
@@ -675,6 +697,12 @@ RefResult run_reference() {
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&
            !(g_stop != 0u && (cpu.R[15] & ~1u) == g_stop) &&
            steps < kReferenceStepLimit) {
+        if (irq_pending() &&
+            lookup_dispatch(cpu.R[15] & ~1u, 0) != nullptr) {
+            ++g_irq_deliveries;
+            armv4t::Interpreter::enter_irq(cpu, cpu.R[15] & ~1u);
+            continue;
+        }
         const uint32_t word = bus.read32(cpu.R[15]);
         const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
         uint32_t cycles = 0;
@@ -907,6 +935,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     g_arm9_image = argv[1];
+    // The reset-path wrapper passes options through only where it knows
+    // them, so the IRQ fixture is enabled by environment.
+    if (std::getenv("CTR050_IRQ") != nullptr) g_irq_delivery = true;
     for (int i = 2; i < argc; ++i) {
         if (std::strcmp(argv[i], "--check-switch") == 0) {
             return run_switch_checks();
@@ -916,6 +947,10 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--inject-dispatch-miss") == 0) {
             g_inject_dispatch_miss = true;
+            continue;
+        }
+        if (std::strcmp(argv[i], "--irq") == 0) {
+            g_irq_delivery = true;
             continue;
         }
         if (std::strcmp(argv[i], "--start") == 0 && i + 1 < argc) {
@@ -958,6 +993,8 @@ int main(int argc, char** argv) {
                           g_stats.dispatch_misses == 0;
     const bool completion = gen.completed && ref.completed;
     const bool insns = gen.insn_count == ref.steps;
+    std::printf("irq: deliveries=%u", g_irq_deliveries);
+    nl_out();
     std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
                 mem ? "PASS" : "FAIL", dispatch ? "PASS" : "FAIL",

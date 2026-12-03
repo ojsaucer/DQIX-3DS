@@ -53,3 +53,23 @@ fixture item is a frame/vector one that delivers VBlank (and the IPC
 handshake beyond a bare nibble). That is a harness capability, not a
 recompilation gap; the poll body stays unseeded and the boundary stays
 `0x020CAD24`.
+
+## IRQ/VBlank delivery (added)
+
+`Interpreter::enter_irq` already implements the ARM IRQ entry (SPSR<-CPSR,
+IRQ mode and its banked SP/LR, LR<-pc+4, I/F set, PC<-0x18), so the
+harness applies it to the same state on both sides at a bank entry when
+`IME & 1` and `IE & IF` are set (`--irq`, or `CTR050_IRQ=1` for the reset
+wrapper, which only passes known options).
+
+Measured with the poll body seeded and delivery enabled: the miss run
+still derived no stop (killed after ~5 minutes, 3 log lines), and in the
+passing (unseeded) run `irq: deliveries=0`. So the poll's remaining wait
+is not only the IPCSYNC nibble: it also needs the IPC FIFO/handshake state
+and the BIOS `0x18` trampoline to the handler `SetInterruptHandler`
+installs (the vector body is not in the image, so 0x18 would be the next
+boundary rather than an executed trampoline).
+
+Gate after the harness change: PASS, stop `0x020CAD24`, entries `578`,
+compare `636147/636147`, IRQ deliveries `0`. The poll body stays
+unseeded.
