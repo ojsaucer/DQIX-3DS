@@ -36,13 +36,13 @@ constructor call-tree closure they execute. Each entry is pinned at its
 recorded size by `symbols.txt` in both references (rows 8 and 11 by the
 matching `delinks.txt` instead), and each keeps its in-extent literal pool
 as a recorded post-return or post-branch exclusion; the four dotted symbols
-are sanitized by `.` -> `_` in the seed names. Entries 0–39 execute and
-compare fully; entry 40 (`0x020E6790`) passes `func_01ff96d4` (`0x01FF96D4`)
-to `__cxa_vec_ctor`, and because the ITCM module is now banked as a second
-image that constructor and its ITCM callees execute and compare too; the gate
-stop advanced to the next unseeded ARM9 body `0x020DFC2C` (635728/635728).
-Entry 41 (`0x020E68F4`) is still unreached. The bank column below records
-the survey state (17 functions), not the current seed count (215 ARM9 + 38
+are sanitized by `.` -> `_` in the seed names. All 42 entries execute and
+compare: entry 40 (`0x020E6790`) passes `func_01ff96d4` (`0x01FF96D4`) to
+`__cxa_vec_ctor`, the ITCM module is banked as a second image, and its
+constructor and ITCM callees (including the `StringList` constructor closure)
+execute and compare. The gate stop is now `main` (`0x02000C9C`, 0x8dc),
+the end of module init (635917/635917). The bank column below records the
+survey state (17 functions), not the current seed count (219 ARM9 + 38
 ITCM).
 
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |

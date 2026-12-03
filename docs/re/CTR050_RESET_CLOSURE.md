@@ -526,8 +526,7 @@ tail audit: extents=51 passed=51 failures=0
 
 The compare total moved from 623,620 to **635,597** (+11,977, +1.9%). Entry
 40's ITCM constructor (`func_01ff96d4`, reached through `__cxa_vec_ctor`) and
-its ITCM callees now execute and compare. Entry 41 (`__sinit_020e68f4`) is
-still unreached.
+its ITCM callees now execute and compare.
 
 ### The ITCM closure seeded: stop `0x020DFC2C`, compare 635,728
 
@@ -554,7 +553,56 @@ tail audit: extents=51 passed=51 failures=0
 +131 instructions over 635,597. The new boundary is the next unseeded ARM9
 body `0x020DFC2C`.
 
-**Still open:** `0x020DFC2C` and its closure, the 17 unknown non-return
-indirect outcomes plus 11 stored pointer seeds in the ARM9 bank, the 13 unknown
-ITCM indirect outcomes, and `_fadd`'s out-of-symbol `bmi` (recorded escape,
-not taken).
+### `func_020d84f8`'s CP15 clean/invalidate call is a no-op on both sides
+
+`_Z25CleanInvalidateCacheRangePKvj` (`0x020C82F0`) walks cache lines and
+issues `mcr p15, 0, r12, c7, c10, 4` (DCCIMVAC: clean and invalidate a
+data-cache line by MVA) at `0x020C82FC` and `mcr p15, 0, r0, c7, c14, 1` at
+`0x020C8300`. Neither side of the comparison models a cache:
+
+- **generated:** the bank's `mcr` lowers to `runtime_coproc_write`, and
+  `tools/ctr016/runtime_shim.c` discards every CP15 write because the
+  harness bus has no CP15 model.
+- **reference:** the interpreter routes `MCR` to the same harness bus, which
+  has no CP15 model, so it also does nothing.
+
+No architectural state changes, so the call cannot diverge: both sides run
+the loop and discard the writes, and only the loop's executed instructions
+are compared. This is comparison fidelity, not CP15 emulation — a bank that
+relied on cache state for game-visible behavior would need a real model
+(recorded as unimplemented by the runtime helper).
+
+### The last constructors: reset path compared to `main`
+
+The ITCM's next ARM9 call is `StringList::StringList`
+(`_ZN10StringListC1Ev`, `0x020DFC2C`, `0x14`): it tail-calls
+`StringList::Reset` (`0x020DFC40`, `0x2C`), which clears the object with the
+already banked `memset`, stores `-1` as the task id and calls
+`StringList::StopLoad` (`0x020DFE88`, `0x38`). `StopLoad` fetches
+`BackgroundLoader::GetInstance` (`0x0202F798`, `0x10`: a pooled singleton
+load and return) and skips `BackgroundLoader::RemoveTask` because the task id
+is `-1` (`blt` at `0x020DFE9C`). All four bodies are call-free beyond the
+already banked `memset`; they were added to `arm9_reset_seeds.json` (219
+functions) and the gate reran:
+
+```
+reset-path gate: derived stop 0x02000C9C and 567 dispatch entries
+[finder] functions=219 (arm=219 thumb=0) indirect=278 undefined=0
+[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
+[emit] bank 'arm9_block': 219 functions; 'arm9_itcm': 38 functions
+dispatch: table=6165 entries=567 bad=0 misses=0
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (635917/635917)
+CTR-016 exact-size boundary: PASS   (both banks, ARMv6K, hard-float, aeabi)
+tail audit: extents=51 passed=51 failures=0
+```
+
++189 instructions over 635,728. The stop is now `main` (`0x02000C9C`,
+`0x8dc`) — the module-init path is complete: the crt0, every one of the 42
+static initializers, their constructor call-tree closure and the ITCM module
+all execute and compare on both sides up to the game's `main`.
+
+**Still open:** `main` itself and the game code it calls (outside the
+reset-path scope), the 17 unknown non-return indirect outcomes plus 11 stored
+pointer seeds in the ARM9 bank, the 13 unknown ITCM indirect outcomes, and
+`_fadd`'s out-of-symbol `bmi` (recorded escape, not taken).

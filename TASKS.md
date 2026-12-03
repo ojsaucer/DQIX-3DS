@@ -580,8 +580,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 ### CTR-050 — Emit a reset-path bank
 - Owner: recompilation. Status: **verified-host** for the whole reset path,
   all 42 static initializers, their constructor call-tree closure and the
-  ITCM module they call, out to the first call out of both banks (2026-12-03).
-  Depends: CTR-016 tooling, CTR-046.
+  ITCM module they call, out to `main` (2026-12-03). Depends: CTR-016
+  tooling, CTR-046.
 - Goal: give `0x02000800` a generated body so the entry runs instead of
   dispatching to a miss.
 - Done: `tools/ctr016/arm9_reset_seeds.json` (4 code-only functions: `Entry`,
@@ -714,8 +714,19 @@ verified-emulator, verified-hardware, accepted, rejected.
   `--itcm-config/--itcm-bin/--expected-itcm-functions` and
   `DQIX_ITCM_BIN`. Gate (2026-12-03): 215 ARM9 + 38 ITCM functions,
   derived stop `0x020DFC2C`, `entries=565`, `table=6131`, compare
-  **635728/635728** (+131), tail audit 51/51. The new boundary is the
-  next unseeded ARM9 body `0x020DFC2C`.
+  **635728/635728** (+131), tail audit 51/51.
+- **Last module-init constructors (done):** `StringList::StringList`
+  (`_ZN10StringListC1Ev`, `0x020DFC2C`, `0x14`) tail-calls
+  `StringList::Reset` (`0x020DFC40`, `0x2C`: `memset`, task id `-1`,
+  `StringList::StopLoad`) and `StopLoad` (`0x020DFE88`, `0x38`) calls
+  `BackgroundLoader::GetInstance` (`0x0202F798`, `0x10`) but skips
+  `RemoveTask` (task id `-1`). `func_020d84f8`'s CP15 clean/invalidate
+  is documented as a no-op on both sides in `CTR050_RESET_CLOSURE.md`.
+  Gate (2026-12-03): 219 ARM9 + 38 ITCM functions, derived stop
+  **`main` `0x02000C9C`**, `entries=567`, `table=6165`, compare
+  **635917/635917** (+189), tail audit 51/51. The reset path is complete
+  to `main`; `main` and the game code it calls are the next boundary
+  (outside this task).
   The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
   validation refuses entry points outside `[program]` (`config.cpp:389`), and
   discovery (`authoritative_entry_points = false`) banks the entire 4,738-body

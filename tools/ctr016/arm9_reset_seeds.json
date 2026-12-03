@@ -329,6 +329,12 @@
       "mode": "arm"
     },
     {
+      "name": "_ZN16BackgroundLoader11GetInstanceEv",
+      "addr": 33748888,
+      "size": 16,
+      "mode": "arm"
+    },
+    {
       "name": "_ZN13SafeAllocator21ResetAllocatorPointerEv",
       "addr": 33760380,
       "size": 12,
@@ -1040,6 +1046,24 @@
       "name": "func_020de824",
       "addr": 34465828,
       "size": 36,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN10StringListC1Ev",
+      "addr": 34470956,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN10StringList5ResetEv",
+      "addr": 34470976,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN10StringList8StopLoadEv",
+      "addr": 34471560,
+      "size": 56,
       "mode": "arm"
     },
     {
