@@ -526,12 +526,35 @@ tail audit: extents=51 passed=51 failures=0
 
 The compare total moved from 623,620 to **635,597** (+11,977, +1.9%). Entry
 40's ITCM constructor (`func_01ff96d4`, reached through `__cxa_vec_ctor`) and
-its ITCM callees now execute and compare; the run ends at the first call out
-of the ITCM into the unseeded ARM9 body `func_020d84f8`
-(`0x020D84F8`, return into `0x01FF8840`). Entry 41 (`__sinit_020e68f4`) is
+its ITCM callees now execute and compare. Entry 41 (`__sinit_020e68f4`) is
 still unreached.
 
-**Still open:** `func_020d84f8` and whatever it calls (the next ARM9 closure
-the ITCM reaches), the 17 unknown non-return indirect outcomes plus 11 stored
-pointer seeds in the ARM9 bank, the 13 unknown ITCM indirect outcomes, and
-`_fadd`'s out-of-symbol `bmi` (recorded escape, not taken).
+### The ITCM closure seeded: stop `0x020DFC2C`, compare 635,728
+
+The ITCM's first ARM9 call is `func_020d84f8` (`0x020D84F8`, `0x2C`): it
+saves `{r3, r4, r5, lr}`, calls `_Z25CleanInvalidateCacheRangePKvj`
+(`0x020C82F0`, `0x24`, a CP15 clean/invalidate loop) and
+`VectorizedMemset` (`0x020CA594`, `0xBC`, already banked), then pops. Both
+callees are call-free and pool-free, so the closure is exactly these three
+bodies (the third already seeded). They were added to
+`arm9_reset_seeds.json` (215 functions) and the gate reran:
+
+```
+reset-path gate: derived stop 0x020DFC2C and 565 dispatch entries
+[finder] functions=215 (arm=215 thumb=0) indirect=274 undefined=0
+[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
+[emit] bank 'arm9_block': 215 functions; 'arm9_itcm': 38 functions
+dispatch: table=6131 entries=565 bad=0 misses=0
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (635728/635728)
+CTR-016 exact-size boundary: PASS   (both banks, ARMv6K, hard-float, aeabi)
+tail audit: extents=51 passed=51 failures=0
+```
+
++131 instructions over 635,597. The new boundary is the next unseeded ARM9
+body `0x020DFC2C`.
+
+**Still open:** `0x020DFC2C` and its closure, the 17 unknown non-return
+indirect outcomes plus 11 stored pointer seeds in the ARM9 bank, the 13 unknown
+ITCM indirect outcomes, and `_fadd`'s out-of-symbol `bmi` (recorded escape,
+not taken).

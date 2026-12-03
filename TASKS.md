@@ -705,8 +705,17 @@ verified-emulator, verified-hardware, accepted, rejected.
   `[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0`,
   compare **635597/635597** (+11,977 over 623,620), ARMv6K/hard-float
   attributes on both banks, tail audit 51/51. Entry 40's ITCM constructor
-  and its ITCM callees now execute and compare; the new boundary is the
-  first call out of the ITCM into the unseeded ARM9 body `func_020d84f8`.
+  and its ITCM callees now execute and compare.
+- **ITCM closure seeded (done):** the ITCM's first ARM9 call is
+  `func_020d84f8` (`0x020D84F8`, `0x2c`; `bl` to
+  `_Z25CleanInvalidateCacheRangePKvj` `0x020C82F0` and to the already
+  banked `VectorizedMemset` `0x020CA594`, both call-free and pool-free).
+  `check_exact_size_boundary.sh`/`check_reset_path.sh` now document
+  `--itcm-config/--itcm-bin/--expected-itcm-functions` and
+  `DQIX_ITCM_BIN`. Gate (2026-12-03): 215 ARM9 + 38 ITCM functions,
+  derived stop `0x020DFC2C`, `entries=565`, `table=6131`, compare
+  **635728/635728** (+131), tail audit 51/51. The new boundary is the
+  next unseeded ARM9 body `0x020DFC2C`.
   The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
   validation refuses entry points outside `[program]` (`config.cpp:389`), and
   discovery (`authoritative_entry_points = false`) banks the entire 4,738-body

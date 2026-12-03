@@ -39,10 +39,11 @@ as a recorded post-return or post-branch exclusion; the four dotted symbols
 are sanitized by `.` -> `_` in the seed names. Entries 0–39 execute and
 compare fully; entry 40 (`0x020E6790`) passes `func_01ff96d4` (`0x01FF96D4`)
 to `__cxa_vec_ctor`, and because the ITCM module is now banked as a second
-image that constructor and its ITCM callees execute and compare too (gate
-stop `0x020D84F8`, 635597/635597). Entry 41 (`0x020E68F4`) is still
-unreached. The bank column below records the survey state (17 functions),
-not the current seed count (213 ARM9 + 38 ITCM).
+image that constructor and its ITCM callees execute and compare too; the gate
+stop advanced to the next unseeded ARM9 body `0x020DFC2C` (635728/635728).
+Entry 41 (`0x020E68F4`) is still unreached. The bank column below records
+the survey state (17 functions), not the current seed count (215 ARM9 + 38
+ITCM).
 
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |
 |---:|---|---|---:|:--:|---|---|---|

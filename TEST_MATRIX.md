@@ -145,10 +145,12 @@ hardware success.
   `memset`, `memcpy` and the rest are seeded), and with `DQIX_ITCM_BIN` set
   it also banks the ITCM module as a second program (`arm9_itcm`: 38 pinned
   functions `0x01FF8000`…`0x01FF9740` from `itcm_reset_seeds.json`) with its
-  own dispatch table. Both sides stop at the first call out of both banks,
-  `0x020D84F8` (from the ITCM into the unseeded ARM9 body): `compare:
-  registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
-  insns=PASS (635597/635597)`, `entries=563`, `table=6111`.
+  own dispatch table. The ITCM's first ARM9 call `func_020d84f8` (`0x2c`) and
+  its closure (`_Z25CleanInvalidateCacheRangePKvj` `0x24`, plus the already
+  banked `VectorizedMemset`) are seeded, so both sides stop at the next
+  unseeded body `0x020DFC2C`: `compare: registers=PASS cpsr=PASS
+  memory=PASS dispatch=PASS completion=PASS insns=PASS (635728/635728)`,
+  `entries=565`, `table=6131`.
 - ITCM finder result: `[finder] functions=38 (arm=38 thumb=0) indirect=71
   undefined=0 auto_jump_tables=0 landing_pads=2`; no in-module branch
   escapes (the 38 pinned extents cover `.text` `0x1740` exactly). The four

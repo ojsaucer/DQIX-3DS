@@ -13,7 +13,14 @@
 #
 # Options are passed through to check_exact_size_boundary.sh (e.g. --keep).
 # --stop is not accepted: the stop is derived from the dispatch miss.
-# Environment: DQIX_ARM9_BIN (required), PYTHON (optional).
+#
+# With DQIX_ITCM_BIN set, the ITCM module is generated from
+# tools/ctr016/itcm_reset_seeds.json and linked as a second pinned bank, so
+# the derived stop is the first target outside both banks and the ITCM code
+# itself is compared. Without it, only the ARM9 bank runs.
+#
+# Environment: DQIX_ARM9_BIN (required), DQIX_ITCM_BIN (optional), PYTHON
+# (optional).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

@@ -63,11 +63,11 @@ linking dqix3ds.elf
 built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> DQIX_ITCM_BIN=<itcm.bin> tools/ctr016/check_reset_path.sh
-reset-path gate: derived stop 0x020D84F8 and 563 dispatch entries
+reset-path gate: derived stop 0x020DFC2C and 565 dispatch entries
 [finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
 [finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (635597/635597)
+completion=PASS insns=PASS (635728/635728)
 CTR-016 exact-size boundary: PASS
 tail audit: extents=51 passed=51 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
@@ -77,9 +77,10 @@ tail audit: extents=51 passed=51 failures=0
 # each pinned in both references; 213 ARM9 functions plus 38 ITCM functions
 # (251 banked bodies), 51 unsupported extents, tail audit 51/51.
 # The ARM9 and ITCM are separate programs with separate dispatch tables; the
-# harness resolves either. The stop is the first call out of both banks
-# (0x020D84F8 from the ITCM), so entry 40's ITCM constructor and its ITCM
-# callees execute and compare. Constructor survey in
+# harness resolves either. The ITCM's first ARM9 call, func_020d84f8 (0x2c),
+# and its closure _Z25CleanInvalidateCacheRangePKvj (0x24) and the already
+# banked VectorizedMemset execute and compare; the stop is now the next
+# unseeded ARM9 body 0x020DFC2C. Constructor survey in
 # docs/re/CTR050_CTOR_TABLE.md, closure in CTR050_RESET_CLOSURE.md
 ```
 

@@ -17,6 +17,7 @@
 #       [--expected-functions N] [--expected-entries N] [--no-32]
 #       [--switch-check]
 #       [--function-check] [--tail-audit] [--start ADDR] [--stop ADDR]
+#       [--itcm-config PATH --itcm-bin PATH --expected-itcm-functions N]
 #       [--keep]
 #
 # Options:
@@ -32,10 +33,17 @@
 #                           start (e.g. the reset path's 0x02000800)
 #   --stop ADDR            stop the comparison at the first transfer out of
 #                           the bank instead of reporting a dispatch miss
+#   --itcm-config PATH     second bank TOML for the ITCM module, whose
+#                           runtime addresses lie outside the ARM9 image
+#   --itcm-bin PATH        ITCM image the second bank is read from (its
+#                           SHA-1 must match the TOML's identity)
+#   --expected-itcm-functions N
+#                          exact-size functions the ITCM bank must emit
 #   --keep                 keep the temporary work directory
 #
 # Environment:
 #   DQIX_ARM9_BIN  decompressed ARM9 image
+#   DQIX_ITCM_BIN  ITCM module image; only used when --itcm-config is given
 #   NDSRECOMP_DIR  reference checkout (default: references/ndsrecomp)
 #   CC, CXX        host C/C++ compilers (default: clang, then gcc/g++)
 #   ARM_GCC        arm-none-eabi-gcc (default: PATH, then devkitPro)
@@ -66,7 +74,7 @@ EXPECTED_PATCH_SHA256=5d5d46a3ccb8e801bf7167b56f78da592ece000f82865cf81e565d0374
 EXPECTED_TOML_SHA256=6b5172ad4dd6519aec67b919181fa7a38a2234131e5b2afa232dfe444819783e
 
 usage() {
-    sed -n '2,40p' "$0" | sed -n 's/^# \{0,1\}//p'
+    sed -n '2,52p' "$0" | sed -n 's/^# \{0,1\}//p'
 }
 
 die() {
