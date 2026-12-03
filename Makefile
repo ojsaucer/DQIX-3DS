@@ -8,9 +8,17 @@
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
+# Only the top-level invocation checks the toolchain; the sub-make receives both
+# paths explicitly on its command line (devkitPro's native make does not forward
+# environment variables through every shell on Windows).
+ifeq ($(CTR_SUBMAKE),)
 ifeq ($(strip $(DEVKITARM)),)
 $(error "Please set DEVKITARM. See TOOLCHAIN.lock and scripts/bootstrap_toolchain.sh")
 endif
+endif
+
+export DEVKITPRO
+export DEVKITARM
 
 TOPDIR ?= $(CURDIR)
 include $(DEVKITARM)/3ds_rules
@@ -78,43 +86,58 @@ LIBDIRS     := $(CTRULIB)
 #---------------------------------------------------------------------------------
 # BUILD is "build/ctr", so the upstream template's "did the sub-make run?"
 # test (BUILD vs notdir(CURDIR)) never becomes true. Use an explicit flag.
-ifneq ($(CTR_SUBMAKE),1)
+# BUILD is "build/ctr", so the upstream template's "did the sub-make run?"
+# test (BUILD vs notdir(CURDIR)) never becomes true. Use an explicit flag,
+# and re-derive every path from TOPDIR in both invocations: devkitPro's
+# Windows make does not carry exported variables through every shell here.
+TOPDIR      ?= $(patsubst %/$(BUILD),%,$(CURDIR))
 
-export OUTPUT   := $(CURDIR)/$(TARGET)
-export TOPDIR   := $(CURDIR)
-export VPATH    := $(foreach dir,$(SOURCES),$(abspath $(dir))) \
-                   $(foreach dir,$(DATA),$(abspath $(dir)))
-export DEPSDIR  := $(CURDIR)/$(BUILD)
+OUTPUT      := $(TOPDIR)/$(TARGET)
+VPATH       := $(foreach dir,$(SOURCES),$(abspath $(TOPDIR)/$(dir)))                $(foreach dir,$(DATA),$(abspath $(TOPDIR)/$(dir)))
+DEPSDIR     := $(CURDIR)
 
-CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES    := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
-SFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
-BINFILES    := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+CFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(TOPDIR)/$(dir)/*.c)))
+CPPFILES    := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(TOPDIR)/$(dir)/*.cpp)))
+SFILES      := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(TOPDIR)/$(dir)/*.s)))
+BINFILES    := $(foreach dir,$(DATA),$(notdir $(wildcard $(TOPDIR)/$(dir)/*.*)))
 
 ifeq ($(strip $(CPPFILES)),)
-export LD   := $(CC)
+LD          := $(CC)
 else
-export LD   := $(CXX)
+LD          := $(CXX)
 endif
 
-export OFILES_BIN   := $(addsuffix .o,$(BINFILES))
-export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
-export OFILES       := $(OFILES_BIN) $(OFILES_SOURCES)
-export HFILES       := $(addsuffix .h,$(subst .,_,$(BINFILES)))
+OFILES_BIN     := $(addsuffix .o,$(BINFILES))
+OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+OFILES         := $(OFILES_BIN) $(OFILES_SOURCES)
+HFILES         := $(addsuffix .h,$(subst .,_,$(BINFILES)))
 
-export INCLUDE      := $(foreach dir,$(INCLUDES),-I$(abspath $(dir))) \
-                       $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
-                       -I$(CURDIR)/$(BUILD)
+INCLUDE     := $(foreach dir,$(INCLUDES),-I$(abspath $(TOPDIR)/$(dir)))                $(foreach dir,$(LIBDIRS),-I$(dir)/include)                -I$(CURDIR)
 
-export LIBPATHS     := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+LIBPATHS    := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+_3DSXDEPS   := $(if $(NO_SMDH),,$(OUTPUT).smdh)
+_3DSXFLAGS  += $(if $(NO_SMDH),,--smdh=$(OUTPUT).smdh)
 
-export _3DSXDEPS    := $(if $(NO_SMDH),,$(OUTPUT).smdh)
-export _3DSXFLAGS   += $(if $(NO_SMDH),,--smdh=$(CURDIR)/$(TARGET).smdh)
+# devkitPro's Windows install ships its own msys2 make; use that binary for
+# the sub-make so it can see DEVKITPRO. Elsewhere, plain make works.
+HOST_MAKE   := $(if $(wildcard $(DEVKITPRO)/msys2/usr/bin/make.exe),$(DEVKITPRO)/msys2/usr/bin/make.exe,make)
+
+# Some hosts hand the tools a read-only TMP (Windows: C:\WINDOWS); point the
+# compiler's temporaries at the build tree instead.
+TMPDIR      := $(TOPDIR)/build/tmp
+TEMP        := $(TMPDIR)
+TMP         := $(TMPDIR)
+export TMPDIR TEMP TMP
+
+ifneq ($(CTR_SUBMAKE),1)
 
 .PHONY: all clean
 
 all: $(BUILD)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile CTR_SUBMAKE=1
+	@TMP="$(TOPDIR)/build/tmp" TEMP="$(TOPDIR)/build/tmp" TMPDIR="$(TOPDIR)/build/tmp" 		$(HOST_MAKE) --no-print-directory -C $(BUILD) -f "$(TOPDIR)/Makefile" 		CTR_SUBMAKE=1 DEVKITARM="$(DEVKITARM)" DEVKITPRO="$(DEVKITPRO)"
+
+$(BUILD)/tmp:
+	@mkdir -p $@
 
 $(BUILD):
 	@mkdir -p $@

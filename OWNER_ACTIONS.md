@@ -112,7 +112,21 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-005 — Official ARM toolchain reachable from this workspace (open; blocks linked artifacts)
+## OA-005 — Official ARM toolchain (partially resolved 2026-12-03)
+
+- **Found:** devkitARM 16.1.0 + libctru + `3dsxtool`/`smdhtool` are installed
+  on this PC at `C:\devkitPro` (separate from the stale `/opt/devkitpro`
+  paths in the environment). The Makefile now re-derives every path from
+  `TOPDIR`, passes the toolchain to the sub-make explicitly, and points TMP at
+  `build/tmp` (Windows hosts hand the sandbox a read-only `C:\WINDOWS`).
+- **Working:** configure + compile of every source and object succeeds here.
+- **Still blocked:** the link step fails with "Cannot create temporary file in
+  C:\WINDOWS: Permission denied" from the linker inside this sandbox. Your PC
+  can run it without that restriction:
+  `make DEVKITARM=C:/devkitPro/devkitARM DEVKITPRO=C:/devkitPro`.
+  Until then, artifacts stay built on your side; I verify hashes and audits.
+
+## OA-005 legacy record — Official ARM toolchain reachable from this workspace
 
 - **ID / status:** OA-005 / **blocked on owner** (2026-12-03).
 - **Reason:** the workspace cannot reach devkitPro package hosts, so per
@@ -132,7 +146,17 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-006 — Save files at progression points (open; blocks the save format)
+## OA-006 — Save files at progression points (received 2026-12-03; in progress)
+
+- **Received:** 85 legitimate saves (65,536 B each, header `DRAGON QUEST IX`,
+  `saveNNN` slot tag and checksum bytes) from the owner-provided
+  `playinful/dq9-tools` tree, kept locally in the ignored `testdata/` folder.
+  Coverage runs from the Observatory to post-game and DLC-tagged slots.
+- **Next:** reverse the slot/checksum layout against the corpus and validate
+  round-trip; DLC quest extraction is deferred (owner said it may wait) until
+  the slot map is proven.
+
+## OA-006 legacy record — Save files at progression points
 
 - **ID / status:** OA-006 / **blocked on owner** (2026-12-03).
 - **Reason:** the save format, checksum, event/quest flags and DLC unlock
@@ -152,7 +176,16 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-007 — Second retail dump for ARM7 identification (open; blocks the HLE sound/IPC oracle)
+## OA-007 — ARM7 identification (resolved 2026-12-03; unblocks the HLE oracle)
+
+- **Resolved:** owner supplied JPN and EUR dumps; the ARM7 image is
+  byte-identical in USA/EUR/JPN (`a662d5c6…`, 167,876 B). It is the shared
+  SDK runtime, not game code — see `docs/re/ARM7_IMAGE.md`. HLE contracts can
+  target the documented SDK services; nothing in ARM7 is recompiled.
+- **Still open (small):** a EUR/JPN overlay-table diff against USA, to confirm
+  the 35-entry table is region-stable; CTR-052 tracks it.
+
+## OA-007 legacy record — Second retail dump for ARM7 identification
 
 - **ID / status:** OA-007 / **blocked on owner** (2026-12-03).
 - **Reason:** `HLE_CONTRACTS.md` makes the original ARM7 runtime the oracle
@@ -226,3 +259,15 @@ Marked resolved only when evidence exists in the repository.
 - **Parallel work meanwhile:** the Wi-Fi row stays `queued`, not guessed.
 
 ---
+
+---
+
+## OA-012 — Hardware notification standing rule (acknowledged)
+
+- **Rule:** whenever a milestone needs a 3DS hardware test for meaningful
+  progress, I say so explicitly and include the QR for the install page.
+- **Current QR target:** <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site>
+  (page and CIA both answer HTTP 200 on 2026-12-03). The QR images are
+  `dist/qr-install.png` (CIA) and `dist/qr-smoke.png` (M2 smoke build). If the
+  page is ever unreachable, the fallback is copying `dist/dqix3ds.3dsx` to
+  `sdmc:/3ds/` — that needs no network at all.

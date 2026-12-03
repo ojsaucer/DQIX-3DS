@@ -5,6 +5,37 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-051 — ARM7 image identification
+- Owner: RE. Status: **verified-host**. Depends: CTR-015.
+- Goal: decide whether the ARM7 image carries game code, since HLE contracts
+  keep it as the oracle.
+- Evidence: USA/EUR/JPN ARM7 are byte-identical — `a662d5c6…`, 167,876 B
+  (`0x28FC4`), entries all `0x02380000`; JPN offset `0x001D9E00` vs
+  `0x001E2400`. It is the shared SDK runtime; ARM9 sizes differ, so this is
+  not a shared build. See `docs/re/ARM7_IMAGE.md`.
+- Consequence: nothing in ARM7 is recompiled; HLE targets the documented SDK
+  service set. A EUR/JPN overlay-table diff remains (CTR-052).
+
+### CTR-052 — Save corpus and slot map
+- Owner: runtime. Status: **in progress**. Depends: CTR-015.
+- Goal: prove the 64 KiB EEPROM save format against legitimate saves.
+- Evidence so far: 85 saves, all 65,536 B, header `DRAGON QUEST IX` with
+  `saveNNN` slot tags and checksum bytes, kept locally in ignored
+  `testdata/` (owner-provided, not committed). Coverage spans the whole game.
+- Next: reverse slot/checksum geometry, round-trip read/write, then the
+  region overlay-table diff. DLC quest extraction is deferred by the owner.
+
+### CTR-053 — Windows toolchain discovery and build fixes
+- Owner: coordinator. Status: **in progress**. Depends: CTR-030.
+- Goal: make the linked build reproducible on this Windows PC.
+- Evidence: devkitARM 16.1.0 + libctru found at `C:\devkitPro`; the Makefile
+  now derives all paths from TOPDIR, prefers devkitPro's msys2 make, passes
+  `CTR_SUBMAKE`/toolchain paths as make variables and exports
+  `TMPDIR`/`TMP`/`TEMP` to `build/tmp`. Configure and compile succeed.
+- Remaining: the linker is refused a temp file inside the sandbox
+  (`C:\WINDOWS`, read-only), so `dist/` artifacts are linked on the owner's
+  PC. Tracked to completion when that restriction is gone.
+
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.

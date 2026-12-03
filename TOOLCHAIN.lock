@@ -56,3 +56,19 @@ Known gaps, deliberately recorded:
 Pinned in REFERENCES.md. Reference checkouts are read-only inputs for research;
 none is a build dependency of the shipped binary except where REUSE_MATRIX.md
 says so explicitly (currently: none).
+
+## This PC (Windows, 2026-12-03, discovery)
+
+devkitARM is installed at `C:\devkitPro` (GCC 16.1.0, libctru, 3dsxtool,
+smdhtool). Environment facts, handled by the Makefile:
+
+- the ambient environment points `DEVKITARM` at a stale `/opt/devkitpro`
+  (from an earlier container export), so the Windows install must be passed
+  explicitly: `make DEVKITARM=C:/devkitPro/devkitARM DEVKITPRO=C:/devkitPro`;
+- devkitPro's own msys2 `make` is `C:\devkitPro\msys2\usr\bin\make.exe`; the
+  Makefile prefers it when present and passes `CTR_SUBMAKE`/toolchain paths
+  as make variables (exported variables do not survive this host);
+- the ambient `TMP` resolves to a read-only `C:\WINDOWS` for tools, so the
+  Makefile exports `TMPDIR`/`TMP`/`TEMP` to `build/tmp`. Configure and compile
+  succeed; the linker is still refused a temp file inside this sandbox, so the
+  linked `.3dsx` is produced on the owner's PC until that is lifted.

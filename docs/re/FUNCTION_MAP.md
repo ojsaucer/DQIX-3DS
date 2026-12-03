@@ -23,6 +23,7 @@ counts. `tools/dqixrom.py` prints the header facts; it does not extract.
 | ARM9 ROM offset / entry / load | `0x00004000` / `0x02000800` / `0x02000000` |
 | ARM9 compressed / decompressed | `0x0009BD08` / `0x000F4618` |
 | ARM7 ROM offset / entry / size | `0x001E2400` / `0x02380000` / `0x00028FC4` |
+| ARM7 image | shared SDK image, byte-identical in USA/EUR/JPN (`a662d5c6…`, 167,876 B); JPN offset `0x001D9E00` — see ARM7_IMAGE.md |
 | ARM9 overlays | 35 table entries (ids 0-34); the “31 banks” label is the large-overlay subset |
 | Save | 64 KiB EEPROM, raw image |
 
