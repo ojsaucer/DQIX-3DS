@@ -139,10 +139,10 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (16 functions; `func_0200f3a4` is seeded) and stops both sides at its
-  first out-of-bank call (`0x020C99C8`, called at `0x0200F3B4`):
+  (17 functions; `func_0200f3a4` and `func_020c99c8` are seeded) and stops
+  both sides at a call inside the latter (`0x020CA3B8`):
   `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-  completion=PASS insns=PASS (526365/526365)`.
+  completion=PASS insns=PASS (526388/526388)`.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an
@@ -156,10 +156,13 @@ hardware success.
   LZ77 null guard, region init, BSS clear, cache maintenance by range, the
   mapper writes, both stubs and `__do_global_ctors` to its first `blx`.
 - It now executes `__sinit_020e5920` with `_fadd`, `func_02012200`,
-  `__register_global_object` and `func_02099898`, and enters `func_0200f3a4`.
-  The remaining constructor closure is the other 41 initializers at
-  `0x020EEB18` (`0x020E59C8`…`0x020E68F4`), their game constructors and
-  `func_0200f3a4`'s callees beyond the stop.
+  `__register_global_object` and `func_02099898`, and enters `func_0200f3a4`
+  and `func_020c99c8`. The remaining constructor closure is the other 41
+  initializers at `0x020EEB18` (`0x020E59C8`…`0x020E68F4`), their game
+  constructors and `0x020CA3B8` with everything it calls.
+- The finder's `undefined=1` was traced to the float `1/60` (`0x3C888889`) in
+  `func_0200f3a4`'s post-return pool (`0x0200FABC`–`0x0200FAD3`), now a
+  recorded exclusion; the gate reports `undefined=0` and the tail audit 5/5.
   `_fadd`'s out-of-symbol `bmi 0x0200CAB0` is not taken on this path but is
   recorded as a decoded gap.
 

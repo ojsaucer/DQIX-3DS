@@ -626,16 +626,25 @@ verified-emulator, verified-hardware, accepted, rejected.
   recorded `0x02000181`   memory difference). Gate (2026-12-03):
   `tools/ctr016/check_reset_path.sh` regenerates the bank from the seeds,
   derives the expected count and stops both sides at the first out-of-bank
-  call: 16 functions, `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (526365/526365)`. The stop
-  (`0x020C99C8`) and the `entries=2` dispatch count are both derived from
+  call: 17 functions, `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (526388/526388)`. The stop
+  (`0x020CA3B8`) and the `entries=2` dispatch count are both derived from
   the no-stop run, not stored by hand. The reset path
   and the first initializer `__sinit_020e5920` (`0x020E5920`, 0xA8) run with
   its direct callees `_fadd`, `func_02012200`, `__register_global_object`
-  and `func_02099898`; `func_0200f3a4` (`0x730`) is now seeded, so the
-  stop advanced past its entry to its first out-of-bank call
-  (`0x020C99C8`, called at `0x0200F3B4`). Because it calls `0x020C99C8`
-  before doing anything else, that is the new boundary. **Honest gap
+  and `func_02099898`; `func_0200f3a4` (`0x730`) and `func_020c99c8`
+  (`0x84`) are seeded, so the stop advanced past both entries to
+  `0x020CA3B8` inside the latter's calls.
+- **`undefined=1` was data, not code (found and recorded):** a scratch
+  build of the pinned finder (tracked patch + one diagnostic print, then
+  discarded) named it `pc=0x0200FAC4 fn=func_0200f3a4 word=0x3C888889`, the
+  float `1/60`. The body ends at `0x0200FAB8` with `pop {…, pc}`, and the six
+  words at `0x0200FABC`–`0x0200FAD3` are its literal pool
+  (`0x00000964`, `0x020F33B4`, `0x3C888889`, `0xFFF801FF`, `0xC007FFFF`,
+  `0x00000452`). The pinned `0x730` size includes that pool, so the finder
+  walked into it; the audit loop had already stopped at the terminator. The
+  range is now a recorded `unsupported` post-return pool, the tail audit is
+  5/5, and the gate reports `undefined=0`. **Honest gap
   recorded:** `_fadd`'s pinned size `0x21C` does not contain its own `bmi
   0x0200CAB0`, and no symbol covers that address; the branch is not taken
   on this path, but a state that takes it would dispatch to unlabelled code.
@@ -648,8 +657,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   was removed when the target was seeded. The gate also derives its stop and
   runtime entry count from the dispatch-miss run. **What still needs a
   closure:** the other 41 initializers (`0x020E59C8`…`0x020E68F4`) with the
-  game constructors they call, and `func_0200f3a4`'s callees beyond the
-  stop.
+  game constructors they call, `func_0200f3a4`'s other callees, and
+  `0x020CA3B8` with everything it calls.
   Record: `docs/re/CTR050_RESET_CLOSURE.md`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump

@@ -99,6 +99,12 @@
       "addr": 33616804,
       "size": 1840,
       "mode": "arm"
+    },
+    {
+      "name": "func_020c99c8",
+      "addr": 34380232,
+      "size": 132,
+      "mode": "arm"
     }
   ],
   "escapes": [
@@ -133,6 +139,12 @@
       "addr": 33615824,
       "size": 32,
       "reason": "post-return literal pool 0x0200efec-0x0200efef (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "func_0200f3a4",
+      "addr": 33616804,
+      "size": 1840,
+      "reason": "post-return literal pool 0x0200fabc-0x0200fad3 (6 PC-relative load targets; no branch target)"
     }
   ]
 }

@@ -64,8 +64,8 @@ built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (526365/526365)
-# whole reset path + __sinit_020e5920 and func_0200f3a4, 16 functions
+completion=PASS insns=PASS (526388/526388)
+# reset path + __sinit_020e5920, func_0200f3a4 and func_020c99c8, 17 functions
 ```
 
 | Artifact | Size | Notes |

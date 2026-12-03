@@ -135,14 +135,35 @@ second run stops both sides there. The same miss run prints
 `--expected-entries`, so the runtime dispatch count is not hardcoded either.
 
 ```
-reset-path gate: derived stop 0x020C99C8 and 2 dispatch entries from the miss run
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526365/526365)
+reset-path gate: derived stop 0x020CA3B8 and 2 dispatch entries from the miss run
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526388/526388)
 CTR-016 exact-size boundary: PASS
 ```
 
 The stop advanced past `0x0200F3A4` because that function is now banked: the
 run enters it and reaches its own first `bl` at `0x0200F3B4`, whose target
-`0x020C99C8` is the next closure rather than a callee inside the bank.
+`0x020C99C8` was the next closure. Seeding `func_020c99c8` (`0x84`) then
+advanced the stop again, to `0x020CA3B8` inside that function's own calls.
+
+## The finder's `undefined=1` was data
+
+The earlier finder line had `undefined=1` while the audit loop saw no
+undecodable word. A scratch build (a copy of the pinned source with the
+tracked finder patch and one diagnostic print, discarded afterwards) named it:
+
+```
+[finder] UNDEFINED pc=0x0200FAC4 fn=func_0200f3a4 start=0x0200F3A4 word=0x3C888889 mode=0
+```
+
+`0x3C888889` is the float `0.0166667` (`1/60`), not an instruction. The
+function body ends at `0x0200FAB8` with `pop {r4, r5, r6, r7, r8, r9, sl,
+fp, pc}`; the six words at `0x0200FABC`–`0x0200FAD3` are its literal pool
+(`0x00000964`, `0x020F33B4`, `0x3C888889`, `0xFFF801FF`, `0xC007FFFF`,
+`0x00000452`). Because the pinned size `0x730` includes that pool, the
+finder walked into it and stopped the body there; the audit loop had already
+stopped at the terminator, which is why it saw nothing. The range is now a
+recorded `unsupported` post-return pool, the tail audit passes 5/5, and the
+gate reports `undefined=0`.
 
 
 ## Remaining closure
@@ -154,10 +175,12 @@ The resolved prefix so far:
 - `__sinit_020e5920` (`0xa8`) — seeded and executed on this path, together
   with `_fadd` (`0x21c`), `func_02012200` (`0x24`), `__register_global_object`
   (`0x20`) and `func_02099898` (`0x14`), all seeded at their pinned sizes.
-- `func_0200f3a4` (`0x730`, 1,840 B) — seeded; the run enters it and stops
-  at its first call, `0x020C99C8` (from `0x0200F3B4`). It has no `B` leaving
-  its extent, so it needed no escape record.
-- The next closure is `0x020C99C8` and everything it calls, then the other 41
+- `func_0200f3a4` (`0x730`, 1,840 B) — seeded; its body ends at `0x0200FAB8`
+  and its 6-word literal pool (`0x0200FABC`–`0x0200FAD3`) is recorded as a
+  post-return pool. It has no `B` leaving its extent.
+- `func_020c99c8` (`0x84`, 132 B) — seeded; the stop is now `0x020CA3B8`
+  (6,526,388 total instructions), one of its own calls.
+- The next closure is `0x020CA3B8` and everything it calls, then the other 41
   initializers and their game constructors.
 
 Everything past that is the remaining 41 initializers (`0x020E59C8` …
