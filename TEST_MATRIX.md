@@ -139,14 +139,23 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (61 functions; the reset path, `__sinit_020e5920`,
-  `__sinit_020e59c8`, `__sinit_020e5a74`, `func_0200f3a4`,
-  `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy` and 39 more are
-  seeded) and stops both sides at the second initializer's out-of-bank call
-  `0x0201C014`: `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (567131/567131)`,
-  `entries=32`. Indirect outcomes: `resolved=3 known-unreachable=0
-  unknown=14`; `undefined=0`.
+  (62 functions; the reset path, `__sinit_020e5920`,
+  `__sinit_020e59c8`, `__sinit_020e5a74`, `__sinit_020e5afc`,
+  `func_0200f3a4`, `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy`
+  and 39 more are seeded) and stops both sides at the second initializer's
+  out-of-bank call `0x0201C014`: `compare: registers=PASS cpsr=PASS
+  memory=PASS dispatch=PASS completion=PASS insns=PASS
+  (567131/567131)`, `entries=32`. Indirect outcomes: `resolved=3
+  known-unreachable=0 unknown=14`; `undefined=0`.
+- **The insns total is executed instructions, not coverage:**
+  `harness.cpp` runs the reference until `PC == g_stop` and compares
+  `gen.insn_count` with `ref.steps`. Because the stop is the `bl` target
+  inside `__sinit_020e59c8`, the constructor loop never resumes, so the
+  third and fourth initializers are emitted (all 62 bodies are in the
+  generated bank; the dispatch index grew 3,214 → 3,222 rows = the fourth's
+  `0x20 / 4 = 8` instructions) but contribute zero compared instructions.
+  They are not pruned: pruning requires `--prune-preceding-owned` and
+  `--validate-live-bytes`, which this gate does not pass.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an

@@ -83,6 +83,12 @@
       "mode": "arm"
     },
     {
+      "name": "__sinit_020e5afc",
+      "addr": 34495228,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
       "name": "_fadd",
       "addr": 33601980,
       "size": 540,
@@ -409,6 +415,12 @@
       "addr": 34495092,
       "size": 136,
       "reason": "post-return literal pool 0x020e5af4-0x020e5afb (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5afc",
+      "addr": 34495228,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e5b1c-0x020e5b27 (3 PC-relative load targets; no branch target)"
     },
     {
       "name": "_Z10SeedRandomP6Randomy",

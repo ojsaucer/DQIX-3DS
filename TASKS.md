@@ -738,6 +738,27 @@ verified-emulator, verified-hardware, accepted, rejected.
   function pointer) and one `blx r0` in `func_0200edc8` walking the
   surveyed constructor table `0x020EEB18`.
   Next: the fourth initializer `0x020E5AFC`.
+- **Fourth initializer seeded; the compare total is execution-bounded
+  (2026-12-03):** `__sinit_020e5afc` (`0x020E5AFC`, `size=0x2c`) is pinned
+  in both references (`symbols.txt` lines 6171/6211; matching `delinks.txt`
+  `.init start:0x020e5afc end:0x020e5b28`); its pool
+  `0x020E5B1C`–`0x020E5B27` is a recorded post-return exclusion (3 loads).
+  Gate: 62 functions, stop `0x0201C014`, `entries=32`,
+  `567131/567131`, `undefined=0`, tail audit 12/12.
+  **Why 60 → 61 grew the total by 217 and 61 → 62 by 0:** `harness.cpp`
+  runs the reference until `PC == g_stop` and compares `gen.insn_count`
+  with `ref.steps`, so the total is executed instructions, not static
+  coverage. The stop `0x0201C014` is the `bl` target inside
+  `__sinit_020e59c8`, which therefore never returns to the constructor
+  loop; `__sinit_020e5a74` and `__sinit_020e5afc` are never entered.
+  **Emitted, not pruned:** pruning only runs behind
+  `--prune-preceding-owned` (plus `--validate-live-bytes`), which the gate
+  does not pass. The kept generated bank has both bodies and the dispatch
+  index grew 3,214 → 3,222 rows, exactly the fourth initializer's
+  `0x20 / 4 = 8` emitted instructions. So the new seeds are emitted and
+  indexed but uncompared until the stop passes the call that ends the
+  current window.
+  Next: the fifth initializer `0x020E5B28`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

@@ -262,11 +262,11 @@ Current gate:
 
 ```
 reset-path gate: derived stop 0x0201C014 and 32 dispatch entries
-[finder] functions=61 (arm=61 thumb=0) indirect=109 undefined=0
+[finder] functions=62 (arm=62 thumb=0) indirect=110 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
 insns=PASS (567131/567131)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=11 passed=11 failures=0
+tail audit: extents=12 passed=12 failures=0
 ```
 
 ## Third initializer and the indirect sites
@@ -321,7 +321,36 @@ The remaining 14 are genuine runtime dispatches, not analysis gaps:
   `CTR050_CTOR_TABLE.md`. The target set is known from the table; the
   register tracker cannot bind a runtime memory load.
 
-What still needs a closure: the remaining 39 initializers (`0x020E5AFC` …
+## Fourth initializer and what the compare total counts
+
+`__sinit_020e5afc` (`0x020E5AFC`, `size=0x2c`) is pinned in both references
+(`symbols.txt` line 6171 decomp, line 6211 matching; matching `delinks.txt`
+`.init start:0x020e5afc end:0x020e5b28`). Its body ends with `pop {r3, pc}` at
+`0x020E5B18`; the pool `0x020E5B1C`–`0x020E5B27` is a recorded post-return
+exclusion (3 distinct `ldr` targets). The bank is now 62 functions.
+
+**The compare total stayed 567,131 because it counts executed instructions,
+not static coverage.** `harness.cpp` runs the reference until
+`PC == g_stop` and compares `gen.insn_count` against `ref.steps`
+(`const bool insns = gen.insn_count == ref.steps`). The gate's stop,
+`0x0201C014`, is the `bl` target inside `__sinit_020e59c8`; the loop ends
+exactly when control reaches it, so that call never returns to the
+constructor loop and `__sinit_020e5a74` and `__sinit_020e5afc` are never
+entered. Seeding them cannot change the total: 60 → 61 (adding
+`__sinit_020e59c8`, which *is* executed and executes the stop) grew it by
+217, while 61 → 62 grew it by 0.
+
+**They are emitted, not pruned.** Pruning exists only behind
+`--prune-preceding-owned` (and requires `--validate-live-bytes`), which the
+gate does not pass, so the generated bank carries all 62 bodies (the
+`arm9_block___sinit_020e5a74` and `arm9_block___sinit_020e5afc`
+definitions are present) and the dispatch index grew from 3,214 to 3,222
+rows — exactly the fourth initializer's 8 emitted instructions
+(`0x20 / 4`). So each newly seeded initializer is emitted and indexed, but
+uncompared until the stop advances past the call that ends the current
+window.
+
+What still needs a closure: the remaining 38 initializers (`0x020E5B28` …
 `0x020E68F4`) and the game constructors they call, starting from the
 initializer the gate now stops on. `_fadd`'s out-of-symbol `bmi 0x0200CAB0`
 remains a recorded gap (not taken on this path).
