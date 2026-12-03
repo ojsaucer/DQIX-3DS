@@ -226,14 +226,3 @@ Marked resolved only when evidence exists in the repository.
 - **Parallel work meanwhile:** the Wi-Fi row stays `queued`, not guessed.
 
 ---
-
-## OA-011 — GitHub Actions billing (open; blocks hosted CI)
-
-- **ID / status:** OA-011 / **blocked on owner** (2026-12-02), previously
-  OA-003. No workflow, runner or code change can lift the account lock.
-- **Reason:** every Actions job is rejected before its first step.
-- **Exact minimum steps:** resolve the failed payment / add a valid method at
-  <https://github.com/settings/billing>, then reply; I push or re-run.
-- **Estimated burden:** one billing-page action.
-- **Expected output:** `ci` jobs produce step logs. Resolved only when a real
-  run starts.
