@@ -64,14 +64,16 @@ built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
 reset-path gate: derived stop 0x0201C014 and 32 dispatch entries
-[finder] functions=60 (arm=60 thumb=0) indirect=111 undefined=0
+[finder] functions=61 (arm=61 thumb=0) indirect=109 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
 completion=PASS insns=PASS (567131/567131)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=7 passed=7 failures=0
+tail audit: extents=11 passed=11 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
-# matching symbols) and the first two initializers 0x020E5920 and
-# 0x020E59C8 (0xac, pinned in both references), 60 functions;
+# matching symbols) and the first three initializers 0x020E5920,
+# 0x020E59C8 (0xac) and 0x020E5A74 (0x88, each pinned in both
+# references), 61 functions; the 14 unknown indirect sites are 6
+# computed switches, 7 callbacks and the 0x020EEB18 ctor walk;
 # constructor survey in docs/re/CTR050_CTOR_TABLE.md
 ```
 

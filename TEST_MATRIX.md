@@ -139,12 +139,14 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (60 functions; the reset path, `__sinit_020e5920`,
-  `__sinit_020e59c8`, `func_0200f3a4`, `func_020c99c8`, `func_020ca3b8`,
-  `memset`, `memcpy` and 39 more are seeded) and stops both sides at the
-  third initializer's out-of-bank call `0x0201C014`: `compare:
-  registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
-  insns=PASS (567131/567131)`, `entries=32`.
+  (61 functions; the reset path, `__sinit_020e5920`,
+  `__sinit_020e59c8`, `__sinit_020e5a74`, `func_0200f3a4`,
+  `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy` and 39 more are
+  seeded) and stops both sides at the second initializer's out-of-bank call
+  `0x0201C014`: `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (567131/567131)`,
+  `entries=32`. Indirect outcomes: `resolved=3 known-unreachable=0
+  unknown=14`; `undefined=0`.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an
@@ -168,8 +170,12 @@ hardware success.
   pools: the float `1/60` (`0x3C888889`) in `func_0200f3a4`'s post-return
   pool (`0x0200FABC`–`0x0200FAD3`), and `0x6C078965` in
   `_Z10SeedRandomP6Randomy` (`0x02074264`–`0x0207426F`, after `bx lr` at
-  `0x02074260`). Both are recorded exclusions; the gate reports
-  `undefined=0` and the tail audit 7/7.
+  `0x02074260`), plus three found through the indirect report:
+  `InitPartyMemberData_02082828` (`0x02082CCC`–`0x02082CDB`),
+  `GetMACAddress_020c99ac` (`0x020C99C0`–`0x020C99C7`, a post-branch pool
+  behind `bx ip`) and `func_020c99c8` (`0x020C9A48`–`0x020C9A4B`). All are
+  recorded exclusions; the gate reports `undefined=0`,
+  `known-unreachable=0`, `unknown=14`, and the tail audit 11/11.
 - `0x0208660C`'s extent comes from the pinned matching symbols
   (`size=0x16c`, exactly the gap to the next decomp symbol; the matching
   source confirms it). The growth reached the next initializer `0x020E59C8`;

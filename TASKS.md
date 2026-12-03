@@ -717,6 +717,27 @@ verified-emulator, verified-hardware, accepted, rejected.
   `1 body shard` in the emit line is `emitted_shards`, the number of emitted
   body C files (one because the gate passes no `--shards`), not a defect.
   Next target: the third initializer `0x020E5A74`.
+- **Third initializer seeded and the indirect sites classified
+  (2026-12-03):** `__sinit_020e5a74` (`0x020E5A74`, `size=0x88`) is pinned
+  in both references (`symbols.txt` lines 6170/6210; matching `delinks.txt`
+  `.init start:0x020e5a74 end:0x020e5afc`); its pool
+  `0x020E5AF4`–`0x020E5AFB` is a recorded post-return exclusion (2 loads).
+  Gate: 61 functions, stop `0x0201C014`, `entries=32`,
+  `567131/567131`, `undefined=0`.
+  The finder's `known-unreachable=2` were literal pools decoded as PC
+  writes: `GetMACAddress_020c99ac`'s post-branch pool
+  `0x020C99C0`–`0x020C99C7` (`rsbseq pc, pc, #…` → `0xFDF45A34`) and
+  `func_020c99c8`'s `0x020C9A48`–`0x020C9A4B` (→ `0xFDF3E5B0`);
+  `InitPartyMemberData_02082828`'s pool `0x02082CCC`–`0x02082CDB` was one of
+  the unknowns (`and pc, lr, #120`). All three are recorded exclusions now,
+  so `known-unreachable=0`, `unknown=14` and the tail audit is 11/11.
+  The 14 are genuine dynamic transfers: six in-function computed switches
+  (`add{pl,ls} pc, pc, Rn, lsl #2` in `func_02001bdc`, `func_02003418`,
+  `_s32_div_f`) whose targets are inline case labels inside the bank,
+  seven `blx r9` callbacks in `func_02003418` (`r9 = r0`, the caller's
+  function pointer) and one `blx r0` in `func_0200edc8` walking the
+  surveyed constructor table `0x020EEB18`.
+  Next: the fourth initializer `0x020E5AFC`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

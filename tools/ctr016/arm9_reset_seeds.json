@@ -77,6 +77,12 @@
       "mode": "arm"
     },
     {
+      "name": "__sinit_020e5a74",
+      "addr": 34495092,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
       "name": "_fadd",
       "addr": 33601980,
       "size": 540,
@@ -399,6 +405,12 @@
       "reason": "post-return literal pool 0x020e5a60-0x020e5a73 (5 PC-relative load targets; no branch target)"
     },
     {
+      "name": "__sinit_020e5a74",
+      "addr": 34495092,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e5af4-0x020e5afb (2 PC-relative load targets; no branch target)"
+    },
+    {
       "name": "_Z10SeedRandomP6Randomy",
       "addr": 34030136,
       "size": 56,
@@ -415,6 +427,24 @@
       "addr": 33616804,
       "size": 1840,
       "reason": "post-return literal pool 0x0200fabc-0x0200fad3 (6 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "InitPartyMemberData_02082828",
+      "addr": 34089000,
+      "size": 1204,
+      "reason": "post-return literal pool 0x02082ccc-0x02082cdb (4 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "GetMACAddress_020c99ac",
+      "addr": 34380204,
+      "size": 28,
+      "reason": "post-branch literal pool 0x020c99c0-0x020c99c7 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_020c99c8",
+      "addr": 34380232,
+      "size": 132,
+      "reason": "post-return literal pool 0x020c9a48-0x020c9a4b (1 PC-relative load target; no branch target)"
     }
   ]
 }

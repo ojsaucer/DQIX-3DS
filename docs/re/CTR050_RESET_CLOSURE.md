@@ -262,15 +262,66 @@ Current gate:
 
 ```
 reset-path gate: derived stop 0x0201C014 and 32 dispatch entries
-[finder] functions=60 (arm=60 thumb=0) indirect=111 undefined=0
+[finder] functions=61 (arm=61 thumb=0) indirect=109 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
 insns=PASS (567131/567131)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=7 passed=7 failures=0
+tail audit: extents=11 passed=11 failures=0
 ```
 
-What still needs a closure: the remaining 40 initializers
-(`0x020E5A74` … `0x020E68F4`, the third table word onward) and the game
-constructors they call, starting from the initializer the gate now stops on.
-`_fadd`'s out-of-symbol `bmi 0x0200CAB0` remains a recorded gap (not taken
-on this path).
+## Third initializer and the indirect sites
+
+`__sinit_020e5a74` (`0x020E5A74`, `size=0x88`) is pinned in both references
+(`symbols.txt` line 6170 decomp, line 6210 matching; matching `delinks.txt`
+`.init start:0x020e5a74 end:0x020e5afc`). Its body ends with `pop {r3, pc}`
+at `0x020E5AF0`; the pool `0x020E5AF4`–`0x020E5AFB` is a recorded
+post-return exclusion (2 distinct `ldr` targets). The bank is now 61
+functions and the derived stop is unchanged.
+
+## Indirect outcomes (14 unknown, 0 unreachable)
+
+Three sites that looked like PC writes were literal pools, the same class as
+the earlier two:
+
+- `InitPartyMemberData_02082828`: the pool `0x02082CCC`–`0x02082CDB` (4
+distinct loads) holds `0xFFF003FF`, `0xC00FFFFF`, `0x020F1010` and
+`0x020EF078`; the last decodes as `and pc, lr, #120` and was reported as an
+unknown PC write. The body ends with `pop {r3, r4, r5, r6, r7, pc}` at
+`0x02082CC8`.
+- `GetMACAddress_020c99ac`: the post-branch pool `0x020C99C0`–`0x020C99C7`
+(2 loads); the function ends in `bx ip` at `0x020C99BC` with `ip` loaded
+from that pool (`0x020CA650`), so the terminator is a post-branch, not a
+post-return. The other word `0x027FFCF4` decodes as `rsbseq pc, pc, #…` and
+its arithmetic (`0xF4000 - 0x020C99CC`) produced the reported `0xFDF45A34`.
+- `func_020c99c8`: the pool `0x020C9A48`–`0x020C9A4B` (1 load);
+`0x027FFC80` decodes as `rsbseq pc, pc, #…` and produced the reported
+`0xFDF3E5B0` (`0x8000 - 0x020C9A50`). The body ends with `pop {r4, pc}` at
+`0x020C9A44`.
+
+Recording those three as tail exclusions took `known-unreachable` from 2 to 0
+and `unknown` from 15 to 14; the tail audit is 11/11.
+
+The remaining 14 are genuine runtime dispatches, not analysis gaps:
+
+- **6 in-function computed switches** — `add{pl,ls} pc, pc, Rn, lsl #2`:
+  `func_02001bdc` (`0x02001F20`, `0x02001F68`), `func_02003418`
+  (`0x020034FC`, `0x02003544`, `0x020039DC`) and `_s32_div_f`
+  (`0x0200CFB0`). The index is runtime data, but every target is an inline
+  case label inside the already-banked extent: `addpl pc, pc, r0, lsl #2`
+  after `cmp r3, #71; subs r0, r3, #65` lands on the inline `b` entries at
+  `0x02001F28`–`0x02001F40`; `_s32_div_f`'s `r2 = 3 × count` lands on its
+  inline shift/subtract steps. No code outside the comparison is reached.
+- **7 callback calls** — `blx r9` in `func_02003418` (`0x0200347C`,
+  `0x020034B0`, `0x02003AA0`, `0x02003B1C`, `0x02003B58`, `0x02003B98`,
+  `0x02003BE4`) where `r9 = r0` at `0x02003434`: the function-pointer
+  argument its caller supplies. Unresolvable statically by construction.
+- **1 constructor-table walk** — `blx r0` in `func_0200edc8` (`0x0200EDD4`):
+  it loads `0x020EEB18` and calls each non-zero word until the zero
+  terminator — the 42-entry constructor table already surveyed in
+  `CTR050_CTOR_TABLE.md`. The target set is known from the table; the
+  register tracker cannot bind a runtime memory load.
+
+What still needs a closure: the remaining 39 initializers (`0x020E5AFC` …
+`0x020E68F4`) and the game constructors they call, starting from the
+initializer the gate now stops on. `_fadd`'s out-of-symbol `bmi 0x0200CAB0`
+remains a recorded gap (not taken on this path).
