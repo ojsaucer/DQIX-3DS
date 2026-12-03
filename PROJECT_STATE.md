@@ -64,9 +64,10 @@ built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (527061/527061)
-# reset path through func_02001b2c, 20 functions; next target 0x0208660C is
-# unlabelled, and the constructor survey is in docs/re/CTR050_CTOR_TABLE.md
+completion=PASS insns=PASS (566914/566914)
+# reset path through the unlabelled 0x0208660C (extent 0x16c from the
+# matching symbols) to the next initializer 0x020E59C8, 59 functions;
+# constructor survey in docs/re/CTR050_CTOR_TABLE.md
 ```
 
 | Artifact | Size | Notes |

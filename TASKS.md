@@ -638,17 +638,33 @@ verified-emulator, verified-hardware, accepted, rejected.
   recorded `0x02000181`   memory difference). Gate (2026-12-03):
   `tools/ctr016/check_reset_path.sh` regenerates the bank from the seeds,
   derives the expected count and stops both sides at the first out-of-bank
-  call: 20 functions, `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (527061/527061)`. The stop
-  (`0x0208660C`) and the `entries=2` dispatch count are both derived from
+  call: 59 functions, `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (566914/566914)`. The stop
+  (`0x020E59C8`) and the `entries=31` dispatch count are both derived from
   the no-stop run, not stored by hand. The reset path
   and the first initializer `__sinit_020e5920` (`0x020E5920`, 0xA8) run with
   its direct callees `_fadd`, `func_02012200`, `__register_global_object`
   and `func_02099898`; `func_0200f3a4` (`0x730`) and `func_020c99c8`
   (`0x84`) are seeded, so the stop advanced past both entries into the
   latter's calls; `func_020ca3b8` (`0x34`), `memset` (`0x14`) and
-  `func_02001b2c` (`0xb0`) then advanced it to `0x0208660C`, giving
-  527,061 instructions with `undefined=0`.
+  `func_02001b2c` (`0xb0`) then advanced it past `0x0208660C` into game
+  init. **Extent for the unlabelled `0x0208660C` (2026-12-03):** the pinned
+  matching symbols give `func_0208660c size=0x16c addr=0x0208660c`, exactly
+  filling the gap between the previous decomp symbol's end (`0x0208660C`) and
+  the next (`0x02086778`); the matching source
+  (`src/Combat/Main/func_0208660c.cpp`) confirms the body, so the extent is
+  not invented. Seeding it and iterating the first out-of-bank call then
+  resolved 39 more functions (`memcpy`, `InitPartyMemberData_02082828`,
+  `InitModifiableCombatStats_020891cc`, `_Z19GetCurrentTimestampv`,
+  `srand`, `_Z11GetBTRandomv`, `ClearSkillTable_0209a338`,
+  `ResetGameSpeedAndDeltaTime_02010124`, …), one gate step per seed, until
+  the derived stop was the **next initializer** `0x020E59C8`. Gate
+  (2026-12-03): 59 functions, `entries=31`, `compare: registers=PASS
+  cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS
+  (566914/566914)`. Honest follow-ups: the finder reports `undefined=1`
+  (one literal-pool word inside a newly seeded extent, not a comparison
+  failure) and `emit` reports one body shard; both are open diagnostics, not
+  claimed clean.
 - **`undefined=1` was data, not code (found and recorded):** a scratch
   build of the pinned finder (tracked patch + one diagnostic print, then
   discarded) named it `pc=0x0200FAC4 fn=func_0200f3a4 word=0x3C888889`, the
@@ -670,10 +686,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   `func_02012200`'s `bl 0x0200F3A4` by mistake, which is why that record
   was removed when the target was seeded. The gate also derives its stop and
   runtime entry count from the dispatch-miss run. **What still needs a
-  closure:** the other 41 initializers (`0x020E59C8`…`0x020E68F4`) with the
-  game constructors they call. `0x0208660C` is **unlabelled**, so it is not
-  seedable from the pinned symbols until an extent is established; the gate
-  stops there rather than inventing a size.
+  closure:** the remaining 41 initializers (`0x020E59C8`…`0x020E68F4`) with
+  the game constructors they call, starting from the second initializer now
+  that the gate stops there.
 - **Survey of the closure (read-only):** `docs/re/CTR050_CTOR_TABLE.md`
   records all 42 initializer addresses/sizes, their post-return pools, and
   their first calls. The 41 unbanked entries do not call each other: they are

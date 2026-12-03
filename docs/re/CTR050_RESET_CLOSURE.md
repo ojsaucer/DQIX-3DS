@@ -1,7 +1,8 @@
 # CTR-050 — reset path past `0x02000970`
 
-Status: **verified-host** for the whole reset path up to the first static
-initializer. Host/execution evidence only; no target or hardware claim.
+Status: **verified-host** for the whole reset path through the first static
+initializer up to the next initializer (`0x020E59C8`). Host/execution
+evidence only; no target or hardware claim.
 
 ## Root cause of the constructor-table divergence
 
@@ -200,8 +201,38 @@ helpers they call — game module init, not startup code. Symbol names at
 `references/dqix-decomp/config/usa/arm9/symbols.txt` start at line 6168.
 The gate derives its own stop and dispatch count; nothing is stored by hand.
 `check_tail_exclusions.py` passes 5/5 for the reset manifest; the wide bank
-and its 20 exclusions are untouched. The next target, `0x0208660C`, has no
-pinned symbol, so it cannot be seeded without establishing an extent, and the
-survey in `CTR050_CTOR_TABLE.md` shows the remaining 41 initializers are 41
-separate closures (shared `_fadd`, `__register_global_object`,
-`__cxa_vec_ctor`) rather than a chain.
+and its 20 exclusions are untouched.
+
+## Extent for the unlabelled `0x0208660C` and growth to the next initializer
+
+The pinned matching symbols carry `func_0208660c kind:function(arm,size=0x16c)
+addr:0x0208660c`. That size exactly fills the gap between the end of the
+previous decomp symbol (`0x020865EC` + `0x20` = `0x0208660C`) and the next
+(`0x02086778`), and the matching source
+(`references/dqix-matching/src/Combat/Main/func_0208660c.cpp`) matches the
+body, so the extent is derived from a pinned reference, not invented.
+
+Seeding it let the gate advance to the first out-of-bank call
+(`0x020A0948`); seeding each successive stop advanced through 39 further
+functions, including `memcpy` (`0x02001A40`, found as an unlabelled `func_`
+until the symbol lookup was corrected to match by address), `InitPartyMemberData_02082828`,
+`InitModifiableCombatStats_020891cc`, `_Z19GetCurrentTimestampv`,
+`srand` and `ResetGameSpeedAndDeltaTime_02010124`. The derived stop is now
+the **next initializer** `0x020E59C8` (the second word of the table):
+
+```
+reset-path gate: derived stop 0x020E59C8 and 31 dispatch entries
+[finder] functions=59 (arm=59 thumb=0) indirect=110 undefined=1
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+insns=PASS (566914/566914)
+CTR-016 exact-size boundary: PASS
+```
+
+Honest open diagnostics (not claimed clean): the finder reports
+`undefined=1` — one word inside a newly seeded extent that decodes as
+undefined, which the comparison never reaches — and `emit` reports one body
+shard. Both need a follow-up audit; they do not affect the comparison.
+
+What still needs a closure: the remaining 41 initializers
+(`0x020E59C8` … `0x020E68F4`) and the game constructors they call, starting
+from the initializer the gate now stops on.
