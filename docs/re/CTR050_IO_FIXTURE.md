@@ -1,75 +1,65 @@
 # CTR-050 I/O Fixture
 
-The reset path's bank now ends at the interrupt/IPC zero-init body
-`ZeroInitializeIPCCommandHandling` (`0x020CAD24`, `0x100`). This note
-records why, and what the harness models to get there.
+The reset-path bank ends at the first address the documented bus model does
+not cover. This note records that model, the two sub-boundaries and why the
+IPC poll must not be seeded as a whole-bank entry.
 
-## Placeholder stubs (removed)
+## The documented model (not this harness's invention)
 
-`tools/ctr016/harness.cpp` used to serve two constant placeholders:
+`docs/re/ARM9_ENTRY.md` §4 and `docs/architecture/M2_RUNTIME.md` §2.13:
 
-- VCOUNT (`0x04000006`) always `0` — the crt0 waits for a frame;
-- IME (`0x04000208`) writes ignored.
+- only **VCOUNT** (`0x04000006`, reads 0, writes ignored) and **IME**
+  (`0x04000208`, bit 0 only) exist in `0x04000000…0x04000FFF`;
+- every other address is **unmapped on purpose**, so "an unmodeled device is
+  a recorded address rather than a fabricated zero";
+- IPC and IRQ scheduling are *queued* in `docs/re/HLE_CONTRACTS.md`.
 
-Everything else in `0x04000000`…`0x04001000` aliased main RAM, so
-`ZeroInitializeIPCCommandHandling`'s `IPCSYNC` poll read a constant zero.
-Its loop then reset every round: the miss run never returned and the gate
-was killed after ~5 minutes with no output.
+The harness now implements exactly that: `ds_io_*` answers only inside the
+4 KiB window (otherwise the bus keeps its normal mapping) and records the
+first unmapped access. Earlier revisions fabricated IPCSYNC, IPCFIFNT, IE,
+IF and DISPSTAT values; that was wrong by this contract and caused the
+silent hangs.
 
-## Fixture (in place)
+## Sub-boundary A: entry → IPCSYNC poll loop top
 
-Both buses (`RefBus` and the generated slow paths, read and write) now
-share one deterministic fixture, so the reference and the recompiled code
-see identical values:
+`0x02002024` → `0x020CADA4`, compared with an in-bank PC stop (the emitted
+bank runs one function as one C function, so `runtime_should_yield_slow`
+honours `--stop`). It needs no device model beyond VCOUNT/IME.
 
-| Address | Register | Behaviour |
-| --- | --- | --- |
-| `0x04000006` | VCOUNT | advances every 64 I/O reads; wraps `0..159` and latches VBlank into IF |
-| `0x04000004` | DISPSTAT | read/write storage |
-| `0x04000180` | IPCSYNC | writes keep the local send nibble; every read returns the next remote nibble, so the remote value changes |
-| `0x04000208` | IME | read/write storage (masked to bit 0) |
-| `0x04000210` | IE | read/write storage |
-| `0x04000214` | IF | reads the pending mask; writing ones acknowledges |
+## Sub-boundary B: through the poll to the first undocumented device
 
-The fixture is state in the harness, incremented by the accesses both
-sides make, so the two executions stay symmetric (compare stays exact).
+With the poll body seeded, the IPC init exits its poll and the path reaches
+`0x020C8D74`, the instruction right after the first unmapped I/O access
+(`0x04000100`). Both sides stop there and compare exactly:
 
-## Measured result
+```
+unmapped io: addr=0x04000100 pc=0x020C8D74
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (561027/561027)
+```
 
-- **Without** the poll body seeded, the gate passes exactly as before:
-  stop `0x020CAD24`, entries `578`, compare `636147/636147`, finder
-  `undefined=2` — the fixture does not move the miss.
-- **With** the poll body seeded (236 → 237), the miss run still never
-  returns (killed after ~5 minutes, 3 log lines, no exit). The poll loop
-  itself now terminates (the remote nibble changes), but execution then
-  waits on **IRQ/VBlank delivery**.
+That is 561,027 exactly matching instructions (same memory hash, same
+registers, same cycles), ending on a recorded device, not a fabricated one.
 
-## Limitation
+## Why the whole bank is not seeded
 
-The harness has no vector/IRQ model: it never raises the ARM exception at
-`0x18` or calls the handler installed by `SetInterruptHandler`. So a
-register-level I/O fixture cannot carry the path past the poll — the next
-fixture item is a frame/vector one that delivers VBlank (and the IPC
-handshake beyond a bare nibble). That is a harness capability, not a
-recompilation gap; the poll body stays unseeded and the boundary stays
-`0x020CAD24`.
+The poll loop is a **timing wait on the IPC peer**: its exit depends on the
+number of rounds and the peer's nibble sequence. Seeding it as a whole-bank
+entry (to derive a dispatch stop) was the wrong goal from the start — the
+same reason frame waits are excluded in CTR-014/040. The correct treatment
+is the sub-boundary above, with the IPC device itself recorded as queued.
 
-## IRQ/VBlank delivery (added)
+## Removed with this analysis
 
-`Interpreter::enter_irq` already implements the ARM IRQ entry (SPSR<-CPSR,
-IRQ mode and its banked SP/LR, LR<-pc+4, I/F set, PC<-0x18), so the
-harness applies it to the same state on both sides at a bank entry when
-`IME & 1` and `IE & IF` are set (`--irq`, or `CTR050_IRQ=1` for the reset
-wrapper, which only passes known options).
+The IRQ/VBlank delivery (`Interpreter::enter_irq` + `--irq`/`CTR050_IRQ`),
+IE/IF/DISPSTAT storage, the IPCSYNC fixture and the scratch PC-budget
+diagnostics are all gone: the comparisons do not read them, and the device
+boundary replaced the fabricated values.
 
-Measured with the poll body seeded and delivery enabled: the miss run
-still derived no stop (killed after ~5 minutes, 3 log lines), and in the
-passing (unseeded) run `irq: deliveries=0`. So the poll's remaining wait
-is not only the IPCSYNC nibble: it also needs the IPC FIFO/handshake state
-and the BIOS `0x18` trampoline to the handler `SetInterruptHandler`
-installs (the vector body is not in the image, so 0x18 would be the next
-boundary rather than an executed trampoline).
+## What remains
 
-Gate after the harness change: PASS, stop `0x020CAD24`, entries `578`,
-compare `636147/636147`, IRQ deliveries `0`. The poll body stays
-unseeded.
+The gate script still derives a stop from a dispatch miss; when the path
+ends on the recorded device it must treat the `unmapped io` PC as the stop
+(the derivation is updated), and the exact-size check's entry count needs
+to be derived rather than defaulted for that case. The IPC device model
+itself (FIFO pairs, command IDs, error codes) remains queued per
+`HLE_CONTRACTS.md`.

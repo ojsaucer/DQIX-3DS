@@ -4,7 +4,6 @@
 #include "runtime_arm.h"
 #include "arm_decode.h"
 #include "interpreter.h"
-#include "packed_cpu_view.h"
 
 #include <array>
 #include <cstdint>
@@ -54,15 +53,6 @@ constexpr uint32_t kSentinel = 0xDEADBEEFu;
 constexpr unsigned kReferenceStepLimit = 2000000u;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
-// IRQ/VBlank delivery (CTR-050). The DS BIOS vector table is not emulated,
-// so the exception is applied with the interpreter's ARM IRQ entry,
-// identically on the reference and the generated bank: SPSR<-CPSR, IRQ mode
-// with its banked SP/LR, LR<-pc+4, CPSR I/F set and PC<-0x18. Delivery is
-// gated on the fixture's IME/IE/IF state (--irq) at a bank entry, so the
-// comparison then stops at the 0x18 vector. The BIOS trampoline from 0x18
-// to the handler SetInterruptHandler installs is the next fixture item.
-bool g_irq_delivery = false;
-unsigned g_irq_deliveries = 0;
 
 std::array<uint8_t, kMainSize> g_mem{};
 std::array<uint8_t, kMainSize> g_written{};
@@ -103,102 +93,71 @@ void mem_write32(uint32_t addr, uint32_t v) {
     std::memcpy(mem_at(g_mem.data(), addr), &v, sizeof(v));
 }
 
-// DS I/O fixture (CTR-050). The crt0 writes IME and polls VCOUNT, and
-// ZeroInitializeIPCCommandHandling polls IPCSYNC (0x04000180) for a remote
-// nibble. A constant zero makes that poll's outer loop reset every round
-// (measured: the gate hung), so both sides run the same deterministic
-// fixture instead:
-//   - VCOUNT advances every 64 I/O reads; on wrap to 0 a VBlank is latched
-//     into IF;
-//   - IPCSYNC writes keep the local send nibble (bits 8-11); every read
-//     returns the next remote nibble, so the "remote" value changes and the
-//     poll terminates;
-//   - IE, IF, IME and DISPSTAT are ordinary storage, so the interrupt mask
-//     state is observable.
-// No IRQ is delivered: the harness has no vector model, which is a recorded
-// limitation of the fixture, not a reference/generated divergence.
+// Documented bus model (docs/re/ARM9_ENTRY.md §4, M2_RUNTIME.md §2.13):
+// only VCOUNT (reads 0, writes ignored) and IME (bit 0 only) exist in
+// 0x04000000-0x04000FFF. Every other address is unmapped on purpose, so
+// "an unmodeled device is a recorded address rather than a fabricated
+// zero". The IPC FIFO/IPCSYNC and the interrupt controller are therefore
+// recorded, not simulated (HLE_CONTRACTS "IPC" and "Scheduling": queued).
 struct DsIoFixture {
-    uint32_t vcount = 0;
-    uint32_t reads = 0;
-    uint32_t local_send = 0;
-    uint32_t remote = 0;
-    uint32_t ie = 0;
     uint32_t ime = 0;
-    uint32_t dispstat = 0;
-    uint32_t irq_pending = 0;
 } g_ds_io;
+uint32_t g_unmapped_io_addr = 0;
+uint32_t g_unmapped_io_pc = 0;
+bool g_unmapped_io = false;
+
+// The I/O handlers are consulted by the bus for every slow address (main
+// RAM, mirrors, VRAM, the I/O page), so they must only answer inside the
+// documented 4 KiB window; everything else keeps its ordinary mapping.
+bool in_io_window(uint32_t addr) {
+    return (addr - 0x04000000u) < 0x1000u;
+}
+
+void record_unmapped_io(uint32_t addr) {
+    if (!g_unmapped_io) {
+        g_unmapped_io = true;
+        g_unmapped_io_addr = addr;
+        g_unmapped_io_pc = g_cpu.R[15] & ~1u;
+    }
+}
 
 bool ds_io_read16(uint32_t addr, uint16_t* value) {
+    if (!in_io_window(addr)) return false;
     if (addr == 0x04000006u) {  // VCOUNT
-        if ((++g_ds_io.reads % 64u) == 0u) {
-            if (++g_ds_io.vcount == 160u) {
-                g_ds_io.vcount = 0u;
-                g_ds_io.irq_pending |= 1u;  // VBlank
-            }
-        }
-        *value = static_cast<uint16_t>(g_ds_io.vcount & 0xFFu);
+        *value = 0u;
         return true;
     }
-    if (addr == 0x04000004u) {  // DISPSTAT
-        *value = static_cast<uint16_t>(g_ds_io.dispstat & 0xFFFFu);
-        return true;
-    }
-    if (addr == 0x04000180u) {  // IPCSYNC: a changing remote nibble
-        ++g_ds_io.remote;
-        *value = static_cast<uint16_t>((g_ds_io.remote & 0x0Fu)
-                                      | (g_ds_io.local_send & 0x0Fu));
-        return true;
-    }
-    return false;
+    record_unmapped_io(addr);
+    *value = 0u;
+    return true;
 }
 
 bool ds_io_write16(uint32_t addr, uint16_t value) {
-    if (addr == 0x04000180u) {  // IPCSYNC: keep the local send nibble
-        g_ds_io.local_send = static_cast<uint32_t>(value >> 8) & 0x0Fu;
-        return true;
-    }
-    return false;
+    if (!in_io_window(addr)) return false;
+    (void)value;
+    record_unmapped_io(addr);
+    return true;
 }
 
 bool ds_io_read32(uint32_t addr, uint32_t* value) {
-    if (addr == 0x04000210u) {  // IE
-        *value = g_ds_io.ie;
+    if (!in_io_window(addr)) return false;
+    if (addr == 0x04000208u) {  // IME
+        *value = g_ds_io.ime & 1u;
         return true;
     }
-    if (addr == 0x04000214u) {  // IF
-        *value = g_ds_io.irq_pending;
-        return true;
-    }
-    if (addr == 0x04000004u) {  // DISPSTAT
-        *value = g_ds_io.dispstat;
-        return true;
-    }
-    return false;
-}
-
-bool irq_pending() {
-    return g_irq_delivery && (g_ds_io.ime & 1u) &&
-           ((g_ds_io.ie & g_ds_io.irq_pending) != 0u);
+    record_unmapped_io(addr);
+    *value = 0u;
+    return true;
 }
 
 bool ds_io_write32(uint32_t addr, uint32_t value) {
-    if (addr == 0x04000208u) {  // IME
+    if (!in_io_window(addr)) return false;
+    if (addr == 0x04000208u) {  // IME: bit 0 only
         g_ds_io.ime = value & 1u;
         return true;
     }
-    if (addr == 0x04000210u) {  // IE
-        g_ds_io.ie = value;
-        return true;
-    }
-    if (addr == 0x04000214u) {  // IF: writing ones acknowledges
-        g_ds_io.irq_pending &= ~value;
-        return true;
-    }
-    if (addr == 0x04000004u) {  // DISPSTAT
-        g_ds_io.dispstat = value;
-        return true;
-    }
-    return false;
+    record_unmapped_io(addr);
+    return true;
 }
 
 void fixture(uint8_t* mem) {
@@ -411,7 +370,15 @@ uint32_t arm7_cycle_combine(uint32_t flat, uint32_t numD, uint32_t, uint32_t) {
 }
 
 void runtime_tick_slow(uint32_t cycles) { g_runtime_cycles += cycles; }
-bool runtime_should_yield_slow(void) { return false; }
+// The emitted bank runs a whole function as one C function, so a stop
+// inside the bank must be honoured here. g_stop is the explicit
+// sub-boundary; an unmapped I/O access (documented device boundary) stops
+// at the instruction right after it, on both sides.
+bool runtime_should_yield_slow(void) {
+    const uint32_t pc = g_cpu.R[15] & ~1u;
+    if (g_stop != 0u && pc == g_stop) return true;
+    return g_unmapped_io && pc != g_unmapped_io_pc;
+}
 bool runtime_slice_yield(void) { return false; }
 void runtime_clear_fast_limit(void) { g_nds_fast_limit = 0; }
 void runtime_insn_slow(void) {}
@@ -529,13 +496,6 @@ static void call_generated_at(uint32_t pc) {
         return;
     }
     ++g_stats.table_entries;
-    if (irq_pending()) {
-        ++g_irq_deliveries;
-        armv4t::PackedCpuStateView view(g_cpu);
-        armv4t::Interpreter::enter_irq(view, addr);
-        call_generated_at(g_cpu.R[15]);
-        return;
-    }
     g_cpu.R[15] = addr;
     entry->fn();
 }
@@ -631,6 +591,9 @@ GenResult run_generated() {
     g_runtime_cycles = 0;
     g_return_stack.clear();
     g_stats = {};
+    g_unmapped_io = false;
+    g_unmapped_io_addr = 0;
+    g_unmapped_io_pc = 0;
     init_generated_bus();
     fixture(g_mem.data());
 
@@ -641,7 +604,8 @@ GenResult run_generated() {
     out.cpsr = g_cpu.cpsr;
     out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
-    out.completed = g_stats.sentinel_dispatches > 0 &&
+    out.completed = (g_stats.sentinel_dispatches > 0 || g_unmapped_io ||
+                     (g_stop != 0u && (g_cpu.R[15] & ~1u) == g_stop)) &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
     return out;
 }
@@ -681,6 +645,9 @@ GenResult run_switch_generated(uint32_t selector) {
 RefResult run_reference() {
     std::vector<uint8_t> mem(kMainSize);
     fixture(mem.data());
+    g_unmapped_io = false;
+    g_unmapped_io_addr = 0;
+    g_unmapped_io_pc = 0;
     RefBus bus;
     bus.mem = &mem;
 
@@ -696,13 +663,7 @@ RefResult run_reference() {
     unsigned steps = 0;
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&
            !(g_stop != 0u && (cpu.R[15] & ~1u) == g_stop) &&
-           steps < kReferenceStepLimit) {
-        if (irq_pending() &&
-            lookup_dispatch(cpu.R[15] & ~1u, 0) != nullptr) {
-            ++g_irq_deliveries;
-            armv4t::Interpreter::enter_irq(cpu, cpu.R[15] & ~1u);
-            continue;
-        }
+           !g_unmapped_io && steps < kReferenceStepLimit) {
         const uint32_t word = bus.read32(cpu.R[15]);
         const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
         uint32_t cycles = 0;
@@ -726,7 +687,8 @@ RefResult run_reference() {
     out.mem_hash = fnv1a(mem.data(), mem.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u) ||
-                    (g_stop != 0u && (cpu.R[15] & ~1u) == g_stop);
+                    (g_stop != 0u && (cpu.R[15] & ~1u) == g_stop) ||
+                    g_unmapped_io;
     g_ref_mem = std::move(mem);
     return out;
 }
@@ -937,7 +899,6 @@ int main(int argc, char** argv) {
     g_arm9_image = argv[1];
     // The reset-path wrapper passes options through only where it knows
     // them, so the IRQ fixture is enabled by environment.
-    if (std::getenv("CTR050_IRQ") != nullptr) g_irq_delivery = true;
     for (int i = 2; i < argc; ++i) {
         if (std::strcmp(argv[i], "--check-switch") == 0) {
             return run_switch_checks();
@@ -947,10 +908,6 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--inject-dispatch-miss") == 0) {
             g_inject_dispatch_miss = true;
-            continue;
-        }
-        if (std::strcmp(argv[i], "--irq") == 0) {
-            g_irq_delivery = true;
             continue;
         }
         if (std::strcmp(argv[i], "--start") == 0 && i + 1 < argc) {
@@ -993,8 +950,11 @@ int main(int argc, char** argv) {
                           g_stats.dispatch_misses == 0;
     const bool completion = gen.completed && ref.completed;
     const bool insns = gen.insn_count == ref.steps;
-    std::printf("irq: deliveries=%u", g_irq_deliveries);
-    nl_out();
+    if (g_unmapped_io) {
+        std::printf("unmapped io: addr=0x%08X pc=0x%08X", g_unmapped_io_addr,
+                    g_unmapped_io_pc);
+        nl_out();
+    }
     std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
                 mem ? "PASS" : "FAIL", dispatch ? "PASS" : "FAIL",

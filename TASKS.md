@@ -743,15 +743,17 @@ verified-emulator, verified-hardware, accepted, rejected.
   the interrupt/VBlank status the poll waits on: a device/frame fixture,
   not seedable code. Overlay code (`0x0218B5A0`…`0x022A2180`, first
   transfer `0x021D8E1C`) remains behind it.
-- **I/O + IRQ fixture (done, documented):** the placeholder stubs are
-  replaced by a deterministic VCOUNT/IPCSYNC/IE/IF/IME/DISPSTAT fixture
-  on both buses, and IRQ/VBlank delivery applies `Interpreter::enter_irq`
-  at bank entries on both sides (`--irq` / `CTR050_IRQ=1`,
-  `docs/re/CTR050_IO_FIXTURE.md`). Measured: with the poll body seeded
-  the miss run still derives no stop (~5 min, killed; `deliveries=0`), so
-  its remaining wait is the IPC FIFO/handshake and the BIOS `0x18`
-  trampoline to the `SetInterruptHandler` handler. The poll body stays
-  unseeded and the gate re-passes (`636147/636147`, stop `0x020CAD24`,
+- **I/O model + two sub-boundaries (done, documented):** the harness now
+  implements the documented bus model (VCOUNT + IME only; every other I/O
+  address recorded as unmapped, per `docs/re/ARM9_ENTRY.md` §4) and no
+  longer fabricates IPCSYNC/IE/IF/DISPSTAT or delivers IRQs. The IPC init
+  is compared as two exact sub-boundaries: A `0x020CAD24 → 0x020CADA4`
+  (loop top, in-bank stop) and B through the poll to the first undocumented
+  device — `unmapped io: addr=0x04000100 pc=0x020C8D74`, compare
+  **561027/561027**, registers/cpsr/memory/dispatch/completion/insns all
+  PASS. The poll is a timing wait on the IPC peer (queued), not seedable.
+  Gate script derives the device-boundary stop; its entry-count check still
+  needs deriving for that case (`docs/re/CTR050_IO_FIXTURE.md`).
   entries 578).
   The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
   validation refuses entry points outside `[program]` (`config.cpp:389`), and
