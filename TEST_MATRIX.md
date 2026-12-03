@@ -139,11 +139,12 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (59 functions; the reset path, `__sinit_020e5920`, `func_0200f3a4`,
-  `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy` and 39 more are
-  seeded) and stops both sides at the next initializer `0x020E59C8`:
-  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-  completion=PASS insns=PASS (566914/566914)`, `entries=31`.
+  (60 functions; the reset path, `__sinit_020e5920`,
+  `__sinit_020e59c8`, `func_0200f3a4`, `func_020c99c8`, `func_020ca3b8`,
+  `memset`, `memcpy` and 39 more are seeded) and stops both sides at the
+  third initializer's out-of-bank call `0x0201C014`: `compare:
+  registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+  insns=PASS (567131/567131)`, `entries=32`.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an
@@ -157,21 +158,28 @@ hardware success.
   LZ77 null guard, region init, BSS clear, cache maintenance by range, the
   mapper writes, both stubs and `__do_global_ctors` to its first `blx`.
 - It now executes `__sinit_020e5920` with `_fadd`, `func_02012200`,
-  `__register_global_object` and `func_02099898`, and enters `func_0200f3a4`
-  and `func_020c99c8`. The remaining constructor closure is the other 41
-  initializers at `0x020EEB18` (`0x020E59C8`…`0x020E68F4`), their game
-  constructors and `0x020CA3B8` with everything it calls.
-- The finder's `undefined=1` was traced to the float `1/60` (`0x3C888889`) in
-  `func_0200f3a4`'s post-return pool (`0x0200FABC`–`0x0200FAD3`), now a
-  recorded exclusion; the gate reports `undefined=0` and the tail audit 5/5.
+  `__register_global_object` and `func_02099898`, enters `func_0200f3a4`
+  and `func_020c99c8`, and executes `__sinit_020e59c8` (`0xac` pinned in
+  both references) to its own `bl 0x0201C014`. The remaining constructor
+  closure is the other 40 initializers at `0x020EEB18` (`0x020E5A74`…
+  `0x020E68F4`), their game constructors and `0x020CA3B8` with everything
+  it calls.
+- The finder's earlier `undefined=1` was traced twice, both to literal
+  pools: the float `1/60` (`0x3C888889`) in `func_0200f3a4`'s post-return
+  pool (`0x0200FABC`–`0x0200FAD3`), and `0x6C078965` in
+  `_Z10SeedRandomP6Randomy` (`0x02074264`–`0x0207426F`, after `bx lr` at
+  `0x02074260`). Both are recorded exclusions; the gate reports
+  `undefined=0` and the tail audit 7/7.
 - `0x0208660C`'s extent comes from the pinned matching symbols
   (`size=0x16c`, exactly the gap to the next decomp symbol; the matching
   source confirms it). The growth reached the next initializer `0x020E59C8`;
   `docs/re/CTR050_CTOR_TABLE.md` surveys the 42 initializers: 41 are
   unbanked but independent (shared `_fadd`, `__register_global_object`,
   `__cxa_vec_ctor`), 26 distinct targets, 8 tail-call veneers; the counts are
-  lower bounds (first 12 instructions only). Open: `undefined=1` and one body
-  shard reported by the finder/emitter.
+  lower bounds (first 12 instructions only). Both earlier diagnostics are
+  closed: `undefined=0` (see the literal-pool records above) and the emit
+  line's `1 body shard` is `emitted_shards`, the number of emitted body C
+  files (one by default), not a defect.
   `_fadd`'s out-of-symbol `bmi 0x0200CAB0` is not taken on this path but is
   recorded as a decoded gap.
 

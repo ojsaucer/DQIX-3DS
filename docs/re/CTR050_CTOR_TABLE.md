@@ -30,6 +30,13 @@ target lies after the first return and still inside the pinned size.
 `bank` is the current 17-function reset bank. "calls" are direct `bl` targets in
 the scanned window; a veneer's callee is the first word in its own pool.
 
+Entries 0 and 1 are now also **banked** in
+`tools/ctr016/arm9_reset_seeds.json`: both are pinned at their recorded size
+by `symbols.txt` in the decomp and matching references, and each keeps its
+in-extent literal pool as a recorded post-return exclusion. The bank column
+below records the survey state (17 functions), not the current seed count
+(60).
+
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |
 |---:|---|---|---:|:--:|---|---|---|
 | 0 | `0x020E5920` | `__sinit_020e5920` | `0xa8` | yes | `push {r3, lr}` | `_fadd` ×3 | `0x020E59B4`–`0x020E59C7` |

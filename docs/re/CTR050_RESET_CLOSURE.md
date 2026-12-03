@@ -217,22 +217,60 @@ Seeding it let the gate advance to the first out-of-bank call
 functions, including `memcpy` (`0x02001A40`, found as an unlabelled `func_`
 until the symbol lookup was corrected to match by address), `InitPartyMemberData_02082828`,
 `InitModifiableCombatStats_020891cc`, `_Z19GetCurrentTimestampv`,
-`srand` and `ResetGameSpeedAndDeltaTime_02010124`. The derived stop is now
-the **next initializer** `0x020E59C8` (the second word of the table):
+`srand` and `ResetGameSpeedAndDeltaTime_02010124`. The derived stop was then the **next initializer** `0x020E59C8` (the second
+word of the table).
+
+## Second initializer `__sinit_020e59c8` and both diagnostics closed
+
+The second table word is a pinned symbol in **both** references, so its size
+is not derived from a gap guess: `symbols.txt` line 6169 (decomp) and line
+6209 (matching) both carry `__sinit_020e59c8 kind:function(arm,size=0xac)
+addr:0x020e59c8`, and the matching `delinks.txt` line 19543 gives
+`.init start:0x020e59c8 end:0x020e5a74` — exactly `0xAC`. The body ends with
+`pop {r3, pc}` at `0x020E5A5C`; its literal pool `0x020E5A60`–`0x020E5A73`
+(inside the pinned size) is now a recorded `unsupported` post-return pool,
+verified at 5 distinct PC-relative load targets, so the emitted code is the
+pinned `0xAC` minus that pool.
+
+Seeding it advanced the derived stop to the initializer's own first
+out-of-bank call `0x0201C014` (`bl`) and the gate resolves 32 dispatch
+entries.
+
+**`undefined=1` is explained and closed.** A scratch build of the pinned
+finder (tracked patch + one diagnostic print, built in `/tmp`, then deleted;
+`references/` was never modified) named it exactly:
 
 ```
-reset-path gate: derived stop 0x020E59C8 and 31 dispatch entries
-[finder] functions=59 (arm=59 thumb=0) indirect=110 undefined=1
+[finder] UNDEFINED _Z10SeedRandomP6Randomy pc=0x02074264 word=0x6C078965 mode=arm
+```
+
+That word is not an instruction — it is the first literal of a pool. The
+function is pinned at `0x02074238` with `size=0x38` in both repositories,
+but its body ends with `bx lr` at `0x02074260`; the three words
+`0x02074264`–`0x0207426F` (`0x6C078965`, `0x5D588B65`, `0x00269EC3`) are
+its literal pool, and the next function `_Z11GetBTRandomv` starts at
+`0x02074270`. Three `ldr` loads target the pool, so the range is now a
+recorded `unsupported` post-return pool and the finder decodes no undefined
+word.
+
+**`1 body shard` was not a diagnostic.** In the emitter's line it is
+`emitted_shards`, the number of `arm9_block*.c` body files emitted; the
+gate emits one shard because it passes no `--shards`, so the `1` is the
+default, not a defect.
+
+Current gate:
+
+```
+reset-path gate: derived stop 0x0201C014 and 32 dispatch entries
+[finder] functions=60 (arm=60 thumb=0) indirect=111 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
-insns=PASS (566914/566914)
+insns=PASS (567131/567131)
 CTR-016 exact-size boundary: PASS
+tail audit: extents=7 passed=7 failures=0
 ```
 
-Honest open diagnostics (not claimed clean): the finder reports
-`undefined=1` — one word inside a newly seeded extent that decodes as
-undefined, which the comparison never reaches — and `emit` reports one body
-shard. Both need a follow-up audit; they do not affect the comparison.
-
-What still needs a closure: the remaining 41 initializers
-(`0x020E59C8` … `0x020E68F4`) and the game constructors they call, starting
-from the initializer the gate now stops on.
+What still needs a closure: the remaining 40 initializers
+(`0x020E5A74` … `0x020E68F4`, the third table word onward) and the game
+constructors they call, starting from the initializer the gate now stops on.
+`_fadd`'s out-of-symbol `bmi 0x0200CAB0` remains a recorded gap (not taken
+on this path).

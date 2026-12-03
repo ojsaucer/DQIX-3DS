@@ -664,7 +664,7 @@ verified-emulator, verified-hardware, accepted, rejected.
   (566914/566914)`. Honest follow-ups: the finder reports `undefined=1`
   (one literal-pool word inside a newly seeded extent, not a comparison
   failure) and `emit` reports one body shard; both are open diagnostics, not
-  claimed clean.
+  claimed clean (both were closed in the next entry).
 - **`undefined=1` was data, not code (found and recorded):** a scratch
   build of the pinned finder (tracked patch + one diagnostic print, then
   discarded) named it `pc=0x0200FAC4 fn=func_0200f3a4 word=0x3C888889`, the
@@ -698,6 +698,25 @@ verified-emulator, verified-hardware, accepted, rejected.
   not depth; calls were only scanned in each first 12 instructions, so the
   counts are lower bounds.
   Record: `docs/re/CTR050_RESET_CLOSURE.md`.
+- **Second initializer seeded, and both diagnostics closed (2026-12-03):**
+  `__sinit_020e59c8` (`0x020E59C8`, `size=0xac`) is pinned in both
+  references (`symbols.txt` line 6169 decomp, line 6209 matching; matching
+  `delinks.txt` `.init start:0x020e59c8 end:0x020e5a74`), so no extent was
+  invented. Its in-extent literal pool `0x020E5A60`–`0x020E5A73` is a
+  recorded `unsupported` post-return pool (5 distinct PC-relative loads).
+  Gate: 60 functions, derived stop `0x0201C014` (its own `bl`),
+  `entries=32`, `compare: ... insns=PASS (567131/567131)`.
+  **`undefined=1` finds its cause:** a scratch build of the pinned finder
+  (tracked patch + one diagnostic print in `/tmp`, then deleted; the
+  reference checkout stayed clean) printed
+  `_Z10SeedRandomP6Randomy pc=0x02074264 word=0x6C078965`: the pinned
+  `0x38` size includes a 3-word pool at `0x02074264`–`0x0207426F` after
+  `bx lr` at `0x02074260` (next function `_Z11GetBTRandomv` at
+  `0x02074270`). Recorded as a post-return pool (3 loads), so the finder now
+  reports `undefined=0` and the tail audit is 7/7. **Correction:** the
+  `1 body shard` in the emit line is `emitted_shards`, the number of emitted
+  body C files (one because the gate passes no `--shards`), not a defect.
+  Next target: the third initializer `0x020E5A74`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
