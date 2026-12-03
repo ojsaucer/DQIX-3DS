@@ -94,7 +94,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 ## Next (unblocked)
 
 ### CTR-038 — Script opcode inventory and semantics
-- Owner: RE. Status: **in progress**. Depends: CTR-037.
+- Owner: RE. Status: **verified-host for the static questions**
+  (2026-12-03); data-side semantics remain open. Depends: CTR-037.
 - Implementation: `tools/dqixscript.py` records every instruction's type
   signature and owns the shared file/directory/ROM loader; `tools/dqixopcodes.py`
   aggregates per (family, tag) and names it from the recorded evidence.
@@ -143,8 +144,20 @@ verified-emulator, verified-hardware, accepted, rejected.
   `func_0209618c`, which returns a 3-bit field (0-7), and the argument mapping
   leaves slot 9 unreachable on that path. No other caller or address-load
   reference was found.
-- Remaining: `0x64`/`0x65` meaning (still inferred), the `htana` loader, and
-  whether any untested path reaches `questmsg` slot 9.
+- Resolved from the pinned matching source and the image (2026-12-03): the
+  numeric tag is a per-table `Script::OpcodeLookupEntry` opcode, so `0x64`/
+  `0x65` have **no global meaning** (four banks give those numbers different
+  handlers; the two message-bank entries are ordinary opcode tables whose
+  entries happen to be stubs). `questmsg` **slot 9 is unreachable**: its only
+  accessor switches cases 1-8 with `default: return 0`, and the sole producer
+  returns a 3-bit field (0-7). The bookshelf's real name is **`hondana`**, not
+  `htana`: the ARM9 holds `bin/hondana/` at `0x020EF896`, the generic builder
+  `func_0202F760` formats `"data/" + table[byte+51] + name`, and
+  `data/scenario/htana<L>.gp2` holds `htanaC_{de,en,es,fr,it}.bin`. The USA FNT
+  has no `data/bin/hondana/` entry, so that category maps to files elsewhere.
+- Remaining: the `questmsg` and `0x66` record shapes, which descriptor record
+  selects `htana<L>.gp2`, and a static resolver for the `hondana` file loader.
+  Record: `docs/re/MESSAGE_ENTRIES.md`.
 - Record: `docs/re/SCRIPT_OPCODES.md`; regression coverage in
   `tools/tests/test_opcodes.py`.
 - Non-goals: executing opcodes, dialogue text.
@@ -554,8 +567,8 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-050 — Emit a reset-path bank
 - Owner: recompilation. Status: **verified-host** for the whole reset path
-  up to the first static initializer (2026-12-03); the constructor closure
-  remains. Depends: CTR-016 tooling, CTR-046.
+  and the first static initializer with its direct callees (2026-12-03); the
+  constructor closure remains. Depends: CTR-016 tooling, CTR-046.
 - Goal: give `0x02000800` a generated body so the entry runs instead of
   dispatching to a miss.
 - Done: `tools/ctr016/arm9_reset_seeds.json` (4 code-only functions: `Entry`,
@@ -610,18 +623,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   (`0x020E5920`…`0x020E68F4`), the bank dispatched to exactly the first
   word, and the earlier no-stop run compared that stop with an interpreter
   that kept running through game init to `0x020CADE0` (its writes were the
-  recorded `0x02000181` memory difference). Gate (2026-12-03):
+  recorded `0x02000181`   memory difference). Gate (2026-12-03):
   `tools/ctr016/check_reset_path.sh` regenerates the bank from the seeds,
-  derives the expected count, and stops both sides at `0x020E5920`:
-  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-  completion=PASS insns=PASS (526132/526132)`. The whole reset path is
-  covered — IME/VCOUNT, both clears, LZ77 null guard, region init, BSS
-  clear, cache writes by range, the mapper writes, both stubs and the
-  `__do_global_ctors` walk to its first `blx`. **What still needs a
-  closure:** those 42 initializers and everything they call (game C++
-  constructors and allocator/string helpers, symbols from line 6168), so
-  `__sinit_020e5920` is the next target. Record:
-  `docs/re/CTR050_RESET_CLOSURE.md`.
+  derives the expected count and stops both sides at the first out-of-bank
+  call: 15 functions, `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (526360/526360)`. The reset path
+  and the first initializer `__sinit_020e5920` (`0x020E5920`, 0xA8) run with
+  its direct callees `_fadd`, `func_02012200`, `__register_global_object`
+  and `func_02099898`; the stop is `func_0200F3A4` (`0x730`),
+  `func_02012200`'s second call. **Honest gap recorded:** `_fadd`'s pinned
+  size `0x21C` does not contain its own `bmi 0x0200CAB0`, and no symbol
+  covers that address; the branch is not taken on this path, but a state that
+  takes it would dispatch to unlabelled code. The generator accepts a seed
+  whose in-body literal branch leaves the function, so this is a
+  runtime-decoded gap, not a generation-checked one. **What still needs a
+  closure:** `func_0200F3A4` and the other 41 initializers
+  (`0x020E59C8`…`0x020E68F4`) with the game constructors they call.
+  Record: `docs/re/CTR050_RESET_CLOSURE.md`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

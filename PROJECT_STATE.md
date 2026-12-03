@@ -64,8 +64,8 @@ built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (526132/526132)
-# whole reset path, stopped at the first static initializer
+completion=PASS insns=PASS (526360/526360)
+# whole reset path + __sinit_020e5920 and its callees, 15 functions
 ```
 
 | Artifact | Size | Notes |
@@ -143,6 +143,7 @@ fixed build's pacing on New 3DS XL.
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
   readers, local script-string extraction, the tag/parameter inventory, the
+  `hondana`/message-entry evidence (`docs/re/MESSAGE_ENTRIES.md`), the
   overlay-table validator (`dqixoverlay.py`) and the ARM ELF-attribute audit
   (`elfattr_audit.py`), validated on the owner's dump where applicable.
 - `tools/ctr016/` — host harness, bank configs, pinned finder patch,

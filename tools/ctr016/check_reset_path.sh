@@ -3,10 +3,10 @@
 #
 # Regenerates the reset bank from tools/ctr016/arm9_reset_seeds.json and runs
 # the exact-size boundary gate over the crt0 at 0x02000800, stopping at the
-# first static initializer (0x020E5920) that the bank does not contain. Both
-# sides therefore end at the same guest PC and the comparison covers the whole
-# reset path. Without --stop the generated side would report a dispatch miss
-# at that initializer while the interpreter runs on through game init.
+# first target outside the bank. Both sides therefore end at the same guest PC
+# and the comparison covers the whole reset path. Without --stop the generated
+# side would report a dispatch miss at that target while the interpreter runs
+# on through game init.
 #
 # Usage:
 #   DQIX_ARM9_BIN=/path/to/arm9.bin tools/ctr016/check_reset_path.sh [options]
@@ -19,7 +19,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SEEDS="$REPO_ROOT/tools/ctr016/arm9_reset_seeds.json"
 CONFIG="$REPO_ROOT/build/ctr016-reset/arm9_reset.toml"
 ENTRY=0x02000800
-STOP=0x020E5920
+# The first call outside the bank. The run now executes __sinit_020e5920,
+# `_fadd` (which returns on this path; its out-of-symbol `bmi 0x0200CAB0`
+# branch is not taken), func_02012200 and its func_02099898 call, and stops
+# at func_02012200's second call.
+STOP=0x0200F3A4
 
 if [ -z "${PYTHON:-}" ]; then
     if command -v python3 >/dev/null 2>&1; then

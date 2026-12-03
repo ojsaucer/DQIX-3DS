@@ -138,16 +138,19 @@ hardware success.
 
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
-- Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json` and
-  stops both sides at the first static initializer (`0x020E5920`):
-  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-  completion=PASS insns=PASS (526132/526132)`.
+- Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
+  (15 functions) and stops both sides at the first out-of-bank call
+  (`func_0200F3A4`): `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (526360/526360)`.
 - Covers the whole reset path: IME write, VCOUNT wait, both clears, the
   LZ77 null guard, region init, BSS clear, cache maintenance by range, the
   mapper writes, both stubs and `__do_global_ctors` to its first `blx`.
-- The 42 game static initializers at `0x020EEB18` (`0x020E5920`…`0x020E68F4`)
-  and everything they call are the remaining constructor closure; that is
-  game module init, not startup code.
+- It now executes `__sinit_020e5920` with `_fadd`, `func_02012200`,
+  `__register_global_object` and `func_02099898`. The remaining constructor
+  closure is `func_0200F3A4` plus the other 41 initializers at
+  `0x020EEB18` (`0x020E59C8`…`0x020E68F4`) and their game constructors.
+  `_fadd`'s out-of-symbol `bmi 0x0200CAB0` is not taken on this path but is
+  recorded as a decoded gap.
 
 ### ARM compile (tier 2) — `scripts/check_arm.sh`
 

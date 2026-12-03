@@ -63,6 +63,36 @@
       "addr": 33615304,
       "size": 44,
       "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5920",
+      "addr": 34494752,
+      "size": 168,
+      "mode": "arm"
+    },
+    {
+      "name": "_fadd",
+      "addr": 33601980,
+      "size": 540,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02012200",
+      "addr": 33628672,
+      "size": 36,
+      "mode": "arm"
+    },
+    {
+      "name": "__register_global_object",
+      "addr": 33615824,
+      "size": 32,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02099898",
+      "addr": 34183320,
+      "size": 20,
+      "mode": "arm"
     }
   ],
   "unsupported": [
@@ -77,6 +107,18 @@
       "addr": 33557168,
       "size": 232,
       "reason": "post-return literal pool 0x02000b68-0x02000b97 (12 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5920",
+      "addr": 34494752,
+      "size": 168,
+      "reason": "post-return literal pool 0x020e59b4-0x020e59c7 (5 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__register_global_object",
+      "addr": 33615824,
+      "size": 32,
+      "reason": "post-return literal pool 0x0200efec-0x0200efef (1 PC-relative load target; no branch target)"
     }
   ]
 }

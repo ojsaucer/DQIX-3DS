@@ -50,46 +50,74 @@ there were the recorded first memory difference at `0x02000181`. The earlier
 report therefore compared a stopped generated run (first out-of-bank call) with
 a reference that had run 2M instructions into game init.
 
-## Evidence: the gate passes up to that boundary
+## Evidence: the gate passes into the first initializer
+
+`check_reset_path.sh` regenerates the bank and stops both sides at the first
+call outside it (`--stop 0x0200F3A4`):
 
 ```
-DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_exact_size_boundary.sh \
-  --config build/ctr016-reset/arm9_reset.toml \
-  --expected-functions 10 --no-32 \
-  --start 0x02000800 --stop 0x020E5920 --keep
+DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh --keep
 ...
-[finder] ...
-[emit] bank 'arm9_block': 10 functions (1 body shard)
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526132/526132)
+[emit] bank 'arm9_block': 15 functions (1 body shard)
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526360/526360)
 CTR-016 exact-size boundary: PASS
 ```
 
-Both sides execute and stop at the same guest PC `0x020E5920`, so the
-comparison covers **the whole reset path**: the IME write, VCOUNT wait,
-`func_02000954` stack/palette/OAM clears, the LZ77 call at `0x02000970`
-(null input in the harness fixture, so both sides take the decompressor's own
-null guard), `func_02000A1C` region init, the BSS clear and cache
-maintenance by range, the mapper writes at `0x027FFF9C`/`0x027E3FFC`, the
-`0x0200D890`/`0x02000B98` stubs, and the `__do_global_ctors` walk itself
-(`0x02000EDC8`) up to its first `blx`.
+Both sides execute and stop at the same guest PC, so the comparison covers
+**the whole reset path** — the IME write, VCOUNT wait, `func_02000954`
+stack/palette/OAM clears, the LZ77 call at `0x02000970` (null input in the
+harness fixture, so both sides take the decompressor's own null guard),
+`func_02000A1C` region init, the BSS clear and cache maintenance by range,
+the mapper writes at `0x027FFF9C`/`0x027E3FFC`, the
+`0x0200D890`/`0x02000B98` stubs, the `__do_global_ctors` walk at
+`0x02000EDC8` — **and into `__sinit_020e5920`**: its prologue and data
+init, the full `_fadd` call, the `__register_global_object`/`func_02012200`
+path, `func_02012200`'s own `func_02099898` call (a 20-byte leaf), and it
+stops at `func_02012200`'s second call (`func_0200F3A4`).
 
-The `--stop` address is the walk loop's `blx` target, not a fake return
-address: the generated side's `runtime_dispatch_with_exchange` hit a
-non-banked row and the harness stops there by design, and the interpreter is
-stopped at the same PC before executing it. No comparison was weakened: the
-step budget, the null-LZ fixture, the bank contents and the per-instruction
-state compare are unchanged.
+Increments were measured, not assumed: `526132` (stop at the first
+initializer) → `526136` (its prologue up to the first call) → `526353`
+(through `_fadd` and `func_02012200` up to `0x02099898`) → `526360`
+(through `func_02099898`, stop at `0x0200F3A4`). The `--stop` address is a
+real dispatch target, not a fake return address: the generated side's
+`runtime_dispatch_with_exchange` hit a non-banked row and the harness stops
+there by design, and the interpreter is stopped at the same PC before
+executing it. No comparison was weakened: the step budget, the null-LZ
+fixture, the bank contents and the per-instruction state compare are
+unchanged.
+
+## Symbol gap found while seeding: `_fadd`
+
+`_fadd` (`0x0200B9BC`, `size=0x21c`) branches with `bmi 0x0200CAB0`, and
+`0x0200CAB0` is **outside its declared extent and has no symbol** (no entry
+covers it; the labelled functions around it stop earlier). The pinned
+symbols therefore do not tile this soft-float routine's own control flow.
+On the reset path the branch is not taken (the fixtures' operands take the
+other arm) and the function returns, so it is seeded at its pinned size and
+the gate passes through it. But a state that takes that branch would leave
+the emitted body and dispatch to an unlabelled address. Resolving it needs
+either a corrected `_fadd` extent or a decision about the unlabelled code at
+`0x0200CAB0`; neither is invented here. That is the one honest gap in this
+step, not a fixture or decoder defect.
 
 ## Remaining closure
 
 To pass the constructor walk, the bank must contain the 42 static initializers
 at `0x020EEB18` (`0x020E5920` … `0x020E68F4`) and everything they call.
-Those are game C++ constructors and their allocator/string/memory helpers, not
-startup code: they are the first real game-module entry points and need their
-own decoded range and seed entries (symbol names at
-`references/dqix-decomp/config/usa/arm9/symbols.txt` start at line 6168). Until
-then `--stop 0x020E5920` is the correct gate for the reset path, and the
-next closure target is `__sinit_020e5920` itself.
+The resolved prefix so far:
+
+- `__sinit_020e5920` (`0xa8`) — seeded and executed on this path, together
+  with `_fadd` (`0x21c`), `func_02012200` (`0x24`), `__register_global_object`
+  (`0x20`) and `func_02099898` (`0x14`), all seeded at their pinned sizes.
+- The next out-of-bank call is `func_0200F3A4` (`0x730`, 1,840 B), the second
+  call of `func_02012200`; its own first call is `func_0200C99C8`, so that is
+  the closure after it.
+
+Everything past that is the remaining 41 initializers (`0x020E59C8` …
+`0x020E68F4`) and the game C++ constructors and allocator/string/memory
+helpers they call — game module init, not startup code. Symbol names at
+`references/dqix-decomp/config/usa/arm9/symbols.txt` start at line 6168.
+`--stop 0x0200F3A4` is the current correct gate for the reset path.
 
 `check_tail_exclusions.py` still passes 2/2 for the reset manifest; the wide
 bank and its 20 exclusions are untouched.

@@ -187,10 +187,20 @@ set, and tag `0x0066` means different things in each half:
   code reader was found. The matching C makes the structural half explicit:
   the numbers are per-table opcodes (`0x64`/`0x65` are real commands in BCFG,
   lighting, effects and loot), so they cannot be a global metadata role.
-- `htana`/bookshelf loader: **still bounded.** No `htana`, `bookshelf`,
-  `bookcase` or `message_entries` literal exists in the USA decomp source,
-  symbols or relocations, and none in the matching C either; the only `htana`
-  matches in `references/` are `wiki/Bookshelves.md` and binary recipe data,
+- `htana`/bookshelf loader: **resolved as far as the image proves it — no
+  dedicated ARM9 loader literal.** A full printable-run scan of the pinned
+  decompressed USA image finds **no `htana` or `hatena` string at all**. The
+  real name is `hondana`: `bin/hondana/` sits at `0x020EF896` in the
+  directory table at `0x020EF8A4` (index 4 of `+51` of a 0x44-byte record),
+  and the generic builder `func_0202F760` formats
+  `sprintf(dst, "%s%s%s", "data/", table[byte+51], name)` (`"%s%s%s"` at
+  `0x020EF908`, `"data/"` at `0x020EF90F`; callers `0x0202FF74`,
+  `0x02030018`, `0x020303D4`). The shelf archives themselves are
+  `data/scenario/htana<L>.gp2` (FAT 7003-7009, seven letters) with five
+  language files each; the USA FNT has no `data/bin/hondana/` entry. See
+  `docs/re/MESSAGE_ENTRIES.md`. What remains open is which descriptor
+  record selects the archive (the per-map first-letter mapping). The only
+  `htana` matches in `references/` are `wiki/Bookshelves.md` and binary recipe data,
   not a loader name. The wiki fixes the container
   (`data/scenario/htana<L>.gp2` > `htana<L>_<lang>.bin`) and says it is "run
   as a script", so the loader must be a `Script::Load`/`Execute` caller with
