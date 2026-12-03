@@ -139,10 +139,11 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (17 functions; `func_0200f3a4` and `func_020c99c8` are seeded) and stops
-  both sides at a call inside the latter (`0x020CA3B8`):
+  (20 functions; the reset path, `__sinit_020e5920`, `func_0200f3a4`,
+  `func_020c99c8`, `func_020ca3b8`, `memset` and `func_02001b2c` are
+  seeded) and stops both sides at `0x0208660C`:
   `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-  completion=PASS insns=PASS (526388/526388)`.
+  completion=PASS insns=PASS (527061/527061)`, `undefined=0`.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an
@@ -163,6 +164,11 @@ hardware success.
 - The finder's `undefined=1` was traced to the float `1/60` (`0x3C888889`) in
   `func_0200f3a4`'s post-return pool (`0x0200FABC`–`0x0200FAD3`), now a
   recorded exclusion; the gate reports `undefined=0` and the tail audit 5/5.
+- `0x0208660C` has no pinned symbol, so it is not seeded and the gate stops
+  there instead of inventing an extent. `docs/re/CTR050_CTOR_TABLE.md` surveys
+  the 42 initializers: 41 are unbanked but independent (shared `_fadd`,
+  `__register_global_object`, `__cxa_vec_ctor`), 26 distinct targets, 8
+  tail-call veneers; the counts are lower bounds (first 12 instructions only).
   `_fadd`'s out-of-symbol `bmi 0x0200CAB0` is not taken on this path but is
   recorded as a decoded gap.
 

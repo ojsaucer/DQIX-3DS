@@ -129,21 +129,27 @@ declares escapes is refused rather than trusted.
 ## Derived stop
 
 `check_reset_path.sh` no longer carries a hand-edited stop. Its first run has
-no `--stop`; the generated side reports `dispatch miss: pc=0x020C99C8`, and a
+no `--stop`; the generated side reports `dispatch miss: pc=0x0208660C`, and a
 second run stops both sides there. The same miss run prints
 `dispatch: ... entries=2 ...`, and that count is passed as
 `--expected-entries`, so the runtime dispatch count is not hardcoded either.
 
 ```
-reset-path gate: derived stop 0x020CA3B8 and 2 dispatch entries from the miss run
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526388/526388)
+reset-path gate: derived stop 0x0208660C and 2 dispatch entries from the miss run
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (527061/527061)
 CTR-016 exact-size boundary: PASS
 ```
 
-The stop advanced past `0x0200F3A4` because that function is now banked: the
-run enters it and reaches its own first `bl` at `0x0200F3B4`, whose target
-`0x020C99C8` was the next closure. Seeding `func_020c99c8` (`0x84`) then
-advanced the stop again, to `0x020CA3B8` inside that function's own calls.
+The stop advanced one call at a time as each target was seeded:
+`0x0200F3A4` → `0x020C99C8` → `0x020CA3B8` → `0x02001AAC` →
+`0x02001B2C` → `0x0208660C`. The first four steps went through
+`func_0200f3a4`, `func_020c99c8` and `func_020ca3b8` (`0x34`, 52 B).
+`0x02001AAC` is **`memset`** (`0x14`, 20 B — an earlier note in this file
+wrongly said it had no symbol; the pinned map does name it) and
+`0x02001B2C` is **`func_02001b2c`** (`0xb0`, 176 B), its callee.
+`0x0208660C` has **no symbol**, so it is not a function start to seed:
+the gate passes up to it and the closure stops here rather than inventing
+an extent for unlabelled code.
 
 ## The finder's `undefined=1` was data
 
@@ -180,14 +186,22 @@ The resolved prefix so far:
   post-return pool. It has no `B` leaving its extent.
 - `func_020c99c8` (`0x84`, 132 B) — seeded; the stop is now `0x020CA3B8`
   (6,526,388 total instructions), one of its own calls.
-- The next closure is `0x020CA3B8` and everything it calls, then the other 41
+- `func_020ca3b8` (`0x34`, 52 B), `memset` (`0x14`, 20 B) and
+  `func_02001b2c` (`0xb0`, 176 B) — seeded; the stop is now `0x0208660C`,
+  `func_02001b2c`'s first out-of-bank call, and the compare is 527,061
+  instructions.
+- The next closure is `0x0208660C` — unlabelled, and therefore not seedable
+  from the symbols until an extent is established — then the other 41
   initializers and their game constructors.
 
 Everything past that is the remaining 41 initializers (`0x020E59C8` …
 `0x020E68F4`) and the game C++ constructors and allocator/string/memory
 helpers they call — game module init, not startup code. Symbol names at
 `references/dqix-decomp/config/usa/arm9/symbols.txt` start at line 6168.
-`--stop 0x0200F3A4` is the current correct gate for the reset path.
-
-`check_tail_exclusions.py` still passes 2/2 for the reset manifest; the wide
-bank and its 20 exclusions are untouched.
+The gate derives its own stop and dispatch count; nothing is stored by hand.
+`check_tail_exclusions.py` passes 5/5 for the reset manifest; the wide bank
+and its 20 exclusions are untouched. The next target, `0x0208660C`, has no
+pinned symbol, so it cannot be seeded without establishing an extent, and the
+survey in `CTR050_CTOR_TABLE.md` shows the remaining 41 initializers are 41
+separate closures (shared `_fadd`, `__register_global_object`,
+`__cxa_vec_ctor`) rather than a chain.

@@ -105,6 +105,24 @@
       "addr": 34380232,
       "size": 132,
       "mode": "arm"
+    },
+    {
+      "name": "func_020ca3b8",
+      "addr": 34382776,
+      "size": 52,
+      "mode": "arm"
+    },
+    {
+      "name": "memset",
+      "addr": 33561260,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02001b2c",
+      "addr": 33561388,
+      "size": 176,
+      "mode": "arm"
     }
   ],
   "escapes": [

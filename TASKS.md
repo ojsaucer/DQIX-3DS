@@ -155,9 +155,21 @@ verified-emulator, verified-hardware, accepted, rejected.
   `func_0202F760` formats `"data/" + table[byte+51] + name`, and
   `data/scenario/htana<L>.gp2` holds `htanaC_{de,en,es,fr,it}.bin`. The USA FNT
   has no `data/bin/hondana/` entry, so that category maps to files elsewhere.
-- Remaining: the `questmsg` and `0x66` record shapes, which descriptor record
-  selects `htana<L>.gp2`, and a static resolver for the `hondana` file loader.
-  Record: `docs/re/MESSAGE_ENTRIES.md`.
+- Resolved (2026-12-03): the 0x44-byte record is
+  `BackgroundLoader::Task`; `+0x33` is `containerDirectoryIndex_` selecting the
+  table entry (`21` = `scenario/`), and `GetFullFilename` (`func_0202F760`)
+  builds `"data/" + table[+0x33] + outerFilename_`. A shelf task is therefore
+  `outerFilename_ = "htana<L>.gp2"`, `+0x33 = 21`, with
+  `"htana<L>_<LG>.bin"` as the inner name. `0x0202FF34`
+  (`GetLoadedFileByName`, `0xA4`) is the by-name lookup; `0x0202FFD8` and
+  `0x020303D4` are the archive and by-ID forms. The record has no map field
+  (`+0x30` is a task ID), and no literal builds the `htana`/`scenario/%s`
+  name in the pinned ARM9 (0 hits), so the queueing caller that chooses the
+  letter is outside the pinned image (overlay or runtime data). **Bounded,
+  not unresolved by omission.**
+- Remaining: the queueing call site (overlay/runtime), the per-bank `0x66`
+  record shape, and the `questmsg` record shape. Record:
+  `docs/re/MESSAGE_ENTRIES.md`.
 - Record: `docs/re/SCRIPT_OPCODES.md`; regression coverage in
   `tools/tests/test_opcodes.py`.
 - Non-goals: executing opcodes, dialogue text.
@@ -626,15 +638,17 @@ verified-emulator, verified-hardware, accepted, rejected.
   recorded `0x02000181`   memory difference). Gate (2026-12-03):
   `tools/ctr016/check_reset_path.sh` regenerates the bank from the seeds,
   derives the expected count and stops both sides at the first out-of-bank
-  call: 17 functions, `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (526388/526388)`. The stop
-  (`0x020CA3B8`) and the `entries=2` dispatch count are both derived from
+  call: 20 functions, `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (527061/527061)`. The stop
+  (`0x0208660C`) and the `entries=2` dispatch count are both derived from
   the no-stop run, not stored by hand. The reset path
   and the first initializer `__sinit_020e5920` (`0x020E5920`, 0xA8) run with
   its direct callees `_fadd`, `func_02012200`, `__register_global_object`
   and `func_02099898`; `func_0200f3a4` (`0x730`) and `func_020c99c8`
-  (`0x84`) are seeded, so the stop advanced past both entries to
-  `0x020CA3B8` inside the latter's calls.
+  (`0x84`) are seeded, so the stop advanced past both entries into the
+  latter's calls; `func_020ca3b8` (`0x34`), `memset` (`0x14`) and
+  `func_02001b2c` (`0xb0`) then advanced it to `0x0208660C`, giving
+  527,061 instructions with `undefined=0`.
 - **`undefined=1` was data, not code (found and recorded):** a scratch
   build of the pinned finder (tracked patch + one diagnostic print, then
   discarded) named it `pc=0x0200FAC4 fn=func_0200f3a4 word=0x3C888889`, the
@@ -657,8 +671,17 @@ verified-emulator, verified-hardware, accepted, rejected.
   was removed when the target was seeded. The gate also derives its stop and
   runtime entry count from the dispatch-miss run. **What still needs a
   closure:** the other 41 initializers (`0x020E59C8`…`0x020E68F4`) with the
-  game constructors they call, `func_0200f3a4`'s other callees, and
-  `0x020CA3B8` with everything it calls.
+  game constructors they call. `0x0208660C` is **unlabelled**, so it is not
+  seedable from the pinned symbols until an extent is established; the gate
+  stops there rather than inventing a size.
+- **Survey of the closure (read-only):** `docs/re/CTR050_CTOR_TABLE.md`
+  records all 42 initializer addresses/sizes, their post-return pools, and
+  their first calls. The 41 unbanked entries do not call each other: they are
+  41 separate closures sharing `_fadd` (42 sites), `__register_global_object`
+  (12) and `__cxa_vec_ctor` (`0x0200EE94`, 3), with 26 distinct targets in
+  total (24 outside the bank) and 8 tail-call veneers. The cost is breadth,
+  not depth; calls were only scanned in each first 12 instructions, so the
+  counts are lower bounds.
   Record: `docs/re/CTR050_RESET_CLOSURE.md`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
