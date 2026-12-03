@@ -381,6 +381,234 @@
       "addr": 33618644,
       "size": 52,
       "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5b28",
+      "addr": 34495272,
+      "size": 80,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5b78",
+      "addr": 34495352,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5c00",
+      "addr": 34495488,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5c2c",
+      "addr": 34495532,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5c58",
+      "addr": 34495576,
+      "size": 144,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5ce8",
+      "addr": 34495720,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5cfc",
+      "addr": 34495740,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5d84",
+      "addr": 34495876,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_LightingManager_cpp",
+      "addr": 34495896,
+      "size": 148,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5e2c",
+      "addr": 34496044,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5eb4",
+      "addr": 34496180,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5ee0",
+      "addr": 34496224,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5f0c",
+      "addr": 34496268,
+      "size": 144,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e5f9c",
+      "addr": 34496412,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6024",
+      "addr": 34496548,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6038",
+      "addr": 34496568,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e60c0",
+      "addr": 34496704,
+      "size": 32,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e60e0",
+      "addr": 34496736,
+      "size": 24,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e60f8",
+      "addr": 34496760,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_AtmosphericEffect_cpp",
+      "addr": 34496804,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_LightingInfo_cpp",
+      "addr": 34496940,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6234",
+      "addr": 34497076,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6260",
+      "addr": 34497120,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e628c",
+      "addr": 34497164,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e62a0",
+      "addr": 34497184,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e62b4",
+      "addr": 34497204,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e62e0",
+      "addr": 34497248,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6368",
+      "addr": 34497384,
+      "size": 184,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6420",
+      "addr": 34497568,
+      "size": 220,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e64fc",
+      "addr": 34497788,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6584",
+      "addr": 34497924,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e660c",
+      "addr": 34498060,
+      "size": 148,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e66a0",
+      "addr": 34498208,
+      "size": 92,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e66fc",
+      "addr": 34498300,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_GPC_cpp",
+      "addr": 34498320,
+      "size": 108,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e677c",
+      "addr": 34498428,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e6790",
+      "addr": 34498448,
+      "size": 356,
+      "mode": "arm"
+    },
+    {
+      "name": "__sinit_020e68f4",
+      "addr": 34498804,
+      "size": 56,
+      "mode": "arm"
     }
   ],
   "escapes": [
@@ -469,6 +697,234 @@
       "addr": 34380232,
       "size": 132,
       "reason": "post-return literal pool 0x020c9a48-0x020c9a4b (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5b28",
+      "addr": 34495272,
+      "size": 80,
+      "reason": "post-return literal pool 0x020e5b60-0x020e5b77 (6 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5b78",
+      "addr": 34495352,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e5bf8-0x020e5bff (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5c00",
+      "addr": 34495488,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e5c20-0x020e5c2b (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5c2c",
+      "addr": 34495532,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e5c4c-0x020e5c57 (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5c58",
+      "addr": 34495576,
+      "size": 144,
+      "reason": "post-return literal pool 0x020e5cdc-0x020e5ce7 (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5ce8",
+      "addr": 34495720,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e5cf4-0x020e5cfb (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5cfc",
+      "addr": 34495740,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e5d7c-0x020e5d83 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5d84",
+      "addr": 34495876,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e5d90-0x020e5d97 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_LightingManager_cpp",
+      "addr": 34495896,
+      "size": 148,
+      "reason": "post-return literal pool 0x020e5e20-0x020e5e2b (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5e2c",
+      "addr": 34496044,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e5eac-0x020e5eb3 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5eb4",
+      "addr": 34496180,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e5ed4-0x020e5edf (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5ee0",
+      "addr": 34496224,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e5f00-0x020e5f0b (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5f0c",
+      "addr": 34496268,
+      "size": 144,
+      "reason": "post-return literal pool 0x020e5f90-0x020e5f9b (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e5f9c",
+      "addr": 34496412,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e601c-0x020e6023 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6024",
+      "addr": 34496548,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e6030-0x020e6037 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6038",
+      "addr": 34496568,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e60b8-0x020e60bf (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e60c0",
+      "addr": 34496704,
+      "size": 32,
+      "reason": "post-branch literal pool 0x020e60d4-0x020e60df (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e60e0",
+      "addr": 34496736,
+      "size": 24,
+      "reason": "post-return literal pool 0x020e60f4-0x020e60f7 (1 PC-relative load target; no branch target)"
+    },
+    {
+      "name": "__sinit_020e60f8",
+      "addr": 34496760,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e6118-0x020e6123 (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_AtmosphericEffect_cpp",
+      "addr": 34496804,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e61a4-0x020e61ab (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_LightingInfo_cpp",
+      "addr": 34496940,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e622c-0x020e6233 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6234",
+      "addr": 34497076,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e6254-0x020e625f (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6260",
+      "addr": 34497120,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e6280-0x020e628b (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e628c",
+      "addr": 34497164,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e6298-0x020e629f (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e62a0",
+      "addr": 34497184,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e62ac-0x020e62b3 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e62b4",
+      "addr": 34497204,
+      "size": 44,
+      "reason": "post-return literal pool 0x020e62d4-0x020e62df (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e62e0",
+      "addr": 34497248,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e6360-0x020e6367 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6368",
+      "addr": 34497384,
+      "size": 184,
+      "reason": "post-return literal pool 0x020e6408-0x020e641f (6 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6420",
+      "addr": 34497568,
+      "size": 220,
+      "reason": "post-return literal pool 0x020e64b8-0x020e64fb (17 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e64fc",
+      "addr": 34497788,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e657c-0x020e6583 (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6584",
+      "addr": 34497924,
+      "size": 136,
+      "reason": "post-return literal pool 0x020e6604-0x020e660b (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e660c",
+      "addr": 34498060,
+      "size": 148,
+      "reason": "post-return literal pool 0x020e6698-0x020e669f (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e66a0",
+      "addr": 34498208,
+      "size": 92,
+      "reason": "post-return literal pool 0x020e66e0-0x020e66fb (7 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e66fc",
+      "addr": 34498300,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e6708-0x020e670f (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_GPC_cpp",
+      "addr": 34498320,
+      "size": 108,
+      "reason": "post-return literal pool 0x020e676c-0x020e677b (4 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e677c",
+      "addr": 34498428,
+      "size": 20,
+      "reason": "post-branch literal pool 0x020e6788-0x020e678f (2 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e6790",
+      "addr": 34498448,
+      "size": 356,
+      "reason": "post-return literal pool 0x020e6888-0x020e68f3 (27 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "__sinit_020e68f4",
+      "addr": 34498804,
+      "size": 56,
+      "reason": "post-return literal pool 0x020e6920-0x020e692b (3 PC-relative load targets; no branch target)"
     }
   ]
 }

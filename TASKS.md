@@ -776,6 +776,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   over the shared constructors (`_fadd` 42 sites,
   `__register_global_object` 12, `__cxa_vec_ctor` 3; 26 distinct targets,
   a lower bound).
+- **All 38 remaining initializers banked (2026-12-03):** four read-only
+  subagents surveyed rows 4-13, 14-23, 24-33 and 34-41 against both
+  reference symbol tables and the matching delinks, then the entries were
+  applied in one batch. Gate: **101 functions**, 51 unsupported extents,
+  `undefined=0`, exact-size boundary PASS, tail audit **51/51**, stop
+  unchanged at `0x0203247C`, compare unchanged at `567135/567135` because
+  entries 2+ still aren't reached. Rules and corrections: dotted pinned
+  symbols are sanitized by `.` -> `_` (`__sinit_LightingManager_cpp`,
+  `__sinit_AtmosphericEffect_cpp`, `__sinit_LightingInfo_cpp`,
+  `__sinit_GPC_cpp`); the independent audit caught rows 9 and 11 (0x14
+  veneers) as 2 distinct pool loads, not 1; rows 8 and 11 are pinned only
+  by the matching delinks (no matching symbol, extents confirmed); rows 34,
+  37, 38, 39 and 41 have no matching delinks but both symbols agree on
+  the size; row 40 calls below the load base (`0x01FF96FC`,
+  `0x01FF9718`), so those stay as stops. All 42 initializers are now
+  banked. Still open: comparing them needs the constructor call-tree
+  closure past `SafeAllocator::ResetAllocatorPointer`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

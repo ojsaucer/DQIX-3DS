@@ -139,10 +139,10 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (63 functions; the reset path, `__sinit_020e5920`,
-  `__sinit_020e59c8`, `__sinit_020e5a74`, `__sinit_020e5afc`,
-  `func_0201c014`, `func_0200f3a4`, `func_020c99c8`, `func_020ca3b8`,
-  `memset`, `memcpy` and 39 more are seeded) and stops both sides at
+  (101 functions: the reset path, `func_0201c014`, all 42 constructor
+  table initializers `0x020E5920`…`0x020E68F4`, `func_0200f3a4`,
+  `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy` and 55 more are
+  seeded) and stops both sides at
   `SafeAllocator::ResetAllocatorPointer` (`0x0203247C`, the first call
   inside `func_0201c014`): `compare: registers=PASS cpsr=PASS
   memory=PASS dispatch=PASS completion=PASS insns=PASS
@@ -159,9 +159,13 @@ hardware success.
   `--validate-live-bytes`, which this gate does not pass. Seeding the
   stop call `func_0201c014` (`0xd4`, pinned) advanced the stop to
   `0x0203247C` and the total to 567,135 (+4 instructions, the call's own
-  `push; mov; add; bl`), still short of the constructor's return. Startup
-  distance: 38 of 42 initializers unbanked (3,588 of 4,108 bytes); startup
-  code itself is banked and executed.
+  `push; mov; add; bl`), still short of the constructor's return.
+  Startup distance: all 42 initializers are now banked (the last 38 were
+  surveyed by four read-only subagents and applied in one batch; 51
+  unsupported extents, tail audit 51/51), but the compare total stays
+  567,135 because entries 2+ are still never reached; comparing them needs
+  the constructor call-tree closure. Dotted pinned symbols are sanitized
+  by `.` -> `_` (`__sinit_LightingManager_cpp` and three more).
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an

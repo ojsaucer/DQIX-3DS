@@ -64,20 +64,19 @@ built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
 reset-path gate: derived stop 0x0203247C and 32 dispatch entries
-[finder] functions=63 (arm=63 thumb=0) indirect=111 undefined=0
+[finder] functions=101 (arm=101 thumb=0) indirect=149 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
 completion=PASS insns=PASS (567135/567135)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=13 passed=13 failures=0
+tail audit: extents=51 passed=51 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
-# matching symbols), the first four initializers 0x020E5920, 0x020E59C8
-# (0xac), 0x020E5A74 (0x88) and 0x020E5AFC (0x2c), and entry 1's
-# constructor func_0201c014 (0xd4), each pinned in both references; 63
-# functions, and the insns total is executed instructions: the stop is now
-# that constructor's first call SafeAllocator::ResetAllocatorPointer, so
-# the window grew by 4 instructions and entries 2 and 3 stay emitted but
-# uncompared; 38 of the 42 initializers (3,588 of 4,108 bytes) remain;
-# constructor survey in docs/re/CTR050_CTOR_TABLE.md
+# matching symbols), entry 1's constructor func_0201c014 (0xd4) and all 42
+# constructor-table initializers 0x020E5920...0x020E68F4, each pinned in
+# both references; 101 functions and 51 unsupported extents, tail audit
+# 51/51. The insns total is executed instructions: the stop is still
+# SafeAllocator::ResetAllocatorPointer, so only entries 0 and 1 execute;
+# entries 2+ are emitted but uncompared until the constructor call-tree
+# closure is banked; constructor survey in docs/re/CTR050_CTOR_TABLE.md
 ```
 
 | Artifact | Size | Notes |

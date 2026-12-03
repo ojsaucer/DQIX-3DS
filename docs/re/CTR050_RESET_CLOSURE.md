@@ -262,11 +262,11 @@ Current gate:
 
 ```
 reset-path gate: derived stop 0x0203247C and 32 dispatch entries
-[finder] functions=63 (arm=63 thumb=0) indirect=111 undefined=0
+[finder] functions=101 (arm=101 thumb=0) indirect=149 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
 insns=PASS (567135/567135)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=13 passed=13 failures=0
+tail audit: extents=51 passed=51 failures=0
 ```
 
 ## Third initializer and the indirect sites
@@ -388,6 +388,39 @@ fourth initializers therefore stay emitted-but-uncompared.
   own call tree: `func_0201c014` alone names 10 out-of-bank callees plus
   the already-banked `__cxa_vec_ctor`.
 
-What still needs a closure: the remaining 38 initializers (`0x020E5B28` …
-`0x020E68F4`) and the game constructors they call. `_fadd`'s out-of-symbol
+## All 38 remaining initializers banked
+
+Four read-only subagents surveyed the remaining rows in disjoint slices
+(4–13, 14–23, 24–33, 34–41) against both `symbols.txt` files, the matching
+`delinks.txt` and the image, and reported ready `functions`/`unsupported`
+pairs; the entries were then applied in one batch and validated by the
+manifest generator plus the independent tail audit. Every `addr`/`size` is
+pinned: the two symbol tables agree, and the matching delinks confirm the
+`.init` start/end wherever a block exists.
+
+- Result: **101 functions**, 51 recorded extents, tail audit **51/51**,
+  `undefined=0`, exact-size boundary PASS, stop unchanged at `0x0203247C`,
+  compare unchanged at `567135/567135`.
+- Naming rule: `NAME_RE` accepts only a C identifier, so the four dotted
+  pinned symbols are sanitized by replacing `.` with `_`:
+  `__sinit_LightingManager_cpp` (row 12), `__sinit_AtmosphericEffect_cpp`
+  (row 23), `__sinit_LightingInfo_cpp` (row 24) and `__sinit_GPC_cpp`
+  (row 38). Their recorded extents are unchanged.
+- Corrections the independent audit forced: rows 9 and 11 (0x14 veneers)
+  have **2** distinct pool loads, not 1 — the subagent count was optimistic
+  and the tail audit named it; both are post-branch pools behind `bx ip`.
+- Pinning exceptions recorded: rows 8 and 11 are pinned only by the matching
+  `delinks.txt` (no matching `symbols.txt` line, extents confirmed by the
+  delinks start/end); rows 34, 37, 38, 39 and 41 have no matching delinks
+  block but both symbol tables agree on the size and the next symbol starts
+  exactly at the recorded end.
+- Row 40 calls below the load base (`0x01FF96FC` and `0x01FF9718`), so those
+  are out-of-bank transfers that cannot be seeded from this image; they
+  become stops once the window reaches them.
+
+**Still open:** comparing entries 2+ requires the constructor call-tree
+closure, not more initializer seeds — the window ends at
+`SafeAllocator::ResetAllocatorPointer` inside `func_0201c014`, which has 12
+distinct out-of-bank calls and must return through `__sinit_020e59c8` before
+the loop can call the third initializer. `_fadd`'s out-of-symbol
 `bmi 0x0200CAB0` remains a recorded gap (not taken on this path).
