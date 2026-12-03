@@ -63,6 +63,9 @@ linking dqix3ds.elf
 built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> DQIX_ITCM_BIN=<itcm.bin> tools/ctr016/check_reset_path.sh
+# I/O fixture: VCOUNT/IPCSYNC/IE/IF/IME/DISPSTAT modelled on both buses
+# (docs/re/CTR050_IO_FIXTURE.md); the IPCSYNC poll body still cannot be
+# seeded (waits on IRQ/VBlank delivery, no vector model).
 reset-path gate: derived stop 0x020CAD24 and 578 dispatch entries
 [finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
 [finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0

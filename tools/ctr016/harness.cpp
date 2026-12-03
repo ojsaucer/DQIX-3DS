@@ -93,21 +93,94 @@ void mem_write32(uint32_t addr, uint32_t v) {
     std::memcpy(mem_at(g_mem.data(), addr), &v, sizeof(v));
 }
 
-// The reset path writes IME and polls VCOUNT before its first call. The
-// harness bus has no MMIO model, so those two accesses are served here and
-// every other address in the region keeps aliasing main RAM. This mirrors
-// src/core/ds_mmio.c; the wide bank never touches either register.
+// DS I/O fixture (CTR-050). The crt0 writes IME and polls VCOUNT, and
+// ZeroInitializeIPCCommandHandling polls IPCSYNC (0x04000180) for a remote
+// nibble. A constant zero makes that poll's outer loop reset every round
+// (measured: the gate hung), so both sides run the same deterministic
+// fixture instead:
+//   - VCOUNT advances every 64 I/O reads; on wrap to 0 a VBlank is latched
+//     into IF;
+//   - IPCSYNC writes keep the local send nibble (bits 8-11); every read
+//     returns the next remote nibble, so the "remote" value changes and the
+//     poll terminates;
+//   - IE, IF, IME and DISPSTAT are ordinary storage, so the interrupt mask
+//     state is observable.
+// No IRQ is delivered: the harness has no vector model, which is a recorded
+// limitation of the fixture, not a reference/generated divergence.
+struct DsIoFixture {
+    uint32_t vcount = 0;
+    uint32_t reads = 0;
+    uint32_t local_send = 0;
+    uint32_t remote = 0;
+    uint32_t ie = 0;
+    uint32_t ime = 0;
+    uint32_t dispstat = 0;
+    uint32_t irq_pending = 0;
+} g_ds_io;
+
 bool ds_io_read16(uint32_t addr, uint16_t* value) {
-    if (addr == 0x04000006u) {  // VCOUNT: the crt0 waits for 0
-        *value = 0u;
+    if (addr == 0x04000006u) {  // VCOUNT
+        if ((++g_ds_io.reads % 64u) == 0u) {
+            if (++g_ds_io.vcount == 160u) {
+                g_ds_io.vcount = 0u;
+                g_ds_io.irq_pending |= 1u;  // VBlank
+            }
+        }
+        *value = static_cast<uint16_t>(g_ds_io.vcount & 0xFFu);
+        return true;
+    }
+    if (addr == 0x04000004u) {  // DISPSTAT
+        *value = static_cast<uint16_t>(g_ds_io.dispstat & 0xFFFFu);
+        return true;
+    }
+    if (addr == 0x04000180u) {  // IPCSYNC: a changing remote nibble
+        ++g_ds_io.remote;
+        *value = static_cast<uint16_t>((g_ds_io.remote & 0x0Fu)
+                                      | (g_ds_io.local_send & 0x0Fu));
+        return true;
+    }
+    return false;
+}
+
+bool ds_io_write16(uint32_t addr, uint16_t value) {
+    if (addr == 0x04000180u) {  // IPCSYNC: keep the local send nibble
+        g_ds_io.local_send = static_cast<uint32_t>(value >> 8) & 0x0Fu;
+        return true;
+    }
+    return false;
+}
+
+bool ds_io_read32(uint32_t addr, uint32_t* value) {
+    if (addr == 0x04000210u) {  // IE
+        *value = g_ds_io.ie;
+        return true;
+    }
+    if (addr == 0x04000214u) {  // IF
+        *value = g_ds_io.irq_pending;
+        return true;
+    }
+    if (addr == 0x04000004u) {  // DISPSTAT
+        *value = g_ds_io.dispstat;
         return true;
     }
     return false;
 }
 
 bool ds_io_write32(uint32_t addr, uint32_t value) {
-    if (addr == 0x04000208u) {  // IME: the crt0 disables IRQs
-        (void)value;
+    if (addr == 0x04000208u) {  // IME
+        g_ds_io.ime = value & 1u;
+        return true;
+    }
+    if (addr == 0x04000210u) {  // IE
+        g_ds_io.ie = value;
+        return true;
+    }
+    if (addr == 0x04000214u) {  // IF: writing ones acknowledges
+        g_ds_io.irq_pending &= ~value;
+        return true;
+    }
+    if (addr == 0x04000004u) {  // DISPSTAT
+        g_ds_io.dispstat = value;
         return true;
     }
     return false;
@@ -217,12 +290,15 @@ struct RefBus final : armv4t::Bus {
         return v;
     }
     uint32_t read32(uint32_t addr) override {
+        uint32_t io;
+        if (ds_io_read32(addr, &io)) return io;
         uint32_t v;
         std::memcpy(&v, at(addr), 4);
         return v;
     }
     void write8(uint32_t addr, uint8_t v) override { *at(addr) = v; }
     void write16(uint32_t addr, uint16_t v) override {
+        if (ds_io_write16(addr, v)) return;
         std::memcpy(at(addr), &v, 2);
     }
     void write32(uint32_t addr, uint32_t v) override {
@@ -279,7 +355,11 @@ uint32_t g_busf_itcm_limit = 0;
 uint32_t g_busf_dtcm_base = 0;
 uint32_t g_busf_dtcm_limit = 0;
 
-uint32_t bus_read_u32_slow(uint32_t addr) { return mem_read32(addr); }
+uint32_t bus_read_u32_slow(uint32_t addr) {
+    uint32_t io;
+    if (ds_io_read32(addr, &io)) return io;
+    return mem_read32(addr);
+}
 uint16_t bus_read_u16_slow(uint32_t addr) {
     uint16_t io;
     if (ds_io_read16(addr, &io)) return io;
@@ -295,6 +375,7 @@ void bus_write_u32_slow(uint32_t addr, uint32_t v) {
     mem_write32(addr, v);
 }
 void bus_write_u16_slow(uint32_t addr, uint16_t v) {
+    if (ds_io_write16(addr, v)) return;
     std::memcpy(mem_at(g_mem.data(), addr), &v, 2);
 }
 void bus_write_u8_slow(uint32_t addr, uint8_t v) {
