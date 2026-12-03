@@ -686,3 +686,20 @@ SDK routines.
 ARM9 bank (finder `undefined=2` remains a recorded in-body pool gap), the 13
 unknown ITCM indirect outcomes, and `_fadd`'s out-of-symbol `bmi` (recorded
 escape, not taken).
+
+## IPC init, compared through the poll
+
+The poll `ZeroInitializeIPCCommandHandling` is a timing wait on the IPC
+peer, so it is not a whole-bank seeding target. Under the documented bus
+model (VCOUNT + IME only) both sides execute through it and stop at the
+first undocumented device:
+
+```
+unmapped io: addr=0x04000100 pc=0x020C8D74
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (561027/561027)
+```
+
+That is 561,027 exactly matching instructions with the same memory hash.
+The reset path now reaches and executes the IPC init, and its next boundary
+is the IPC/interrupt device itself, recorded as queued in
+`HLE_CONTRACTS.md` rather than modelled.
