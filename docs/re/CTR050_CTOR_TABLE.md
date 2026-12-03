@@ -31,13 +31,15 @@ target lies after the first return and still inside the pinned size.
 the scanned window; a veneer's callee is the first word in its own pool.
 
 Entries 0–3 are now also **banked** in
-`tools/ctr016/arm9_reset_seeds.json`: all four are pinned at their recorded
-size by `symbols.txt` in the decomp and matching references, and each keeps
-its in-extent literal pool as a recorded post-return exclusion. Only entries
-0 and 1 are executed inside the current comparison window (the gate stops at
-the `bl` inside entry 1); entries 2 and 3 are emitted but uncompared. The
-bank column below records the survey state (17 functions), not the current
-seed count (62).
+`tools/ctr016/arm9_reset_seeds.json`, together with entry 1's constructor
+`func_0201c014` (`0xd4`): all five are pinned at their recorded size by
+`symbols.txt` in the decomp and matching references, and each keeps its
+in-extent literal pool as a recorded post-return exclusion. Only entries 0
+and 1 are executed inside the current comparison window — the gate now stops
+at `SafeAllocator::ResetAllocatorPointer`, the first call inside
+`func_0201c014` — so entries 2 and 3 are emitted but uncompared. The bank
+column below records the survey state (17 functions), not the current seed
+count (63).
 
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |
 |---:|---|---|---:|:--:|---|---|---|

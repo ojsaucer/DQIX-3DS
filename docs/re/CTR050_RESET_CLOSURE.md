@@ -261,12 +261,12 @@ default, not a defect.
 Current gate:
 
 ```
-reset-path gate: derived stop 0x0201C014 and 32 dispatch entries
-[finder] functions=62 (arm=62 thumb=0) indirect=110 undefined=0
+reset-path gate: derived stop 0x0203247C and 32 dispatch entries
+[finder] functions=63 (arm=63 thumb=0) indirect=111 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
-insns=PASS (567131/567131)
+insns=PASS (567135/567135)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=12 passed=12 failures=0
+tail audit: extents=13 passed=13 failures=0
 ```
 
 ## Third initializer and the indirect sites
@@ -350,7 +350,44 @@ rows — exactly the fourth initializer's 8 emitted instructions
 uncompared until the stop advances past the call that ends the current
 window.
 
+## Seeding the stop call, and how far startup is from done
+
+`func_0201c014` is pinned at `size=0xd4` in both references (`symbols.txt`
+line 531 decomp, line 571 matching; matching `delinks.txt` `.text
+0x0201c014–0x0201c0e8`). Its body ends with `pop {r3, r4, r5, pc}` at
+`0x0201C0D4`, and the pool `0x0201C0D8`–`0x0201C0E7` is a recorded
+post-return exclusion (4 load targets).
+
+Seeding it advanced the stop from `0x0201C014` to its own first out-of-bank
+call, `SafeAllocator::ResetAllocatorPointer` (`0x0203247C`), and the compare
+total grew by exactly the four instructions that now execute
+(`push; mov; add; bl`): **567,131 → 567,135**. It did **not** reach the third
+and fourth initializers. `func_0201c014` has 12 distinct out-of-bank calls —
+`SafeAllocator::ResetAllocatorPointer` (`0x0203247C`),
+`LightingInfo::Initialize` (`0x0207B98C`), `FloorMap::Clear` (`0x02092A2C`),
+`ActiveGrottoClass::Clear` (`0x0209033C`), `func_0201e248`,
+`func_020982b4`, `func_0208f7ec`, `func_02094d00`, `func_020de824`,
+`func_020134e0` and `__cxa_vec_ctor` (`0x0200EE94`, already banked) — and
+the window still ends before the constructor returns to
+`__sinit_020e59c8`, so the constructor loop never resumes. The third and
+fourth initializers therefore stay emitted-but-uncompared.
+
+**How far startup is from done, quantified:**
+
+- Startup code itself — crt0, the reset path and the `__do_global_ctors`
+  walker `func_0200edc8` — is banked and executed; that is the 567,135
+  compared instructions.
+- The game static initializers are 42 table entries totalling 4,108 bytes
+  (`0x100C`). Four are banked (520 bytes, `0x208`) and 38 remain
+  (3,588 bytes, `0xE04`). Of the 42, only entries 0 and 1 execute inside
+  the window; entries 2 and 3 are emitted but uncompared.
+- The remaining work is tree closure, not a linear walk. The initializers
+  share a bounded constructor set (`_fadd` 42 sites,
+  `__register_global_object` 12, `__cxa_vec_ctor` 3) with 26 distinct
+  targets in the survey (a lower bound), and each initializer can add its
+  own call tree: `func_0201c014` alone names 10 out-of-bank callees plus
+  the already-banked `__cxa_vec_ctor`.
+
 What still needs a closure: the remaining 38 initializers (`0x020E5B28` …
-`0x020E68F4`) and the game constructors they call, starting from the
-initializer the gate now stops on. `_fadd`'s out-of-symbol `bmi 0x0200CAB0`
-remains a recorded gap (not taken on this path).
+`0x020E68F4`) and the game constructors they call. `_fadd`'s out-of-symbol
+`bmi 0x0200CAB0` remains a recorded gap (not taken on this path).

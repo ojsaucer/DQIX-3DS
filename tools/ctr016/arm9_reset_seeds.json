@@ -89,6 +89,12 @@
       "mode": "arm"
     },
     {
+      "name": "func_0201c014",
+      "addr": 33669140,
+      "size": 212,
+      "mode": "arm"
+    },
+    {
       "name": "_fadd",
       "addr": 33601980,
       "size": 540,
@@ -421,6 +427,12 @@
       "addr": 34495228,
       "size": 44,
       "reason": "post-return literal pool 0x020e5b1c-0x020e5b27 (3 PC-relative load targets; no branch target)"
+    },
+    {
+      "name": "func_0201c014",
+      "addr": 33669140,
+      "size": 212,
+      "reason": "post-return literal pool 0x0201c0d8-0x0201c0e7 (4 PC-relative load targets; no branch target)"
     },
     {
       "name": "_Z10SeedRandomP6Randomy",

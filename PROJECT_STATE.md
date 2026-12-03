@@ -63,20 +63,20 @@ linking dqix3ds.elf
 built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
-reset-path gate: derived stop 0x0201C014 and 32 dispatch entries
-[finder] functions=62 (arm=62 thumb=0) indirect=110 undefined=0
+reset-path gate: derived stop 0x0203247C and 32 dispatch entries
+[finder] functions=63 (arm=63 thumb=0) indirect=111 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (567131/567131)
+completion=PASS insns=PASS (567135/567135)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=12 passed=12 failures=0
+tail audit: extents=13 passed=13 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
-# matching symbols) and the first four initializers 0x020E5920,
-# 0x020E59C8 (0xac), 0x020E5A74 (0x88) and 0x020E5AFC (0x2c), each
-# pinned in both references; 62 functions, and the insns total is
-# executed instructions: the stop is the bl inside __sinit_020e59c8, so
-# the third and fourth initializers are emitted (dispatch index 3,214 ->
-# 3,222 rows) but uncompared; the 14 unknown indirect sites are 6
-# computed switches, 7 callbacks and the 0x020EEB18 ctor walk;
+# matching symbols), the first four initializers 0x020E5920, 0x020E59C8
+# (0xac), 0x020E5A74 (0x88) and 0x020E5AFC (0x2c), and entry 1's
+# constructor func_0201c014 (0xd4), each pinned in both references; 63
+# functions, and the insns total is executed instructions: the stop is now
+# that constructor's first call SafeAllocator::ResetAllocatorPointer, so
+# the window grew by 4 instructions and entries 2 and 3 stay emitted but
+# uncompared; 38 of the 42 initializers (3,588 of 4,108 bytes) remain;
 # constructor survey in docs/re/CTR050_CTOR_TABLE.md
 ```
 

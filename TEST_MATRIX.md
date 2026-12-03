@@ -139,13 +139,14 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (62 functions; the reset path, `__sinit_020e5920`,
+  (63 functions; the reset path, `__sinit_020e5920`,
   `__sinit_020e59c8`, `__sinit_020e5a74`, `__sinit_020e5afc`,
-  `func_0200f3a4`, `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy`
-  and 39 more are seeded) and stops both sides at the second initializer's
-  out-of-bank call `0x0201C014`: `compare: registers=PASS cpsr=PASS
+  `func_0201c014`, `func_0200f3a4`, `func_020c99c8`, `func_020ca3b8`,
+  `memset`, `memcpy` and 39 more are seeded) and stops both sides at
+  `SafeAllocator::ResetAllocatorPointer` (`0x0203247C`, the first call
+  inside `func_0201c014`): `compare: registers=PASS cpsr=PASS
   memory=PASS dispatch=PASS completion=PASS insns=PASS
-  (567131/567131)`, `entries=32`. Indirect outcomes: `resolved=3
+  (567135/567135)`, `entries=32`. Indirect outcomes: `resolved=3
   known-unreachable=0 unknown=14`; `undefined=0`.
 - **The insns total is executed instructions, not coverage:**
   `harness.cpp` runs the reference until `PC == g_stop` and compares
@@ -155,7 +156,12 @@ hardware success.
   generated bank; the dispatch index grew 3,214 → 3,222 rows = the fourth's
   `0x20 / 4 = 8` instructions) but contribute zero compared instructions.
   They are not pruned: pruning requires `--prune-preceding-owned` and
-  `--validate-live-bytes`, which this gate does not pass.
+  `--validate-live-bytes`, which this gate does not pass. Seeding the
+  stop call `func_0201c014` (`0xd4`, pinned) advanced the stop to
+  `0x0203247C` and the total to 567,135 (+4 instructions, the call's own
+  `push; mov; add; bl`), still short of the constructor's return. Startup
+  distance: 38 of 42 initializers unbanked (3,588 of 4,108 bytes); startup
+  code itself is banked and executed.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
 - `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an

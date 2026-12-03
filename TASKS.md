@@ -759,6 +759,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   indexed but uncompared until the stop passes the call that ends the
   current window.
   Next: the fifth initializer `0x020E5B28`.
+- **Stop call seeded; window advanced four instructions (2026-12-03):**
+  `func_0201c014` is pinned at `0xd4` in both references (matching
+  `delinks.txt` `.text 0x0201c014–0x0201c0e8`); its pool
+  `0x0201C0D8`–`0x0201C0E7` is a recorded post-return exclusion (4
+  loads). Gate: 63 functions, stop `0x0203247C`
+  (`SafeAllocator::ResetAllocatorPointer`), `entries=32`,
+  `567135/567135` (+4), `undefined=0`, tail audit 13/13. The seed extends
+  the window by `push; mov; add; bl` and not to the initializers: the
+  constructor has 12 distinct out-of-bank calls and never returns to
+  `__sinit_020e59c8`, so entries 2 and 3 stay emitted-but-uncompared.
+  **Startup distance:** the 42 initializers total 4,108 bytes (`0x100C`);
+  4 are banked (520 bytes) and 38 remain (3,588 bytes, `0xE04`), of which
+  only entries 0 and 1 execute in-window. Startup code (crt0, reset path,
+  `__do_global_ctors`) is banked and executed; the rest is tree closure
+  over the shared constructors (`_fadd` 42 sites,
+  `__register_global_object` 12, `__cxa_vec_ctor` 3; 26 distinct targets,
+  a lower bound).
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
