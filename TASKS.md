@@ -726,21 +726,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   **`main` `0x02000C9C`**, `entries=567`, `table=6165`, compare
   **635917/635917** (+189), tail audit 51/51. The reset path is complete
   to `main`.
-- **Game entry started (in progress, next task):** `main` is banked, plus
-  its seven straight-line callees (`GameState::GetInstance`,
-  `func_02010828`, `func_020c3898`, `func_02012c34`, `func_020a0c0c`,
-  `func_020a1838`, `func_020a1940`) and the 17 SDK init bodies behind
-  `func_020c8368` (243 ARM9 functions). Gate (2026-12-03): derived stop
-  `0x020C8548`, entries=568, table=7408, compare **635960/635960**.
-  **The boundary is not finishable by per-miss seeding:** that round cost
-  ~10 minutes of gate for +11 instructions, because most seeded SDK
-  bodies do not execute on this path. `main`'s first out-of-image
-  transfer is `0x021D8E1C` (18 addresses in `0x0218B5A0`…`0x022A2180`
-  have no symbol — overlay modules). Finishing the game entry needs the
-  reference-trace closure used for the constructor closure (executed PCs
-  → containing extents, seeded in one batch), and then an overlay bank.
-  The finder also reports `undefined=4` (in-body pool words in the new
-  SDK bodies), not yet attributed.
+- **Game entry closure derived by trace (done):** a reference trace past
+  635,960 instructions ran 100,000,000 steps and 5,111 distinct PCs
+  without ever leaving the image: it settles in the interrupt/IPC zero-init
+  poll at `0x020CADE0` inside `ZeroInitializeIPCCommandHandling`
+  (`0x020CAD24`, `0x100`). Mapping the executed PCs to their containing
+  extents cut the **14 SDK seeds that never execute** and added the **8
+  functions the path does execute** (`SetInterruptHandler`,
+  `EnableSpecificInterrupts`, `AcknowledgeSpecificInterrupts`,
+  `func_020c8548`, `func_020c862c`, `func_020c86d4`, `func_020c86e8`,
+  `ZeroInitializeIPCCommandHandling`) — 236 ARM9 functions. Seeding the
+  poll body itself hangs the miss run (no dispatch miss ever returns;
+  measured and killed), so it stays the stop. Gate (2026-12-03): derived
+  stop `0x020CAD24`, entries=578, table=7203, compare
+  **636147/636147** (+187), finder `undefined=2`. The next boundary is
+  the interrupt/VBlank status the poll waits on: a device/frame fixture,
+  not seedable code. Overlay code (`0x0218B5A0`…`0x022A2180`, first
+  transfer `0x021D8E1C`) remains behind it.
   The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
   validation refuses entry points outside `[program]` (`config.cpp:389`), and
   discovery (`authoritative_entry_points = false`) banks the entire 4,738-body

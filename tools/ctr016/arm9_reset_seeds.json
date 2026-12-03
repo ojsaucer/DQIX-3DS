@@ -947,9 +947,15 @@
       "mode": "arm"
     },
     {
-      "name": "_Z40InitializeInterruptContextBlock_020c6ad4v",
-      "addr": 34368212,
-      "size": 24,
+      "name": "_Z19SetInterruptHandlerjPKv",
+      "addr": 34368236,
+      "size": 136,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z24EnableSpecificInterruptsj",
+      "addr": 34368700,
+      "size": 48,
       "mode": "arm"
     },
     {
@@ -959,33 +965,15 @@
       "mode": "arm"
     },
     {
-      "name": "func_020c6d48",
-      "addr": 34368840,
-      "size": 52,
-      "mode": "arm"
-    },
-    {
-      "name": "_Z30InitializeGamecardBusOwnershipv",
-      "addr": 34368892,
-      "size": 204,
-      "mode": "arm"
-    },
-    {
-      "name": "func_020c745c",
-      "addr": 34370652,
-      "size": 328,
+      "name": "_Z29AcknowledgeSpecificInterruptsj",
+      "addr": 34368796,
+      "size": 44,
       "mode": "arm"
     },
     {
       "name": "_Z25CleanInvalidateCacheRangePKvj",
       "addr": 34374384,
       "size": 36,
-      "mode": "arm"
-    },
-    {
-      "name": "func_020c8348",
-      "addr": 34374472,
-      "size": 32,
       "mode": "arm"
     },
     {
@@ -1001,27 +989,33 @@
       "mode": "arm"
     },
     {
-      "name": "func_020c84b4",
-      "addr": 34374836,
-      "size": 108,
+      "name": "func_020c8548",
+      "addr": 34374984,
+      "size": 228,
       "mode": "arm"
     },
     {
-      "name": "func_020c8a3c",
-      "addr": 34376252,
-      "size": 112,
+      "name": "func_020c862c",
+      "addr": 34375212,
+      "size": 168,
+      "mode": "arm"
+    },
+    {
+      "name": "func_020c86d4",
+      "addr": 34375380,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "func_020c86e8",
+      "addr": 34375400,
+      "size": 20,
       "mode": "arm"
     },
     {
       "name": "_Z19GetCurrentTimestampv",
       "addr": 34377052,
       "size": 160,
-      "mode": "arm"
-    },
-    {
-      "name": "func_020c9288",
-      "addr": 34378376,
-      "size": 72,
       "mode": "arm"
     },
     {
@@ -1037,12 +1031,6 @@
       "mode": "arm"
     },
     {
-      "name": "func_020c983c",
-      "addr": 34379836,
-      "size": 84,
-      "mode": "arm"
-    },
-    {
       "name": "GetMACAddress_020c99ac",
       "addr": 34380204,
       "size": 28,
@@ -1052,12 +1040,6 @@
       "name": "func_020c99c8",
       "addr": 34380232,
       "size": 132,
-      "mode": "arm"
-    },
-    {
-      "name": "func_020c9a54",
-      "addr": 34380372,
-      "size": 52,
       "mode": "arm"
     },
     {
@@ -1079,33 +1061,9 @@
       "mode": "arm"
     },
     {
-      "name": "func_020cad00",
-      "addr": 34385152,
-      "size": 24,
-      "mode": "arm"
-    },
-    {
       "name": "_Z37InitializeInterProcessorCommunicationv",
       "addr": 34385176,
       "size": 12,
-      "mode": "arm"
-    },
-    {
-      "name": "func_020ce270",
-      "addr": 34398832,
-      "size": 152,
-      "mode": "arm"
-    },
-    {
-      "name": "_Z21InitializeCardReadingv",
-      "addr": 34410180,
-      "size": 100,
-      "mode": "arm"
-    },
-    {
-      "name": "func_020d15fc",
-      "addr": 34412028,
-      "size": 180,
       "mode": "arm"
     },
     {

@@ -636,6 +636,53 @@ the overlay module the first transfer enters. The finder's `undefined=4`
 (in-body pool words in the new SDK bodies) is a recorded diagnostic, not a
 divergence; the gate does not execute those words.
 
-**Still open:** the 17 unknown non-return indirect outcomes plus 11 stored
-pointer seeds in the ARM9 bank, the 13 unknown ITCM indirect outcomes, and
-`_fadd`'s out-of-symbol `bmi` (recorded escape, not taken).
+### Game entry closure derived by the reference trace
+
+A reference-only trace from `Entry` past 635,960 instructions ran
+**100,000,000 steps and 5,111 distinct PCs** without ever leaving the
+image: it settles in the interrupt/IPC zero-init poll at `0x020CADE0`
+inside `ZeroInitializeIPCCommandHandling` (`0x020CAD24`, `0x100`). The
+trace model maps the ITCM window (`0x01FF8000`…`0x01FF9740` from image
+offset `0x0F2E60`) and the image, so it executes the ITCM and SDK init
+exactly as the harness does.
+
+Mapping the executed PCs to their containing extents gave the closure in
+one batch:
+
+- **Cut:** 14 of the 17 SDK seeds never execute (gamecard bus ownership,
+  card reading, interrupt context, `func_020c8348/84b4/8a3c/9288/983c/9a54/`
+  `cad00/ce270/d0ec4/d15fc`, `func_020c6d48/6d7c/745c`) — the per-miss
+  round had banked them blindly.
+- **Added:** the 8 bodies the path does execute: `SetInterruptHandler`
+  (`0x020C6AEC`), `EnableSpecificInterrupts` (`0x020C6CBC`),
+  `AcknowledgeSpecificInterrupts` (`0x020C6D1C`), `func_020c8548`
+  (`0x020C8548`), `func_020c862c` (`0x020C862C`), `func_020c86d4`,
+  `func_020c86e8` and `ZeroInitializeIPCCommandHandling` (`0x020CAD24`).
+
+**The poll body cannot be seeded:** with `ZeroInitializeIPCCommandHandling`
+seeded, the miss run never returns a dispatch miss (the loop spins on
+interrupt/VBlank status), so the gate could not derive a stop; the run was
+killed after ~5 minutes with no output. It is therefore left as the stop.
+
+Gateway result with the closure (236 ARM9 + 38 ITCM functions):
+
+```
+reset-path gate: derived stop 0x020CAD24 and 578 dispatch entries
+[finder] functions=236 (arm=236 thumb=0) indirect=323 undefined=2
+dispatch: table=7203 entries=578 bad=0 misses=0
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (636147/636147)
+CTR-016 exact-size boundary: PASS
+```
+
++187 instructions over 635,960. **The next boundary is not code:** the
+poll waits on interrupt/VBlank status, which this fixture does not model,
+so comparing past it needs a device/frame fixture. Overlay code
+(`0x0218B5A0`…`0x022A2180`, first transfer `0x021D8E1C`) lies behind those
+SDK routines.
+
+**Still open:** the interrupt/VBlank fixture (not a recompilation item), the
+17 unknown non-return indirect outcomes plus 11 stored pointer seeds in the
+ARM9 bank (finder `undefined=2` remains a recorded in-body pool gap), the 13
+unknown ITCM indirect outcomes, and `_fadd`'s out-of-symbol `bmi` (recorded
+escape, not taken).

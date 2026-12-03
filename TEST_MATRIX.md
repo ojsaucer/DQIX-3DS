@@ -148,14 +148,16 @@ hardware success.
   own dispatch table. The ITCM's ARM9 calls — `func_020d84f8` (`0x2c`,
   whose CP15 clean/invalidate is a documented no-op on both sides) and the
   `StringList` constructor closure (`0x020DFC2C`/`0x020DFC40`/`0x020DFE88`
-  plus `BackgroundLoader::GetInstance` `0x0202F798`) — are seeded (243
-  ARM9 functions), together with `main` and the SDK init bodies it enters
-  (`func_020c8368`'s 16 straight-line callees), so both sides stop at
-  `func_020c8548` `0x020C8548`: `compare: registers=PASS cpsr=PASS
-  memory=PASS dispatch=PASS completion=PASS insns=PASS (635960/635960)`,
-  `entries=568`, `table=7408`. The finder reports `undefined=4` in-body
-  pool words across the new SDK bodies (a recorded diagnostic; the gate
-  does not execute them).
+  plus `BackgroundLoader::GetInstance` `0x0202F798`), `main`, and the
+  trace-derived closure past `main` (236 ARM9 functions: the 14 SDK seeds
+  that never execute were cut, and `SetInterruptHandler`,
+  `Enable/AcknowledgeSpecificInterrupts`, `func_020c8548`, `func_020c862c`,
+  `func_020c86d4`, `func_020c86e8` added), so both sides stop at
+  `ZeroInitializeIPCCommandHandling` `0x020CAD24` — the interrupt/IPC
+  zero-init poll body, deliberately left unseeded because seeding it hangs
+  the miss run: `compare: registers=PASS cpsr=PASS memory=PASS
+  dispatch=PASS completion=PASS insns=PASS (636147/636147)`,
+  `entries=578`, `table=7203`; finder `undefined=2`.
 - ITCM finder result: `[finder] functions=38 (arm=38 thumb=0) indirect=71
   undefined=0 auto_jump_tables=0 landing_pads=2`; no in-module branch
   escapes (the 38 pinned extents cover `.text` `0x1740` exactly). The four

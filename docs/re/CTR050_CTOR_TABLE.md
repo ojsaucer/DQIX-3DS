@@ -43,7 +43,7 @@ constructor and ITCM callees (including the `StringList` constructor closure)
 execute and compare. The gate stop is now `main` (`0x02000C9C`, 0x8dc),
 the end of module init; `main` is now banked and the stop advanced into
 the SDK init chain (`0x020C8548`, 635960/635960). The bank column below
-records the survey state (17 functions), not the current seed count (243
+records the survey state (17 functions), not the current seed count (236
 ARM9 + 38 ITCM).
 
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |
