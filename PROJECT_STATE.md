@@ -332,3 +332,13 @@ the CTR-016 gate select and bound the bank; the reset bank compares equal to
 the interpreter for 18,536 instructions (`insns=PASS (18536/18536)`) and passes
 the ARMv6K attribute and mnemonic checks. The wide bank is unchanged: 27
 functions, tail audit 20/20, gate PASS.
+
+`func_02000ab0`'s pool is excluded the same way as `Entry`'s: it returns at
+`0x02000B64` and its 12-target literal pool (`0x02000B68-0x02000B97`) is now
+a data-in-code extent, so the emitted code ends at `0x02000B68` (code size
+`0xB8`). `check_tail_exclusions.py` audits both terminator forms: a return,
+and a BX whose target register is loaded from a PC-relative load from the tail
+and points outside the function. Reset audit 2/2, wide audit 20/20, reset
+manifest records 2 pools. The reset gate passes again (`compare: …
+insns=PASS (18536/18536)`, ARMv6K PASS), and the emitted bank now has no
+`runtime_exception_return` at all.

@@ -506,7 +506,13 @@ CP15 access records `DQ_RUNTIME_FAULT_UNIMPLEMENTED`, and the exception-return
 restores CPSR from SPSR. On the comparison host `tools/ctr016/runtime_shim.c`
 supplies the same ABI. With `--start 0x02000800 --stop 0x02000970` the reset
 bank runs identically to the interpreter for 18,536 instructions up to its
-first out-of-bank `bl`, ARMv6K attributes included.
+first out-of-bank `bl`, ARMv6K attributes included. `func_02000ab0` is
+excluded the same way: it returns at `0x02000B64` and its 12-target pool at
+`0x02000B68-0x02000B97` is now data-in-code, so it is emitted through
+`0x02000B68`. The audit understands both terminator forms: a return
+(`post-return`) and a BX whose target register is loaded from the pool and
+points outside the function (`post-branch`); a post-branch claim is rejected
+when that register has no tail load or the loaded target stays inside.
 
 ## 3. Staged acceptance
 

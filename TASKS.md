@@ -593,6 +593,12 @@ verified-emulator, verified-hardware, accepted, rejected.
   dispatch=PASS completion=PASS insns=PASS (18536/18536)` up to its first
   out-of-bank `bl` (`0x02000970`), ARMv6K attributes included. A `--stop` run
   also needed the DS I/O carve-out (`IME`/`VCOUNT`) in the harness bus.
+- **Second pool (done):** `func_02000ab0` ends in `bx lr` at `0x02000B64`
+  with a 12-target pool at `0x02000B68-0x02000B97`, so it is excluded the
+  same way and emitted through `0x02000B68` (code size `0xB8`). The audit now
+  also checks the `post-branch` form: the terminator must be a BX whose
+  target register was loaded from the tail and points outside the function.
+  Reset audit 2/2; the wide audit is still 20/20.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

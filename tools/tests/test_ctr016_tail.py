@@ -15,6 +15,10 @@ REASON = (
     "post-return literal pool 0x02000008-0x0200000B "
     "(1 PC-relative load target; no branch target)"
 )
+BRANCH_REASON = (
+    "post-branch literal pool 0x02000008-0x0200000B "
+    "(1 PC-relative load target; no branch target)"
+)
 
 
 def put32(image: bytearray, address: int, word: int) -> None:
@@ -61,6 +65,36 @@ class TailAuditTests(unittest.TestCase):
         self.assertEqual(result.extents, 1)
         self.assertEqual(result.passed, 1)
         self.assertEqual(result.failures, ())
+
+    def test_valid_post_branch_pool(self):
+        # ldr r1,[pc,#0] reads the tail word 0x02000100; bx r1 leaves the
+        # function, so the pool is unreachable.
+        image = make_image([0xE59F1000, 0xE12FFF11, 0x02000100, 0xE1A00000], 0x10)
+        manifest = make_manifest(reason=BRANCH_REASON, size=0x10, image=image)
+        result = self.run_manifest(manifest, image)
+        self.assertEqual(result.passed, 1)
+        self.assertEqual(result.failures, ())
+
+    def test_rejects_post_branch_target_inside_function(self):
+        image = make_image([0xE59F1000, 0xE12FFF11, 0x02000004, 0xE1A00000], 0x10)
+        manifest = make_manifest(reason=BRANCH_REASON, size=0x10, image=image)
+        result = self.run_manifest(manifest, image)
+        self.assertEqual(result.passed, 0)
+        self.assertIn("lies inside the function", result.failures[0])
+
+    def test_rejects_post_branch_without_branch(self):
+        image = make_image([0xE59F1000, 0xE1A00000, 0x02000100, 0xE1A00000], 0x10)
+        manifest = make_manifest(reason=BRANCH_REASON, size=0x10, image=image)
+        result = self.run_manifest(manifest, image)
+        self.assertEqual(result.passed, 0)
+        self.assertIn("is not a BX register branch", result.failures[0])
+
+    def test_rejects_post_branch_unloaded_register(self):
+        image = make_image([0xE59F0000, 0xE12FFF11, 0x02000100, 0xE1A00000], 0x10)
+        manifest = make_manifest(reason=BRANCH_REASON, size=0x10, image=image)
+        result = self.run_manifest(manifest, image)
+        self.assertEqual(result.passed, 0)
+        self.assertIn("which no PC-relative load", result.failures[0])
 
     def test_rejects_missing_literal_load(self):
         image = make_image([0xE1A00000, 0xE12FFF1E], 0x0C)

@@ -202,7 +202,7 @@ def validate_manifest(payload: dict[str, Any],
 
     if entry not in starts:
         raise ManifestError(
-            f"manifest must include the entry point {entry:#010x}"
+            f"manifest must include the harness entry point {entry:#010x}"
         )
 
     source = payload.get("source")

@@ -8,12 +8,16 @@ be established statically:
 
 * each stated literal-pool range lies inside the function;
 * at least one PC-relative literal load targets each stated range;
-* the last instruction before the tail is a return; and
+* the last instruction before the tail is a return (post-return), or a BX
+  whose target register was loaded from the tail and points outside the
+  function (post-branch); and
 * no direct B/BL/BLX target lands in the tail.
 
 Only little-endian ARM words are decoded. Thumb code, dynamic register
-branches, and branches from outside the function are out of scope; a register
-branch other than ``BX LR`` is reported as unresolved rather than assumed safe.
+branches, and branches from outside the function are out of scope; an interior
+register branch other than ``BX LR`` is reported as unresolved rather than
+assumed safe. The post-branch terminator is only accepted when its target is
+proven to leave the function.
 
     python3 tools/ctr016/check_tail_exclusions.py \
         --manifest tools/ctr016/arm9_wide_seeds.json \
@@ -32,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 TAIL_RE = re.compile(
-    r"post-return literal pool "
+    r"post-(?P<kind>return|branch) literal pool "
     r"0x(?P<start>[0-9A-Fa-f]+)-0x(?P<end>[0-9A-Fa-f]+)"
     r".*?\((?P<count>\d+) PC-relative load target(?:s)?; "
     r"no branch target\)"
@@ -57,6 +61,7 @@ class Extent:
     reason: str
     ranges: tuple[TailRange, ...]
     expected_loads: int
+    kind: str = "return"
 
     @property
     def end(self) -> int:
@@ -70,12 +75,14 @@ class AuditResult:
     failures: tuple[str, ...]
 
 
-def parse_reason(name: str, reason: str) -> tuple[tuple[TailRange, ...], int]:
+def parse_reason(
+    name: str, reason: str
+) -> tuple[tuple[TailRange, ...], int, str]:
     """Parse one auditable reason, rejecting prose we cannot check."""
     match = TAIL_RE.search(reason)
     if match is None:
         raise TailAuditError(
-            f"{name}: reason is not an auditable post-return literal-pool claim"
+            f"{name}: reason is not an auditable literal-pool claim"
         )
     start = int(match.group("start"), 16)
     end = int(match.group("end"), 16)
@@ -84,7 +91,7 @@ def parse_reason(name: str, reason: str) -> tuple[tuple[TailRange, ...], int]:
     count = int(match.group("count"))
     if count <= 0:
         raise TailAuditError(f"{name}: literal-pool claim has no load target")
-    return (TailRange(start, end),), count
+    return (TailRange(start, end),), count, match.group("kind")
 
 
 def load_manifest(path: Path) -> tuple[int, bytes | None, list[Extent]]:
@@ -116,9 +123,9 @@ def load_manifest(path: Path) -> tuple[int, bytes | None, list[Extent]]:
             raise TailAuditError(f"{name}: invalid address or size")
         if not isinstance(reason, str) or not reason:
             raise TailAuditError(f"{name}: missing reason")
-        ranges, expected_loads = parse_reason(name, reason)
+        ranges, expected_loads, kind = parse_reason(name, reason)
         extents.append(
-            Extent(name, addr, size, reason, ranges, expected_loads)
+            Extent(name, addr, size, reason, ranges, expected_loads, kind)
         )
     return load_address, expected_sha1, extents
 
@@ -203,21 +210,27 @@ def audit_extent(image: bytes, load_address: int, extent: Extent) -> list[str]:
     if code_end <= extent.addr:
         return [f"{extent.name}: tail starts before any function code"]
 
-    # The exclusion describes a return followed by a literal pool. Require the
-    # last code word to be a return rather than merely finding one somewhere.
-    if not _is_return(_word_at(image, load_address, code_end - 4)):
-        failures.append(
-            f"{extent.name}: word before tail 0x{code_end - 4:08X} is not a return"
-        )
+    # The terminator depends on the recorded kind: a post-return tail follows a
+    # return; a post-branch tail follows a BX whose target register was loaded
+    # from the pool and points outside the function. Either way the pool is
+    # unreachable from the function's own control flow.
+    terminator = _word_at(image, load_address, code_end - 4)
+    interior_end = code_end - 4 if extent.kind == "branch" else code_end
 
     literal_targets: set[int] = set()
-    for pc in range(extent.addr, code_end, 4):
+    loaded_from_tail: dict[int, int] = {}
+    for pc in range(extent.addr, interior_end, 4):
         word = _word_at(image, load_address, pc)
         target = _literal_target(word, pc)
         if target is not None and any(
             tail.start <= target < tail.end for tail in extent.ranges
         ):
             literal_targets.add(target)
+            # LDR encodes its destination in Rd (bits 15..12), not the low
+            # nibble (which is part of the immediate here).
+            loaded_from_tail[(word >> 12) & 0xF] = _word_at(
+                image, load_address, target
+            )
 
         branch = _direct_branch_target(word, pc)
         if branch is not None:
@@ -236,6 +249,34 @@ def audit_extent(image: bytes, load_address: int, extent: Extent) -> list[str]:
                     f"{extent.name}: unresolved register branch at 0x{pc:08X} "
                     f"(r{rm}), cannot prove it avoids the tail"
                 )
+
+    if extent.kind == "branch":
+        if (terminator & 0x0FFFFFF0) != 0x012FFF10:
+            failures.append(
+                f"{extent.name}: word before tail 0x{code_end - 4:08X} is not "
+                "a BX register branch"
+            )
+        else:
+            rm = terminator & 0xF
+            if rm == 14:
+                failures.append(
+                    f"{extent.name}: post-branch claim ends in BX LR, which "
+                    "is a return"
+                )
+            elif rm not in loaded_from_tail:
+                failures.append(
+                    f"{extent.name}: final branch uses r{rm}, which no "
+                    "PC-relative load from the tail defines"
+                )
+            elif extent.addr <= loaded_from_tail[rm] < extent.end:
+                failures.append(
+                    f"{extent.name}: final branch target "
+                    f"0x{loaded_from_tail[rm]:08X} lies inside the function"
+                )
+    elif not _is_return(terminator):
+        failures.append(
+            f"{extent.name}: word before tail 0x{code_end - 4:08X} is not a return"
+        )
 
     # Scan the rest of the image for an external direct branch into the tail.
     # The function's own words were already checked above; skip them here so a
