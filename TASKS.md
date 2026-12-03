@@ -578,9 +578,10 @@ verified-emulator, verified-hardware, accepted, rejected.
   (`0x06000000`), bank mapping and display effects are not modeled.
 
 ### CTR-050 — Emit a reset-path bank
-- Owner: recompilation. Status: **verified-host** for the whole reset path
-  and the first static initializer with its direct callees (2026-12-03); the
-  constructor closure remains. Depends: CTR-016 tooling, CTR-046.
+- Owner: recompilation. Status: **verified-host** for the whole reset path,
+  all 42 static initializers and their constructor call-tree closure out to
+  the first ITCM transfer (2026-12-03); the ITCM module remains. Depends:
+  CTR-016 tooling, CTR-046.
 - Goal: give `0x02000800` a generated body so the entry runs instead of
   dispatching to a miss.
 - Done: `tools/ctr016/arm9_reset_seeds.json` (4 code-only functions: `Entry`,
@@ -685,10 +686,15 @@ verified-emulator, verified-hardware, accepted, rejected.
   an earlier version counted them as escapes and recorded
   `func_02012200`'s `bl 0x0200F3A4` by mistake, which is why that record
   was removed when the target was seeded. The gate also derives its stop and
-  runtime entry count from the dispatch-miss run. **What still needs a
-  closure:** the remaining 41 initializers (`0x020E59C8`…`0x020E68F4`) with
-  the game constructors they call, starting from the second initializer now
-  that the gate stops there.
+  runtime entry count from the dispatch-miss run.   **The closure is now banked:** a reference-only startup trace (635,917
+  instructions to `main`, 4,850 distinct PCs) mapped executed PCs to their
+  containing extents and added 112 functions; gate: 213 functions, tail audit
+  51/51, derived stop `0x01FF96D4`, `entries=168`, `table=6111`, compare
+  **623620/623620**, `undefined=0`. Entries 0–39 compare fully, entry 40
+  (`0x020E6790`) up to its first ITCM call, entry 41 unreached. **What still
+  needs a closure:** the ITCM module (`config/usa/arm9/itcm`,
+  `0x01FF87A4`…`0x01FF9718`) is a separate game image; comparing past
+  `0x01FF96D4` needs it loaded and banked as a second image.
 - **Survey of the closure (read-only):** `docs/re/CTR050_CTOR_TABLE.md`
   records all 42 initializer addresses/sizes, their post-return pools, and
   their first calls. The 41 unbanked entries do not call each other: they are
