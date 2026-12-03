@@ -41,7 +41,10 @@ constexpr uint32_t kSentinel = 0xDEADBEEFu;
 // The reset path clears tens of kilobytes word by word (thousands of
 // instructions) before its first external call, so the wide bank's 1000-step
 // bound is too small for a --start/--stop comparison.
-constexpr unsigned kReferenceStepLimit = 500000u;
+// The 1000-step bound of the wide bank is too small once the reset path
+// clears tens of kilobytes and walks the module table; this bound covers the
+// crt0 body up to its first external transfer many times over.
+constexpr unsigned kReferenceStepLimit = 2000000u;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
 
@@ -138,6 +141,11 @@ void fixture(uint8_t* mem) {
     };
     put32(kList, kRecords);
     put16(kList + 4, 4);
+    // The crt0 decompresses its first LZ77 block before the module walk.
+    // The image word it would use is not a compressed block, so the fixture
+    // hands it a null input; the BIOS decompressor's own null guard returns
+    // immediately and the reference executes the same path.
+    put32(0x02000BB4u, 0u);
     for (int i = 0; i < 4; ++i) {
         put16(kRecords + i * 24, static_cast<uint16_t>(i + 1));
         put32(kRecords + i * 24 + 4, 0x10u * static_cast<uint32_t>(i + 1));

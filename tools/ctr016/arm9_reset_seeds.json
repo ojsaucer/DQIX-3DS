@@ -23,9 +23,45 @@
       "mode": "arm"
     },
     {
+      "name": "func_02000970",
+      "addr": 33556848,
+      "size": 172,
+      "mode": "arm"
+    },
+    {
       "name": "func_02000ab0",
       "addr": 33557168,
       "size": 232,
+      "mode": "arm"
+    },
+    {
+      "name": "AutoloadCallback",
+      "addr": 33557164,
+      "size": 4,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02000b98",
+      "addr": 33557400,
+      "size": 4,
+      "mode": "arm"
+    },
+    {
+      "name": "func_02000b9c",
+      "addr": 33557404,
+      "size": 4,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0200d890",
+      "addr": 33609872,
+      "size": 4,
+      "mode": "arm"
+    },
+    {
+      "name": "func_0200edc8",
+      "addr": 33615304,
+      "size": 44,
       "mode": "arm"
     }
   ],

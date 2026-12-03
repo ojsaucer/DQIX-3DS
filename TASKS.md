@@ -599,6 +599,19 @@ verified-emulator, verified-hardware, accepted, rejected.
   also checks the `post-branch` form: the terminator must be a BX whose
   target register was loaded from the tail and points outside the function.
   Reset audit 2/2; the wide audit is still 20/20.
+- **Extended past `0x02000970` (in progress):** the reset bank now also
+  contains `func_02000970` (BIOS LZ77), `AutoloadCallback`, `func_02000B98`,
+  `func_02000B9C`, `func_0200D890` and `func_0200EDC8` (10 functions).
+  The harness fixture hands the crt0 a null LZ block (`0x02000BB4` = 0), so
+  the decompressor returns through its own null guard, and the reference
+  step bound is 2M. The run now leaves `Entry`, does every clear, the CP15
+  writes and the module/region init, and reaches the constructor walk at
+  `0x0200EDC8`. **What still needs a closure:** the constructor table at
+  `0x020EEB18`. The generated side dispatches to `0x020E5920`, the
+  interpreter runs `0x020CADE0`, and the first memory difference is at
+  `0x02000181`, so the table/iteration itself is not yet resolved and the
+  gate does not pass at a shared `--stop`. That is the next investigation;
+  it is not a startup-closure function but the game's module initializers.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001

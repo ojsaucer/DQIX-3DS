@@ -342,3 +342,18 @@ and points outside the function. Reset audit 2/2, wide audit 20/20, reset
 manifest records 2 pools. The reset gate passes again (`compare: …
 insns=PASS (18536/18536)`, ARMv6K PASS), and the emitted bank now has no
 `runtime_exception_return` at all.
+
+The reset gate now runs past `0x02000970`. The reset bank grew to 10
+functions (`Entry`, `func_02000954`, `func_02000970`, `func_02000a1c`,
+`func_02000ab0`, `AutoloadCallback`, `func_02000b98`, `func_02000b9c`,
+`func_0200d890`, `func_0200edc8`), and the harness fixture hands the crt0 a
+null LZ union input at `0x02000BB4` so the BIOS decompressor takes its null
+guard (both sides run the same 2M-step-bounded path instead of decompressing
+an arbitrary image word). The run covers the whole crt0 body — clears, CP15
+writes, module/region init, stubs — and reaches the constructor walk at
+`0x02000EDC8`. It still needs a closure for the constructor table at
+`0x020EEB18`: the generated side dispatches to `0x020E5920`, the interpreter
+runs `0x020CADE0`, and the first memory difference is at `0x02000181`, so the
+two do not yet agree on the iteration and no shared `--stop` passes yet. The
+constructor closure is game module init, not startup code, so CTR-050 stays in
+progress rather than complete.
