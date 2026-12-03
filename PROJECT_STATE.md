@@ -68,11 +68,12 @@ $ DQIX_ARM9_BIN=<arm9.bin> DQIX_ITCM_BIN=<itcm.bin> tools/ctr016/check_reset_pat
 # instructions, all checks PASS) through its poll to the first undocumented
 # device 0x04000100 at 0x020C8D74; the IRQ delivery/IPCSYNC fixtures are
 # removed and the poll stays unseeded (docs/re/CTR050_IO_FIXTURE.md).
-reset-path gate: derived stop 0x020CAD24 and 578 dispatch entries
+reset-path gate: derived stop 0x020C8D74 (first unmapped device)
 [finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
 [finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
+unmapped io: addr=0x04000100 pc=0x020C8D74
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (636147/636147)
+completion=PASS insns=PASS (561027/561027)
 CTR-016 exact-size boundary: PASS
 tail audit: extents=51 passed=51 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
@@ -88,8 +89,10 @@ tail audit: extents=51 passed=51 failures=0
 # BackgroundLoader::GetInstance) execute and compare; main is banked and
 # the trace-derived closure is banked too (236 functions: 14 SDK seeds
 # that never execute were cut and the 8 executed bodies added). The stop
-# is the interrupt/IPC zero-init poll body 0x020CAD24; the poll itself
-# hangs the miss run when seeded. Finder undefined=2. Constructor survey in
+# is the instruction after the first unmapped I/O access (0x04000100 at
+# 0x020C8D74); the IPC zero-init poll body is not a bank seed because the
+# poll is a timing wait on the IPC peer (queued). Finder undefined=2.
+# Constructor survey in
 # docs/re/CTR050_CTOR_TABLE.md, closure in CTR050_RESET_CLOSURE.md
 ```
 
