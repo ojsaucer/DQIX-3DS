@@ -64,27 +64,33 @@ def _string(value: Any, field: str) -> str:
 
 
 def _branch_target(word: int, pc: int) -> int | None:
-    """Return a B/BL/BLX-immediate target for one ARM word, else None."""
+    """Return an in-body branch target for one ARM word, else None.
+
+    Only B is a branch here. BL (bit 24 set) and BLX immediate (cond 0xF)
+    are *calls*: the bank dispatches them, and the first one outside the
+    bank is the gate's derived stop. Treating a call as a branch would
+    record every call site as an escape and hide the real boundary.
+    """
 
     condition = word >> 28
     opcode = (word >> 25) & 0b111
     if opcode != 0b101:
         return None
+    if condition == 0xF or (word >> 24) & 1:
+        return None
     offset = word & 0x00FFFFFF
     if offset & 0x00800000:
         offset -= 0x01000000
-    # BLX (cond = 0xF) folds bit 24 into the target as the H bit.
-    extra = ((word >> 24) & 1) << 1 if condition == 0xF else 0
-    return (pc + 8 + (offset << 2) + extra) & 0xFFFFFFFC
+    return (pc + 8 + (offset << 2)) & 0xFFFFFFFC
 
 
 def decode_escapes(image: bytes,
                    manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    """Find every B/BL in a seed whose target leaves the selected functions.
+    """Find every B in a seed whose target leaves the selected functions.
 
     A target inside another selected function is a real inter-function branch,
-    not an escape. Indirect transfers (BX, LDR pc, table dispatch) cannot be
-    resolved statically and are not claimed here.
+    not an escape. Calls (BL/BLX), indirect transfers (BX, LDR pc, table
+    dispatch) and conditional fall-through cannot be resolved as escapes here.
     """
 
     load_address = manifest["load_address"]

@@ -139,23 +139,27 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (15 functions) and stops both sides at the first out-of-bank call
-  (`func_0200F3A4`): `compare: registers=PASS cpsr=PASS memory=PASS
-  dispatch=PASS completion=PASS insns=PASS (526360/526360)`.
+  (16 functions; `func_0200f3a4` is seeded) and stops both sides at its
+  first out-of-bank call (`0x020C99C8`, called at `0x0200F3B4`):
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (526365/526365)`.
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.
-- `gen_wide_bank.py --arm9` decodes every seed's B/BL and refuses an
-  undeclared in-body escape. `_fadd`'s `0x0200B9C4 -> 0x0200CAB0` and
-  `func_02012200`'s `0x02012218 -> 0x0200F3A4` are declared in the
-  manifest and verified against the image SHA-1/size; a stale escape is
+- `gen_wide_bank.py --arm9` decodes every seed's `B` and refuses an
+  undeclared in-body escape. `_fadd`'s `0x0200B9C4 -> 0x0200CAB0` is
+  declared and verified against the image SHA-1/size; a stale escape is
   refused, and the wide bank's config is byte-identical without escapes.
+  `BL`/`BLX` are calls, not escapes (a regression test covers it); the
+  earlier record of `func_02012200`'s `bl` was removed once its target was
+  seeded.
 - Covers the whole reset path: IME write, VCOUNT wait, both clears, the
   LZ77 null guard, region init, BSS clear, cache maintenance by range, the
   mapper writes, both stubs and `__do_global_ctors` to its first `blx`.
 - It now executes `__sinit_020e5920` with `_fadd`, `func_02012200`,
-  `__register_global_object` and `func_02099898`. The remaining constructor
-  closure is `func_0200F3A4` plus the other 41 initializers at
-  `0x020EEB18` (`0x020E59C8`…`0x020E68F4`) and their game constructors.
+  `__register_global_object` and `func_02099898`, and enters `func_0200f3a4`.
+  The remaining constructor closure is the other 41 initializers at
+  `0x020EEB18` (`0x020E59C8`…`0x020E68F4`), their game constructors and
+  `func_0200f3a4`'s callees beyond the stop.
   `_fadd`'s out-of-symbol `bmi 0x0200CAB0` is not taken on this path but is
   recorded as a decoded gap.
 

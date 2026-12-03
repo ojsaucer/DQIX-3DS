@@ -78,8 +78,9 @@ stops at `func_02012200`'s second call (`func_0200F3A4`).
 Increments were measured, not assumed: `526132` (stop at the first
 initializer) → `526136` (its prologue up to the first call) → `526353`
 (through `_fadd` and `func_02012200` up to `0x02099898`) → `526360`
-(through `func_02099898`, stop at `0x0200F3A4`). The `--stop` address is a
-real dispatch target, not a fake return address: the generated side's
+(through `func_02099898`, stop at `0x0200F3A4`) → `526365` (through
+`func_0200F3A4`'s entry to its first call at `0x0200F3B4`). The `--stop`
+address is a real dispatch target, not a fake return address: the generated side's
 `runtime_dispatch_with_exchange` hit a non-banked row and the harness stops
 there by design, and the interpreter is stopped at the same PC before
 executing it. No comparison was weakened: the step budget, the null-LZ
@@ -102,17 +103,24 @@ step, not a fixture or decoder defect.
 
 ## Recorded in-body escapes
 
-`gen_wide_bank.py` now decodes every seed's `B`/`BL` (and `BLX` immediate)
-from `--arm9` and refuses a run in which a branch target leaves the selected
-functions. Two are real here:
+`gen_wide_bank.py` decodes every seed's `B` from `--arm9` and refuses a
+run in which a branch target leaves the selected functions. One is real here:
 
 | function | branch site | target | what it is |
 |---|---|---|---|
 | `_fadd` | `0x0200B9C4` | `0x0200CAB0` | soft-float special case; no symbol covers the target, and the branch is not taken on this path |
-| `func_02012200` | `0x02012218` | `0x0200F3A4` | tail transfer to the next closure target, i.e. the gate's derived stop |
 
-Each must be declared in the manifest's `escapes` array; it is then recorded
-in the generated config as a comment and printed on stdout. The image SHA-1
+**Correction:** the first version also decoded `BL`/`BLX` immediate as
+branches. Those are calls (bit 24 set, or cond `0xF`), so every call site
+outside the bank was recorded as an escape and the real boundary was hidden.
+The observable false positive was `func_02012200`'s `bl 0x0200F3A4`
+(`0x02012218`), which is a call; when `func_0200F3A4` was seeded the target
+became an in-bank callee, and the record was removed because it no longer
+decodes as a branch. `func_0200F3A4` itself has no `B` leaving its extent, so
+seeding it needed no escape record.
+
+A declared escape must exist in the manifest's `escapes` array; it is then
+recorded in the generated config as a comment and printed on stdout. The image SHA-1
 and byte size must match the manifest, a declared escape that no longer
 decodes is refused, and a target inside another selected function is an
 inter-function branch, not an escape. Without `--arm9`, a manifest that
@@ -121,16 +129,21 @@ declares escapes is refused rather than trusted.
 ## Derived stop
 
 `check_reset_path.sh` no longer carries a hand-edited stop. Its first run has
-no `--stop`; the generated side reports `dispatch miss: pc=0x0200F3A4`, and a
+no `--stop`; the generated side reports `dispatch miss: pc=0x020C99C8`, and a
 second run stops both sides there. The same miss run prints
 `dispatch: ... entries=2 ...`, and that count is passed as
 `--expected-entries`, so the runtime dispatch count is not hardcoded either.
 
 ```
-reset-path gate: derived stop 0x0200F3A4 and 2 dispatch entries from the miss run
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526360/526360)
+reset-path gate: derived stop 0x020C99C8 and 2 dispatch entries from the miss run
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (526365/526365)
 CTR-016 exact-size boundary: PASS
 ```
+
+The stop advanced past `0x0200F3A4` because that function is now banked: the
+run enters it and reaches its own first `bl` at `0x0200F3B4`, whose target
+`0x020C99C8` is the next closure rather than a callee inside the bank.
+
 
 ## Remaining closure
 
@@ -141,9 +154,11 @@ The resolved prefix so far:
 - `__sinit_020e5920` (`0xa8`) — seeded and executed on this path, together
   with `_fadd` (`0x21c`), `func_02012200` (`0x24`), `__register_global_object`
   (`0x20`) and `func_02099898` (`0x14`), all seeded at their pinned sizes.
-- The next out-of-bank call is `func_0200F3A4` (`0x730`, 1,840 B), the second
-  call of `func_02012200`; its own first call is `func_0200C99C8`, so that is
-  the closure after it.
+- `func_0200f3a4` (`0x730`, 1,840 B) — seeded; the run enters it and stops
+  at its first call, `0x020C99C8` (from `0x0200F3B4`). It has no `B` leaving
+  its extent, so it needed no escape record.
+- The next closure is `0x020C99C8` and everything it calls, then the other 41
+  initializers and their game constructors.
 
 Everything past that is the remaining 41 initializers (`0x020E59C8` …
 `0x020E68F4`) and the game C++ constructors and allocator/string/memory

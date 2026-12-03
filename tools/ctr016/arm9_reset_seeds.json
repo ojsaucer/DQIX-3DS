@@ -93,6 +93,12 @@
       "addr": 34183320,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_0200f3a4",
+      "addr": 33616804,
+      "size": 1840,
+      "mode": "arm"
     }
   ],
   "escapes": [
@@ -101,12 +107,6 @@
       "pc": 33601988,
       "target": 33606320,
       "reason": "soft-float overflow/special-case exit; no symbol covers 0x0200cab0, so the branch is not taken on the reset path but would leave labelled code"
-    },
-    {
-      "name": "func_02012200",
-      "pc": 33628696,
-      "target": 33616804,
-      "reason": "tail transfer to func_0200f3a4, the next closure target; the gate derives this address as its stop, so the code beyond it is not executed"
     }
   ],
   "unsupported": [

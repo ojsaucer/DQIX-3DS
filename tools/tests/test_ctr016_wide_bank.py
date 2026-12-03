@@ -125,12 +125,13 @@ class WideBankTests(unittest.TestCase):
         with self.assertRaisesRegex(gen_wide_bank.ManifestError, "harness entry point"):
             gen_wide_bank.generate(self.write(manifest(rows)), self.root / "wide.toml")
 
-    def image(self, branches=()):
-        """A zero-filled image with unconditional B at (pc -> target)."""
+    def image(self, branches=(), link=False):
+        """A zero-filled image with a B (or BL when link=True) at (pc -> target)."""
 
         data = bytearray(SIZE)
+        opcode = 0xEB000000 if link else 0xEA000000
         for pc, target in branches:
-            word = 0xEA000000 | (((target - (pc + 8)) >> 2) & 0x00FFFFFF)
+            word = opcode | (((target - (pc + 8)) >> 2) & 0x00FFFFFF)
             offset = pc - LOAD
             data[offset:offset + 4] = word.to_bytes(4, "little")
         path = self.root / "arm9.bin"
@@ -203,6 +204,15 @@ class WideBankTests(unittest.TestCase):
         payload = self.with_escape(manifest(), START + 8, START + 0x28)
         with self.assertRaisesRegex(gen_wide_bank.ManifestError, "inter-function branch"):
             gen_wide_bank.validate_manifest(payload)
+
+    def test_bl_is_a_call_not_an_escape(self):
+        path, sha1 = self.image([(START + 8, LOAD + 0x100)], link=True)
+        payload = manifest()
+        payload["arm9_sha1"] = sha1
+        out = self.root / "wide.toml"
+        result = gen_wide_bank.generate(self.write(payload), out, arm9_path=path)
+        self.assertEqual(result["escapes"], [])
+        self.assertNotIn("in-body branch", out.read_text(encoding="utf-8"))
 
     def test_accepts_branch_inside_the_function(self):
         path, sha1 = self.image([(START + 8, START + 0x10)])
