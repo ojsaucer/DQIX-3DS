@@ -84,3 +84,156 @@ Marked resolved only when evidence exists in the repository.
 - **Parallel work meanwhile:** local builds and
   `make -f Makefile.host check`; no push is treated as evidence. Resolved only
   when a real run starts.
+
+---
+
+## OA-004 — One hardware test session per milestone (open; blocks every measured gate)
+
+- **ID / status:** OA-004 / **blocked on owner** (2026-12-03). Recurring: one
+  session per gate-bearing milestone (M2 entry, memory budget, NDSP, touch,
+  save round-trip, LAN multiplayer, M3).
+- **Reason:** the contract says measurements only count on hardware and that
+  emulator timings never satisfy a gate. No console is attached to this
+  workspace, so every frame-time, memory, audio-underrun, touch and save
+  result is `implemented-unverified` until you run it.
+- **Exact minimum steps:**
+  1. Copy the prebuilt `dist/dqix3ds.3dsx` (or the newer build I give you) to
+     `sdmc:/3ds/dqix3ds.3dsx` and launch it from the Homebrew Launcher.
+  2. Let the test app run its scenes to completion (it writes one JSON and
+     exits); START aborts early.
+  3. Send `sdmc:/3ds/dqix3ds/dqix3ds-report.json` back. One photo of both
+     screens is welcome but optional.
+- **Estimated burden:** one file copy, one launch, one file sent back per
+  milestone; no ROM needed.
+- **Expected output:** device, launch type (3dsx/cia), memory mode, measured
+  clock, frame times, audio underrun count, touch coordinates, save status.
+- **Parallel work meanwhile:** everything host-side and the next recompilation
+  bank; results are labelled `implemented-unverified`, never inferred.
+
+---
+
+## OA-005 — Official ARM toolchain reachable from this workspace (open; blocks linked artifacts)
+
+- **ID / status:** OA-005 / **blocked on owner** (2026-12-03).
+- **Reason:** the workspace cannot reach devkitPro package hosts, so per
+  amendment A2 verification is limited to pinned-compiler compile and
+  instruction audits. I cannot produce a `.3dsx` or CIA here, so every
+  artifact you test is built on your PC.
+- **Exact minimum steps (either one, the first preferred):**
+  1. Allow this workspace network access to `pkg.devkitpro.org` (or a mirror),
+     then I install `devkitARM` + `3ds-dev` and record the toolchain hash in
+     `TOOLCHAIN.lock`.
+  2. Or on your PC run `pacman -S devkitARM 3ds-dev`, `./scripts/build_target.sh`
+     and send the last 30 lines plus the SHA-256 of `dist/dqix3ds.3dsx`.
+- **Estimated burden:** one network allowance or one local build.
+- **Expected output:** a linked artifact produced and hashed under the official
+  toolchain, not just a compile audit.
+- **Parallel work meanwhile:** compile audits, host tests, records.
+
+---
+
+## OA-006 — Save files at progression points (open; blocks the save format)
+
+- **ID / status:** OA-006 / **blocked on owner** (2026-12-03).
+- **Reason:** the save format, checksum, event/quest flags and DLC unlock
+  state can only be validated against legitimate saves. I cannot fabricate
+  them, and I will not patch a save to make a test pass.
+- **Exact minimum steps:**
+  1. Copy your own `.sav` files (no ROM) to an ignored folder in the
+     workspace, e.g. `testdata/saves/` (add to `.gitignore`; never commit).
+  2. Best set: a fresh start, a mid-game save, a post-game save, and one with
+     DLC/quest state.
+  3. Send the file sizes and SHA-1s only, so I can match them; the files stay
+     local.
+- **Estimated burden:** one folder copy.
+- **Expected output:** our reader parses every used field; our writer
+  reproduces the image byte-for-byte except the intended progress data.
+- **Parallel work meanwhile:** save-format spec work from the decompiler.
+
+---
+
+## OA-007 — Second retail dump for ARM7 identification (open; blocks the HLE sound/IPC oracle)
+
+- **ID / status:** OA-007 / **blocked on owner** (2026-12-03).
+- **Reason:** `HLE_CONTRACTS.md` makes the original ARM7 runtime the oracle
+  for sound, touch, IPC, timers and Wi-Fi, but a single dump cannot tell
+  whether DQIX's ARM7 image is the standard SDK image or carries game code.
+  A second legally obtained dump settles it; I cannot fetch copyrighted data.
+- **Exact minimum steps:**
+  1. Run `python3 tools/dqixrom.py` on a second cartridge you own: ideally
+     DQIX EUR `YDQP` or JPN `YDQJ`, or any other NDS title (any SDK game
+     gives the ARM7 image hash).
+  2. Send the text output only (region, SHA-1, ARM7/ARM9 offsets and sizes).
+     A EUR/JPN DQIX dump also validates the overlay table across revisions.
+- **Estimated burden:** one more dump plus one command.
+- **Expected output:** ARM7 image hash comparison and overlay-table agreement,
+  which either confirms the standard-SDK assumption or shows game code that
+  must be reimplemented.
+- **Parallel work meanwhile:** contract tests for the two or three safest
+  commands only.
+
+---
+
+## OA-008 — Original-baseline frame times (open; blocks the "no slower than original" claim)
+
+- **ID / status:** OA-008 / **blocked on owner** (2026-12-03).
+- **Reason:** the performance gate is "no slower than the original", and the
+  original can only be timed on real DS/DSi hardware. An emulator baseline
+  never satisfies the gate.
+- **Exact minimum steps:**
+  1. Record one field scene and one battle on your DS/DSi with a capture card
+     (or use a known-good capture you own) at 60 fps.
+  2. Send the raw capture (or the frame timestamps) plus the measurement
+     method: device, capture device, region, scene name.
+- **Estimated burden:** one capture session.
+- **Expected output:** frame-time distribution for the original, against
+  which our M2 gate compares.
+- **Parallel work meanwhile:** the native timing harness measured against the
+  contract, clearly labelled unverified.
+
+---
+
+## OA-009 — Touch calibration from your console (open; blocks touch mapping)
+
+- **ID / status:** OA-009 / **blocked on owner** (2026-12-03).
+- **Reason:** the ADC-to-DS-coordinate mapping uses per-console NVRAM touch
+  calibration. Without real values, the touch path cannot be validated.
+- **Exact minimum steps:**
+  1. On your console, run a public homebrew that prints touch calibration
+     (e.g. 3DSident) or a tiny reader I will provide in `tools/`.
+  2. Send the raw calibration lines only (no ROM, no save).
+- **Estimated burden:** one homebrew launch.
+- **Expected output:** calibration values that make our mapping exact.
+- **Parallel work meanwhile:** the mapping function already has host tests
+  with documented defaults.
+
+---
+
+## OA-010 — DLC and Wi-Fi preservation scope (open; consequential decision)
+
+- **ID / status:** OA-010 / **blocked on owner decision** (2026-12-03).
+- **Reason:** Nintendo WFC is discontinued, so DQVC and multiplayer
+  preservation is a product decision, and any DLC content is your data. It
+  must not change simulation semantics by accident, and only you can decide.
+- **Exact minimum steps:**
+  1. Pick one: (a) offline substitution from DLC data you obtained yourself,
+     (b) preserve local/LAN multiplayer only, (c) document as unsupported.
+  2. If (a), copy the DLC files from your own console's SD card into an
+     ignored folder and send sizes and hashes only.
+  3. Record the decision in `DECISIONS.md`; I will implement exactly that.
+- **Estimated burden:** one decision, optionally one folder copy.
+- **Expected output:** an ADR plus data hooks that pass the save/DLC tests.
+- **Parallel work meanwhile:** the Wi-Fi row stays `queued`, not guessed.
+
+---
+
+## OA-011 — GitHub Actions billing (open; blocks hosted CI)
+
+- **ID / status:** OA-011 / **blocked on owner** (2026-12-02), previously
+  OA-003. No workflow, runner or code change can lift the account lock.
+- **Reason:** every Actions job is rejected before its first step.
+- **Exact minimum steps:** resolve the failed payment / add a valid method at
+  <https://github.com/settings/billing>, then reply; I push or re-run.
+- **Estimated burden:** one billing-page action.
+- **Expected output:** `ci` jobs produce step logs. Resolved only when a real
+  run starts.
