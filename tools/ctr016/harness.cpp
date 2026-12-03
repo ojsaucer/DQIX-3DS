@@ -16,6 +16,12 @@
 
 extern "C" const NdsDispatchEntry g_dispatch_arm9_block[];
 extern "C" const unsigned g_dispatch_arm9_block_len;
+// The ITCM bank is linked only when the gate passes its generated objects
+// (and defines CTR016_ITCM_BANK), so every other bank's build is unchanged.
+#ifdef CTR016_ITCM_BANK
+extern "C" const NdsDispatchEntry g_dispatch_arm9_itcm[];
+extern "C" const unsigned g_dispatch_arm9_itcm_len;
+#endif
 extern "C" void runtime_dispatch_miss(uint32_t pc);
 
 namespace {
@@ -230,6 +236,12 @@ const NdsDispatchEntry* lookup_dispatch(uint32_t pc, unsigned thumb) {
         const NdsDispatchEntry* e = &g_dispatch_arm9_block[i];
         if (e->addr == pc && e->thumb == thumb) return e;
     }
+#ifdef CTR016_ITCM_BANK
+    for (unsigned i = 0; i < g_dispatch_arm9_itcm_len; ++i) {
+        const NdsDispatchEntry* e = &g_dispatch_arm9_itcm[i];
+        if (e->addr == pc && e->thumb == thumb) return e;
+    }
+#endif
     return nullptr;
 }
 

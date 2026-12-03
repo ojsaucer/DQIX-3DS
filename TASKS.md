@@ -579,9 +579,9 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ### CTR-050 — Emit a reset-path bank
 - Owner: recompilation. Status: **verified-host** for the whole reset path,
-  all 42 static initializers and their constructor call-tree closure out to
-  the first ITCM transfer (2026-12-03); the ITCM module remains. Depends:
-  CTR-016 tooling, CTR-046.
+  all 42 static initializers, their constructor call-tree closure and the
+  ITCM module they call, out to the first call out of both banks (2026-12-03).
+  Depends: CTR-016 tooling, CTR-046.
 - Goal: give `0x02000800` a generated body so the entry runs instead of
   dispatching to a miss.
 - Done: `tools/ctr016/arm9_reset_seeds.json` (4 code-only functions: `Entry`,
@@ -691,10 +691,26 @@ verified-emulator, verified-hardware, accepted, rejected.
   containing extents and added 112 functions; gate: 213 functions, tail audit
   51/51, derived stop `0x01FF96D4`, `entries=168`, `table=6111`, compare
   **623620/623620**, `undefined=0`. Entries 0–39 compare fully, entry 40
-  (`0x020E6790`) up to its first ITCM call, entry 41 unreached. **What still
-  needs a closure:** the ITCM module (`config/usa/arm9/itcm`,
-  `0x01FF87A4`…`0x01FF9718`) is a separate game image; comparing past
-  `0x01FF96D4` needs it loaded and banked as a second image.
+  (`0x020E6790`) up to its first ITCM call, entry 41 unreached.
+- **ITCM module banked (done):** `tools/ctr016/itcm_reset_seeds.json` pins
+  the 38 ITCM functions from `config/usa/arm9/itcm/symbols.txt`
+  (`0x01FF8000`…`0x01FF9740`, `.text` `0x1740`, no in-module escapes)
+  against the extracted autoload image (`itcm.bin`, 5,952 B, SHA-1
+  `d76b5a10d7768f41072b041efecfd205e5df96e2`, source offset `0x0F2E60` of
+  `arm9.bin`). `check_exact_size_boundary.sh --itcm-config/--itcm-bin` emits
+  it as a second bank (`arm9_itcm`) with its own dispatch table;
+  `harness.cpp` resolves either table (guarded by `-DCTR016_ITCM_BANK`) and
+  `runtime_shim.c` gained the four user-bank/SPSR helpers the ITCM body
+  calls. Gate (2026-12-03): derived stop `0x020D84F8`, `entries=563`,
+  `[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0`,
+  compare **635597/635597** (+11,977 over 623,620), ARMv6K/hard-float
+  attributes on both banks, tail audit 51/51. Entry 40's ITCM constructor
+  and its ITCM callees now execute and compare; the new boundary is the
+  first call out of the ITCM into the unseeded ARM9 body `func_020d84f8`.
+  The one-bank `[[code_copy]]` route was rejected: the finder's cross-section
+  validation refuses entry points outside `[program]` (`config.cpp:389`), and
+  discovery (`authoritative_entry_points = false`) banks the entire 4,738-body
+  static graph instead of the executed closure.
 - **Survey of the closure (read-only):** `docs/re/CTR050_CTOR_TABLE.md`
   records all 42 initializer addresses/sizes, their post-return pools, and
   their first calls. The 41 unbanked entries do not call each other: they are

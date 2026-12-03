@@ -139,14 +139,22 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (213 functions: the reset path, `func_0201c014`, all 42 constructor
+  (213 ARM9 functions: the reset path, `func_0201c014`, all 42 constructor
   table initializers `0x020E5920`…`0x020E68F4`, the constructor
   call-tree closure they execute, plus `func_0200f3a4`, `func_020c99c8`,
-  `memset`, `memcpy` and the rest are seeded) and stops both sides at the
-  first ITCM transfer, `func_01ff96d4` (`0x01FF96D4`, the constructor
-  pointer entry 40 passes to `__cxa_vec_ctor`): `compare:
+  `memset`, `memcpy` and the rest are seeded), and with `DQIX_ITCM_BIN` set
+  it also banks the ITCM module as a second program (`arm9_itcm`: 38 pinned
+  functions `0x01FF8000`…`0x01FF9740` from `itcm_reset_seeds.json`) with its
+  own dispatch table. Both sides stop at the first call out of both banks,
+  `0x020D84F8` (from the ITCM into the unseeded ARM9 body): `compare:
   registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
-  insns=PASS (623620/623620)`, `entries=168`, `table=6111`. Indirect
+  insns=PASS (635597/635597)`, `entries=563`, `table=6111`.
+- ITCM finder result: `[finder] functions=38 (arm=38 thumb=0) indirect=71
+  undefined=0 auto_jump_tables=0 landing_pads=2`; no in-module branch
+  escapes (the 38 pinned extents cover `.text` `0x1740` exactly). The four
+  user-bank/SPSR helpers the ITCM body calls (`runtime_mrs_spsr`,
+  `runtime_msr_spsr`, `runtime_read_user_reg`, `runtime_write_user_reg`)
+  live in `tools/ctr016/runtime_shim.c`. Indirect
   outcomes: `resolved=18 known-unreachable=0 unknown=17
   stored_ptr_seeds=10`; `undefined=0`.
 - **The insns total is executed instructions, not coverage:**

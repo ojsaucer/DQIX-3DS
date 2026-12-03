@@ -55,6 +55,9 @@ FUNCTION_CHECK=0
 TAIL_AUDIT=0
 EXPECTED_FUNCTIONS=2
 EXPECTED_ENTRIES=1
+ITCM_CONFIG=""
+ITCM_BIN=""
+EXPECTED_ITCM_FUNCTIONS=0
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
 EXPECTED_CORE=90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
@@ -150,6 +153,25 @@ while [ "$#" -gt 0 ]; do
             STOP=$2
             shift 2
             ;;
+        --itcm-config)
+            [ "$#" -ge 2 ] || die "--itcm-config needs a path"
+            ITCM_CONFIG=$2
+            shift 2
+            ;;
+        --itcm-bin)
+            [ "$#" -ge 2 ] || die "--itcm-bin needs a path"
+            ITCM_BIN=$2
+            shift 2
+            ;;
+        --expected-itcm-functions)
+            [ "$#" -ge 2 ] || die "--expected-itcm-functions needs a count"
+            case "$2" in
+                ''|*[!0-9]*) die "--expected-itcm-functions must be a positive integer" ;;
+            esac
+            [ "$2" -gt 0 ] || die "--expected-itcm-functions must be a positive integer"
+            EXPECTED_ITCM_FUNCTIONS=$2
+            shift 2
+            ;;
         --keep)
             KEEP=1
             shift
@@ -168,6 +190,13 @@ done
 [ -f "$ARM9" ] || die "ARM9 image not found: $ARM9"
 [ -f "$PATCH" ] || die "missing patch: $PATCH"
 [ -f "$CONFIG" ] || die "missing config: $CONFIG"
+if [ -n "$ITCM_CONFIG" ]; then
+    [ -f "$ITCM_CONFIG" ] || die "missing ITCM config: $ITCM_CONFIG"
+    [ -n "$ITCM_BIN" ] || die "--itcm-config needs --itcm-bin"
+    [ -f "$ITCM_BIN" ] || die "ITCM image not found: $ITCM_BIN"
+    [ "$EXPECTED_ITCM_FUNCTIONS" -gt 0 ] ||
+        die "--itcm-config needs --expected-itcm-functions"
+fi
 [ -d "$REF" ] || die "missing recompiler checkout: $REF (set NDSRECOMP_DIR)"
 
 actual_patch_hash=$(hash_file sha256 "$PATCH")
@@ -365,6 +394,27 @@ grep -Fq "[finder] functions=$EXPECTED_FUNCTIONS " "$WORK/recompile.log" ||
 grep -Fq "bank 'arm9_block': $EXPECTED_FUNCTIONS functions" "$WORK/recompile.log" ||
     die "expected $EXPECTED_FUNCTIONS whole bodies"
 
+# The ITCM is a second pinned bank: its own image, entry points and dispatch
+# table. It is emitted once here and compiled once per host variant below.
+GEN_ITCM="$WORK/gen_itcm"
+if [ -n "$ITCM_CONFIG" ]; then
+    mkdir -p "$GEN_ITCM"
+    if ! NDSRECOMP_NO_RELOC_SCAN=1 "$RECOMPILER" \
+            --config "$ITCM_CONFIG" --bin "$ITCM_BIN" \
+            --out "$GEN_ITCM" --bank arm9_itcm \
+            >"$WORK/recompile_itcm.log" 2>&1; then
+        cat "$WORK/recompile_itcm.log"
+        die "ITCM bank emission failed"
+    fi
+    cat "$WORK/recompile_itcm.log"
+    grep -Fq "[finder] functions=$EXPECTED_ITCM_FUNCTIONS " \
+        "$WORK/recompile_itcm.log" ||
+        die "expected $EXPECTED_ITCM_FUNCTIONS ITCM functions"
+    grep -Fq "bank 'arm9_itcm': $EXPECTED_ITCM_FUNCTIONS functions" \
+        "$WORK/recompile_itcm.log" ||
+        die "expected $EXPECTED_ITCM_FUNCTIONS ITCM whole bodies"
+fi
+
 host_common=(
     -O2
     -I "$SRC/recompiler/armv4t"
@@ -381,6 +431,10 @@ run_host_variant() {
     local suffix=$1 m32=$2
     local cflags=(-std=c11 "${host_common[@]}")
     local cxxflags=(-std=c++20 "${host_common[@]}")
+    if [ -n "$ITCM_CONFIG" ]; then
+        cflags+=(-DCTR016_ITCM_BANK)
+        cxxflags+=(-DCTR016_ITCM_BANK)
+    fi
     local start_args=()
     if [ -n "$START" ]; then start_args+=(--start "$START"); fi
     if [ -n "$STOP" ]; then start_args+=(--stop "$STOP"); fi
@@ -393,6 +447,14 @@ run_host_variant() {
         -o "$WORK/arm9_block$suffix.o"
     "$HOST_CC" "${cflags[@]}" -c "$GEN/arm9_block_dispatch.c" \
         -o "$WORK/arm9_block_dispatch$suffix.o"
+    local itcm_objects=()
+    if [ -n "$ITCM_CONFIG" ]; then
+        "$HOST_CC" "${cflags[@]}" -c "$GEN_ITCM/arm9_itcm.c" \
+            -o "$WORK/arm9_itcm$suffix.o"
+        "$HOST_CC" "${cflags[@]}" -c "$GEN_ITCM/arm9_itcm_dispatch.c" \
+            -o "$WORK/arm9_itcm_dispatch$suffix.o"
+        itcm_objects=("$WORK/arm9_itcm$suffix.o" "$WORK/arm9_itcm_dispatch$suffix.o")
+    fi
     # The emitted bank calls ndsrecomp runtime helpers the harness does not
     # define; this adapter mirrors the interpreter for the comparison only.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/tools/ctr016/runtime_shim.c" \
@@ -402,6 +464,7 @@ run_host_variant() {
         "${core_cxx[@]}" \
         "$WORK/arm9_block$suffix.o" \
         "$WORK/arm9_block_dispatch$suffix.o" \
+        "${itcm_objects[@]}" \
         "$WORK/runtime_shim$suffix.o" \
         -o "$WORK/harness$suffix"
 
@@ -480,16 +543,30 @@ printf '\n== ARMv6K compile ==\n'
 "$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
     "${host_common[@]}" -c "$GEN/arm9_block_dispatch.c" \
     -o "$WORK/arm9_block_dispatch_armv6k.o"
-"$ARM_SIZE" "$WORK/arm9_block_armv6k.o" \
-    "$WORK/arm9_block_dispatch_armv6k.o" | tee "$WORK/arm_size.txt"
+arm_objects=("$WORK/arm9_block_armv6k.o" "$WORK/arm9_block_dispatch_armv6k.o")
+if [ -n "$ITCM_CONFIG" ]; then
+    "$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+        "${host_common[@]}" -c "$WORK/gen_itcm/arm9_itcm.c" \
+        -o "$WORK/arm9_itcm_armv6k.o"
+    "$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+        "${host_common[@]}" -c "$WORK/gen_itcm/arm9_itcm_dispatch.c" \
+        -o "$WORK/arm9_itcm_dispatch_armv6k.o"
+    arm_objects+=("$WORK/arm9_itcm_armv6k.o" "$WORK/arm9_itcm_dispatch_armv6k.o")
+fi
 
-"$ARM_READELF" -A "$WORK/arm9_block_armv6k.o" | tee "$WORK/arm_attrs.txt"
-grep -Fq 'Tag_CPU_arch: v6K' "$WORK/arm_attrs.txt" ||
-    die "ARMv6K attribute missing"
-grep -Fq 'Tag_ARM_ISA_use: Yes' "$WORK/arm_attrs.txt" ||
-    die "ARM ISA attribute missing"
+"$ARM_SIZE" "${arm_objects[@]}" | tee "$WORK/arm_size.txt"
 
-forbidden=$("$ARM_OBJDUMP" -d "$WORK/arm9_block_armv6k.o" |
+for arm_object in "${arm_objects[@]}"; do
+    "$ARM_READELF" -A "$arm_object" | tee "$WORK/arm_attrs.txt"
+    grep -Fq 'Tag_CPU_arch: v6K' "$WORK/arm_attrs.txt" ||
+        die "ARMv6K attribute missing"
+    grep -Fq 'Tag_ARM_ISA_use: Yes' "$WORK/arm_attrs.txt" ||
+        die "ARM ISA attribute missing"
+done
+
+forbidden=$(for arm_object in "${arm_objects[@]}"; do
+    "$ARM_OBJDUMP" -d "$arm_object"
+done |
     awk -F'\t' 'NF >= 3 { split($3, a, " "); print a[1] }' |
     grep -xE '(movw|movt|sdiv|udiv|dmb|dsb|isb|clrex|ubfx|sbfx|bfi|bfc|rbit|it)' |
     sort -u || true)

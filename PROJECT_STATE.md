@@ -62,25 +62,24 @@ built ... dqix3ds.smdh
 linking dqix3ds.elf
 built ... dqix3ds.3dsx
 
-$ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
-reset-path gate: derived stop 0x01FF96D4 and 168 dispatch entries
+$ DQIX_ARM9_BIN=<arm9.bin> DQIX_ITCM_BIN=<itcm.bin> tools/ctr016/check_reset_path.sh
+reset-path gate: derived stop 0x020D84F8 and 563 dispatch entries
 [finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
-[finder] indirect outcomes: resolved=18 known-unreachable=0 unknown=17
-stored_ptr_seeds=10
+[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (623620/623620)
+completion=PASS insns=PASS (635597/635597)
 CTR-016 exact-size boundary: PASS
 tail audit: extents=51 passed=51 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
 # matching symbols), entry 1's constructor func_0201c014 (0xd4), all 42
-# constructor-table initializers 0x020E5920...0x020E68F4 and the
-# constructor call-tree closure they execute, each pinned in both
-# references; 213 functions and 51 unsupported extents, tail audit 51/51.
-# The insns total is executed instructions: the stop is now the first call
-# into the ITCM module (func_01ff96d4 from entry 40's __cxa_vec_ctor), so
-# entries 0-39 compare fully and entry 40 up to that call; entry 41 is
-# unreached. The ITCM module is a separate game image and is not banked;
-# comparing past it needs that image. Constructor survey in
+# constructor-table initializers 0x020E5920...0x020E68F4, the constructor
+# call-tree closure they execute, and the ITCM module that closure calls,
+# each pinned in both references; 213 ARM9 functions plus 38 ITCM functions
+# (251 banked bodies), 51 unsupported extents, tail audit 51/51.
+# The ARM9 and ITCM are separate programs with separate dispatch tables; the
+# harness resolves either. The stop is the first call out of both banks
+# (0x020D84F8 from the ITCM), so entry 40's ITCM constructor and its ITCM
+# callees execute and compare. Constructor survey in
 # docs/re/CTR050_CTOR_TABLE.md, closure in CTR050_RESET_CLOSURE.md
 ```
 

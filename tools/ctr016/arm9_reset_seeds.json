@@ -1598,5 +1598,13 @@
       "size": 56,
       "reason": "post-return literal pool 0x020e6920-0x020e692b (3 PC-relative load targets; no branch target)"
     }
+  ],
+  "code_copies": [
+    {
+      "name": "itcm",
+      "runtime_start": 33521664,
+      "source_start": 34549344,
+      "size": 5952
+    }
   ]
 }

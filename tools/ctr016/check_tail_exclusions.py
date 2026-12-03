@@ -103,6 +103,22 @@ def load_manifest(path: Path) -> tuple[int, bytes | None, list[Extent]]:
     load_address = manifest.get("load_address")
     if not isinstance(load_address, int):
         raise TailAuditError("manifest has no integer load_address")
+    copies = manifest.get("code_copies", [])
+    if not isinstance(copies, list):
+        raise TailAuditError("manifest code_copies must be an array")
+    _code_copies.clear()
+    for index, copy in enumerate(copies):
+        if not isinstance(copy, dict):
+            raise TailAuditError(f"code_copies[{index}] is not an object")
+        runtime_start = copy.get("runtime_start")
+        source_start = copy.get("source_start")
+        size = copy.get("size")
+        if not all(isinstance(v, int) for v in
+                   (runtime_start, source_start, size)):
+            raise TailAuditError(f"code_copies[{index}] needs integers")
+        if size <= 0:
+            raise TailAuditError(f"code_copies[{index}] has empty size")
+        _code_copies.append((runtime_start, source_start, size))
     raw_arm9_sha1 = manifest.get("arm9_sha1")
     expected_sha1 = raw_arm9_sha1 if isinstance(raw_arm9_sha1, str) else None
     unsupported = manifest.get("unsupported")
@@ -130,11 +146,30 @@ def load_manifest(path: Path) -> tuple[int, bytes | None, list[Extent]]:
     return load_address, expected_sha1, extents
 
 
+# Autoload code copies: (runtime_start, source_start, size). The ITCM
+# module lives below the image base, so a function there is read from the
+# copy's source bytes inside the image.
+_CODE_COPIES: list[tuple[int, int, int]] = []
+
+
+_code_copies = _CODE_COPIES
+
+
+def _source_offset(load_address: int, address: int) -> int | None:
+    offset = address - load_address
+    if 0 <= offset:
+        return offset
+    for start, source, size in _code_copies:
+        if start <= address < start + size:
+            return source + (address - start) - load_address
+    return None
+
+
 def _word_at(image: bytes, load_address: int, address: int) -> int:
     if address % 4:
         raise TailAuditError(f"unaligned ARM word address 0x{address:08X}")
-    offset = address - load_address
-    if offset < 0 or offset + 4 > len(image):
+    offset = _source_offset(load_address, address)
+    if offset is None or offset + 4 > len(image):
         raise TailAuditError(f"ARM word outside image: 0x{address:08X}")
     return struct.unpack_from("<I", image, offset)[0]
 
@@ -187,13 +222,14 @@ def _format_range(ranges: tuple[TailRange, ...]) -> str:
 
 def audit_extent(image: bytes, load_address: int, extent: Extent) -> list[str]:
     failures: list[str] = []
-    if extent.addr < load_address:
-        return [f"{extent.name}: function starts before the image"]
     function_end = extent.end
-    if function_end > load_address + len(image):
-        return [f"{extent.name}: function extends past the image"]
     if extent.addr % 4 or function_end % 4:
         return [f"{extent.name}: function extent is not 4-byte aligned"]
+    first = _source_offset(load_address, extent.addr)
+    last = _source_offset(load_address, function_end - 4)
+    if (first is None or last is None
+            or first + 4 > len(image) or last + 4 > len(image)):
+        return [f"{extent.name}: function is not backed by image bytes"]
 
     for tail in extent.ranges:
         if tail.start < extent.addr or tail.end > function_end:

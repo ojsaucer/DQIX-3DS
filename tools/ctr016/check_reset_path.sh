@@ -68,13 +68,36 @@ run_gate() {
         "$@"
 }
 
+# The ITCM is a separate module the loader copies to 0x01FF8000. It gets
+# its own pinned bank (and dispatch table) instead of being merged into the
+# ARM9 image, whose entry points must stay inside the program image. Both
+# runs link it, so the derived stop is the first target outside both banks
+# and the comparison covers the ITCM code itself.
+ITCM_ARGS=()
+if [ -n "${DQIX_ITCM_BIN:-}" ]; then
+    ITCM_CONFIG="$REPO_ROOT/build/ctr016-reset/itcm_reset.toml"
+    "$PYTHON" "$REPO_ROOT/tools/ctr016/gen_wide_bank.py" \
+        --seeds "$REPO_ROOT/tools/ctr016/itcm_reset_seeds.json" \
+        --entry 0x01FF8000 --out "$ITCM_CONFIG" \
+        --arm9 "$DQIX_ITCM_BIN"
+    ITCM_FUNCTIONS=$(
+        "$PYTHON" - "$REPO_ROOT/tools/ctr016/itcm_reset_seeds.json" <<'EOF'
+import json, sys
+with open(sys.argv[1]) as f:
+    print(len(json.load(f)["functions"]))
+EOF
+    )
+    ITCM_ARGS=(--itcm-config "$ITCM_CONFIG" --itcm-bin "$DQIX_ITCM_BIN" \
+        --expected-itcm-functions "$ITCM_FUNCTIONS")
+fi
+
 LOG=$(mktemp)
 trap 'rm -f "$LOG"' EXIT
 
 # The no-stop run is expected to fail with a dispatch miss; that miss is the
 # first call outside the bank and the stop for the comparing run.
 set +e
-run_gate "$@" >"$LOG" 2>&1
+run_gate "${ITCM_ARGS[@]}" "$@" >"$LOG" 2>&1
 STATUS=$?
 set -e
 if [ "$STATUS" -eq 0 ]; then
@@ -94,4 +117,5 @@ fi
 printf 'reset-path gate: derived stop %s and %s dispatch entries from the miss run\n' \
     "$STOP" "$ENTRIES"
 
-run_gate --stop "$STOP" --expected-entries "$ENTRIES" "$@"
+run_gate --stop "$STOP" --expected-entries "$ENTRIES" \
+    "${ITCM_ARGS[@]}" "$@"

@@ -1,0 +1,237 @@
+{
+  "source": "references/dqix-decomp/config/usa/arm9/itcm/symbols.txt (autoload Itcm at 0x01FF8000 from arm9.bin file offset 0x0F2E60)",
+  "arm9_sha1": "d76b5a10d7768f41072b041efecfd205e5df96e2",
+  "load_address": 33521664,
+  "size": 5952,
+  "functions": [
+    {
+      "name": "func_01ff8000",
+      "addr": 33521664,
+      "size": 104,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff8068",
+      "addr": 33521768,
+      "size": 380,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff81e4",
+      "addr": 33522148,
+      "size": 52,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff8218",
+      "addr": 33522200,
+      "size": 204,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff82e4",
+      "addr": 33522404,
+      "size": 28,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff8300",
+      "addr": 33522432,
+      "size": 168,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff83a8",
+      "addr": 33522600,
+      "size": 216,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z26ConfigureDMATransferAtomicijjj",
+      "addr": 33522816,
+      "size": 64,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z30ConfigureDMATransferSafeAtomicijjj",
+      "addr": 33522880,
+      "size": 112,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z20ConfigureDMATransferijjj",
+      "addr": 33522992,
+      "size": 36,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z24ConfigureDMATransferSafeijjj",
+      "addr": 33523028,
+      "size": 100,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff85b8",
+      "addr": 33523128,
+      "size": 56,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff85f0",
+      "addr": 33523184,
+      "size": 28,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff860c",
+      "addr": 33523212,
+      "size": 52,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z23IsSafeToModifySubregioni",
+      "addr": 33523620,
+      "size": 108,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager14ZeroInitializeEv",
+      "addr": 33523728,
+      "size": 64,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager11GetTaskByIDEi",
+      "addr": 33523792,
+      "size": 116,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager25GetStagingSpaceAllocationEPKv",
+      "addr": 33523908,
+      "size": 88,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager22AllocateInStagingSpaceEj",
+      "addr": 33523996,
+      "size": 408,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager22StagingSpaceAllocation15SetFlagBitValueEib",
+      "addr": 33524404,
+      "size": 40,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager26FreeStagingSpaceAllocationEPKv",
+      "addr": 33524444,
+      "size": 44,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager33FreeStagingSpaceAllocationByIndexEj",
+      "addr": 33524488,
+      "size": 64,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager5StageE13VRAMSubregionPKvjjbb",
+      "addr": 33524552,
+      "size": 760,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager4Task5ResetEv",
+      "addr": 33525312,
+      "size": 124,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager4Task15SetFlagBitValueEib",
+      "addr": 33525436,
+      "size": 68,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager14CancelTaskByIDEi",
+      "addr": 33525504,
+      "size": 56,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager22CancelAllTasksInRegionE10VRAMRegion",
+      "addr": 33525560,
+      "size": 128,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager22CancelOverwrittenTasksE13VRAMSubregionjj",
+      "addr": 33525688,
+      "size": 164,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager14CancelAllTasksEv",
+      "addr": 33525852,
+      "size": 60,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager11UpdateBanksEv",
+      "addr": 33525912,
+      "size": 276,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager19SendReadyDataToVRAMEv",
+      "addr": 33526188,
+      "size": 1280,
+      "mode": "arm"
+    },
+    {
+      "name": "_ZN18VRAMStagingManager23CommonVRAMRegionTaskSet5ResetEv",
+      "addr": 33527468,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "_Z24SendStagedVRAMDataToVRAMPv",
+      "addr": 33527488,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff96d4",
+      "addr": 33527508,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff96e8",
+      "addr": 33527528,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff96fc",
+      "addr": 33527548,
+      "size": 28,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff9718",
+      "addr": 33527576,
+      "size": 20,
+      "mode": "arm"
+    },
+    {
+      "name": "func_01ff972c",
+      "addr": 33527596,
+      "size": 20,
+      "mode": "arm"
+    }
+  ],
+  "escapes": []
+}

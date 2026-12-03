@@ -474,6 +474,64 @@ they are the next classification target as the bank grows.
 - `_fadd`'s out-of-symbol `bmi 0x0200CAB0` remains a recorded gap (not taken
 on this path).
 
-**Still open:** the ITCM module itself (`0x01FF87A4`…`0x01FF9718`) is the
-remaining boundary, and the 17 unknown indirect outcomes plus the 10 stored
-pointer seeds are the next finder classification work.
+## ITCM module banked: the reset path compares to `0x020D84F8`
+
+The ITCM is a game module the loader copies from `arm9.bin` offset
+`0x0F2E60` to `0x01FF8000` (5,952 bytes, SHA-1
+`d76b5a10d7768f41072b041efecfd205e5df96e2`; `Itcm` autoload record
+`{0x01FF8000, 0x1740, 0x5B40}`, DTCM `{0x027E0000, 0x60, 0x20}`). Its
+functions live at execution addresses that are outside the ARM9 program
+image, so it cannot be seeded into the ARM9 bank: the finder's cross-section
+validation rejects any `[[entry_point]]` outside `[program]`
+(`references/ndsrecomp/recompiler/finder/config.cpp:389`). Folding it in
+with `[[code_copy]]` plus discovery was tried and rejected: with
+`authoritative_entry_points = false` the finder banks the entire static
+graph (4,738 bodies), not the executed closure.
+
+It is therefore a **second pinned bank** with its own image and dispatch
+table:
+
+- `tools/ctr016/itcm_reset_seeds.json` pins all **38** functions from
+  `config/usa/arm9/itcm/symbols.txt`, `func_01ff8000`…`func_01ff972c`
+  (`0x01FF8000`…`0x01FF9740`, exactly `.text` `0x1740`). The generator
+  reports no in-module branch escape; the module's only unresolved indirect
+  targets are 2 sites in `0x020C0000…` and 10 in `0xFE000000…` (hardware
+  vectors), `undefined=0`.
+- `check_exact_size_boundary.sh --itcm-config … --itcm-bin …
+  --expected-itcm-functions 38` emits `arm9_itcm` and compiles its bodies for
+  both the host comparison and the ARMv6K audit. `harness.cpp` resolves the
+  ARM9 or ITCM table (`-DCTR016_ITCM_BANK`), and `runtime_shim.c` gained the
+  four helpers the ITCM body calls: `runtime_mrs_spsr`, `runtime_msr_spsr`,
+  `runtime_read_user_reg`, `runtime_write_user_reg`, each mirroring
+  `runtime_arm.cpp`.
+- `check_reset_path.sh` generates both configs and links both banks in the
+  derivation and comparison runs, so the derived stop is the first target
+  outside *both* banks and the ITCM itself is compared.
+
+Gateway result (2026-12-03):
+
+```
+reset-path gate: derived stop 0x020D84F8 and 563 dispatch entries from the miss run
+[finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
+[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0 landing_pads=2
+[emit] bank 'arm9_block': 213 functions
+[emit] bank 'arm9_itcm': 38 functions
+dispatch: table=6111 entries=563 link=12 branch=0 fallthrough=0 exchange=551
+  sentinel=1 return_checks=3851 returns=3851 pushes=3856 bad=0 misses=0
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (635597/635597)
+CTR-016 exact-size boundary: PASS   (both banks, ARMv6K, hard-float, aeabi)
+tail audit: extents=51 passed=51 failures=0
+```
+
+The compare total moved from 623,620 to **635,597** (+11,977, +1.9%). Entry
+40's ITCM constructor (`func_01ff96d4`, reached through `__cxa_vec_ctor`) and
+its ITCM callees now execute and compare; the run ends at the first call out
+of the ITCM into the unseeded ARM9 body `func_020d84f8`
+(`0x020D84F8`, return into `0x01FF8840`). Entry 41 (`__sinit_020e68f4`) is
+still unreached.
+
+**Still open:** `func_020d84f8` and whatever it calls (the next ARM9 closure
+the ITCM reaches), the 17 unknown non-return indirect outcomes plus 11 stored
+pointer seeds in the ARM9 bank, the 13 unknown ITCM indirect outcomes, and
+`_fadd`'s out-of-symbol `bmi` (recorded escape, not taken).

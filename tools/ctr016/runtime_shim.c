@@ -57,6 +57,54 @@ static void bank_in(unsigned bank) {
     }
 }
 
+uint32_t runtime_read_user_reg(uint32_t reg) {
+    reg &= 15u;
+    const uint32_t mode = g_cpu.cpsr & 0x1Fu;
+    if (reg < 8u || reg == 15u) return g_cpu.R[reg];
+    if (reg < 13u) {
+        return (mode == 0x11u) ? g_cpu.r8_12_user[reg - 8u] : g_cpu.R[reg];
+    }
+    if (mode == 0x10u || mode == 0x1Fu) return g_cpu.R[reg];
+    return (reg == 13u) ? g_cpu.banked_sp[0] : g_cpu.banked_lr[0];
+}
+
+void runtime_write_user_reg(uint32_t reg, uint32_t value) {
+    reg &= 15u;
+    const uint32_t mode = g_cpu.cpsr & 0x1Fu;
+    if (reg < 8u || reg == 15u) {
+        g_cpu.R[reg] = value;
+        return;
+    }
+    if (reg < 13u) {
+        if (mode == 0x11u) g_cpu.r8_12_user[reg - 8u] = value;
+        else g_cpu.R[reg] = value;
+        return;
+    }
+    if (mode == 0x10u || mode == 0x1Fu) {
+        g_cpu.R[reg] = value;
+    } else if (reg == 13u) {
+        g_cpu.banked_sp[0] = value;
+    } else {
+        g_cpu.banked_lr[0] = value;
+    }
+}
+
+uint32_t runtime_mrs_spsr(void) {
+    return g_cpu.banked_spsr[mode_to_bank(g_cpu.cpsr)];
+}
+
+void runtime_msr_spsr(uint32_t value, uint32_t mask) {
+    const unsigned bank = mode_to_bank(g_cpu.cpsr);
+    if (bank == 0u) return; /* User/System have no SPSR. */
+    uint32_t bytes = 0u;
+    if (mask & 1u) bytes |= 0x000000FFu;
+    if (mask & 2u) bytes |= 0x0000FF00u;
+    if (mask & 4u) bytes |= 0x00FF0000u;
+    if (mask & 8u) bytes |= 0xFF000000u;
+    g_cpu.banked_spsr[bank] =
+        (g_cpu.banked_spsr[bank] & ~bytes) | (value & bytes);
+}
+
 void runtime_msr_cpsr(uint32_t value, uint32_t mask) {
     uint32_t bytes = 0u;
     if (mask & 1u) bytes |= 0x000000FFu;

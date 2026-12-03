@@ -84,6 +84,24 @@ def _branch_target(word: int, pc: int) -> int | None:
     return (pc + 8 + (offset << 2)) & 0xFFFFFFFC
 
 
+def source_offset(image: bytes, manifest: dict[str, Any],
+                  address: int) -> int | None:
+    """Map a runtime address to its file offset through code copies."""
+
+    load_address = manifest["load_address"]
+    if load_address <= address < load_address + manifest["size"]:
+        offset = address - load_address
+        return offset if offset + 4 <= len(image) else None
+    for copy in manifest.get("code_copies", []):
+        if (copy["runtime_start"] <= address
+                < copy["runtime_start"] + copy["size"]):
+            offset = (copy["source_start"] + address
+                      - copy["runtime_start"] - load_address)
+            if 0 <= offset and offset + 4 <= len(image):
+                return offset
+    return None
+
+
 def decode_escapes(image: bytes,
                    manifest: dict[str, Any]) -> list[dict[str, Any]]:
     """Find every B in a seed whose target leaves the selected functions.
@@ -93,15 +111,14 @@ def decode_escapes(image: bytes,
     dispatch) and conditional fall-through cannot be resolved as escapes here.
     """
 
-    load_address = manifest["load_address"]
     functions = manifest["functions"]
     decoded: list[dict[str, Any]] = []
     for function in functions:
         start = function["addr"]
         end = start + function["size"]
         for pc in range(start, end, 4):
-            offset = pc - load_address
-            if offset < 0 or offset + 4 > len(image):
+            offset = source_offset(image, manifest, pc)
+            if offset is None:
                 raise ManifestError(
                     f"{function['name']} at {pc:#010x} is outside the image"
                 )
@@ -191,6 +208,59 @@ def validate_manifest(payload: dict[str, Any],
     if load_address % 4 != 0 or size % 4 != 0:
         raise ManifestError("load_address and size must be 4-byte aligned")
 
+    # Autoload copies: code the loader places at a runtime address from a
+    # different source offset in the same image (the ITCM module lives below
+    # the image base). They are informational to the finder: a seed inside a
+    # copy is read from the copy's source bytes.
+    code_copies: list[dict[str, Any]] = []
+    copy_rows = payload.get("code_copies")
+    if copy_rows is not None:
+        if not isinstance(copy_rows, list):
+            raise ManifestError("code_copies must be an array when present")
+        for index, row in enumerate(copy_rows):
+            if not isinstance(row, dict):
+                raise ManifestError(f"code_copies[{index}] must be an object")
+            runtime_start = _integer(
+                row.get("runtime_start"),
+                f"code_copies[{index}].runtime_start")
+            source_start = _integer(
+                row.get("source_start"),
+                f"code_copies[{index}].source_start")
+            copy_size = _integer(row.get("size"), f"code_copies[{index}].size")
+            name = row.get("name")
+            if name is not None:
+                name = _string(name, f"code_copies[{index}].name")
+            if copy_size <= 0:
+                raise ManifestError(
+                    f"code_copies[{index}] has zero or negative size")
+            if (runtime_start % 4 or source_start % 4 or copy_size % 4):
+                raise ManifestError(
+                    f"code_copies[{index}] is not 4-byte aligned")
+            if (source_start < load_address
+                    or source_start + copy_size > load_address + size):
+                raise ManifestError(
+                    f"code_copies[{index}] source "
+                    f"[{source_start:#010x}, {source_start + copy_size:#010x})"
+                    f" lies outside the image"
+                )
+            if (runtime_start < load_address + size
+                    and load_address < runtime_start + copy_size):
+                raise ManifestError(
+                    f"code_copies[{index}] runtime span overlaps the image")
+            code_copies.append({
+                "name": name,
+                "runtime_start": runtime_start,
+                "source_start": source_start,
+                "size": copy_size,
+            })
+        for index, row in enumerate(code_copies):
+            for other in code_copies[index + 1:]:
+                if (row["runtime_start"] < other["runtime_start"]
+                        + other["size"]
+                        and other["runtime_start"] < row["runtime_start"]
+                        + row["size"]):
+                    raise ManifestError("code copies overlap each other")
+
     rows = payload.get("functions")
     if not isinstance(rows, list) or not rows:
         raise ManifestError("functions must be a non-empty array")
@@ -214,10 +284,19 @@ def validate_manifest(payload: dict[str, Any],
         if addr % 4 != 0 or func_size % 4 != 0:
             raise ManifestError(f"functions[{index}] ({name}) is not 4-byte aligned")
         if addr < load_address or addr + func_size > load_address + size:
-            raise ManifestError(
-                f"functions[{index}] ({name}) [{addr:#010x}, {addr + func_size:#010x}) "
-                f"lies outside [{load_address:#010x}, {load_address + size:#010x})"
+            covered = any(
+                cc["runtime_start"] <= addr
+                and addr + func_size <= cc["runtime_start"] + cc["size"]
+                for cc in code_copies
             )
+            if not covered:
+                raise ManifestError(
+                    f"functions[{index}] ({name}) "
+                    f"[{addr:#010x}, {addr + func_size:#010x}) lies "
+                    f"outside [{load_address:#010x}, "
+                    f"{load_address + size:#010x}) and outside every "
+                    "code copy"
+                )
         if name in names:
             raise ManifestError(f"duplicate function name: {name}")
         if addr in addresses:
@@ -356,6 +435,7 @@ def validate_manifest(payload: dict[str, Any],
         "arm9_sha1": arm9_sha1.lower(),
         "load_address": load_address,
         "size": size,
+        "code_copies": code_copies,
         "functions": normalized,
         "escapes": escapes,
     }
@@ -395,6 +475,18 @@ def render_config(manifest: dict[str, Any],
             f'sha1 = "{manifest["arm9_sha1"]}"',
         ]
     )
+    for copy in manifest.get("code_copies", []):
+        lines.extend(
+            [
+                "",
+                "[[code_copy]]",
+                f"runtime_start = 0x{copy['runtime_start']:08x}",
+                f"source_start = 0x{copy['source_start']:08x}",
+                f"size = 0x{copy['size']:x}",
+            ]
+        )
+        if copy.get("name"):
+            lines.append(f"name = {_quote(copy['name'])}")
     for row in functions:
         size = row.get("code_size", row["size"])
         if size != row["size"]:
