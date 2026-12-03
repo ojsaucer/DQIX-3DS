@@ -418,9 +418,62 @@ pinned: the two symbol tables agree, and the matching delinks confirm the
   are out-of-bank transfers that cannot be seeded from this image; they
   become stops once the window reaches them.
 
-**Still open:** comparing entries 2+ requires the constructor call-tree
-closure, not more initializer seeds — the window ends at
-`SafeAllocator::ResetAllocatorPointer` inside `func_0201c014`, which has 12
-distinct out-of-bank calls and must return through `__sinit_020e59c8` before
-the loop can call the third initializer. `_fadd`'s out-of-symbol
-`bmi 0x0200CAB0` remains a recorded gap (not taken on this path).
+## Constructor call-tree closure banked: entries 2+ compared
+
+The closure was derived by running the reference interpreter alone over the
+startup (no bank, no stop): 635,917 executed instructions from `Entry`
+`0x02000800` to `main` `0x02000C9C`, 4,850 distinct PCs, 623,620 of them
+before the first transfer into the ITCM module. Each executed PC was mapped
+to the symbol extent that contains it (not only to branch targets: several
+entries are reached mid-function), which added 112 functions. The manifest
+now seeds **213 functions** with 51 tail exclusions.
+
+Gateway result:
+
+```
+reset-path gate: derived stop 0x01FF96D4 and 168 dispatch entries from the miss run
+[finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
+[finder] indirect outcomes (non-return): resolved=18 known-unreachable=0
+  unknown=17 stored_ptr_seeds=10
+dispatch: table=6111 entries=168 ... bad=0 misses=0
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (623620/623620)
+CTR-016 exact-size boundary: PASS   (ARMv6K, hard-float, aeabi)
+tail audit: extents=51 passed=51 failures=0
+```
+
+The compare total moved from 567,135 to **623,620** (+56,485 instructions,
++10.0%). Constructor-table entries 0–39 now execute and compare fully;
+entry 40 (`__sinit_020e6790`) compares up to its first ITCM constructor
+call; entry 41 (`__sinit_020e68f4`) is not reached.
+
+### The boundary is the ITCM module, not `main`
+
+Entry 40 calls `__cxa_vec_ctor` (`0x0200EE94`) with a constructor pointer
+`0x01FF96D4` from its literal pool; the vector constructor's `blx` lands in
+the **ITCM module** (`config/usa/arm9/itcm/symbols.txt`: `0x01FF87A4`…
+`0x01FF96D4`, `SendStagedVRAMDataToVRAM`, `func_01ff96d4`,
+`func_01ff96fc`, `func_01ff9718`; `relocs.txt` maps
+`from:0x020e688c kind:load to:0x01ff96d4 module:itcm`). Those words are not
+in the ARM9 image, so the reference executes the fixture's zero fill. The
+gate therefore derives its stop at that first ITCM transfer, and the
+comparison is honest only up to it. Comparing past it needs the ITCM module
+banked as a second image plus a fixture that copies it to its execution
+address — separate work.
+
+### Corrections recorded
+
+- `BL` and `BLX` are calls, not escapes: an earlier escape scan counted
+them and produced 32 candidate rows. The generator's decoder skips bit 24 and
+`cond=0xF`, so the only real escape is the existing `_fadd` `bmi`
+(`0x0200B9C4` → `0x0200CAB0`, not taken). The 32 rows were removed before
+gating; `escapes=1`.
+- `undefined=0`, but the finder reports 17 unknown non-return indirect
+outcomes and 10 stored pointer seeds. They did not diverge in this window;
+they are the next classification target as the bank grows.
+- `_fadd`'s out-of-symbol `bmi 0x0200CAB0` remains a recorded gap (not taken
+on this path).
+
+**Still open:** the ITCM module itself (`0x01FF87A4`…`0x01FF9718`) is the
+remaining boundary, and the 17 unknown indirect outcomes plus the 10 stored
+pointer seeds are the next finder classification work.

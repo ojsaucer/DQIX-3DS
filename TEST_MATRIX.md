@@ -139,32 +139,27 @@ hardware success.
 ### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
 
 - Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json`
-  (101 functions: the reset path, `func_0201c014`, all 42 constructor
-  table initializers `0x020E5920`…`0x020E68F4`, `func_0200f3a4`,
-  `func_020c99c8`, `func_020ca3b8`, `memset`, `memcpy` and 55 more are
-  seeded) and stops both sides at
-  `SafeAllocator::ResetAllocatorPointer` (`0x0203247C`, the first call
-  inside `func_0201c014`): `compare: registers=PASS cpsr=PASS
-  memory=PASS dispatch=PASS completion=PASS insns=PASS
-  (567135/567135)`, `entries=32`. Indirect outcomes: `resolved=3
-  known-unreachable=0 unknown=14`; `undefined=0`.
+  (213 functions: the reset path, `func_0201c014`, all 42 constructor
+  table initializers `0x020E5920`…`0x020E68F4`, the constructor
+  call-tree closure they execute, plus `func_0200f3a4`, `func_020c99c8`,
+  `memset`, `memcpy` and the rest are seeded) and stops both sides at the
+  first ITCM transfer, `func_01ff96d4` (`0x01FF96D4`, the constructor
+  pointer entry 40 passes to `__cxa_vec_ctor`): `compare:
+  registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+  insns=PASS (623620/623620)`, `entries=168`, `table=6111`. Indirect
+  outcomes: `resolved=18 known-unreachable=0 unknown=17
+  stored_ptr_seeds=10`; `undefined=0`.
 - **The insns total is executed instructions, not coverage:**
   `harness.cpp` runs the reference until `PC == g_stop` and compares
-  `gen.insn_count` with `ref.steps`. Because the stop is the `bl` target
-  inside `__sinit_020e59c8`, the constructor loop never resumes, so the
-  third and fourth initializers are emitted (all 62 bodies are in the
-  generated bank; the dispatch index grew 3,214 → 3,222 rows = the fourth's
-  `0x20 / 4 = 8` instructions) but contribute zero compared instructions.
-  They are not pruned: pruning requires `--prune-preceding-owned` and
-  `--validate-live-bytes`, which this gate does not pass. Seeding the
-  stop call `func_0201c014` (`0xd4`, pinned) advanced the stop to
-  `0x0203247C` and the total to 567,135 (+4 instructions, the call's own
-  `push; mov; add; bl`), still short of the constructor's return.
-  Startup distance: all 42 initializers are now banked (the last 38 were
-  surveyed by four read-only subagents and applied in one batch; 51
-  unsupported extents, tail audit 51/51), but the compare total stays
-  567,135 because entries 2+ are still never reached; comparing them needs
-  the constructor call-tree closure. Dotted pinned symbols are sanitized
+  `gen.insn_count` with `ref.steps`. Because the stop is the   ITCM target, the comparison can only run to that target. Constructor-table
+  entries 0–39 execute and compare fully; entry 40 (`__sinit_020e6790`)
+  compares up to its first ITCM constructor call; entry 41
+  (`__sinit_020e68f4`) is emitted but unreached. The closure added 112
+  functions from a reference-only startup trace (635,917 instructions to
+  `main`; every executed PC mapped to its containing symbol extent), and
+  the compare total moved 567,135 → 623,620. Comparing past `0x01FF96D4`
+  needs the ITCM module (`config/usa/arm9/itcm`) as a second game image;
+  it is not in the ARM9 image. Dotted pinned symbols are sanitized
   by `.` -> `_` (`__sinit_LightingManager_cpp` and three more).
 - The stop and the `entries=2` runtime dispatch count are both derived from
   the no-stop dispatch-miss run, not hand-edited.

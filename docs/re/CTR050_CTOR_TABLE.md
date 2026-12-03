@@ -31,16 +31,17 @@ target lies after the first return and still inside the pinned size.
 the scanned window; a veneer's callee is the first word in its own pool.
 
 All 42 entries are now **banked** in `tools/ctr016/arm9_reset_seeds.json`,
-together with entry 1's constructor `func_0201c014` (`0xd4`). Each entry is
-pinned at its recorded size by `symbols.txt` in both references (rows 8 and
-11 by the matching `delinks.txt` instead), and each keeps its in-extent
-literal pool as a recorded post-return or post-branch exclusion; the four
-dotted symbols are sanitized by `.` -> `_` in the seed names. Only entries 0
-and 1 are executed inside the current comparison window — the gate stops at
-`SafeAllocator::ResetAllocatorPointer`, the first call inside
-`func_0201c014` — so entries 2+ are emitted but uncompared. The bank column
-below records the survey state (17 functions), not the current seed count
-(101).
+together with entry 1's constructor `func_0201c014` (`0xd4`) and the
+constructor call-tree closure they execute. Each entry is pinned at its
+recorded size by `symbols.txt` in both references (rows 8 and 11 by the
+matching `delinks.txt` instead), and each keeps its in-extent literal pool
+as a recorded post-return or post-branch exclusion; the four dotted symbols
+are sanitized by `.` -> `_` in the seed names. Entries 0–39 now execute and
+compare fully, entry 40 (`0x020E6790`) compares up to its first ITCM
+constructor call and entry 41 (`0x020E68F4`) is unreached, because the gate
+stops at the first ITCM transfer `func_01ff96d4` (`0x01FF96D4`) passed to
+`__cxa_vec_ctor`. The bank column below records the survey state (17
+functions), not the current seed count (213).
 
 | # | entry | symbol | size | bank | first insn | calls / veneer callee | pool (after return) |
 |---:|---|---|---:|:--:|---|---|---|

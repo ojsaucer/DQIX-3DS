@@ -793,6 +793,21 @@ verified-emulator, verified-hardware, accepted, rejected.
   `0x01FF9718`), so those stay as stops. All 42 initializers are now
   banked. Still open: comparing them needs the constructor call-tree
   closure past `SafeAllocator::ResetAllocatorPointer`.
+- **Constructor call-tree closure banked (2026-12-03):** a reference-only
+  startup trace (635,917 instructions to `main`, 4,850 distinct PCs) mapped
+  executed PCs to their containing symbol extents and added 112 functions
+  (213 total). Gate: **213 functions**, 51 unsupported extents, tail audit
+  51/51, derived stop `0x01FF96D4`, `entries=168`, `table=6111`,
+  **compare 623620/623620** (from 567,135; entries 0–39 compared fully,
+  entry 40 up to its first ITCM constructor call, entry 41 unreached),
+  `undefined=0`, indirect `resolved=18 known-unreachable=0 unknown=17
+  stored_ptr_seeds=10`, ARMv6K hard-float exact-size boundary PASS.
+  Corrections: `BL`/`BLX` are calls, not escapes — 32 mistakenly scanned
+  escape rows were removed, leaving `_fadd`'s `bmi 0x0200CAB0` as the only
+  real escape. Next: the ITCM module (`config/usa/arm9/itcm`,
+  `0x01FF87A4`…`0x01FF9718`) is a separate game image; comparing past
+  `0x01FF96D4` needs it banked with a fixture that copies it to its
+  execution address.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
