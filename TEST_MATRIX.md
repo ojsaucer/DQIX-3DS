@@ -35,7 +35,7 @@ hardware success.
 | M2 game runtime | single `g_cpu` object identity, 180-byte layout at the definition, reset contract, 4 MiB read-back and out-of-window fault, the main-RAM mirror aliasing the one array, DS I/O plus palette/OAM attach and reset, image-load rejection and exact copy, synthetic bank entry, dispatch miss |
 | DS I/O block | VCOUNT read-only 0 with ignored writes, IME bit-0 masking and byte lanes, nine unmapped offsets fault (DISPCNT, IE/IF, timers, DMA), duplicate attach refused |
 | Palette RAM / OAM | storage read-back, halfword entries, `+0x400` mirror in both directions, device independence, window bounds, unaligned access faults, duplicate attach refused |
-| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary and record-enumeration models, ARM9 entry tracing, string extraction, manifest hashes and opcode/tag naming (197 tests) |
+| Python tools | ROM identity JSON, rejection, expected SHA-1, package round-trip, corruption detection, GPC2/NARC/NAT/script parsing, SB2 container tables, SB2 record-boundary and record-enumeration models, ARM9 entry tracing, string extraction, manifest hashes and opcode/tag naming (201 tests) |
 
 ### M2 bridge replay — `tools/m2/replay.cpp`
 
@@ -135,6 +135,19 @@ hardware success.
 - **Not execution:** there is no instruction decoder in this project, so the
   entry attempt stops at the dispatch layer because no bank has a reset-path
   row.
+
+### Reset path (tier 1) — `tools/ctr016/check_reset_path.sh`
+
+- Regenerates the reset bank from `tools/ctr016/arm9_reset_seeds.json` and
+  stops both sides at the first static initializer (`0x020E5920`):
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (526132/526132)`.
+- Covers the whole reset path: IME write, VCOUNT wait, both clears, the
+  LZ77 null guard, region init, BSS clear, cache maintenance by range, the
+  mapper writes, both stubs and `__do_global_ctors` to its first `blx`.
+- The 42 game static initializers at `0x020EEB18` (`0x020E5920`…`0x020E68F4`)
+  and everything they call are the remaining constructor closure; that is
+  game module init, not startup code.
 
 ### ARM compile (tier 2) — `scripts/check_arm.sh`
 

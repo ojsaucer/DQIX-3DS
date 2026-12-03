@@ -61,6 +61,11 @@ $ make              # devkitARM 16.1.0
 built ... dqix3ds.smdh
 linking dqix3ds.elf
 built ... dqix3ds.3dsx
+
+$ DQIX_ARM9_BIN=<arm9.bin> tools/ctr016/check_reset_path.sh
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+completion=PASS insns=PASS (526132/526132)
+# whole reset path, stopped at the first static initializer
 ```
 
 | Artifact | Size | Notes |
@@ -140,8 +145,9 @@ fixed build's pacing on New 3DS XL.
   readers, local script-string extraction, the tag/parameter inventory, the
   overlay-table validator (`dqixoverlay.py`) and the ARM ELF-attribute audit
   (`elfattr_audit.py`), validated on the owner's dump where applicable.
-- `tools/ctr016/` — host harness, bank configs, pinned finder patch and
-  clean-tree exact-boundary gate for the bounded recompiler probes; generated
+- `tools/ctr016/` — host harness, bank configs, pinned finder patch,
+  clean-tree exact-boundary gate, reset-path gate and tail audit for the
+  bounded recompiler probes; generated
   code stays in `/tmp`, never in the repository.
 - `tests/` — 192k assertions, synthetic fixtures only.
 - `dist/` — prebuilt `.3dsx` and `.cia` plus the FBI QR code, for the owner.

@@ -1,9 +1,11 @@
 # Script tags observed in `data/scenario`
 
-Updated 2026-12-02 from the owner's USA dump, over the extracted
-`data/scenario` tree: 43,395 files, all parse with 0 failures. Counts come
-from `tools/dqixopcodes.py`, which prints type letters and counts only, never
-string contents.
+Updated 2026-12-03: the opcode tables and quest accessors are quoted from
+the pinned matching C (`references/dqix-matching`, commit
+`c60dbc1ef592`). Counts below are from the owner's USA dump
+(2026-12-02), over the extracted `data/scenario` tree: 43,395 files, all
+parse with 0 failures. Counts come from `tools/dqixopcodes.py`, which prints
+type letters and counts only, never string contents.
 
 ## What these files are
 
@@ -11,7 +13,8 @@ The `.bin` files are `Script` command files: `Script::FileHeader` followed by
 records of a `u16` tag, a `u8` parameter count, two type bits per parameter,
 then the parameters (0 = string offset into the data section, 1 = int,
 2 = float). The same container carries unrelated tables, so **a tag's meaning
-is per table family**. In talk files, tag `0x0002` carries one string; in the
+is per table family** — in code, per `Script::OpcodeLookupEntry` table (see
+"Opcode namespace" below). In talk files, tag `0x0002` carries one string; in the
 920 `dbg_quest` tables it carries a second string holding a map id.
 
 | family | files | how it is recognised |
@@ -21,6 +24,41 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | message_bank | 135 | tags `0x64`-`0x67`; `0x66` is one int and `0x67` holds entries |
 | message_entries | 35 | tags `0x64`-`0x66`; `0x66` holds entry records (`htana*`) |
 
+## Opcode namespace
+
+The numeric tag is a `Script::OpcodeLookupEntry` opcode. `include/Resource/Script.h`
+line 30 defines `{ int opcode; OpcodeProc proc; }`; `Script::SetOpcodeLookup`
+(`src/Resource/Script.cpp:33`) counts entries until `opcode == 0` and
+bubble-sorts the table, and `Script::LookupOpcode` (`:200`) binary-searches
+it. A file is run by `Script::Load` (`:76`) + `Script::Execute` with one
+bank's table, so a number has no meaning outside its table. Four independent
+tables prove it, all giving the same two numbers different handlers:
+
+- `bcfgScriptOpcodes` (`src/Resource/BCFG.cpp:97`): `0x64` ->
+  `BCFGScript_Opcode_64`, `0x65` -> `BCFGScript_Opcode_65`.
+- `s_lightingOpcodes` (`src/Graphics/LightingInfo.cpp:184`): `0x64` ->
+  `LightingScript_DeclareAdvancedLighting`, `0x65` ->
+  `LightingScript_Nop`.
+- `effectScriptOpcodes` (`src/Graphics/AtmosphericEffect.cpp:272`): `0x64` ->
+  `EffectScript_SetScrollSpeed`, `0x65` -> `EffectScript_SetScrollFlags`.
+- Lootable container (`src/World/LootableContainer.cpp:137` and `:285`):
+  `0x64`/`0x65` -> `Loot_Opcode_64`/`Loot_Opcode_65`.
+
+The message-bank tables fit the same shape. `references/dqix-matching`
+`src/Combat/Main/func_0208d860.cpp` shows the loader builds a
+`Script`, calls `Initialize`, `SetOpcodeLookup(data_020f121c)`, `Load` and
+`Execute`; `func_020d7870.cpp` does the same with `data_020f2308`. Relocations
+confirm the entry layout and the `{0}` sentinel: `data_020f121c` procs at
+`0x020f1220`/`0x020f1228`/`0x020f1230`/`0x020f1238` ->
+`func_0208d540`/`func_0208d548`/`func_0208d550`/`func_0208d594`; the next
+entry (`0x020f123c`/`0x020f1240`) has no function-pointer relocation, and
+the counter requires an `opcode == 0` entry, so that slot is the terminator
+candidate (the zero itself is image data, not read here); `data_020f2308` procs at
+`0x020f230c`/`0x020f2314`/`0x020f231c`/`0x020f2324` ->
+`func_020d773c`/`func_020d7744`/`func_020d774c`/`func_020d7754`. The opcodes
+themselves are image data and are not re-derived from these checkouts; the
+`0x64`-`0x67` numbers are the previously recorded table values.
+
 ## Tags
 
 | tag | uses | name | parameters | evidence |
@@ -29,14 +67,14 @@ is per table family**. In talk files, tag `0x0002` carries one string; in the
 | `0x0002` | 99,160 | `talk.quest_line` | `quest, state_test [, time], label, text` | wiki: Character-Dialogue tag 2 handler |
 | `0x0004` | 12,810 | `talk.multiplayer_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 4, multiplayer variant |
 | `0x0005` | 6,250 | `talk.hp_line` | `stage_lo, stage_hi [, time], label, text` | wiki: tag 5, HP-gated variant of tag 1 |
-| `0x0064` | 170 | `metadata.field_64` | `value` | **inferred shape, not code**: one of two date-like strings; both known loaders map it to a no-op |
-| `0x0065` | 170 | `metadata.field_65` | `value` | **inferred shape, not code**: the other date-like string; both known loaders map it to a no-op |
+| `0x0064` | 170 | `metadata.field_64` | `value` | **inferred shape, not code**: one of two date-like strings; the two message-bank tables map it to an 8-byte stub, but other banks give the same number real handlers, so it is not metadata |
+| `0x0065` | 170 | `metadata.field_65` | `value` | **inferred shape, not code**: the other date-like string; same per-bank caveat as `0x64` |
 | `0x0066` (bank) | 135 | `message.count` | `count` | **observed**: equals the number of `0x67` entries in 135/135 files |
 | `0x0066` (entries) | 815 | `bookshelf.entry` | `map, bookcase, book_type, recipe_book, text0, text1, text2 [, recipe0..]` | wiki: Bookshelves loader (USA code); no USA loader found here to confirm |
 | `0x0067` | 6,585 | `message.entry` | `quest, message_id, text` (`iis`); `page, text` (`is`); `id, male_text, female_text` (`iss`); `quest, name, offer, progress1..progress7, value10, clear, hint` (`issssssssssss`) | **code**: `btl_qmes` loader names `data/scenario/btl_qmes.gp2`; quest filter and message lookup; `str_ol` story page; `cmt*` text selected by sex; `questmsg` slots from the quest accessors |
 
-**0x64/0x65 handling.** Two no-op tables cover every message-bank loader found
-so far:
+**0x64/0x65 handling.** Both message-bank tables are generic Script opcode
+tables whose two entries happen to be no-ops, not date handlers:
 
 - `data_020f121c`, installed by `func_0208d860` at `0x0208d8e8`, maps
   `0x64 -> func_0208d540`, `0x65 -> func_0208d548`, `0x66 -> func_0208d550`,
@@ -45,7 +83,10 @@ so far:
   `0x64 -> func_020d773c`, `0x65 -> func_020d7744`, `0x66 -> func_020d774c`,
   `0x67 -> func_020d7754`. The first three handlers are `mov r0,#1; bx lr`.
 
-No code reads the `0x64`/`0x65` strings. A shape audit of all 170 message files
+No code reads the `0x64`/`0x65` strings: the two stubs return 1 and never
+`ToInt`/`ToString` their parameter, while `0x66` -> `func_0208d550` and
+`0x67` -> `func_0208d594` do read their parameters (`ToInt`/`ToString`). The
+numbers are per-table; a shape audit of all 170 message files
 finds one 6-digit value and one 19-character value in every file:
 
 - 165 files: `0x64` is six ASCII digits that parse as `YYMMDD`; `0x65` is
@@ -124,27 +165,43 @@ set, and tag `0x0066` means different things in each half:
   `str_ol`. The 148 pages are 1-148 (no 137) plus 1000, the multiplayer
   variant.
 - `questmsg` — `issssssssssss`: `(quest, name, offer, progress1..progress7,
-  value10, clear, hint)`. `func_0208d9e8` returns slot 0, `func_0208da00`
-  slot 1, `func_0208da18` cases 1-8 return slots 2-9, `func_0208dac4` slot 10
+  value10, clear, hint)`. `func_0208d9e8` returns slot 0,   `func_0208da00` slot 1, `func_0208da18` cases 1-8 return slots 2-9, `func_0208dac4` slot 10
   and `func_0208dadc` slot 11. `func_0208bf78` uses them as name, offer,
-  progress, clear and hint in that order. The quest log field is three bits
-  (0-7), and the only caller passes it directly, so cases 1-7 use slots 2-8;
-  case 8 (slot 9) is not reached by this path and stays positional as
-  `value10`.
+  progress, clear and hint in that order. The matching source
+  (`src/Combat/Main/func_0208da18.cpp`) shows the selector directly:
+  `switch (arg2)` has only cases 1-8, each returning
+  `((int*)var1->unknown_c_)[arg2-1]`, and every other value (0 and 9+)
+  hits `default` and returns 0. Its only producer
+  (`func_0209618c.cpp`) returns `unknown_1_3_`, bits 11-13 of the accepted
+  quest record (0-7), on the one call at `0x0208c3c4`. **Slot 9 is therefore
+  unreachable twice over:** the producer cannot produce case 8, and the
+  accessor has no case above 8 at all (`unknown_c_[8]` is never read). Case 0
+  is unreachable too. This is proven from the accessor source, not only from
+  the call-site mapping.
 
 ## Not established
 
-- `0x64`/`0x65`: the known loaders ignore both, and the values are two
-  date-like shapes whose order is reversed in `questmsg`. Their exact meaning
-  remains unknown. The data disproves a fixed version/date pairing; no code
-  reader was found.
-- `htana`/bookshelf loader: no `htana`, `bookshelf`, `bookcase` or
-  `message_entries` reference exists in the USA decomp source, symbols or
-  relocations, and there is no `htana` string in the USA ARM9. The candidate
-  table `0x020f1258` (`func_0208df20` -> `func_0208dc84`) is not it: its
-  handler reads six fields and filters by a party-skill list; overlay 13 calls
-  it at `0x0218748c`. The seven-field `0x66` bookshelf record still has no
-  identified loader.
+- `0x64`/`0x65`: the two message-bank handlers ignore both, and the values
+  are two date-like shapes whose order is reversed in `questmsg`. Their exact
+  meaning remains unknown. The data disproves a fixed version/date pairing; no
+  code reader was found. The matching C makes the structural half explicit:
+  the numbers are per-table opcodes (`0x64`/`0x65` are real commands in BCFG,
+  lighting, effects and loot), so they cannot be a global metadata role.
+- `htana`/bookshelf loader: **still bounded.** No `htana`, `bookshelf`,
+  `bookcase` or `message_entries` literal exists in the USA decomp source,
+  symbols or relocations, and none in the matching C either; the only `htana`
+  matches in `references/` are `wiki/Bookshelves.md` and binary recipe data,
+  not a loader name. The wiki fixes the container
+  (`data/scenario/htana<L>.gp2` > `htana<L>_<lang>.bin`) and says it is "run
+  as a script", so the loader must be a `Script::Load`/`Execute` caller with
+  a bank-specific table, but which function builds that name cannot be read
+  from source names or relocations. The candidate table `0x020f1258`
+  (`func_0208df20` -> `func_0208dc84`) is not it: its handler reads six
+  fields and filters by a party-skill list; overlay 13 calls it at
+  `0x0218748c`. The seven-field `0x66` bookshelf record still has no
+  identified loader. Resolving it needs the data-section string label (the
+  ROM's `htana` format) matched to a PC-relative load, which these
+  checkouts do not carry.
 - `questmsg` slot 9 (`value10`): the USA relocation tables contain only one
   `func_0208da18` call, from `func_0208bf78` at `0x0208c3d4`. Its index comes
   from `func_0209618c`, called at `0x0208c3c4`, which returns a 3-bit field
@@ -169,6 +226,11 @@ The `0x64`/`0x65` and `questmsg` findings above were checked with:
 grep -R 'data_020f121c\|data_020f2308\|func_020d7870' references/dqix-matching
 grep -R 'to:0x0208da18\|to:0x0209618c' references/dqix-matching/config/usa references/dqix-decomp/config/usa
 grep -R 'func_0208da18\|func_0209618c\|func_0208bf78' references/dqix-matching/src
+# 2026-12-03: accessor switch and opcode tables from the matching C
+grep -R 'func_0208da18\|func_0209618c\|data_020f121c\|data_020f2308' references/dqix-matching/src
+grep -n 'to:0x0208da18\|to:0x0209618c\|to:0x0208d860' references/dqix-matching/config/usa/arm9/relocs.txt
+grep -n 'to:0x0208d540\|to:0x0208d548\|to:0x020d773c\|to:0x020f1248' references/dqix-matching/config/usa/arm9/relocs.txt
+grep -R 'OpcodeLookupEntry\|SetOpcodeLookup' references/dqix-matching/include/Resource/Script.h references/dqix-matching/src/Resource/Script.cpp
 ```
 
 The shape audit used the local `dqix-gp2` tree only; it printed lengths and

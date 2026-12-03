@@ -553,8 +553,9 @@ verified-emulator, verified-hardware, accepted, rejected.
   (`0x06000000`), bank mapping and display effects are not modeled.
 
 ### CTR-050 — Emit a reset-path bank
-- Owner: recompilation. Status: **in progress** (bank emitted 2026-12-02;
-  helpers and a data tail remain). Depends: CTR-016 tooling, CTR-046.
+- Owner: recompilation. Status: **verified-host** for the whole reset path
+  up to the first static initializer (2026-12-03); the constructor closure
+  remains. Depends: CTR-016 tooling, CTR-046.
 - Goal: give `0x02000800` a generated body so the entry runs instead of
   dispatching to a miss.
 - Done: `tools/ctr016/arm9_reset_seeds.json` (4 code-only functions: `Entry`,
@@ -604,14 +605,23 @@ verified-emulator, verified-hardware, accepted, rejected.
   `func_02000B9C`, `func_0200D890` and `func_0200EDC8` (10 functions).
   The harness fixture hands the crt0 a null LZ block (`0x02000BB4` = 0), so
   the decompressor returns through its own null guard, and the reference
-  step bound is 2M. The run now leaves `Entry`, does every clear, the CP15
-  writes and the module/region init, and reaches the constructor walk at
-  `0x0200EDC8`. **What still needs a closure:** the constructor table at
-  `0x020EEB18`. The generated side dispatches to `0x020E5920`, the
-  interpreter runs `0x020CADE0`, and the first memory difference is at
-  `0x02000181`, so the table/iteration itself is not yet resolved and the
-  gate does not pass at a shared `--stop`. That is the next investigation;
-  it is not a startup-closure function but the game's module initializers.
+  step bound is 2M. **The divergence was not a decoder or fixture bug:**
+  the constructor table at `0x020EEB18` holds 42 game static initializers
+  (`0x020E5920`…`0x020E68F4`), the bank dispatched to exactly the first
+  word, and the earlier no-stop run compared that stop with an interpreter
+  that kept running through game init to `0x020CADE0` (its writes were the
+  recorded `0x02000181` memory difference). Gate (2026-12-03):
+  `tools/ctr016/check_reset_path.sh` regenerates the bank from the seeds,
+  derives the expected count, and stops both sides at `0x020E5920`:
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (526132/526132)`. The whole reset path is
+  covered — IME/VCOUNT, both clears, LZ77 null guard, region init, BSS
+  clear, cache writes by range, the mapper writes, both stubs and the
+  `__do_global_ctors` walk to its first `blx`. **What still needs a
+  closure:** those 42 initializers and everything they call (game C++
+  constructors and allocator/string helpers, symbols from line 6168), so
+  `__sinit_020e5920` is the next target. Record:
+  `docs/re/CTR050_RESET_CLOSURE.md`.
 
 ### CTR-021 — NitroFS/FNT parser validated on the owner dump
 - Status: **verified-host** (2026-12-02). Depends: OA-001
