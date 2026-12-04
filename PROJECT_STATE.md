@@ -226,14 +226,14 @@ pending (OA-009 closed; TEST_MATRIX tier 4, "Touch").
    Impact: research reuse decisions (CTR-003, CTR-026); the shipping build has
    no dependency on the checkouts, but the CTR-016 gate requires the pinned
    checkout and its toml++ header.
-5. **First push to the new repository** → the original repository is not
-   reachable from the connected account, so an empty private repository
-   `ojsauceboss/DQIX-3DS` was created on 2026-12-04; `origin` points at it and
-   the old URL is kept as `upstream`. This PC has no GitHub credential (Git
-   Credential Manager lists no login, no SSH key), so the first push needs one
-   sign-in on the owner's side; the old billing-locked runs stay as history.
-   Impact: no CI run yet; local host builds and tests remain the gate.
-   Resolution: OA-003.
+5. **GitHub Actions startup failure on the new repository** → the code is
+   pushed to the new private repository `ojsaucer/DQIX-3DS` (2026-12-04,
+   `main` at `fbef92d`; `origin` points at it, the old URL is `upstream`).
+   Every push, including a throwaway one-job workflow, ends as
+   `startup_failure` in 0 s, so the block is account-level rather than the
+   workflow file; the billing endpoint needs the `user` scope and cannot be
+   read from here. Impact: no CI run yet; local host builds and tests remain
+   the gate. Resolution: OA-003 (one billing action).
 
 2026-12-03 orchestration batch: the save container is proven host-side.
 `tools/dqixsave.py` reads the 64 KiB image as two 32,768-byte slots and

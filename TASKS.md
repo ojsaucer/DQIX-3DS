@@ -255,11 +255,12 @@ verified-emulator, verified-hardware, accepted, rejected.
   match. Rejects implausible headers.
 
 ### CTR-010 — ROM-free CI definition
-- Status: **implemented-unverified**. `.github/workflows/ci.yml` is unchanged
-  and binds the first time `main` reaches the new repository
-  (`ojsauceboss/DQIX-3DS`, created empty 2026-12-04). That push needs one
-  sign-in on this PC (OA-003); the old repository's runs never started
-  because of the account billing lock, now recorded as history in OA-003.
+- Status: **implemented-unverified**. `.github/workflows/ci.yml` is pushed
+  with the project to the new repository `ojsaucer/DQIX-3DS` (`main` at
+  `fbef92d`, 2026-12-04). Actions is enabled and the workflow is `active`,
+  and the three pinned action commits resolve, but every push ends as
+  `startup_failure` in 0 s; a throwaway one-job workflow failed the same
+  way, so the block is account-level (OA-003), not this file.
 - Jobs: host tests, Python tests, ARM audit, devkitARM container build.
 - Limitation: devkitARM image digest is not pinned; see CTR-025.
 

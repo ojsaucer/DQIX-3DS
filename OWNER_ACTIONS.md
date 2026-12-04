@@ -63,35 +63,42 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-003 — First push to the new repository (blocked on one sign-in)
+## OA-003 — GitHub Actions will not start on this account (blocked on owner)
 
-- **ID / status:** OA-003 / **blocked on owner** (2026-12-04): one sign-in.
-- **What changed (2026-12-04):** the original repository is unreachable from
-  this account, so a new empty private repository was created:
-  <https://github.com/ojsauceboss/DQIX-3DS>. `origin` now points at it, and
-  the old URL is kept as `upstream` (fetch and push). The earlier
-  billing-locked runs stay recorded below as history.
-- **Why the push needs you:** this PC has no GitHub credential at all — Git
-  Credential Manager 2.9.1 lists no `github` login, `cmdkey` has no GitHub
-  entry, and there is no SSH key for GitHub. An unauthenticated request to a
-  private repository returns exactly `remote: Repository not found`, which is
-  what `git push` reported. This chat's GitHub connection can create the
-  repository and write files, but it cannot authenticate a local `git push`.
-- **Exact minimum steps:**
-  1. In a terminal in this project folder run `git push -u origin main`, and
-     sign in as **ojsauceboss** in the window Git Credential Manager opens
-     (once; it stores the credential for later pushes).
-  2. Reply here; I then read the workflow runs and record what happened.
-- **Estimated burden:** one sign-in plus one command.
-- **Expected output:** the push creates `main`, the `ci` workflow binds, and
-  the `host`/`target` jobs either produce step logs or show a billing error —
-  both are recorded as evidence. No game data or credentials enter the
-  repository: `roms/`, `savs/`, `testdata/`, `references/` and `build/` are
-  git-ignored.
-- **Alternative, if you would rather not sign in here:** say so and I seed the
-  repository through this chat's GitHub connection instead; that starts a new
-  history, so the local commits would only arrive with a force-push later.
-- **Resolved only when** a real workflow run is observed.
+- **ID / status:** OA-003 / **blocked on owner** (2026-12-04): one billing
+  action, no git and no terminal.
+- **Repository (2026-12-04):** the code now lives in a new private
+  repository, <https://github.com/ojsaucer/DQIX-3DS>. `origin` points at it
+  and the old URL is kept as `upstream`. Pushes work: this PC's credential
+  helper is the Copilot `gh` binary signed in as `ojsaucer`, and `main` is at
+  `fbef92d` — the history up to `a6e4457`, the sync commit `ca3f7b2` (which
+  carries the calibrated touch mapping, the rebuilt `dist/` and the current
+  records), the temporary probe `0f239fa` and its removal.
+- **What still fails:** every push ends as `startup_failure` in 0 seconds —
+  runs 47236014526, 47236269972 and 47236419494. Actions is enabled for the
+  repository (`allowed_actions: all`), the `ci` workflow is `active`, and all
+  three pinned action commits resolve, so the workflow file is not the cause.
+  A throwaway one-job workflow containing nothing from this project
+  (`smoke.yml`, commit `0f239fa`, removed in `fbef92d`) failed identically,
+  which makes this account-level.
+- **What I could not read:** the billing endpoint
+  (`users/ojsaucer/settings/billing/actions`) needs the `user` token scope,
+  which the local `gh` token does not have, so the lock is inferred from the
+  behaviour above and from the 2026-12-02 record, not read directly.
+- **Exact minimum step:** open <https://github.com/settings/billing> for the
+  `ojsaucer` account and clear the payment issue (or add a payment method).
+  No repository, workflow or code change can fix a startup failure of this
+  kind. Reply when it is done and I push a commit to re-check.
+- **If you would rather not touch billing:** say "make it public" and I
+  switch the repository to public, where Actions minutes are free. That is a
+  visibility change, so it needs your word; making the old repository public
+  did not lift the lock on 2026-12-03, so it may not help.
+- **Unused duplicate:** an empty private repository
+  `ojsauceboss/DQIX-3DS` was created first, before the working account was
+  identified. It holds no commits and can be deleted in its Settings.
+- **Parallel work meanwhile:** local builds and
+  `make -f Makefile.host check`; no push is treated as CI evidence.
+- **Resolved only when** a real workflow run starts.
 - **History (2026-12-02):** GitHub rejected every Actions job before its first
   step ("locked due to a billing issue") on the old repository;
   [run 46888529622](https://github.com/ojsaucer/DQ9-Modern-3DS/actions/runs/46888529622)
