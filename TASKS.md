@@ -261,6 +261,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   and the three pinned action commits resolve, but every push ends as
   `startup_failure` in 0 s; a throwaway one-job workflow failed the same
   way, so the block is account-level (OA-003), not this file.
+- Deferred by owner (2026-12-04): CI is not pursued for now, so this stays
+  `implemented-unverified` while the local gate is the verification path.
 - Jobs: host tests, Python tests, ARM audit, devkitARM container build.
 - Limitation: devkitARM image digest is not pinned; see CTR-025.
 
@@ -1255,8 +1257,8 @@ verified-emulator, verified-hardware, accepted, rejected.
   step; it can now be run locally over the extracted tree.
 
 ### CTR-025 — Pin CI inputs
-- Status: **accepted** for actions; execution blocked by OA-003; devkitARM image
-  digest still open.
+- Status: **accepted** for actions; execution deferred with OA-003 (2026-12-04);
+  devkitARM image digest still open.
 - Done: checkout/devkitpro actions pinned by commit
   (`11d5960a…`, `a26af69b…`, `ea165f8d…`); token permissions `contents: read`;
   xpack archive verified by sha256 in the workflow.

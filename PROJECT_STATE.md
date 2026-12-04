@@ -233,7 +233,9 @@ pending (OA-009 closed; TEST_MATRIX tier 4, "Touch").
    `startup_failure` in 0 s, so the block is account-level rather than the
    workflow file; the billing endpoint needs the `user` scope and cannot be
    read from here. Impact: no CI run yet; local host builds and tests remain
-   the gate. Resolution: OA-003 (one billing action).
+   the gate. **Deferred by owner (2026-12-04):** CI is not pursued for now and
+   the local gate is authoritative; OA-003 is parked and one billing action
+   would reopen it.
 
 2026-12-03 orchestration batch: the save container is proven host-side.
 `tools/dqixsave.py` reads the 64 KiB image as two 32,768-byte slots and

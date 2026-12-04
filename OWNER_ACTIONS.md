@@ -63,10 +63,15 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-003 — GitHub Actions will not start on this account (blocked on owner)
+## OA-003 — GitHub Actions will not start on this account (deferred 2026-12-04)
 
-- **ID / status:** OA-003 / **blocked on owner** (2026-12-04): one billing
-  action, no git and no terminal.
+- **ID / status:** OA-003 / **deferred by owner** (2026-12-04): CI is not
+  pursued for now. The local gate (`make -f Makefile.host check`, the ARM
+  compile/instruction audit and hardware packets) is the verification path,
+  so this page no longer blocks any task. Reopen it by clearing the billing
+  issue below.
+- **History of the attempt (2026-12-04):** one billing action, no git and no
+  terminal was needed; the owner chose to rely on local testing instead.
 - **Repository (2026-12-04):** the code now lives in a new private
   repository, <https://github.com/ojsaucer/DQIX-3DS>. `origin` points at it
   and the old URL is kept as `upstream`. Pushes work: this PC's credential
