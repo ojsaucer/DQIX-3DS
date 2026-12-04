@@ -1,0 +1,12 @@
+name: smoke
+
+on:
+  push:
+
+jobs:
+  hello:
+    name: hello
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Say hello
+        run: echo "workflow start check"
