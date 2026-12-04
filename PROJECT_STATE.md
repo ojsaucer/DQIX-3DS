@@ -1,6 +1,6 @@
 # Project state
 
-Updated: 2026-12-02. Branch `main`, fresh local history starting at `593f9cb`;
+Updated: 2026-12-03. Branch `main`, fresh local history starting at `593f9cb`;
 the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
 deliberately not recreated. A private GitHub remote exists, but every CI job is
 blocked before it starts by an account billing lock (OA-003); further work
@@ -98,38 +98,40 @@ tail audit: extents=51 passed=51 failures=0
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dist/dqix3ds.3dsx` | 169,472 B | build `e3626a3`; sha256 `ddcc39fd9333d6d658b969bcc0e33b5fb8ae3a67e2628756f0c2db438f247671` |
-| `dist/dqix3ds.cia` | 148,416 B | build `e3626a3`, makerom 0.19.0, title `0x000400000F093300`; sha256 `d0a26e8d20867fb287f9eb00c2ed30e0125d89e610f21b9a23179c2b4c293139` |
-| `dist/qr-install.png` | 745 B | QR v5/ECC-M of the hosted CIA URL |
-| `dqix3ds.elf` | 1,211,904 B | 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
-| `.text` / `.data` / `.bss` | 145,988 / 7,600 / 708,776 B | |
+| `dist/dqix3ds.3dsx` | 170,672 B | linked 2026-12-04 (source `a6e4457` plus the calibrated touch mapping; build id `a6e4457-dirty`); sha256 `87638d63e0d366308ea1aff6709ebb7da224f5272cb171e89e9054656e00676d` |
+| `dist/dqix3ds.cia` | 149,440 B | packaged by `scripts/build_cia.sh` on 2026-12-04, makerom 0.19.0, title `0x000400000F093300`; sha256 `e247930e1e89409c054fc81e714e96d61807e945a6a40cccbc6c1d040508670b`; `scripts/normalize_cia.py` zeroes makerom's volatile signature fields and the script builds twice to prove the package is byte-identical (CTR-056) |
+| `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-04; the URL did not move, so it still points at the same file name |
+| `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
+| `dqix3ds.elf` | 1,227,004 B | linked 2026-12-04 (build id `a6e4457-dirty`), sha256 `231d7da2…f635ad6`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `.text` / `.data` / `.bss` | 147,468 / 7,600 / 862,400 B | |
 | `dist/dqix3ds-smoke.cia` | 268,736 B | M2 smoke build, title `0x000400000F093300`; sha256 `6b214e6d20867fb2…c552989`; installed on New 3DS XL, digest matched host |
 
-A **current-source local** build (2026-12-02, not the shipped dist artifact) is
-1,212,616 B with sha256 `668e9e…3f2e`; `.text`/`.data`/`.bss` are
-146,308/7,600/862,384 B and the 3DSX is 169,504 B. It contains the local
-ARMv6K CP15 DMB barrier, merges to `Tag_CPU_arch: v6K` / `Thumb-1`, has no
-`_sync_dmb.o` map member, and `scripts/check_elf_audit.sh` passes with 0
-instruction findings. The previous source linked at 1,212,008 B with sha256
-`10be748f…557c` and the known v7/Thumb-2 merge; that pre-fix ELF is not the
-current build. The shipped `dist` ELF is still absent.
+The **current-source link** (2026-12-04, plain `make` from Git Bash, with the
+calibrated touch mapping) is `dqix3ds.elf` 1,227,004 B with sha256
+`231d7da2…f635ad6`; `.text`/`.data`/`.bss` are 147,468/7,600/862,400 B and
+the 3DSX is 170,672 B. It contains the local ARMv6K CP15 DMB barrier, merges
+to `Tag_CPU_arch: v6K` / `Thumb-1` / VFPv2 (`VFP registers`), has no
+`_sync_dmb.o` map member, and `scripts/check_elf_audit.sh` reports 0
+instruction findings and `verdict: PASS` (`linked ELF passed`). Earlier local
+links (1,219,576 B, `38dbc40e…68a1e67`; 1,221,648 B, `92a471e3…d80e7e3`;
+1,212,616 B, `668e9e…3f2e`; 1,212,008 B, `10be748f…557c`) were not
+preserved.
 
 The previously recorded dist-ELF disassembly contains zero `movw`, `movt`,
 `sdiv`, `udiv`, `dmb`, `dsb`, `isb`, `clrex`, `ubfx`, `sbfx`, `bfi`, `bfc`,
 `rbit` instructions and no Thumb-2 `it` blocks. The same-source CTR-030
 reproduction has four `clrex` (ARMv6K) and no v7-only instruction; CI now
 checks the compiled VFP fixture in the host job and the linked ELF in the
-target job with `scripts/check_elf_audit.sh`. The **current-source** link also
-passes (0 instruction findings), but the shipped `dist` ELF itself is absent
-here, so its exact instruction set remains unverified.
+target job with `scripts/check_elf_audit.sh`. The **linked** ELF also passes (0
+instruction findings) and its signature is unchanged: four undefined symbols,
+all weak.
 **Caveat:** before the CTR-030 fix, the merged ELF attribute reported
 `Tag_CPU_arch: v7` / `Thumb-2` even for a minimal hello-world link. Our objects,
 `crt0.o` and every libctru member are `v6K`; devkitARM 16.1's libgcc multilib
 ships v7-tagged members (e.g. `_sync_dmb.o`). `src/ctr/sync_armv6k.c` now
 supplies the ARMv6K CP15 DMB symbol and the current-source link merges as
-`v6K`/`Thumb-1`; the instruction scan remains the execution gate. The exact
-shipped `dist` ELF is still absent, so its tag is not retroactively proven.
-Tracked as CTR-030.
+`v6K`/`Thumb-1`; the instruction scan remains the execution gate. The linked
+ELF carries that tag (2026-12-03). Tracked as CTR-030.
 
 Hardware packet received (2026-12-02, New 3DS XL, launch `cia`, build
 `b78f805`): the app booted, probed the device, presented the bottom screen,
@@ -156,6 +158,14 @@ any game reproduction (M2). Old/2DS device gates are deferred until after the
 first public release; the third packet did confirm upright orientation and the
 fixed build's pacing on New 3DS XL.
 
+2026-12-04: the same `5fc3bf5-dirty` packet came back with "installed cia:
+ yes" and every field unchanged, so the report reproduces across sends and the
+normalized package installs (OA-013 closed, CTR-056 accepted). The owner also
+supplied the panel's raw touch range from 3DSident, (005,005)-(314,234):
+CTR-061 now maps only that usable area onto the DS 256x192 grid, host-tested
+(193,244 checks, 0 failures). The on-device stylus/crosshair check is still
+pending (OA-009 closed; TEST_MATRIX tier 4, "Touch").
+
 ## What exists
 
 - `src/core/` (16 modules) — host-tested, ARMv6K-clean; includes the bounded
@@ -171,8 +181,10 @@ fixed build's pacing on New 3DS XL.
   writer; now linked into a `.3dsx`.
 - `tools/` — ROM identity, `.dqx3` pack/verify/list, GPC2/NARC/NAT/Script
   readers, local script-string extraction, the tag/parameter inventory, the
-  `hondana`/message-entry evidence (`docs/re/MESSAGE_ENTRIES.md`), the
-  overlay-table validator (`dqixoverlay.py`) and the ARM ELF-attribute audit
+  `hondana`/message-entry evidence (`docs/re/MESSAGE_ENTRIES.md`), the save
+  container reader and data-block field map (`tools/dqixsave.py`, 85/85 corpus
+  CRC sweep and writer round trip, `scripts/check_save_corpus.sh`,
+  `docs/re/SAVE_FORMAT.md`), the overlay-table validator (`dqixoverlay.py`) and the ARM ELF-attribute audit
   (`elfattr_audit.py`), validated on the owner's dump where applicable.
 - `tools/ctr016/` — host harness, bank configs, pinned finder patch,
   clean-tree exact-boundary gate, reset-path gate and tail audit for the
@@ -182,22 +194,22 @@ fixed build's pacing on New 3DS XL.
 - `dist/` — prebuilt `.3dsx` and `.cia` plus the FBI QR code, for the owner.
 - `site/` — the preview install page and its static assets
   (`site/public/*.cia`/`*.3dsx` are copied from `dist/` at package time and
-  git-ignored; `index.html` is tracked). It was deployed earlier from the
-  hosted workspace at
-  `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site` (preview only,
-  not production). It is not required by the build, its status was not
-  re-checked from this machine, and it can be taken down on request.
+  git-ignored; `index.html` is tracked). It was re-deployed and is published
+  at `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site` (preview;
+  production is not deployed). This network's SafeBrowse filter redirects
+  `*.freebuff.site` to `www.safebrowse.io`, so the page could not be fetched
+  from here; it needs cellular data or an allow-list entry. It is not
+  required by the build, and it can be taken down on request.
 - `INSTALL.md` — plain-language install and report-return steps.
 - CI definition, toolchain scripts, mandatory records.
 
 ## Blockers
 
-1. **Owner ROM and extractions are local** → the workspace now runs on the
-   owner's PC, so the readers run here directly without a manual shell step.
+1. **Owner ROM and extractions are local** → all three dumps now sit in the
+   ignored `roms/` folder and the readers run here directly (2026-12-03).
    Game data still never leaves the machine: only counts, hashes and type
-   statistics enter tracked docs. Extracted trees live outside the repository
-   at `C:\Users\johnn\dqix-gp2` / `dqix-extract`; the ROM path is unknown here
-   and is not needed by the current readers.
+   statistics enter tracked docs. Extracted trees stay outside the repository;
+   `roms/` and `savs/` are git-ignored.
 2. **No console attached now** → new hardware evidence needs the owner; OA-002
    was resolved once on a New 3DS XL (2026-12-02). Impact: any new build's
    New 3DS gate; Old/2DS gates are deferred until after the first public
@@ -214,12 +226,78 @@ fixed build's pacing on New 3DS XL.
    Impact: research reuse decisions (CTR-003, CTR-026); the shipping build has
    no dependency on the checkouts, but the CTR-016 gate requires the pinned
    checkout and its toml++ header.
-5. **GitHub Actions account billing lock** → making the repository public bound
-   the real `ci` workflow and created both jobs, but no runner started. Every
-   job carries: "The job was not started because your account is locked due to
-   a billing issue." Impact: CI cannot validate pushes; local host builds and
-   tests are the current gate. Resolution: OA-003. Until then work stays local
-   and no push is treated as evidence.
+5. **First push to the new repository** → the original repository is not
+   reachable from the connected account, so an empty private repository
+   `ojsauceboss/DQIX-3DS` was created on 2026-12-04; `origin` points at it and
+   the old URL is kept as `upstream`. This PC has no GitHub credential (Git
+   Credential Manager lists no login, no SSH key), so the first push needs one
+   sign-in on the owner's side; the old billing-locked runs stay as history.
+   Impact: no CI run yet; local host builds and tests remain the gate.
+   Resolution: OA-003.
+
+2026-12-03 orchestration batch: the save container is proven host-side.
+`tools/dqixsave.py` reads the 64 KiB image as two 32,768-byte slots and
+verifies the marker and both CRC-32 windows on all 85 corpus saves (85/85,
+both slots); the third window is inferred (its block is zero everywhere),
+`--copy`/`--reseal` write a separate image only (byte-identical round trip,
+input never modified), and 19 synthetic tests cover it. CTR-052's next step is
+the field map. Message-table shapes are measured (`--shapes`): every one of
+the 135 `message_bank` files holds one `0x66` count equal to its `0x67` record
+count (135/135), the `0x67` signature has no within-family variance (6,585
+records), `questmsg` is 13 params (12 strings; index 8 always null, index 9
+set in 5, no 14-param record), and the bookshelf is 815 `iiiisss` records
+(525 plain + 290 recipe). The queueing call site stays bounded-open: `htana`
+has 0 hits in the pinned ARM9 and the matched sources compose the name at
+runtime. Local gate: `make -f Makefile.host check` reports 231 tests OK.
+
+2026-12-03 second orchestration batch: the save data block now has a
+structural field map (`tools/dqixsave.py --map DIR`, over all 85 images): 53
+distinct data blocks, 9,833 varying bytes in 1,560 runs, four fixed
+character-name slots (inferred), 68 text-style runs from a 31-symbol alphabet,
+and 24,969 bit positions that become set along story order and never clear
+(inferred progressive unlock bits). No item, inventory, gold, party-stat or
+progress layout is named — that needs a save pair differing in one datum
+(OA-014). `scripts/check_save_corpus.sh` proves the writer over the whole
+corpus: 85/85 `--verify`, 85/85 `--copy` and `--reseal` byte-identical, input
+hash and mtime unchanged, 0 failures, SKIPPED when the corpus is absent.
+Local gate: `make -f Makefile.host check` reports 261 tests OK.
+
+2026-12-03 third orchestration batch: OA-014's controlled pairs arrived and
+the save data block now has named fields. Three saves were taken from the 016
+baseline with one change each (a shop purchase, one item moved into the bag,
+a level-up battle), all six images verify, and they stay local in the ignored
+`testdata/save-pairs/` tree. The character record of
+`references/wiki/Party.md` is confirmed in the save: thirteen `0x23C` records
+at the data block, thirteen level bytes at `+0x02`, thirteen experience words
+at `+0x1C`, the current vocation at `+0x50` with its held bit at `+0x54`, the
+name at `+0x140` — the field map's four fixed text runs are these names. The
+level pair moves the level byte by 1 and the experience word by 1,050; the
+shop pair lowers the 3-byte gold at `+0x2C30` by 40; the item pair moves a
+2-byte entry from `+0x1D14` to the bag's first free slot at `+0x1D70`
+(`0xFFFF` empty). Still not decoded: the item numbering, the per-vocation
+sub-record, the per-stat and equipment blocks, quest flags and story
+progress. Record: `docs/re/SAVE_FORMAT.md`. Local gate:
+`make -f Makefile.host check` reports 261 tests OK.
+
+2026-12-03 fourth orchestration batch: the OA-014 analysis is now
+repeatable and the item lists are mapped. `tools/dqixsave.py --pair BASE
+CHANGE` diffs the data block of two images and prints only the differing
+runs (offsets relative to the data block, length, and for 8 B or fewer the
+value and signed delta, never a text run's bytes) after both images parse,
+carry the marker and pass the two proven CRC windows; 9 tests.
+`tools/tests/test_save_pairs.py` locks the decoded offsets (level +1,
+experience +1,050, gold −40, the entry moving from `+0x1D14` to the bag's
+first free slot `+0x1D70`) and skips with `skipUnless` when the local pairs
+are absent, so CI never sees a false pass; 8 tests. The item tables are
+fixed-size: a three-`u16` header at `+0x1D0C`, list A of 8 entries at
+`+0x1D12..+0x1D21`, zeros to `+0x1D66`, and the bag of 152 entries at
+`+0x1D68..+0x1E96` (`0xFFFF` empty; live + tail always fills the size; all
+bag values high byte `0x56`). The entry numbering stays undecoded: no
+additive offset lands a documented item number on an observed entry, and
+those documented numbers are actions, not ids — OA-015 asks for the item
+table locally. `woodus_393hrs.sav` has a different layout and is excluded.
+Local gate: `make -f Makefile.host check` reports 278 tests OK; the corpus
+gate still passes 85/85.
 
 ## Exact next commands
 
@@ -301,7 +379,7 @@ remaining finder diagnostic at
 are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
-window, eight MMIO regions, 193,011 checks), an ARM9 register/CPSR state
+window, eight MMIO regions, 193,244 checks), an ARM9 register/CPSR state
 container (16 core objects), a generated-bank bridge that replays the CTR-016
 start and switch selectors on the host, and a measured budget plan. Targeted execution
 now covers the switch plus one additional bounded leaf; the SB2 container

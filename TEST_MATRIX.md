@@ -5,7 +5,7 @@ hardware success.
 
 | Tier | Meaning | Current status |
 |---|---|---|
-| 1. Host | native build, deterministic fixtures | **passing** (193,011 assertions) |
+| 1. Host | native build, deterministic fixtures | **passing** (193,244 assertions) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (16 core + 5 platform objects + linked `.3dsx`) |
 | 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
 | 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`); CTR-047 smoke digest matches the host bit-for-bit (build `5fc3bf5-dirty`). Old/2DS gates deferred until after the first public release |
@@ -250,7 +250,7 @@ console or emulator. Linking itself is now covered (CTR-012).
 |---|---|
 | Boot | title, model, memory, clock, storage, audio lines visible on top — **confirmed** (`new3ds_xl`, 124 MB, 268204 ticks/ms, 804 MHz, audio ok, SD written) |
 | Bottom screen | upright 4:3 pattern, frame progress bar advancing — **confirmed** (owner: pattern and bar visible, upright); tearing not assessed |
-| Touch | crosshair follows the stylus and stays inside the DS coordinate range — **pending** (not exercised) |
+| Touch | crosshair follows the stylus and stays inside the DS coordinate range — **mapping implemented** (calibrated raw 005..314 x 005..234 -> DS 0..255 x 0..191, host-tested in CTR-061); the stylus check itself is **pending** (not exercised) |
 | START | aborts the benchmark and still writes a report — **pending** (not exercised) |
 | Exit | returns to the launcher/Home Menu without a crash (20 s auto-exit) — **confirmed** (CIA returns to the Home Menu) |
 | Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **confirmed** across three builds (`b78f805`, `de3b9c3`, `e3626a3`), schema 1, no personal data |

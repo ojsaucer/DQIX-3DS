@@ -190,6 +190,11 @@ int main(int argc, char **argv) {
     build_pattern(&pattern);
     dq_input_mapper mapper;
     dq_input_mapper_init(&mapper);
+    /* Calibrated panel inset (3DSident, New 3DS XL): the outer border never
+     * reports, so map only the usable area onto the DS 256x192 grid. */
+    dq_touch_calibration touch_cal;
+    dq_input_touch_calibration(&touch_cal);
+    dq_input_mapper_set_touch_calibration(&mapper, &touch_cal);
 
     dq_frame_clock clock;
     const bool clock_ok = dq_frame_clock_init(

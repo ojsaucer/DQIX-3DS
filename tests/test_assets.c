@@ -238,6 +238,57 @@ TEST_CASE(test_touch_mapping) {
     CHECK_EQ_INT(dq_input_touch_to_ds_x(100, 0), 0);
 }
 
+TEST_CASE(test_touch_calibration) {
+    /* 3DSident on the owner's New 3DS XL: raw (005,005)-(314,234). */
+    const dq_touch_calibration panel = {5, 314, 5, 234};
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(5, &panel), 0);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(314, &panel), 255);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(160, &panel), 128);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(0, &panel), 0);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(319, &panel), 255);
+    CHECK_EQ_INT(dq_input_touch_to_ds_y_cal(5, &panel), 0);
+    CHECK_EQ_INT(dq_input_touch_to_ds_y_cal(234, &panel), 191);
+    CHECK_EQ_INT(dq_input_touch_to_ds_y_cal(120, &panel), 96);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(5, NULL), 0);
+
+    /* A degenerate range saturates instead of dividing by zero. */
+    const dq_touch_calibration single = {10, 10, 10, 10};
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(10, &single), 0);
+    CHECK_EQ_INT(dq_input_touch_to_ds_y_cal(200, &single), 0);
+
+    /* The full-panel constructor keeps the documented uniform mapping. */
+    const dq_touch_calibration full = dq_touch_calibration_full(320, 240);
+    CHECK_EQ_INT(full.x_min, 0);
+    CHECK_EQ_INT(full.x_max, 319);
+    CHECK_EQ_INT(full.y_min, 0);
+    CHECK_EQ_INT(full.y_max, 239);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(160, &full), 128);
+    CHECK_EQ_INT(dq_input_touch_to_ds_x_cal(319, &full), 255);
+    CHECK_EQ_INT(dq_input_touch_to_ds_y_cal(239, &full), 191);
+}
+
+TEST_CASE(test_input_mapping_calibrated_touch) {
+    dq_input_mapper mapper;
+    dq_input_mapper_init(&mapper);
+    const dq_touch_calibration panel = {5, 314, 5, 234};
+    dq_input_mapper_set_touch_calibration(&mapper, &panel);
+
+    dq_host_input host;
+    memset(&host, 0, sizeof host);
+    host.native_width = 320;
+    host.native_height = 240;
+    host.touch_down = true;
+    host.touch_x = 160;
+    host.touch_y = 120;
+
+    dq_input_state state;
+    dq_input_map(&mapper, &host, &state);
+    CHECK(state.touch_down);
+    CHECK_EQ_INT(state.touch_x, 128);
+    CHECK_EQ_INT(state.touch_y, 96);
+    CHECK(state.keys & DQ_KEY_TOUCH);
+}
+
 TEST_CASE(test_input_mapping) {
     dq_input_mapper mapper;
     dq_input_mapper_init(&mapper);
@@ -412,7 +463,9 @@ void test_assets_all(void) {
     test_asset_pack();
     test_python_pack_fixture();
     test_touch_mapping();
+    test_touch_calibration();
     test_input_mapping();
+    test_input_mapping_calibrated_touch();
     test_report_writer();
     test_report_smoke();
 }

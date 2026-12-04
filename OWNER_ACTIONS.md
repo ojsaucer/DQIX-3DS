@@ -7,12 +7,14 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-001 — Provide your own Dragon Quest IX dump (resolved; unblocks M2)
 
-- **ID / status:** OA-001 / **resolved** (2026-12-02). The owner's USA dump
-  was identified locally as `YDQE`, SHA-1
-  `c7c3014c237900c8281289b8bc76a781969b6278`, matching the pinned USA reference
-  in PROVENANCE.md. The ROM stayed on the owner's PC; only the text output was
-  shared. What remains is running the new inventory tool on that dump
-  (`tools/dqixfs.py --summary`), tracked as CTR-015, not a supply blocker.
+- **ID / status:** OA-001 / **resolved** (2026-12-02; updated 2026-12-03).
+- **2026-12-03:** all three dumps now sit in this project's ignored `roms/`
+  folder: USA `YDQE` SHA-1
+  `c7c3014c237900c8281289b8bc76a781969b6278` (the pinned reference), EUR
+  `YDQP` `ff761d349709f329c8ac4bd0023fdce21861e8a1`, JPN `YDQJ`
+  `4b219246c06343ad56cedfb183ea3bd737776eda`; 268,435,456 B each. `roms/`
+  and `savs/` were added to `.gitignore`, so they stay local and are never
+  committed or uploaded. The inventory tools now run here directly.
 - **Reason:** The game runtime cannot be built or validated without the ROM.
   No copyrighted data may be fetched from third parties or committed.
 - **Exact minimum steps:**
@@ -61,29 +63,39 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-003 — Restore GitHub Actions billing (open; blocks CI)
+## OA-003 — First push to the new repository (blocked on one sign-in)
 
-- **ID / status:** OA-003 / **blocked on owner** (2026-12-02).
-- **Reason:** GitHub rejects every Actions job before its first step:
-  "The job was not started because your account is locked due to a billing
-  issue." Making the repository public bound the real `ci` workflow and created
-  both jobs, but did not lift the lock; the repository is private again. No
-  workflow, runner, or code change can fix this.
-- **Evidence:** [run 46888529622](https://github.com/ojsaucer/DQ9-Modern-3DS/actions/runs/46888529622);
-  both jobs completed as failures in about three seconds with zero steps.
-  Earlier pushes only produced synthetic `BuildFailed` runs.
+- **ID / status:** OA-003 / **blocked on owner** (2026-12-04): one sign-in.
+- **What changed (2026-12-04):** the original repository is unreachable from
+  this account, so a new empty private repository was created:
+  <https://github.com/ojsauceboss/DQIX-3DS>. `origin` now points at it, and
+  the old URL is kept as `upstream` (fetch and push). The earlier
+  billing-locked runs stay recorded below as history.
+- **Why the push needs you:** this PC has no GitHub credential at all — Git
+  Credential Manager 2.9.1 lists no `github` login, `cmdkey` has no GitHub
+  entry, and there is no SSH key for GitHub. An unauthenticated request to a
+  private repository returns exactly `remote: Repository not found`, which is
+  what `git push` reported. This chat's GitHub connection can create the
+  repository and write files, but it cannot authenticate a local `git push`.
 - **Exact minimum steps:**
-  1. Open <https://github.com/settings/billing> (or the billing page for the
-     `ojsaucer` account).
-  2. Resolve the failed payment or add a valid payment method and clear the
-     account lock. Check the Actions spending limit and included minutes.
-  3. Reply here; then push a new commit or re-run the workflow.
-- **Estimated burden:** one billing-page action.
-- **Expected output:** the `ci` jobs start and produce step logs. No game data
-  or credentials are needed.
-- **Parallel work meanwhile:** local builds and
-  `make -f Makefile.host check`; no push is treated as evidence. Resolved only
-  when a real run starts.
+  1. In a terminal in this project folder run `git push -u origin main`, and
+     sign in as **ojsauceboss** in the window Git Credential Manager opens
+     (once; it stores the credential for later pushes).
+  2. Reply here; I then read the workflow runs and record what happened.
+- **Estimated burden:** one sign-in plus one command.
+- **Expected output:** the push creates `main`, the `ci` workflow binds, and
+  the `host`/`target` jobs either produce step logs or show a billing error —
+  both are recorded as evidence. No game data or credentials enter the
+  repository: `roms/`, `savs/`, `testdata/`, `references/` and `build/` are
+  git-ignored.
+- **Alternative, if you would rather not sign in here:** say so and I seed the
+  repository through this chat's GitHub connection instead; that starts a new
+  history, so the local commits would only arrive with a force-push later.
+- **Resolved only when** a real workflow run is observed.
+- **History (2026-12-02):** GitHub rejected every Actions job before its first
+  step ("locked due to a billing issue") on the old repository;
+  [run 46888529622](https://github.com/ojsaucer/DQ9-Modern-3DS/actions/runs/46888529622)
+  completed as a failure in about three seconds with zero steps.
 
 ---
 
@@ -92,6 +104,13 @@ Marked resolved only when evidence exists in the repository.
 - **ID / status:** OA-004 / **blocked on owner** (2026-12-03). Recurring: one
   session per gate-bearing milestone (M2 entry, memory budget, NDSP, touch,
   save round-trip, LAN multiplayer, M3).
+- **Page status (2026-12-03):** the install page is deployed and published
+  at <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site>, with the
+  CIA and QR served byte-identically. A SafeBrowse filter on this network
+  redirects `*.freebuff.site` to `www.safebrowse.io`, so the page could not
+  be fetched from here; on your side use cellular data, allow the domain in
+  the router filter, or install Route A/B from the SD card, which needs no
+  network. None of that replaces a console session.
 - **Reason:** the contract says measurements only count on hardware and that
   emulator timings never satisfy a gate. No console is attached to this
   workspace, so every frame-time, memory, audio-underrun, touch and save
@@ -178,12 +197,98 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-007 — ARM7 identification (resolved 2026-12-03; unblocks the HLE oracle)
 
-- **Resolved:** owner supplied JPN and EUR dumps; the ARM7 image is
-  byte-identical in USA/EUR/JPN (`a662d5c6…`, 167,876 B). It is the shared
-  SDK runtime, not game code — see `docs/re/ARM7_IMAGE.md`. HLE contracts can
-  target the documented SDK services; nothing in ARM7 is recompiled.
-- **Still open (small):** a EUR/JPN overlay-table diff against USA, to confirm
-  the 35-entry table is region-stable; CTR-052 tracks it.
+- **Resolved:** all three dumps now run locally from ignored `roms/`. The
+  ARM7 image is byte-identical in USA/EUR/JPN (`a662d5c6…`, 167,876 B,
+  `0x28FC4`): the shared SDK runtime, not game code — see
+  `docs/re/ARM7_IMAGE.md`. Nothing in ARM7 is recompiled; HLE contracts can
+  target the documented SDK services.
+- **Overlay table (2026-12-03):** all three regions have 35 entries in the
+  same order with the same file ids; USA/EUR share RAM size and BSS. EUR
+  differs in 28 stored sizes by 20 B (compression padding), and JPN relocates
+  every RAM address by `+0x1780` and 26 RAM sizes. Region-stable in
+  structure, not byte-identical. See CTR-057 and
+  `docs/re/ROM_INVENTORY.md`.
+
+## OA-013 — Confirm the reproducible CIA still installs (resolved 2026-12-04)
+
+- **ID / status:** OA-013 / **resolved by owner** (2026-12-04).
+- **Answer:** "installed cia: yes". A package built through
+  `scripts/normalize_cia.py` installs and runs — the returned report says
+  `launch: "cia"` — so zeroing makerom's volatile signature fields does not
+  break installation; CTR-056 is accepted for the packaging pipeline on
+  that evidence.
+- **Caveat, recorded rather than asked again:** the returned packet carries
+  a `smoke` object, so the package that ran was
+  `dist/dqix3ds-smoke.cia` (`6b214e6d…c552989`), not the tracked M1
+  `dist/dqix3ds.cia` (then `63a495d3…8894f3`, rebuilt 2026-12-04 as
+  `e247930e…508670b`). Both come from the same source, build id and
+  normalization gate, and CTR-047 already recorded the smoke install. If you
+  ever want the M1 hash named in a report, install that one and send the
+  usual report.
+- **2026-12-03 (history):** the install page was deployed and published
+  again, but a SafeBrowse filter on this network blocks `*.freebuff.site`, so
+  the install above happened by another route (SD card or Remote Install).
+- **Reason it needed you:** CTR-056 makes `dist/dqix3ds.cia` byte-identical
+  by zeroing the signature metadata makerom fills randomly; only a console
+  can show that such a package still installs.
+
+---
+
+## OA-014 — A controlled save pair for the semantic field map (closed 2026-12-03)
+
+- **ID / status:** OA-014 / **answered by the owner** (2026-12-03); CTR-052's
+  semantic decode is unblocked, host-side only.
+- **What the owner supplied:** one 4,591-byte zip holding three saves taken
+  from the same baseline (`016 - Arrival in Coffinwell`), one change each — a
+  shop purchase, an item moved into the bag, and a level-up battle. Copied
+  into the ignored `testdata/save-pairs/{gold,item,level}/` tree (`1.sav` the
+  baseline, `2.sav` after the change). All six images pass `--verify`; they
+  are local only and are never committed.
+- **Result:** the character record documented by `references/wiki/Party.md` is
+  confirmed in the save — thirteen `0x23C` records at the data block, the
+  current vocation's level byte at `+0x02+v` and experience word at `+0x1C+4v`,
+  the name at `+0x140` (the four fixed text runs), the pool at `+0xF4`; gold is
+  a 3-byte value at `+0x2C30` that the shop pair lowers by 40; an item entry
+  is 2 bytes at `+0x1D14` (character) and `+0x1D68` onward (bag), `0xFFFF`
+  empty. Full offsets and what stays undecoded: `docs/re/SAVE_FORMAT.md`.
+- **Not answered:** the item numbering behind an entry, the records'
+  per-vocation sub-record and per-stat fields, and the quest-flag and
+  story-progress layouts.
+- **Parallel work meanwhile:** the container, checksums, the name records,
+  the unlock bits and the whole-corpus writer gate stay host-verified;
+  nothing here is hardware evidence.
+
+---
+
+## OA-015 — The item table, so an item entry can be named (open; blocks CTR-052's item ids)
+
+- **ID / status:** OA-015 / **resolved 2026-12-03 — no owner file needed**.
+- **Resolution:** all three dumps are local in ignored `roms/`, and the dump's
+  `data/prm/` already holds the item data: `itemdt*.gp2` (base plus ten
+  lettered variants), `itemname.gp2`, `iteminfo_<de|en|es|fr|it>.gp2`,
+  `item_tmn.gp2`, `itembtlprm.nat`, `item_fn_div.nat`, `itemsort.gp2`,
+  `itemexpl.gp2` (60 files). Decoding it and matching ids against the save
+  entries is tracked as CTR-060; no owner-supplied table is requested.
+- **Original reason (historical):** a save's item entry is named as an entry — 2 bytes, `0xFFFF`
+  empty, in an 8-slot list A and a 152-slot bag — but not as an item. The
+  three controlled pairs give only two item values 14 apart, and no additive
+  offset lands a documented item number on an observed entry (each candidate
+  fits one number and misses another); those documented numbers are the
+  items' actions, not their ids. The item table the reference wiki reads
+  would settle the base and the id space; it is game data, so it can only be
+  read locally and never enters a tracked file.
+- **Exact minimum steps:** place that item table file (one record per item,
+  with a price, a rarity and two action numbers) in the ignored `testdata/`
+  tree, e.g. `testdata/prm/item.bin`, or say which path of the local
+  extraction already holds it and that reading that path is allowed.
+- **Estimated burden:** one file copy, or one path approval.
+- **Expected output:** the entry's base and id space confirmed against
+  several documented items, or a statement that the entry is not an item id.
+- **Parallel work meanwhile:** `--pair` and the pair regression keep the
+  decoded offsets honest; the corpus gate stays green; nothing here is
+  hardware evidence.
+
+---
 
 ## OA-007 legacy record — Second retail dump for ARM7 identification
 
@@ -207,44 +312,54 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-008 — Original-baseline frame times (open; blocks the "no slower than original" claim)
+## OA-008 — Original-baseline frame times (resolved 2026-12-03; assumption accepted)
 
-- **ID / status:** OA-008 / **blocked on owner** (2026-12-03).
-- **Reason:** the performance gate is "no slower than the original", and the
-  original can only be timed on real DS/DSi hardware. An emulator baseline
-  never satisfies the gate.
-- **Exact minimum steps:**
-  1. Record one field scene and one battle on your DS/DSi with a capture card
-     (or use a known-good capture you own) at 60 fps.
-  2. Send the raw capture (or the frame timestamps) plus the measurement
-     method: device, capture device, region, scene name.
-- **Estimated burden:** one capture session.
-- **Expected output:** frame-time distribution for the original, against
-  which our M2 gate compares.
-- **Parallel work meanwhile:** the native timing harness measured against the
-  contract, clearly labelled unverified.
+- **ID / status:** OA-008 / **resolved by owner decision** (2026-12-03). No
+  capture will be provided: the owner has no way to record gameplay.
+- **Decision:** the documented baseline stands as an **owner-accepted
+  assumption**, not a measurement: the original is capped at 30 fps
+  (33.33 ms), dropping into the 20s (about 50 ms) with four party members on
+  screen. `PERFORMANCE.md` and CTR-014 record it as an assumption, and "no
+  slower than the original" is evaluated against it. A real capture would
+  upgrade the assumption but is not required.
+- **What this does not allow:** quoting the assumption as a measured result,
+  or labelling an emulator timing as hardware.
 
 ---
 
-## OA-009 — Touch calibration from your console (open; blocks touch mapping)
+## OA-009 — Touch calibration from your console (resolved 2026-12-04)
 
-- **ID / status:** OA-009 / **blocked on owner** (2026-12-03).
-- **Reason:** the ADC-to-DS-coordinate mapping uses per-console NVRAM touch
-  calibration. Without real values, the touch path cannot be validated.
-- **Exact minimum steps:**
-  1. On your console, run a public homebrew that prints touch calibration
-     (e.g. 3DSident) or a tiny reader I will provide in `tools/`.
-  2. Send the raw calibration lines only (no ROM, no save).
-- **Estimated burden:** one homebrew launch.
-- **Expected output:** calibration values that make our mapping exact.
-- **Parallel work meanwhile:** the mapping function already has host tests
-  with documented defaults.
+- **ID / status:** OA-009 / **resolved by owner** (2026-12-04).
+- **What you supplied:** the raw 3DSident touch range on the New 3DS XL,
+  (005,005) to (314,234). That is the usable panel area — 309x229 of the
+  nominal 320x240 — so the outer border never reports and the whole-screen
+  assumption was slightly wrong at the edges.
+- **What it closed:** CTR-061 now scales only that usable range onto the DS
+  256x192 grid (raw 5 -> 0, 314 -> 255, 234 -> 191) and saturates the dead
+  border. The corners, the centre, the degenerate range and the full-panel
+  fallback are pinned by host tests; the local gate reports 193,244 checks,
+  0 failures.
+- **Still unproven:** that the crosshair reaches all four DS corners and the
+  centre under a real stylus. That is one on-device check in OA-004's touch
+  session, not a new action.
+- **Note:** libctru's HID layer already applies the console's stored NVRAM
+  calibration to `touchPosition`, so these values are the reachable area
+  after that correction, not raw ADC counts.
 
 ---
 
-## OA-010 — DLC and Wi-Fi preservation scope (open; consequential decision)
+## OA-010 — DLC and Wi-Fi preservation scope (resolved 2026-12-03)
 
-- **ID / status:** OA-010 / **blocked on owner decision** (2026-12-03).
+- **ID / status:** OA-010 / **resolved by owner decision** (2026-12-03).
+- **Decision:** keep both. (a) Activate the 64 DLC quests and 23 special
+  guests locally from the owner's own cartridge data: the data ships on the
+  cartridge and WFC only enabled it in the save, so this is a save-flag edit
+  tested against real saves. (b) Preserve local wireless multiplayer and
+  offer online play as an optional modern feature (direct/relay), never as
+  Nintendo WFC. Recorded in DECISIONS ADR-012; tracked as CTR-058 and
+  CTR-059. Two public DQIX recompilations report the same cartridge-DLC and
+  LAN/online approach (`birabittoh/DQ9Recompiled`, `sackchief/dqix-enhanced`),
+  and we verify it on our own dump before implementing.
 - **Reason:** Nintendo WFC is discontinued, so DQVC and multiplayer
   preservation is a product decision, and any DLC content is your data. It
   must not change simulation semantics by accident, and only you can decide.

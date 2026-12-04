@@ -49,6 +49,16 @@ void dq_input_sample(dq_host_input *out) {
     s_previous_held = held;
 }
 
+void dq_input_touch_calibration(dq_touch_calibration *out) {
+    if (!out) {
+        return;
+    }
+    out->x_min = DQ_TOUCH_RAW_X_MIN;
+    out->x_max = DQ_TOUCH_RAW_X_MAX;
+    out->y_min = DQ_TOUCH_RAW_Y_MIN;
+    out->y_max = DQ_TOUCH_RAW_Y_MAX;
+}
+
 bool dq_input_start_pressed(void) {
     return s_start_pressed;
 }

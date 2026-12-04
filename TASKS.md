@@ -9,37 +9,196 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Owner: RE. Status: **verified-host**. Depends: CTR-015.
 - Goal: decide whether the ARM7 image carries game code, since HLE contracts
   keep it as the oracle.
-- Evidence: USA/EUR/JPN ARM7 are byte-identical — `a662d5c6…`, 167,876 B
-  (`0x28FC4`), entries all `0x02380000`; JPN offset `0x001D9E00` vs
-  `0x001E2400`. It is the shared SDK runtime; ARM9 sizes differ, so this is
-  not a shared build. See `docs/re/ARM7_IMAGE.md`.
+- Evidence: all three dumps now run locally from ignored `roms/`
+  (2026-12-03): USA `YDQE` SHA-1 `c7c3014c…` (the pinned reference), EUR
+  `YDQP` `ff761d34…`, JPN `YDQJ` `4b219246…`, each 268,435,456 B. Their ARM7
+  images are byte-identical — `a662d5c6…`, 167,876 B (`0x28FC4`), entries all
+  `0x02380000`; JPN file offset `0x001D9E00` vs `0x001E2400` follows the
+  different ARM9 size. It is the shared SDK runtime; ARM9 sizes differ, so
+  this is not a shared build. See `docs/re/ARM7_IMAGE.md`.
 - Consequence: nothing in ARM7 is recompiled; HLE targets the documented SDK
-  service set. A EUR/JPN overlay-table diff remains (CTR-052).
+  service set. The EUR/JPN overlay-table comparison also completed
+  (CTR-057).
 
 ### CTR-052 — Save corpus and slot map
-- Owner: runtime. Status: **in progress**. Depends: CTR-015.
+- Owner: runtime. Status: **verified-host** for the container, the checksum
+  geometry, the structural field map and the named semantic fields
+  (2026-12-03); the item numbering and the remaining layouts are not
+  decoded. Depends: CTR-015.
 - Goal: prove the 64 KiB EEPROM save format against legitimate saves.
-- Evidence so far: 85 saves, all 65,536 B, header `DRAGON QUEST IX` with
-  `saveNNN` slot tags and checksum bytes, kept locally in ignored
-  `testdata/` (owner-provided, not committed). Coverage spans the whole game.
-- Next: reverse slot/checksum geometry, round-trip read/write, then the
-  region overlay-table diff. DLC quest extraction is deferred by the owner.
+- Evidence: 85 saves, all 65,536 B, kept locally in ignored `testdata/`
+  (owner-provided, not committed). Coverage spans the whole game.
+- Container proven on 85/85, both slots: two 32,768-byte slots; the marker
+  `DRAGON QUEST IX` at `+0x00` identifies the current slot (85/85 slot 0;
+  0/85 slot 1, whose 16 bytes are `0xFF`); CRC-32 (zlib, little-endian) at
+  `+0x10` over `+0x14..+0x24` and at `+0x84` over `+0x88..+0x6FE4`; the
+  `+0x24` window matches 85/85 but is **inferred** (its 92-byte block is zero
+  everywhere); trailer `0x6FE4..0x6FF4` zero and `0x6FF4..0x8000` `0xFF`
+  85/85. Slot 1 verifies by all three CRCs yet carries no marker; 53/85 copy
+  slot 0 exactly and 32/85 differ, so previous-vs-next stays unproven.
+- `tools/dqixsave.py` prints structure only, `--verify` gates the proven
+  windows, `--copy`/`--reseal` write a separate image (byte-identical round
+  trip; input untouched; repository paths refused); 58 synthetic tests plus
+  an 8-test pair regression (`tools/tests/test_save_pairs.py`, which skips
+  without the local pairs); record `docs/re/SAVE_FORMAT.md`.
+- Pair diff (2026-12-03, `--pair BASE CHANGE`): the hand analysis of OA-014
+  is repeatable — both images must parse, carry the marker and pass the two
+  proven CRC windows, and the differing runs print as data-block-relative
+  offsets with length and, for 8 B or fewer, the value and signed delta; a
+  text-style run shows no value. 9 tests. On the three pairs it reports the
+  level byte `+0x06BC +1`, the experience word `+0x06E8 +1,050`, gold
+  `+0x2C30 -40` and the item entry at `+0x1D14`/`+0x1D70`.
+- Field map (2026-12-03, `--map DIR`): 53 distinct data blocks in 85 images;
+  9,833 of the 28,508 data bytes vary in 1,560 runs and 18,675 never vary
+  (204 single-value runs of 8 B or more; longest 2,860 B of `0x00` at
+  `+0x11E0`, 408 B of `0xFF` at `+0x1FB8`); 68 text-style runs sit inside a
+  31-symbol alphabet confined to `0x20..0x3F` (so neither ASCII nor UTF-16),
+  and four of them are at fixed offsets in 84/85 images (`+0x013F` 6 B,
+  `+0x037B` 9 B, `+0x05B9` 7 B, `+0x07F7` 2 B; 2 distinct values each);
+  37,920 of 228,064 bits vary, 26,286 clear-then-set in file-name order and
+  24,969 of those never clear again. **Inferred**: the four fixed runs are
+  character-name slots of a four-member party, and the monotone bits are
+  progressive unlock/seen bits. Text runs print as offsets only, never text.
+- Host gate `scripts/check_save_corpus.sh`: `--verify` on 85/85, `--copy` and
+  `--copy --reseal` byte-identical to the input on 85/85 (`cmp`), input
+  SHA-256 and mtime unchanged, 0 failures; a missing corpus prints SKIPPED and
+  exits 0 rather than counting as a pass. It writes only into a temp directory
+  outside the repository.
+- Header record `+0x14`: `0x0100` in all files; `+0x16` (5 values) and
+  `+0x20` (26 float-like values) stay unknown, `+0x18` is one constant tag.
+- Named from a controlled pair (2026-12-03, OA-014): three saves taken from
+  `016 - Arrival in Coffinwell`, one change each (a shop purchase, an item
+  moved into the bag, a level-up battle), all six `--verify`, local only in
+  ignored `testdata/save-pairs/`. Thirteen character records of `0x23C` at
+  the data block (layout from `references/wiki/Party.md`): thirteen level
+  bytes at `+0x02`, thirteen experience words at `+0x1C`, the current
+  vocation at `+0x50` and its held bit at `+0x54`, the name at `+0x140` (the
+  four fixed text runs are these names, cut at a glyph code outside
+  `0x20..0x3F`). Gold: 3 bytes at `+0x2C30` (the shop pair lowers it by 40,
+  the other two leave it). Item entry: 2 bytes, `0xFFFF` empty, at `+0x1D14`
+  in the character list and `+0x1D68` onward in the bag. Level pair: level
+  +1, experience +1,050, the pool spent into two tree points. `+0x16` and
+  `+0x20` change between sessions. See `docs/re/SAVE_FORMAT.md`.
+- Item-list structure (2026-12-03, 90 images: 84 corpus + the 6 pair files):
+  a three-`u16` header at `+0x1D0C`; list A of 8 two-byte entries at
+  `+0x1D12..+0x1D21` (live + `0xFFFF` tail = 8 always; 0-6 live); zeros to
+  `+0x1D66`; the bag, 152 entries from `+0x1D68..+0x1E96` (tail = 152 in
+  every image, 0-12 live; every bag value high byte `0x56`). The pairs move
+  an entry between list A and the bag's first free slot. `woodus_393hrs.sav`
+  has a different layout (`+0x1C84`) and is excluded.
+- Item numbering **not decoded**: an additive offset is plausible from the
+  values alone, but no single offset lands a documented item number on an
+  observed entry (each candidate fits one and misses another), and the
+  documented numbers are actions, not ids. See OA-015.
+- Not decoded: the item numbering and list A's owner, the `+0x1D0C` header,
+  the records' per-vocation sub-record (and its stats/equipment blocks), and
+  the quest-flag and story-progress layouts.
+- Next: the item numbering (OA-015 supplies the item table locally), then
+  the region overlay-table diff. DLC quest extraction is deferred by the
+  owner.
 
 ### CTR-053 — Windows toolchain discovery and build fixes
-- Owner: coordinator. Status: **in progress**. Depends: CTR-030.
-- Goal: make the linked build reproducible on this Windows PC.
-- Evidence: devkitARM 16.1.0 + libctru found at `C:\devkitPro`; the Makefile
-  now derives all paths from TOPDIR, prefers devkitPro's msys2 make, passes
-  `CTR_SUBMAKE`/toolchain paths as make variables and exports
-  `TMPDIR`/`TMP`/`TEMP` to `build/tmp`. Configure and compile succeed.
-- Remaining: the linker is refused a temp file inside the sandbox
-  (`C:\WINDOWS`, read-only), so `dist/` artifacts are linked on the owner's
-  PC. Tracked to completion when that restriction is gone.
+- Owner: coordinator. Status: **verified-host**. Depends: CTR-030.
+- Goal: `make`, run plainly from Git Bash, links the application.
+- Evidence: devkitARM 16.1.0 + libctru at `C:\devkitPro`; plain `make`
+  finds them, compiles 24 sources, links `dqix3ds.elf` (1,219,576 B), and
+  writes `dqix3ds.smdh` (14,016 B) and `dqix3ds.3dsx` (170,432 B) at the
+  repository root (sizes as of that build; superseded by the 2026-12-04
+  relink: 1,227,004 B and 170,672 B). `scripts/check_elf_audit.sh dqix3ds.elf` reports 0
+  instruction findings, `verdict: PASS`.
+- Causes fixed, all in `Makefile`:
+  1. a plain Git Bash window does not export `DEVKITARM`; the makefile now
+     falls back to `$(DEVKITPRO)/devkitARM` and to `C:/devkitPro/devkitARM`
+     and only errors when none exists.
+  2. the compiler's temporaries came from a POSIX TMP (`/tmp`), so the
+     devkitARM tools fell back to the read-only `C:\WINDOWS` and the link
+     failed with "Cannot create temporary file in C:\WINDOWS".
+  3. `INCLUDE` was defined after `CFLAGS`, so the `-I` flags expanded empty
+     and `3ds.h`/`dqix3ds/*.h` were not found.
+  4. paths were derived from `$(CURDIR)`, whose spelling differs between
+     devkitPro's make and the shell that runs the tools, and the sub-make was
+     reached with `-C`, which make resolves in its own view only.
+- Shape now: the sub-make runs as `cd $(BUILD) && make -f "$(pwd)/../../Makefile"`;
+  every path is relative to the invocation (`ROOTDIR` is `.` at the top level
+  and `../..` in the sub-make), and nothing uses `$(CURDIR)`.
+- Temp directory: **one mechanism** — `TMPDIR := tmp` (inside `build/ctr`),
+  placed in front of `CC`/`LD` themselves (`TOOLENV`). The directory is an
+  order-only prerequisite of the ELF. No exported variable and no separate
+  top-level prefix remain.
+- Packaging: `scripts/build_cia.sh` finds devkitPro the same way the
+  makefile does (its own `${DEVKITARM}/3ds_rules`, then `/c/devkitPro`), so
+  `smdhtool` resolves from a plain Git Bash window where the shell has no
+  (or a stale) `DEVKITPRO`. Built through that script alone:
+  `dist/dqix3ds.cia` (149,440 B, sha256 `63a495d3…aac48894f3`; superseded
+  by the 2026-12-04 rebuild, `e247930e…508670b`),
+  `dist/SHA256SUMS` refreshed, preview redeployed (state `succeeded`).
+- The script now also owns the QR: it writes `dist/qr-install.png` (QR v5/
+  ECC-M, 70 chars) and copies it, the `.cia` and the `.3dsx` into
+  `site/public/`; `INSTALL_URL` overrides the base URL if the page moves.
+- Reproducible: the `.cia` and the `.3dsx` are byte-identical from run to
+  run (`63a495d3…aac48894f3`, `9f155a92…3384cd66`, superseded by the
+  2026-12-04 rebuild `e247930e…508670b` and `87638d63…e00676d`); CTR-056
+  normalizes makerom's volatile signature fields and the script builds twice
+  to prove it.
+- Limitation: the smoke build (`SMOKE_BANK=`) was not rebuilt (no generated
+  bank here); its path now uses `EXTRA_SOURCES`/`EXTRA_INCLUDE` and is not
+  tested by this result.
+
+### CTR-056 — Reproducible CIA packaging
+- Owner: coordinator. Status: **accepted** (2026-12-04) for the packaging
+  pipeline; the install was of the smoke variant (last bullet).
+  Depends: CTR-053.
+- Goal: make `dist/dqix3ds.cia` byte-identical from run to run, so
+  `dist/SHA256SUMS` and the hashes recorded in `INSTALL.md`,
+  `PROJECT_STATE.md` and here stay valid after a rebuild.
+- Cause: makerom 0.19 signs the ticket and the TMD with a freshly generated
+  RSA key each run and fills the ticket identity fields and two TMD records
+  with random values (its generator is seeded from the wall clock). Two
+  builds from identical inputs differed in 598 bytes: the ticket signature
+  (`+0x24`, 256 B), three ticket identity runs (`+0x1DF`, 16 B; `+0x1F2`,
+  4 B; `+0x1F7`, 1 B), the TMD signature (`+0x54`, 256 B), two 32-byte TMD
+  records (`+0x234`, `+0x258`) and one 4-byte meta field (`+0x20`), relative
+  to each section. Every size, offset, title ID and content byte was
+  identical, and two builds started in the same second matched exactly.
+- Fix: `scripts/normalize_cia.py` parses the container, verifies the pinned
+  section sizes and the printable issuer strings, then zeroes exactly those
+  fields. `scripts/build_cia.sh` builds twice one second apart and refuses
+  to publish unless both normalize to the same bytes, so a makerom update
+  that moves or adds a field fails the build instead of silently producing
+  a package that changes between runs.
+- Why zeroing is safe: the zeroed fields are signature metadata. makerom's
+  throwaway-key signatures never verify against the Test certs either
+  (Luma3DS signature patches are required to install this package either
+  way), and no content hash, title ID, size or offset is touched.
+- Evidence: three invocations of `scripts/build_cia.sh` wrote the same
+  `dist/dqix3ds.cia` (149,440 B, sha256
+  `63a495d3fffa86037a7b3f4aec95defdc7ed1566282be0dde360afaac48894f3`),
+  and the `.3dsx` stayed `9f155a92…3384cd66`. The 2026-12-04 rebuild
+  after the calibrated touch mapping wrote `dist/dqix3ds.cia` (149,440 B,
+  sha256 `e247930e…508670b`) and `dist/dqix3ds.3dsx` (170,672 B, sha256
+  `87638d63…e00676d`) through the same two-build gate, so the package is
+  still reproducible after a content change. makerom converts the
+  normalized package to CCI without complaint (`-ciatocci`, exit 0, the
+  same as an unnormalized build).
+- Install evidence (2026-12-04), scoped to what it shows: the owner
+  installed a package from this pipeline and answered "installed cia:
+  yes" (`launch: "cia"`), so zeroing the volatile signature fields does
+  not break installation and the normalizer keeps a loadable container
+  (OA-013 closed). The returned packet carries a `smoke` object, so the
+  file that actually ran was `dist/dqix3ds-smoke.cia`, which
+  `scripts/build_cia.sh dqix3ds-smoke` produces through the same makerom +
+  `normalize_cia.py` steps. It does **not** show that the tracked
+  `dist/dqix3ds.cia` itself was installed: that hash has never been on a
+  console. M1 acceptance therefore rests on the reproducibility gate (two
+  builds normalize identically) plus the shared pipeline installing; only
+  an install of the M1 hash would strengthen it. makerom 0.19 has no fixed
+  signing key, so the normalization is tied to its layout; `TOOLCHAIN.lock`
+  pins the version and the build-time comparison fails loudly if it changes.
 
 ### CTR-001 — Project initialisation and records
 - Owner: coordinator. Status: **accepted**. Depends: none.
 - Goal: repository, build loop, mandatory records.
-- Evidence: this tree; `git log`; `make -f Makefile.host check` (193,011
+- Evidence: this tree; `git log`; `make -f Makefile.host check` (193,244
   assertions, 0 failures); Python tooling suite (current: 197 passed).
 - Non-goals: publishing, remote creation, ROM handling.
 
@@ -96,9 +255,11 @@ verified-emulator, verified-hardware, accepted, rejected.
   match. Rejects implausible headers.
 
 ### CTR-010 — ROM-free CI definition
-- Status: **implemented-unverified**. The workflow binds after public visibility,
-  but both jobs stop before their first step because of the account billing
-  lock (OA-003).
+- Status: **implemented-unverified**. `.github/workflows/ci.yml` is unchanged
+  and binds the first time `main` reaches the new repository
+  (`ojsauceboss/DQIX-3DS`, created empty 2026-12-04). That push needs one
+  sign-in on this PC (OA-003); the old repository's runs never started
+  because of the account billing lock, now recorded as history in OA-003.
 - Jobs: host tests, Python tests, ARM audit, devkitARM container build.
 - Limitation: devkitARM image digest is not pinned; see CTR-025.
 
@@ -123,6 +284,39 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Artifact shipped for the owner at `dist/dqix3ds.3dsx`.
 
 ## Next (unblocked)
+
+### CTR-054 — Opt-in battle speed
+- Owner: gameplay/runtime. Status: queued (owner intent recorded 2026-12-03).
+  Depends: CTR-014 (cadence assumption), M10 fixed-step clock.
+- Goal: a modernized option that shortens battle pacing without changing the
+  simulation result.
+- Design: scale battle animation and message pacing through the fixed-step
+  clock only; RNG draws, damage/experience arithmetic, turn order, item and
+  gold consumption, and the save format stay bit-identical. Never skip
+  simulation steps to "fast-forward". Default off; the faithful baseline
+  stays the default (DECISIONS ADR-010).
+- Acceptance: an A/B scripted battle (same seed, same command inputs)
+  reproduces the same party state, RNG stream, damage totals and save bytes
+  at 1x and at the faster setting; the faster setting is disabled in
+  multiplayer; measured on New 3DS XL with build ID and workload recorded.
+- Non-goals: auto-battle AI, changing battle balance or drop rates.
+
+### CTR-055 — 60 fps presentation (opt-in, experimental)
+- Owner: runtime/renderer. Status: queued (owner intent recorded
+  2026-12-03). Depends: M10, CTR-014, CTR-016.
+- Goal: present 60 frames per second while the game keeps its original
+  simulation cadence.
+- Design: interpolate presented frames between simulation ticks (Q16.16,
+  ADR-006); no extra simulation steps, no change to input/touch polling,
+  timers, RNG or save data. Default off; the faithful baseline stays the
+  default (DECISIONS ADR-010).
+- Acceptance: the 60 Hz histogram shows >= 99% on-time frames with the
+  simulation step count unchanged versus the 30 fps run; measured on New 3DS
+  XL (p50/p95/p99/max, device, launch type, clock mode, build ID); an A/B
+  comparison shows identical simulation state. Until then the label is
+  `experimental`, never "faithful" or a performance result.
+- Risk recorded: the original is capped at 30 fps (PERFORMANCE.md), so 60 fps
+  is a presentation choice, not a matching of the original.
 
 ### CTR-038 — Script opcode inventory and semantics
 - Owner: RE. Status: **verified-host for the static questions**
@@ -198,9 +392,20 @@ verified-emulator, verified-hardware, accepted, rejected.
   name in the pinned ARM9 (0 hits), so the queueing caller that chooses the
   letter is outside the pinned image (overlay or runtime data). **Bounded,
   not unresolved by omission.**
-- Remaining: the queueing call site (overlay/runtime), the per-bank `0x66`
-  record shape, and the `questmsg` record shape. Record:
-  `docs/re/MESSAGE_ENTRIES.md`.
+- Shapes measured (2026-12-03, `--shapes`): every one of the 135
+  `message_bank` files holds one `0x66` = a single int, equal to its `0x67`
+  count (135/135, values 8..203); the `0x67` shape has no within-family
+  variance - `iis` 975 (`btl_qmes`), `iss` 3,855 (`cmt*`), `is` 740
+  (`str_ol`), `issssssssssss` 1,015 (`questmsg`), 6,585 records. `questmsg`
+  is 13 params (1 int 0..255, 186 distinct; 12 strings; index 8 null in all
+  1,015; index 9 set in only 5; no 14-param record), so the extra slot in
+  the 0-7 log field does not exist in the data. The bookshelf carries 815
+  `iiiisss` records (525 plain, 290 recipe with 3..12 ids, all 1..470).
+- Remaining: the queueing call site and which `questmsg` string is which.
+  The call site is bounded-open: `htana` has 0 hits in the pinned ARM9
+  image (1,000,984 B) and in the matched sources, so the name is composed
+  at runtime; the 35 overlay binaries are not in this workspace.
+- Record: `docs/re/MESSAGE_ENTRIES.md`.
 - Record: `docs/re/SCRIPT_OPCODES.md`; regression coverage in
   `tools/tests/test_opcodes.py`.
 - Non-goals: executing opcodes, dialogue text.
@@ -236,11 +441,20 @@ verified-emulator, verified-hardware, accepted, rejected.
   simulation-cadence task.
 
 ### CTR-014 — Measure original simulation cadence
-- Owner: QA/RE. Status: queued. Depends: CTR-020 (emulator oracle), owner ROM.
+- Owner: QA/RE. Status: **accepted as an owner-recorded assumption**
+  (2026-12-03; OA-008 closed). Depends: CTR-020 (emulator oracle), owner
+  ROM.
 - Goal: determine whether DQIX simulates at ~59.83 Hz or a divided rate, from
   observed state boundaries rather than presentation FPS.
 - Acceptance: recorded method, frames, tick counts and uncertainty; no
   hard-coded cadence before this exists.
+- Owner decision (2026-12-03, OA-008 closed without a capture): the
+  original is capped at 30 fps (33.33 ms), and four party members on screen
+  in the overworld can drop it into the 20s (about 50 ms). The port adopts
+  that cap as its baseline instead of chasing 60 fps. The owner cannot
+  record the original, so this is an **owner-accepted assumption** recorded
+  in PERFORMANCE.md, not a measurement: no cadence is hard-coded in code
+  from it, and the 30 Hz Old 3DS profile in the target table stands.
 
 ### CTR-015 — Overlay and NitroFS inventory
 - Owner: RE. Status: **in progress**. Depends: OA-001 (resolved).
@@ -419,7 +633,7 @@ verified-emulator, verified-hardware, accepted, rejected.
   offsets on the definition, reset to CPSR `0x000000D3`, RAM read-back and
   `0x01FFFFFF`/past-window faults with no fabricated value, image-load
   rejection and exact copy, synthetic two-row bank entry, dispatch miss). Host
-  suite 193,011 checks, 0 failures; `scripts/check_arm.sh` now compiles 16 core
+  suite 193,244 checks, 0 failures; `scripts/check_arm.sh` now compiles 16 core
   objects, v6K/VFPv2, forbidden scan clean, 224 K.
 - Cost, measured not estimated: the module adds 4,060,288 B of `.bss` (4 MiB
   RAM + 180 B CPU + runtime) to any image that links it. `Makefile` globs
@@ -546,6 +760,14 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Not claimed: game boot, a second function, interrupts, MMIO, overlay paging,
   rendering, or any performance figure for guest code. No ROM or SD access
   happened in the smoke run.
+- 2026-12-04: the owner re-sent the same packet with "installed cia: yes".
+  Every field matches the 2026-12-02 run (`build_id` `5fc3bf5-dirty`, 600
+  frames, p50/p95/p99 16.750 ms, min 16.685, max 16.731, mean 16.707, 0
+  missed, 100.00% on time, 804 MHz, 0 underruns, `smoke.insns` 46,
+  `fault_pc` 4294901760, `mem_hash` 2998209236), so this is reproducibility
+  of the report, not a second measurement. The packet carries a `smoke`
+  object, so the package that ran is the smoke build
+  (`6b214e6d…c552989`), not the tracked M1 `dist/dqix3ds.cia`.
 
 ### CTR-048 — Reset-path bus map: main-RAM mirrors and DS I/O
 - Owner: runtime. Status: **verified-host** (2026-12-02). Depends: CTR-041,
@@ -1176,3 +1398,88 @@ verified-emulator, verified-hardware, accepted, rejected.
 - Status: queued/blocked on a lawful ROM and a pinned emulator build.
 - Acceptance: scripted input + deterministic state hash extraction documented;
   emulator results labelled as such, never as hardware performance.
+
+### CTR-057 — Overlay table across the three regions
+- Owner: RE. Status: **verified-host** (2026-12-03). Depends: CTR-015,
+  CTR-051.
+- Goal: settle whether the 35-entry overlay table is region-stable before
+  trusting one region's offsets.
+- Evidence: `tools/dqixoverlay.py` on the local USA/EUR/JPN dumps: 35 entries
+  each, same order and file ids; USA/EUR also share RAM size and BSS. EUR
+  differs in 28 stored sizes by 20 B (compression padding); JPN shifts every
+  RAM address by `+0x1780`, 26 RAM sizes and 4 BSS sizes. Each table is
+  1,120 B at `0x09FE00` with a distinct SHA-256. Structural agreement,
+  not byte identity. Record: `docs/re/ROM_INVENTORY.md`.
+- Consequence: overlay identity can be keyed by entry id, and per-region
+  addresses stay data, never constants.
+
+### CTR-058 — DLC quests and guests from the local cartridge
+- Owner: gameplay/runtime. Status: queued. Depends: CTR-052 (quest flags),
+  CTR-038.
+- Goal: activate the 64 DLC quests and 23 special guests in-game without
+  Nintendo Wi-Fi Connection.
+- Design: the data ships on the cartridge and WFC only enabled it in the
+  save, so set the save's quest flags with the verified writer. Never
+  download third-party data, never contact Nintendo, and keep a backup and
+  restore path. Recorded in DECISIONS ADR-012.
+- Acceptance: a real save gains the quests/guests; the unedited save is
+  unchanged; the byte diff is only the intended flag bytes; verified on the
+  owner's saves.
+
+### CTR-059 — Multiplayer: local wireless and optional online play
+- Owner: runtime/network. Status: queued. Depends: CTR-038, M2.
+- Goal: preserve the game's local wireless multiplayer (up to four players)
+  and offer online play as an optional modern feature.
+- Design: local wireless is the faithful path, using the game's own protocol
+  between instances. Online is a direct/relay option, off by default, and
+  never a claim of Nintendo WFC restoration (ADR-012).
+- Acceptance: two instances see each other over LAN; a four-player session
+  stays stable; online is labelled modern and never used as evidence of
+  faithful WFC behaviour.
+
+### CTR-060 — Item table and item ids from the local dump
+- Owner: RE. Status: queued. Depends: CTR-021, CTR-052.
+- Goal: name a save's item entry as an item, replacing OA-015's owner file.
+- Evidence (2026-12-03): the local dump's `data/prm/` holds the item data:
+  `itemdt*.gp2` (base plus ten lettered variants), `itemname.gp2`,
+  `iteminfo_<de|en|es|fr|it>.gp2`, `item_tmn.gp2`, `itembtlprm.nat`,
+  `item_fn_div.nat`, `itemsort.gp2`, `itemexpl.gp2` — 60 files in total.
+  No owner-supplied table is needed.
+- Acceptance: decode the record table and match several documented items to
+  the save's 2-byte entries; names come from `itemname.gp2` and are never
+  committed. `tools/dqixsave.py --pair` keeps the observed entries honest.
+
+### CTR-061 — Calibrated touch mapping over the panel inset
+- Owner: runtime. Status: **verified-host**; hardware crosshair check
+  pending. Depends: CTR-004, OA-009 (closed 2026-12-04).
+- Goal: map the stylus onto DS coordinates using the panel's usable raw
+  range instead of assuming the whole 320x240.
+- Evidence (owner, 2026-12-04): 3DSident on the New 3DS XL reports raw
+  touch from (005,005) to (314,234); the outer border of the panel never
+  reports, so 309x229 of the nominal 320x240 is reachable.
+- Implementation: `dq_touch_calibration` and `dq_input_touch_to_ds_{x,y}_cal`
+  in `include/dqix3ds/input_map.h` / `src/core/input_map.c` scale only the
+  usable range onto 0..255 x 0..191, saturating the dead border and a
+  degenerate range at the edge. The mapper carries the inset
+  (`dq_input_mapper_set_touch_calibration`) and `dq_input_mapper_init`
+  installs the full panel, so a caller without calibration keeps the
+  documented uniform mapping. `src/ctr/input.c` supplies the measured inset
+  and `src/ctr/main.c` applies it before the loop.
+- Host: `tests/test_assets.c` pins the corners (raw 5 -> 0, 314 -> 255,
+  234 -> 191, 160 -> 128, outside -> edge), the degenerate range and the
+  full-panel constructor. `make -f Makefile.host check`: 193,244 checks,
+  0 failures.
+- Target: `src/ctr/input.c` and `src/ctr/main.c` compile clean under
+  devkitARM 16.1.0 with `-O2 -Wall -Wextra -Werror -std=gnu11` for
+  `-march=armv6k -mfloat-abi=hard`, and `make` + `scripts/build_cia.sh`
+  relinked and repackaged `dist/` on 2026-12-04: `dqix3ds.elf` 1,227,004 B
+  (`231d7da2…f635ad6`, build id `a6e4457-dirty`), `.text`/`.data`/`.bss`
+  147,468/7,600/862,400 B, `dist/dqix3ds.3dsx` 170,672 B
+  (`87638d63…e00676d`) and `dist/dqix3ds.cia` 149,440 B
+  (`e247930e…508670b`). `scripts/check_elf_audit.sh` still reports 0
+  instruction findings and `verdict: PASS`.
+- Not claimed: an on-device stylus check. The crosshair must reach all four
+  DS corners and the centre on hardware (TEST_MATRIX tier 4) before this is
+  `verified-hardware`; libctru already applies the stored NVRAM calibration
+  to `touchPosition`, so these values describe the reachable area after
+  that correction.

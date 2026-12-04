@@ -112,3 +112,93 @@ from source stays the goal once a non-image toolchain path is available.
 **Why not vendor the toolchain:** the exported tree is ~1.5 GB and would blow
 the repository and checkpoint budgets; the script plus digest is the
 repeatable, reviewable form.
+
+## ADR-010 — Modernization is opt-in and never the default
+
+**Status:** accepted 2026-12-03 (owner intent recorded; nothing implemented).
+
+**Context.** The owner wants a modernized port: a feature to speed up battles
+and 60 fps presentation. The handoff requires preserving original combat,
+progression, RNG, timers, save format and multiplayer rules, and permits
+presentation enhancements only when they do not change simulation.
+
+**Decision.**
+
+1. **The faithful baseline is the default build.** Every modernization is an
+   opt-in patch, off by default, named in the options menu and in records;
+   the default path stays comparable with the original and with the
+   30 fps cap in ADR-009 / PERFORMANCE.md.
+2. **Battle speed is simulation-affecting and therefore opt-in.** It may scale
+   battle animation and message pacing only through the fixed-step clock, with
+   RNG, damage/experience arithmetic, turn order and item consumption left
+   bit-identical. It must be off in multiplayer and recorded as a behaviour
+   change, not as a faithful mode (CTR-054).
+3. **60 fps is presentation-only.** It interpolates presented frames between
+   simulation ticks (Q16.16, ADR-006); it must not add simulation steps,
+   change input/touch sampling, or alter timers. It is measured, not assumed,
+   and stays `experimental` until a New 3DS XL result and an A/B comparison
+   exist (CTR-055).
+4. Neither feature may be described as "faithful" or as a performance result
+   before its gate, and neither may hide frame drops or stub behaviour.
+
+**Consequences.** Two queued tasks; the fixed-step clock (CTR-014/M10) is
+their prerequisite. Multiplayer work must prove that both default off paths
+still match the original byte-for-byte in simulation.
+
+## ADR-011 — Reproducible CIA packaging: zero the volatile signing metadata
+
+**Status:** accepted 2026-12-03.
+
+**Context.** `dist/SHA256SUMS` and every recorded artifact hash changed on
+every build. The inputs (ELF, RSF, icon, `.3dsx`) were identical,
+but makerom 0.19 signs the ticket and the TMD with a freshly generated RSA
+key every run and fills the ticket identity fields and two TMD records with
+random values, so two builds differed in 598 bytes of signature/hash
+metadata only.
+
+**Decision.** `scripts/normalize_cia.py` zeroes exactly those fields, and
+`scripts/build_cia.sh` builds twice a second apart and publishes the package
+only when both normalize to the same bytes. Sizes, offsets, title IDs and
+the content (including its hashes) are untouched.
+
+**Reasons.** Reproducible hashes are what make the manifest and the recorded
+digests meaningful. The zeroed fields are makerom's throwaway-key
+signatures, which never verify against the Test certs anyway - Luma3DS
+signature patches are already required to install this package - so zeroing
+them changes nothing about installability, while refusing to touch them
+would leave the manifest unstable.
+
+**Consequences.** The normalizer is tied to makerom 0.19's layout; the
+double build makes a layout change fail the build instead of shipping a
+package whose digest changes. If makerom gains a fixed signing key, the
+normalizer can be retired.
+
+## ADR-012 — DLC and multiplayer preservation scope
+
+**Status:** accepted 2026-12-03 (owner decision on OA-010).
+
+**Context.** The owner wants the DLC activated from in-game and online
+multiplayer if possible. Nintendo Wi-Fi Connection is discontinued. Two
+public DQIX recompilations document that the 64 downloadable quests and 23
+special guests ship on the cartridge and WFC only enabled them in the save,
+and both provide local/LAN multiplayer with an optional online path
+(Netplay, direct STUN or a relay) instead of Nintendo's service
+(`birabittoh/DQ9Recompiled`, `sackchief/dqix-enhanced`). Neither claim is
+verified on our own dump yet.
+
+**Decision.**
+
+1. DLC quests and guests are activated from the owner's own cartridge data
+   by setting the save's quest flags with a verified writer; nothing is
+   downloaded from a third party and no Nintendo service is contacted.
+2. Local wireless multiplayer is preserved as the faithful path, using the
+   game's own protocol between instances. Online play is an optional modern
+   feature (direct or relay), off by default, and is never presented as
+   Nintendo WFC.
+3. Both work only from the owner's own data; game data never enters the
+   repository or a release, and every save edit is reversible.
+
+**Consequences.** CTR-058 (DLC) and CTR-059 (multiplayer) are queued and
+depend on the save's quest/story flags and the M2 game loop. Neither may
+change single-player simulation semantics, and no Wi-Fi restoration is
+promised.

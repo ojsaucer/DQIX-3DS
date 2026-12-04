@@ -19,29 +19,69 @@ static int32_t abs_i32(int32_t value) {
     return value < 0 ? -value : value;
 }
 
+dq_touch_calibration dq_touch_calibration_full(uint32_t native_width,
+                                              uint32_t native_height) {
+    dq_touch_calibration cal;
+    cal.x_min = 0;
+    cal.x_max = native_width ? (int32_t)native_width - 1 : 0;
+    cal.y_min = 0;
+    cal.y_max = native_height ? (int32_t)native_height - 1 : 0;
+    return cal;
+}
+
 void dq_input_mapper_init(dq_input_mapper *mapper) {
     if (mapper) {
         memset(mapper, 0, sizeof *mapper);
         mapper->held_dir8 = 0xFF;
+        mapper->touch_cal = dq_touch_calibration_full(320, 240);
     }
+}
+
+void dq_input_mapper_set_touch_calibration(dq_input_mapper *mapper,
+                                         const dq_touch_calibration *cal) {
+    if (!mapper) {
+        return;
+    }
+    mapper->touch_cal = cal ? *cal : dq_touch_calibration_full(320, 240);
+}
+
+/* One raw axis onto 0..span-1 across the usable range. Values outside the
+ * panel, and a degenerate range, clamp to the nearest edge. */
+static uint16_t touch_axis_to_ds(int32_t raw, int32_t min, int32_t max,
+                                uint16_t span) {
+    const int32_t usable = max - min;
+    if (usable <= 0) {
+        return 0;
+    }
+    const int32_t scaled =
+        (int32_t)(((int64_t)(raw - min) * span) / usable);
+    return (uint16_t)clamp_i32(scaled, 0, span - 1);
+}
+
+uint16_t dq_input_touch_to_ds_x_cal(int32_t native_x,
+                                   const dq_touch_calibration *cal) {
+    if (!cal) {
+        return 0;
+    }
+    return touch_axis_to_ds(native_x, cal->x_min, cal->x_max, DQ_TOUCH_W);
+}
+
+uint16_t dq_input_touch_to_ds_y_cal(int32_t native_y,
+                                   const dq_touch_calibration *cal) {
+    if (!cal) {
+        return 0;
+    }
+    return touch_axis_to_ds(native_y, cal->y_min, cal->y_max, DQ_TOUCH_H);
 }
 
 uint16_t dq_input_touch_to_ds_x(int32_t native_x, uint32_t native_width) {
-    if (native_width == 0) {
-        return 0;
-    }
-    int32_t x = (int32_t)(((int64_t)native_x * DQ_TOUCH_W) / (int32_t)native_width);
-    x = clamp_i32(x, 0, DQ_TOUCH_W - 1);
-    return (uint16_t)x;
+    const int32_t last = native_width ? (int32_t)native_width - 1 : 0;
+    return touch_axis_to_ds(native_x, 0, last, DQ_TOUCH_W);
 }
 
 uint16_t dq_input_touch_to_ds_y(int32_t native_y, uint32_t native_height) {
-    if (native_height == 0) {
-        return 0;
-    }
-    int32_t y = (int32_t)(((int64_t)native_y * DQ_TOUCH_H) / (int32_t)native_height);
-    y = clamp_i32(y, 0, DQ_TOUCH_H - 1);
-    return (uint16_t)y;
+    const int32_t last = native_height ? (int32_t)native_height - 1 : 0;
+    return touch_axis_to_ds(native_y, 0, last, DQ_TOUCH_H);
 }
 
 /* Direction index convention: 0=E, 1=NE, 2=N, 3=NW, 4=W, 5=SW, 6=S, 7=SE.
@@ -140,8 +180,10 @@ void dq_input_map(dq_input_mapper *mapper, const dq_host_input *host,
 
     if (host->touch_down && host->native_width > 0 && host->native_height > 0) {
         out->touch_down = true;
-        out->touch_x = dq_input_touch_to_ds_x(host->touch_x, host->native_width);
-        out->touch_y = dq_input_touch_to_ds_y(host->touch_y, host->native_height);
+        out->touch_x = dq_input_touch_to_ds_x_cal(host->touch_x,
+                                                 &mapper->touch_cal);
+        out->touch_y = dq_input_touch_to_ds_y_cal(host->touch_y,
+                                                 &mapper->touch_cal);
         keys |= DQ_KEY_TOUCH;
     }
 

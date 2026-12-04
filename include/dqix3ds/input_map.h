@@ -32,6 +32,21 @@
 #define DQ_TOUCH_W 256
 #define DQ_TOUCH_H 192
 
+/* Usable raw touch range of one bottom panel, inclusive. 3DSident on the
+ * owner's New 3DS XL reports raw touch from (005,005) to (314,234): the outer
+ * border of the 320x240 panel never reports, so only the usable area maps
+ * onto the DS 256x192 grid and the dead border saturates at the edges. */
+typedef struct dq_touch_calibration {
+    int32_t x_min;
+    int32_t x_max;
+    int32_t y_min;
+    int32_t y_max;
+} dq_touch_calibration;
+
+/* Full panel, no inset: raw 0..native_width-1 and 0..native_height-1. */
+dq_touch_calibration dq_touch_calibration_full(uint32_t native_width,
+                                              uint32_t native_height);
+
 typedef struct dq_host_input {
     bool a, b, x, y, l, r, start, select;
     bool up, down, left, right;
@@ -59,9 +74,15 @@ typedef struct dq_input_state {
 
 typedef struct dq_input_mapper {
     uint8_t held_dir8;
+    dq_touch_calibration touch_cal;
 } dq_input_mapper;
 
 void dq_input_mapper_init(dq_input_mapper *mapper);
+
+/* Replaces the mapper's touch calibration. init() installs the full panel, so a
+ * caller without calibration values keeps the documented uniform mapping. */
+void dq_input_mapper_set_touch_calibration(dq_input_mapper *mapper,
+                                         const dq_touch_calibration *cal);
 
 /* Fills *out from *host. mapper carries the direction hysteresis across frames. */
 void dq_input_map(dq_input_mapper *mapper, const dq_host_input *host,
@@ -70,5 +91,12 @@ void dq_input_map(dq_input_mapper *mapper, const dq_host_input *host,
 /* Exposed for tests and diagnostics. */
 uint16_t dq_input_touch_to_ds_x(int32_t native_x, uint32_t native_width);
 uint16_t dq_input_touch_to_ds_y(int32_t native_y, uint32_t native_height);
+
+/* Calibrated variants: raw values outside the usable range (and a degenerate
+ * range) saturate at the edge instead of dividing by zero. */
+uint16_t dq_input_touch_to_ds_x_cal(int32_t native_x,
+                                   const dq_touch_calibration *cal);
+uint16_t dq_input_touch_to_ds_y_cal(int32_t native_y,
+                                   const dq_touch_calibration *cal);
 
 #endif /* DQIX3DS_INPUT_MAP_H */

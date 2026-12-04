@@ -29,8 +29,8 @@ proven.
 ## Get the source
 
 ```bash
-git clone https://github.com/ojsaucer/DQ9-Modern-3DS.git
-git clone https://github.com/ojsaucer/DQ9-Modern-3DS.git dqix3ds
+git clone https://github.com/ojsauceboss/DQIX-3DS.git
+git clone https://github.com/ojsauceboss/DQIX-3DS.git dqix3ds
 ```
 
 Then follow [LOCAL_SETUP.md](LOCAL_SETUP.md) for the devkitPro install, the

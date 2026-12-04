@@ -13,6 +13,26 @@
 No number in this file is a result. Results require tier-3/4 evidence and are
 recorded per build, model, clock mode, launch type and workload.
 
+## Baseline cadence (owner report, 2026-12-03) — assumption, not a result
+
+The original presentation is capped at 30 fps (33.33 ms per frame). The owner
+reports that four party members on screen in the overworld can drop the
+original into the 20s (about 50 ms). That is the original's own behaviour, so
+the port targets the same cap rather than a 60 fps baseline.
+
+| Scene | Budget | Status |
+|---|---|---|
+| Overworld, 1-3 party members | 33.33 ms (30 fps cap) | target |
+| Overworld, 4 party members | ~50 ms accepted floor (~20 fps) | target; matches the owner's report |
+| Any scene | a frame faster than the 30 fps cap is not required | — |
+
+The owner cannot record the original and accepted these numbers as the
+baseline on 2026-12-03 (OA-008), so this is an owner-accepted **assumption**
+that defines "no slower than the original" for our gates. It is not a
+measurement: CTR-014 is accepted as an assumption, the synthetic M1 loop keeps
+its measured VBlank budget, and nothing in `src/` may hard-code a cadence from
+this table.
+
 ## Measurement rules
 
 - Report p50/p95/p99 and max, never only an average or a best run.
@@ -127,6 +147,15 @@ The M1 presentation gate **passes on New 3DS XL**. The raw maximum (16.718 ms)
 is below the 16.750 ms budget; p50 equals the budget only because the report
 uses the conservative bucket edge. Old 3DS/2DS are still untested, so M1 is
 complete for the New tier only.
+
+## Re-sent packet (2026-12-04) — reproducibility, not a new measurement
+
+The packet the owner returned on 2026-12-04 is the 2026-12-02 run: same
+`build_id` (`5fc3bf5-dirty`), same 600/600 frames, same p50/p95/p99
+(16.750 ms), min 16.685, max 16.731, mean 16.707, 0 missed, 100.00% on
+time, and the same `smoke.mem_hash` (2998209236) and `fault_pc`
+(4294901760). It is recorded as evidence that the report reproduces across
+sends, not as another sample: no budget, gate or row above changes.
 
 ## Budget bookkeeping (to be filled after profiling)
 

@@ -1,4 +1,4 @@
-# ROM inventory — owner dump (USA, `YDQE`)
+# ROM inventory — owner dumps (USA `YDQE`, EUR `YDQP`, JPN `YDQJ`)
 
 Produced 2026-12-02 by the owner on their own PC with
 `python tools\dqixfs.py "<dump>" --summary`. Only this text left the machine;
@@ -119,3 +119,41 @@ fields. Guessing payload semantics is explicitly out of scope.
   overlay code path.
 - Nominal card size is 256 MiB; ~30 MiB is unused/padding once the anomaly is
   resolved.
+
+## Three-region identity (2026-12-03, local `roms/`)
+
+All three dumps were identified here with `tools/dqixrom.py`; only metadata
+is recorded.
+
+| Region | Code | SHA-1 | ARM9 size | ARM7 offset |
+|---|---|---|---|---|
+| USA | `YDQE` | `c7c3014c…` (pinned) | `0x9BCF4` | `0x001E2400` |
+| Europe | `YDQP` | `ff761d34…` | `0x9BD08` | `0x001E2400` |
+| Japan | `YDQJ` | `4b219246…` | `0x9BCF8` | `0x001D9E00` |
+
+Each dump is 268,435,456 B (256 MiB). The ARM7 image is byte-identical in
+all three (`a662d5c6…`, 167,876 B, `0x28FC4`), so ARM7 is the shared SDK
+runtime; the ARM9 sizes differ.
+
+## Overlay table across regions (2026-12-03)
+
+`tools/dqixoverlay.py` on all three local dumps: 35 entries each, same order
+and file ids; each table is 1,120 B at `0x09FE00` with a distinct SHA-256.
+
+- USA↔EUR: 28 stored sizes differ by 20 B (compression padding); RAM
+  addresses, RAM sizes, BSS and file ids match.
+- USA↔JPN: all 35 RAM addresses shift by `+0x1780` (e.g. `+0x02153600`
+  → `+0x02154D80`), 26 RAM sizes and 4 BSS sizes differ, and 29 stored
+  sizes shrink (e.g. `123832 → 122476`).
+
+So the table is region-stable in structure and identity, not byte-identical;
+per-region addresses stay data, never constants.
+
+## Item table is on the cartridge (2026-12-03)
+
+`data/prm/` holds 60 files, including the item data itself: `itemdt.gp2`
+and ten lettered variants, `itemname.gp2`, `iteminfo_<de|en|es|fr|it>.gp2`,
+`item_tmn.gp2`, `itembtlprm.nat`, `item_fn_div.nat`, `itemsort.gp2` and
+`itemexpl.gp2`. Sizes only (e.g. `itemdt.gp2` `0x39678`, `itemname.gp2`
+`0x1FB54`). Item ids still need the record decode and save matching
+(CTR-060); no owner-supplied table is needed.

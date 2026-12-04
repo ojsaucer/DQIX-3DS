@@ -28,7 +28,7 @@ identical.
 Either clone the repository:
 
 ```sh
-git clone https://github.com/ojsaucer/DQ9-Modern-3DS.git C:/dqix3ds
+git clone https://github.com/ojsauceboss/DQIX-3DS.git C:/dqix3ds
 ```
 
 or download [dqix3ds-source.zip](dist/dqix3ds-source.zip) and extract it to

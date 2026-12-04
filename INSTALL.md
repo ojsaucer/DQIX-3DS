@@ -125,6 +125,12 @@ The page and QR are a public preview: anyone with the link can download the
 package, and it is served byte-identically to `dist/dqix3ds-smoke.cia`.
 Nothing there is game data — it is this test app.
 
+**Network note (2026-12-03):** the page is deployed and published, but a
+Comcast/xFi SafeBrowse filter on this network redirects `*.freebuff.site` to
+`www.safebrowse.io/warn.html`, so HTTPS fails here. Open the page on a phone
+using cellular data, allow the domain in the router's filtering, or use Route
+A/B above, which need no network.
+
 ### What to look for
 
 On the top screen, one line starts with `smoke`:
@@ -146,6 +152,43 @@ FBI can install an app from a QR code. That package now exists:
   — its QR now installs the **M2 smoke** build; the M1 package is the
   `dqix3ds.cia` link on that page
 - Direct M1 file: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia>
+
+### Current packages (2026-12-04)
+
+Both files were linked and packaged on this PC from the current source, which
+now maps the stylus through the measured panel inset (raw 005..314 x
+005..234 onto the DS grid).
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `dist/dqix3ds.cia` | 149,440 B | `e247930e1e89409c054fc81e714e96d61807e945a6a40cccbc6c1d040508670b` |
+| `dist/dqix3ds.3dsx` | 170,672 B | `87638d63e0d366308ea1aff6709ebb7da224f5272cb171e89e9054656e00676d` |
+
+`dist/qr-install.png` is a QR v5/ECC-M image of
+`https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia`
+(70 characters). Scan it in FBI → **Remote Install** → **Scan QR Code**.
+
+To rebuild it yourself (devkitARM 16.1.0 + libctru in `C:\devkitPro`, makerom
+from `scripts/fetch_makerom.sh` under `~/tools/makerom`):
+
+```sh
+scripts/build_cia.sh
+```
+
+That one script builds `dqix3ds.elf`/`dqix3ds.3dsx` if they are missing,
+writes `dist/dqix3ds.cia`, refreshes `dist/SHA256SUMS`, regenerates
+`dist/qr-install.png` and copies the packages and the QR into `site/public/`.
+`INSTALL_URL=https://…` overrides the base URL if the install page moves.
+
+Both plain `make` and the script work from a plain Git Bash window: when
+`DEVKITARM` is not exported they find devkitPro the same way (its own
+`3ds_rules`, then `C:/devkitPro`), and the tools' temporaries stay inside
+`build/ctr/tmp`. Both packages are byte-identical from run to run: makerom
+signs the ticket and the TMD with a freshly generated key every time, so
+`scripts/normalize_cia.py` zeroes those volatile signature fields, and the
+script builds twice a second apart and refuses to publish unless both
+normalize to the same bytes. A rebuild therefore reproduces both SHA-256
+values above.
 
 Steps (reinstalling over an older build is fine; the title ID is unchanged):
 

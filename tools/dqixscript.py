@@ -31,6 +31,12 @@ lengths.
     python3 tools/dqixscript.py --dir extracted/data/scenario
     python3 tools/dqixscript.py --rom dump.nds --only data/scenario
     python3 tools/dqixscript.py --dir extracted/data/scenario --strings ../dqix-strings
+    python3 tools/dqixscript.py --dir extracted/data/scenario --shapes
+
+`--shapes` reports, for the two record tags `0x66` and `0x67`, each signature's
+count and every parameter's numeric range or null count. It never prints a
+string, so it is the reproducible form of the record shapes in
+`docs/re/MESSAGE_ENTRIES.md`.
 """
 from __future__ import annotations
 
@@ -52,6 +58,9 @@ TYPE_NAMES = {0: "string", 1: "int", 2: "float"}
 TYPE_LETTERS = {0: "s", 1: "i", 2: "f"}
 NULL_STRING = 0xFFFFFFFF
 MAX_INSTRUCTIONS = 200000
+# The message-table record tags: a bank's `0x66` count and its `0x67` entries,
+# and the shelf's `0x66` records. Only these are kept for --shapes.
+RECORD_TAGS = {0x0066, 0x0067}
 
 
 class ScriptError(ValueError):
@@ -68,6 +77,9 @@ class Script:
     string_refs: int = 0
     null_string_refs: int = 0
     strings: list[bytes] = field(default_factory=list)
+    # (opcode, signature, parameter values) for RECORD_TAGS only. String
+    # parameters hold their data-section offset, null strings the sentinel.
+    records: list[tuple[int, str, tuple[int, ...]]] = field(default_factory=list)
     data_bytes: int = 0
 
 
@@ -119,6 +131,7 @@ def parse(data: bytes, path: str = "") -> Script:
         script.opcodes[opcode] += 1
         types_at = pos + 3
         types = []
+        values = []
         for slot in range(param_count):
             byte = data[types_at + slot // 4]
             kind = (byte >> (2 * (slot % 4))) & 3
@@ -127,8 +140,9 @@ def parse(data: bytes, path: str = "") -> Script:
                 raise ScriptError(f"instruction {index} has parameter type {kind}")
             types.append(TYPE_LETTERS[kind])
             script.params[name] += 1
+            value = _u32(data, pos + _align4(3 + (2 * param_count + 7) // 8) + 4 * slot)
+            values.append(value)
             if kind == 0:
-                value = _u32(data, pos + _align4(3 + (2 * param_count + 7) // 8) + 4 * slot)
                 if value == NULL_STRING:
                     script.null_string_refs += 1
                     continue
@@ -147,7 +161,10 @@ def parse(data: bytes, path: str = "") -> Script:
                     script.strings.append(data_section[value:end])
                 script.string_refs += 1
         # Signature keys stay strings so --json can serialise them.
-        script.signatures[f"0x{opcode:04x} {''.join(types)}"] += 1
+        signature = f"0x{opcode:04x} {''.join(types)}"
+        script.signatures[signature] += 1
+        if opcode in RECORD_TAGS:
+            script.records.append((opcode, "".join(types), tuple(values)))
         pos += size
 
     if pos > data_offset:
@@ -211,6 +228,73 @@ def format_summary(report: dict) -> str:
     if report["failures"]:
         lines.append("failures     " + "; ".join(report["failures"][:3]))
     return "\n".join(lines)
+
+
+def shapes(scripts: list[Script]) -> dict:
+    """Report record shapes for RECORD_TAGS: counts and numbers only.
+
+    String parameters are counted as set or null; their offset is never
+    printed, so no payload can leak through this view.
+    """
+    # Keyed by tag, then by signature: a family (and its roles) is one
+    # signature, so the index ranges below never mix two families.
+    tags: dict[int, dict] = {}
+    for script in scripts:
+        for opcode, signature, values in script.records:
+            tag = tags.setdefault(opcode, {"records": 0, "signatures": {}})
+            tag["records"] += 1
+            entry = tag["signatures"].setdefault(
+                signature, {"count": 0, "ints": {}, "strings": {}}
+            )
+            entry["count"] += 1
+            for index, (letter, value) in enumerate(zip(signature, values)):
+                if letter == "i":
+                    entry["ints"].setdefault(index, set()).add(value)
+                elif letter == "s":
+                    seen = entry["strings"].setdefault(index, [0, 0])
+                    seen[0 if value == NULL_STRING else 1] += 1
+    report = {"scripts": len(scripts), "tags": {}}
+    for opcode, tag in sorted(tags.items()):
+        signatures = {}
+        for signature, entry in tag["signatures"].items():
+            signatures[signature] = {
+                "count": entry["count"],
+                "ints": {
+                    index: {"min": min(values), "max": max(values),
+                            "distinct": len(values)}
+                    for index, values in sorted(entry["ints"].items())
+                },
+                "strings": {
+                    index: {"null": nulls, "set": set_}
+                    for index, (nulls, set_) in sorted(
+                        entry["strings"].items())
+                },
+            }
+        report["tags"][f"0x{opcode:04x}"] = {
+            "records": tag["records"],
+            "signatures": signatures,
+        }
+    return report
+
+
+def format_shapes(report: dict) -> str:
+    lines = [f"scripts      {report['scripts']}", ""]
+    for name, tag in sorted(report["tags"].items()):
+        lines.append(f"{name} records {tag['records']}")
+        for signature, entry in tag["signatures"].items():
+            lines.append(f"  {signature} x{entry['count']}")
+            for index, values in entry["ints"].items():
+                lines.append(
+                    f"    int {index}: {values['min']}..{values['max']}  "
+                    f"distinct {values['distinct']}"
+                )
+            for index, values in entry["strings"].items():
+                lines.append(
+                    f"    string {index}: null {values['null']}  "
+                    f"set {values['set']}"
+                )
+        lines.append("")
+    return "\n".join(lines).rstrip()
 
 
 def _relative(script_path: str, base: Path | None) -> Path:
@@ -384,6 +468,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", action="append", default=[], help="ROM path prefix")
     parser.add_argument("--strings", type=Path, metavar="DIR",
                         help="extract referenced strings as hex JSON (local only)")
+    parser.add_argument("--shapes", action="store_true",
+                        help="0x66/0x67 record shapes: counts and numbers only")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -408,6 +494,12 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(format_extract_summary(manifest))
         print(f"manifest     {(args.strings / 'manifest.json').resolve()}")
+        return 0 if not failures else 1
+
+    if args.shapes:
+        report = shapes(scripts)
+        print(json.dumps(report, indent=2) if args.json
+              else format_shapes(report))
         return 0 if not failures else 1
 
     report = summarize(scripts, failures)

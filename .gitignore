@@ -15,6 +15,9 @@ references/
 # generated code, saves, reports and screenshots from hardware.
 *.nds
 *.sav
+# Owner-local game data folders (ROMs, saves)
+/roms/
+/savs/
 *.dsv
 assets/
 generated/

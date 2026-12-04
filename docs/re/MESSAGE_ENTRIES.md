@@ -1,7 +1,8 @@
 # `message_entries` (bookshelf, `hondana`) container
 
-Status: **verified-host, static image evidence only** (2026-12-03). Depends:
-CTR-038. No game data is included here; only names, addresses and sizes.
+Status: **verified-host, static image evidence plus the record shapes read
+from the local dump** (2026-12-03). Depends: CTR-038. No game data is
+included here; only names, addresses, sizes, counts and field ranges.
 
 ## Question and answer
 
@@ -129,18 +130,119 @@ resolved statically here. The wiki's letter→map mapping is therefore still
 unmatched to a code path; what is proven is the exact record, field, load
 site and path rule a caller must use.
 
+## The `0x66` record is a count in every message bank
+
+The local dump (135 message-bank files under `dqix-gp2`) answers the shape
+question for all four families: every message-bank file holds **exactly one
+`0x66` instruction**, its parameter is a single integer, and that integer
+equals the number of `0x67` records in the same file. No second `0x66`, no
+string parameter, no exception:
+
+| family | files | `0x66` | value | equals the `0x67` count |
+|---|---|---|---|---|
+| `btl_qmes` | 5 | 1 × `i` | 195 | 5/5 |
+| `cmt*` | 120 | 1 × `i` | 8..181 | 120/120 |
+| `str_ol` | 5 | 1 × `i` | 148 | 5/5 |
+| `questmsg` | 5 | 1 × `i` | 203 | 5/5 |
+| **total** | **135** | 135 × `i` | 8..203 (19 distinct) | **135/135** |
+
+The `0x67` shape has no variance inside a family either (6,585 records):
+
+| family | records | signature | roles | measured |
+|---|---|---|---|---|
+| `btl_qmes` | 975 | `iis` | quest, message id, text | quest 0..198 (110 distinct); id 0..19,800 (195 distinct); text always set |
+| `cmt*` | 3,855 | `iss` | id, male text, female text | id 11..12,510 (771 distinct); male null in 10; female always set |
+| `str_ol` | 740 | `is` | story page, text | page 1..1,000 (148 distinct); text always set |
+| `questmsg` | 1,015 | `issssssssssss` | 1 int + 12 strings | int 0..255 (186 distinct); nulls below |
+
+So `0x66` is the bank's entry count in every message table; the `0x64`/`0x65`
+date fields of the earlier audit are separate records in these files, not
+`0x66` parameters. That closes the per-bank `0x66` shape which
+`SCRIPT_OPCODES.md` still listed as open. `--shapes` over the 170 message
+files reports 950 `0x66` records: the 135 bank counts above plus the 815
+shelf records below.
+
+## The `questmsg` record shape
+
+All 1,015 records (203 per language file, five languages) are **one integer
+and twelve strings** (`issssssssssss`, 13 parameters). The integer spans
+0..255 with 186 distinct values. The twelve strings' null counts, combined
+over the five files, are 35, 95, 95, 755, 890, 970, 995, 1,015, 1,010, 915,
+95 and 615 for indices 1..12 (1,497 per file, 7,485 in total). Index 8 is
+null in every record; index 9 is set in only 5. No record has 14 parameters,
+so the extra slot the earlier note asked about does not exist in the data.
+The shape is closed; which string is which is not proven here, so the
+parameter names stay as recorded.
+
+## The shelf's `0x66` records (field ranges)
+
+815 records in the 35 `htana<L>_<LG>.bin` files (7 archives × 5 languages,
+4..51 records per file) all start with **four integers and three strings**
+(`iiiisss`), and the 290 that teach recipes add 3..12 more integers. The
+roles follow the Bookshelves page; the numbers are measured by `--shapes`,
+which groups them by signature so two families never mix:
+
+| signature | records | map | bookcase | book type | recipe book |
+|---|---|---|---|---|---|
+| `iiiisss` | 525 | 0..50,406 (42 distinct) | 0..18 (19 distinct) | 0 | 0 |
+| `iiiisssiii` | 15 | 408..50,406 | 0..2 | 1 | 2..43 |
+| `iiiisssiiii` | 25 | 1,312..50,406 | 0..3 | 1 | 13..48 |
+| `iiiisssiiiii` | 80 | 203..50,406 | 0..12 | 1 | 1..53 |
+| `iiiisssiiiiii` | 110 | 203..50,406 | 0..9 | 1 | 4..54 |
+| `iiiisssiiiiiii` | 10 | 4,202..7,804 | 0..1 | 1 | 7..38 |
+| `iiiisssiiiiiiii` | 15 | 8,302..16,000 | 0..2 | 1 | 40..55 |
+| `iiiisssiiiiiiiii` | 30 | 408..5,704 | 0..10 | 1 | 5..35 |
+| `iiiisssiiiiiiiiiiii` | 5 | 1,302 | 0 | 1 | 3 |
+
+So the 525 seven-word records are exactly the plain books (book type 0, no
+recipes) and the 290 longer records are the recipe books (book type 1, 3..12
+recipe ids). Every recipe id stays inside `Alchemy`'s 1..470 table (the
+highest reported is 470), and the three texts split the same way: `text 1`
+and `text 2` are null in exactly the 525 plain books, while `text 0` is null
+in 40 of them (485 set).
+
+## The queueing call site: bounded negative
+
+The caller that queues the shelf task is **in no pinned source and in no
+scanned code image as a literal**. What was searched, and where:
+
+- the decompressed USA ARM9 image (`/tmp/ctr016/arm9.bin`, 1,000,984 B):
+  `htana` 0, `hondana` 1 (the `bin/hondana/` category string at file offset
+  `0xEF896`), `scenario/` 11 (the directory names of the category table),
+  `%c.gp2` 0, `%s.gp2` 0, `scenario/%s` 0, `htan`/`hona`/`tana` 0;
+- every pinned source checkout (matching and decomp, ARM9 and the matched
+  overlay sources): `htana`/`hondana` appear only in `wiki/Bookshelves.md`,
+  and the matching tree's `src` holds **0** `scenario/` literals, so the
+  overlay sources that build these names are not part of it.
+
+`BackgroundLoader::QueueFileTask` (`src/Filesystem/BackgroundLoader.cpp:185`)
+requires the caller's full path to start with `data/` and to match one of the
+category prefixes (`bin/hondana/` is index 4, `scenario/` is 21). Since no
+code image or matched source contains the shelf word, the caller composes the
+name from a runtime value (a letter index into a table or a script string),
+which no literal search can reach.
+
+**Bound:** the scan covers the decompressed ARM9 image and every pinned
+source, including the matched overlay sources. It does **not** cover the 35
+overlay *binaries* at runtime: the ROM is not in this workspace, so overlay
+data strings were searched through their matched sources only. That makes the
+negative bounded rather than closed.
+
 ## What this proves and what is still open
 
-Proven: no `htana` literal exists in ARM9; the shelf's name is `hondana` and
-it appears as a directory-category entry; shelf files are the
+Proven: no `htana` literal exists in ARM9, in any pinned source or in the
+matched overlay sources; the shelf's name is `hondana` and it appears as a
+directory-category entry; shelf files are the
 `data/scenario/htana<L>.gp2` archives holding five per-language `.bin` files;
 the `0x44` record is a `BackgroundLoader::Task`, and the shelf archive is
 selected by a task whose `outerFilename_` is `htana<L>.gp2` with
 `containerDirectoryIndex_ = 21` (`scenario/`) and an inner
-`htana<L>_<LG>.bin`.
-Open: the queueing call site that supplies the letter (outside the pinned
-ARM9 and sources), and the same per-bank `0x66` record shape noted in
-`SCRIPT_OPCODES.md`.
+`htana<L>_<LG>.bin`; every message bank's `0x66` is its entry count with no
+exception, and its `0x67` shape has no variance; the shelf's `0x66` records
+have the field ranges above and their recipe ids stay inside 1..470.
+Open: the queueing call site that supplies the letter (bounded: outside the
+pinned sources and the ARM9 image, and the overlay binaries are not in this
+workspace), and which of the `questmsg` strings is which.
 
 ## Reproduce
 
@@ -157,4 +259,7 @@ PY
 
 # the FNT side (owner dump, local only)
 python3 tools/dqixfs.py --list <dump.nds> | grep -E 'hondana|scenario/htana'
+
+# record shapes over the extracted tree (numbers only, never text)
+python3 tools/dqixscript.py --dir <extracted>/data/scenario --shapes
 ```

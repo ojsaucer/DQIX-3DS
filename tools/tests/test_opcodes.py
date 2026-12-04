@@ -1,3 +1,4 @@
+import struct
 import sys
 import unittest
 from collections import Counter
@@ -173,6 +174,77 @@ class SummaryScopeTests(unittest.TestCase):
             rows[("0x0002", "talk")]["signatures"],
             rows[("0x0002", "talk_debug_quest")]["signatures"],
         )
+
+
+class RecordShapeTests(unittest.TestCase):
+    """`--shapes`: record tags keep counts and numbers, never a string."""
+
+    @staticmethod
+    def _bytes(instructions):
+        """Build a synthetic script from (opcode, types, values) tuples."""
+        body = bytearray()
+        for opcode, types, values in instructions:
+            type_bytes = (2 * len(types) + 7) // 8
+            head = bytearray(struct.pack("<H", opcode))
+            head.append(len(types))
+            packed = 0
+            for slot, kind in enumerate(types):
+                packed |= kind << (2 * slot)
+            head += packed.to_bytes(max(type_bytes, 1), "little")
+            head += bytes((-len(head)) % 4)
+            for value in values:
+                head += struct.pack("<I", value & 0xFFFFFFFF)
+            body += head
+        data = b"payload\x00"
+        data_offset = ((0x10 + len(body) + 15) // 16) * 16
+        gap = data_offset - 0x10 - len(body)
+        return (struct.pack("<IIII", len(instructions), data_offset,
+                            len(data), 0)
+                + bytes(body) + b"\xff" * gap + data)
+
+    def _shapes(self, instructions):
+        script = dqixscript.parse(self._bytes(instructions), "synthetic.bin")
+        return script, dqixscript.shapes([script])
+
+    def test_records_keep_only_the_record_tags(self):
+        script = dqixscript.parse(self._bytes([
+            (0x0066, [1], [5]),
+            (0x0067, [1, 1, 0], [2, 7, 0]),
+            (0x0001, [1], [9]),
+        ]), "synthetic.bin")
+        self.assertEqual(
+            script.records,
+            [(0x0066, "i", (5,)), (0x0067, "iis", (2, 7, 0))],
+        )
+
+    def test_shapes_report_numbers_and_null_counts(self):
+        _, report = self._shapes([
+            (0x0066, [1], [5]),
+            (0x0067, [1, 1, 0], [2, 7, 0]),
+            (0x0067, [1, 1, 0], [3, 9, 0xFFFFFFFF]),
+        ])
+        count = report["tags"]["0x0066"]
+        self.assertEqual(count["records"], 1)
+        self.assertEqual(count["signatures"]["i"]["count"], 1)
+        self.assertEqual(count["signatures"]["i"]["ints"][0],
+                         {"min": 5, "max": 5, "distinct": 1})
+        self.assertEqual(count["signatures"]["i"]["strings"], {})
+
+        entries = report["tags"]["0x0067"]
+        self.assertEqual(entries["records"], 2)
+        self.assertEqual(entries["signatures"]["iis"]["count"], 2)
+        self.assertEqual(entries["signatures"]["iis"]["ints"][0],
+                         {"min": 2, "max": 3, "distinct": 2})
+        self.assertEqual(entries["signatures"]["iis"]["ints"][1],
+                         {"min": 7, "max": 9, "distinct": 2})
+        self.assertEqual(entries["signatures"]["iis"]["strings"][2],
+                         {"null": 1, "set": 1})
+
+    def test_formatted_view_never_prints_a_string(self):
+        _, report = self._shapes([(0x0067, [1, 0], [2, 0])])
+        text = dqixscript.format_shapes(report)
+        self.assertIn("0x0067", text)
+        self.assertNotIn("payload", text)
 
 
 if __name__ == "__main__":
