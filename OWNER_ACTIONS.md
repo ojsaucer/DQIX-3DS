@@ -684,10 +684,11 @@ Marked resolved only when evidence exists in the repository.
   `dist/dqix3ds.cia` (168,384 B, sha256 `5332ed40…75af76e`) is rebuilt
   from the CTR-119 link, so instead install it with FBI → **SD** → the file
   → **Install**. It reuses title `0x000400000F093300` and replaces the old
-  icon, then launch the icon and send the report. The FTP server was not
-  reachable when the package was written, so the file is only in `dist/`
-  until it is uploaded; `scripts/build_cia.sh` regenerates it and passes
-  its own two-build reproducibility gate.
+  icon, then launch the icon and send the report. **It is now on the card:**
+  `sdmc:/cias/dqix3ds.cia` (168,384 B, sha256 `5332ed40…75af76e`, copied
+  over FTP and hash-verified on 2026-12-05), so FBI → SD → `cias` → that file
+  → **Install**. `scripts/build_cia.sh` regenerates it and passes its own
+  two-build reproducibility gate.
 - **Why it needs you:** the new build runs the interpreted reset entry only
   when it finds the decoded ARM9 image at
   `sdmc:/3ds/dqix3ds/boot/arm9.bin` (the path `src/ctr/main.c` reads).

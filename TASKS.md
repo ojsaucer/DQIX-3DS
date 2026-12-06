@@ -3155,8 +3155,9 @@ exercised
   run gives the same hash, so the package is reproducible; `dist/SHA256SUMS`
   and the `site/public` copies follow it. The makerom warning ("Common Key
   could not be loaded") is unchanged and matches the package that installed
-  before. Not verified: installation on a console (the FTP server was down
-  when this was written) and the entry's stop.
+  before. The package was copied to `sdmc:/cias/dqix3ds.cia` over FTP and
+  hash-verified on 2026-12-05 (168,384 B, same sha256). Not verified:
+  installation and the entry's stop.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
