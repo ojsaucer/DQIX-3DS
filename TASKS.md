@@ -3400,8 +3400,28 @@ exercised
   next PC and all three snapshot lines, each labelled host-only; the
   refusal class and PC are never pinned, and a missing image is a named
   skip, never a pass. Result: `executed=488419 next=
-  extra-load-store-register-offset next_pc=0x020CA3C8`, `snapshots=3
-  equal`, `determinism=equal`, `result=PASS`.
+  extra-load-store-register-offset next_pc=0x020CA3C8`,   `snapshots=3 equal`, `determinism=equal`, `result=PASS`.
+- Extra load/store with a register offset (2026-12-05, CTR-141):
+  LDRH/STRH/LDRSB/LDRSH with a register offset execute (previously
+  refused wholesale), pre-indexed writeback writes the base back only
+  after a successful transfer, and the UNPREDICTABLE forms are refused
+  precisely (`Rm=R15` → `pc`, writeback whose offset register is the base
+  → `extra-load-store-register-offset`, writeback into the transferred
+  base → `load-store-writeback`); dual transfers (LDRD/STRD) remain a
+  named gap. The prefix now executes **488,732** instructions and refuses
+  at `0x020C9A44` on `0xE8BD8010` — `LDMIA r13!,{r4,pc}`, i.e. a real
+  function return (`POP {r4,pc}`) — as `pc`. Host **195,822 checks / 0
+  failures**, Python **567 OK (5 skipped)**; walk stdout hashes identically
+  (`45bd7892…`).
+- What the guest wrote (2026-12-05, CTR-142): both tools now print a
+  fourth snapshot line measured from a byte copy of the bus,
+  `snapshot bus-write changed=45 first=0x020F33BA last=0x023E3FFF
+  host-only`, so `bus=changed` is quantified instead of read as a
+  regression; `--no-resolver` reports `changed=0`, so the app's own path is
+  still proven not to write through CP15. Two pre-existing Python failures
+  were fixed (a `^…$` assertion without `re.MULTILINE` could never match a
+  non-first line). The cross-tool gate now compares four snapshot lines
+  (`snapshots=4 equal`), and the trace/walk/consistency scripts PASS.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

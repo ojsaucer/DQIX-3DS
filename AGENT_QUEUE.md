@@ -1117,8 +1117,13 @@ gates PASS.
 - Record: CTR-140.
 - Depends on: M2-148 (**done**). May run beside M2-149 (own files).
 
-## M2-151 — Extra load/store with a register offset
-- Status: **queued**. Why: the prefix executes 488,419 instructions and
+## M2-151 — Extra load/store with a register offset (done)
+- Status: **done, verified-host (CTR-141)**. Result: the prefix executes
+  **488,732** instructions and refuses at `0x020C9A44` on
+  `LDMIA r13!,{r4,pc}` (`POP {r4,pc}`, a function return) as `pc`. Host
+  **195,822 / 0**, Python **567 OK (5 skipped)**. Named gap: LDRD/STRD
+  still refuse as `extra-load-store`.
+- Why: the prefix executes 488,419 instructions and
   refuses at `0x020CA3C8` as `extra-load-store-register-offset` (the
   halfword/signed-byte/doubleword forms with a register offset), the next
   class in the game's setup code.
@@ -1135,8 +1140,12 @@ gates PASS.
 - Record: CTR-141.
 - Depends on: M2-145 (**done**). May run beside M2-152 (own files).
 
-## M2-152 — Say what the guest wrote (`bus=changed` is not a regression)
-- Status: **queued**. Why: CTR-139 corrected `bus=equal` to `bus=changed`
+## M2-152 — Say what the guest wrote (`bus=changed` is not a regression) (done)
+- Status: **done, verified-host (CTR-142)**. Result: a fourth snapshot
+  line quantifies the writes (`changed=45 first=0x020F33BA
+  last=0x023E3FFF`); `--no-resolver` reports `changed=0`. Host
+  **195,822 / 0**, Python **567 OK (5 skipped)**.
+- Why: CTR-139 corrected `bus=equal` to `bus=changed`
   because the guest now writes memory itself; the tools report only the
   final digest, so a reader cannot tell how much the guest wrote or where.
 - Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
@@ -1152,6 +1161,43 @@ gates PASS.
   proves a handled CP15 write changes no byte.
 - Record: CTR-142.
 - Depends on: CTR-139 (**done**). May run beside M2-151 (own files).
+
+## M2-153 — LDM with the PC in the list (the game's function return)
+- Status: **queued**. Why: the reset prefix executes 488,732 instructions
+  and refuses at `0x020C9A44` on `0xE8BD8010` (`LDMIA r13!,{r4,pc}`) as
+  `pc` — a real function return; refusing it stops the path at every
+  return, so it is the next class.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-154 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: LDM/STM execute for all four addressing modes with
+  writeback as now; an LDM whose list holds the PC **branches** to the
+  loaded value (with the ARMv5 state rules: an odd value is UNPREDICTABLE
+  and stays refused, and the PC is loaded last); an STM with the PC in the
+  list stays refused by name; a writeback into a base that the list also
+  loads keeps its named refusal; the branch is reported as a class (never
+  as `pc`), and the walk then executes more and names a real next refusal.
+- Record: CTR-143.
+- Depends on: M2-134 (**done**). May run beside M2-154 (own files).
+
+## M2-154 — `--max-steps` for the walk and the trace
+- Status: **queued**. Why: the step bound is a compiled constant, so a
+  caller cannot raise it for one run (CTR-135 needed a code change to go
+  from 65,536 to 1,048,576) and cannot lower it to prove a budget end is
+  a failure.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their scripts
+  and Python tests.
+- Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-153 owns
+  them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: `--max-steps N` bounds a run and its end is a named budget
+  failure (never a stop/refusal), the default stays the compiled constant,
+  a zero/negative/absent value is a named usage error, and a lowered bound
+  demonstrably fails the same way while the scripts keep using the default;
+  `bus`, snapshot and count/class/PC output is unchanged on the default.
+- Record: CTR-144.
+- Depends on: M2-143 (**done**). May run beside M2-153 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic
