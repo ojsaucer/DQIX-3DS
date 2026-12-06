@@ -98,8 +98,8 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 203,448 B | current link, built 2026-12-05 with CTR-123…CTR-126; on the card, verified by round-trip hash; sha256 `996e7596fb795f6dc3950b93ff11df3f44a12e5d794136ef73553f33c1119bb0` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 170,432 B | rebuilt 2026-12-05 with CTR-119's fix and the CTR-123…CTR-126 modules; the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `01965885c2ed73a125cb0be46d92edda8e430d84efe03c5339bd49d2b9440bbd` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); the package is on the card at `sdmc:/cias/dqix3ds.cia`, re-uploaded and round-trip verified; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
+| `dqix3ds.3dsx` | 203,800 B | current link, built 2026-12-05 with CTR-123…CTR-130; **not on the card** (the FTP server did not answer); sha256 `b7c8a204a10bb0937ef11f331e1f68290bcdc240041d95ab24bec9cf133fe3fe` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 170,432 B | rebuilt 2026-12-05 with CTR-119's fix and the CTR-127…CTR-130 modules; the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `f80c963a90a6990d636b8a953e7dd94b339db38bbf4cb65567437b0e0894ed66` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); the package is on the card at `sdmc:/cias/dqix3ds.cia`, re-uploaded and round-trip verified; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
 | `dqix3ds.elf` | 1,544,664 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `ed84f7eca039c192fd78a457ffba366064c8e2f05e51799ab8b3451e1cd073c8`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
@@ -217,11 +217,11 @@ same resolver — so OA-019 is a data input rather than a code blocker, and the
 unregistered path is proven byte-identical (host **195,147 checks / 0
 failures**, Python **546 OK**, `ctr-build: PASS`, elf 1,554,004 B, 3dsx
 201,256 B). A host tool now counts the interpreter's classes (33 synthetic
-words, `covered=3 refused=17 uncovered_classes=0 result=PASS`). The card
-then carried the pair rebuilt for that work (`dist/dqix3ds.cia` 168,896 B,
+words, `covered=3 refused=17 uncovered_classes=0 result=PASS`). The card then carried the pair rebuilt for that work (`dist/dqix3ds.cia` 168,896 B,
 `36d682b8…`; `dist/dqix3ds.3dsx` 201,256 B, `e732d617…`, both round-trip
-verified; superseded by CTR-124/CTR-126's package below), and no resolver is
-registered in the app, so the console stop is unchanged.
+verified; superseded by CTR-124/CTR-126's and then CTR-127…CTR-130's package
+below), and no resolver is registered in the app, so the console stop is
+unchanged.
 
 Off-device progress past the stop (2026-12-05, CTR-124 / CTR-126): the
 interpreter now covers PSR transfer, multiply and block transfer (host
@@ -235,6 +235,22 @@ M2-137. The card carries the rebuilt pair (`dist/dqix3ds.cia` 170,432 B,
 and round-trip verified). The walk's CP15 value is test data, not a 3DS
 value, and no resolver is registered in the app, so the hardware stop is
 still `0x02000AB0`.
+
+More off-device progress (2026-12-05, CTR-127…CTR-130): the interpreter
+now executes all 16 data-processing opcodes and the walk reaches
+`executed=15 next=cp15-config next_pc=0x02000AD4` (the DTCM configuration
+write, now a CP15 *write* gap rather than an interpreter one); a registered
+write handler records writes without changing the memory map, and a
+`--no-resolver` walk still equals the console stop exactly (`executed=6 next=
+coprocessor fault_pc=0x02000AB0`, `console-stop=equal`). The trace tool
+reports the same 15 executed addresses plus the refusal. Host **195,619
+checks / 0 failures**, Python **561 OK (3 skipped)**, `ctr-build: PASS`; the
+gate's `next=[a-z-]+` pattern was found to fail silently on a digit-bearing
+class and is now `[a-z0-9-]+`. The rebuilt pair (`dist/dqix3ds.cia`
+`f80c963a…`, `dist/dqix3ds.3dsx` `b7c8a204…`) is **built but not yet on
+the card**: the FTP server did not answer on 2026-12-05 (connection timed
+out), so the card still carries the previous pair. The walk registers no
+writer yet, so that measurement past 15 is M2-141.
 
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and

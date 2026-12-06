@@ -3231,6 +3231,46 @@ exercised
   interpreter's data-processing subset (M2-137). The script refuses a
   non-image by identity (exit 2) and prints `real-image skipped` when no
   image is passed.
+- All 16 data-processing opcodes execute (2026-12-05, CTR-127): RSB, ADC,
+  SBC, RSC, TEQ, CMN, BIC and MVN join the subset in immediate and
+  register forms, S and non-S, with the ARMv5 flag rules (logical forms set
+  C from the shifter and leave V; arithmetic forms compute C and V, with the
+  incoming C for ADC/SBC/RSC; TST/TEQ/CMP/CMN write no register and
+  require S; MOV/MVN require Rn = 0000). Host gate **195,522 checks, 0
+  failures**, Python **559 OK (2 skipped)**; the reset walk now executes
+  **15** instructions and refuses on `mcr p15,0,r0,c6,c0,0` (`cp15-config`)
+  at `0x02000AD4` — a CP15 *write* gap (M2-139).
+- The executed-address trace holds the sequence (2026-12-05, CTR-128): new
+  `tools/m2/reset_trace.c` (`--arm9` / `--fixture`),
+  `scripts/check_m2_reset_trace.sh` and `tools/tests/test_m2_reset_trace.py`
+  print one `pc=… word=… class=…` line per executed instruction plus the
+  refusal at `0x02000AD4`, then `count=15`; two runs hash identically
+  (`a250d5e4…`). Named caveat: the trace binds its own `dq_interp` to the
+  runtime CPU and bus rather than running the runtime's entered loop, and a
+  CP15 transfer that executed is named `cp15-transfer` so it is not
+  mislabelled `coprocessor`.
+- A registered CP15 write handler (2026-12-05, CTR-129): `cp15.h` gains an
+  independent write-handler registry whose handler **records the write and
+  changes nothing** (no bus, no TCM layout, no CPU); an unregistered or
+  unhandled write still refuses with the same class and PC and executes
+  nothing, and the whole 4 KiB bus RAM is byte-identical after a handled
+  write (proven in `tests/test_cp15.c`). Host gate **195,619 checks, 0
+  failures**, Python **561 OK (3 skipped)**, `ctr-build: PASS`. Named gap:
+  the walk registers only a *read* resolver, so it still stops at 15 past
+  the DTCM configuration write — registering a test writer in the walk is
+  M2-141, not this task.
+- The no-resolver walk equals the console stop (2026-12-05, CTR-130): new
+  `reset_walk --arm9 <image> --no-resolver` prints `resolver=none
+  executed=6 next=coprocessor next_pc=0x02000AB0` and `console-stop=equal`,
+  a strict equality with CTR-122's simulated stop; two runs hash identically
+  and the resolver-mode numbers are unchanged (`executed=15
+  next=cp15-config fault_pc=0x02000AD4`). This task also found and fixed a
+  real gate bug: `scripts/check_m2_reset_walk.sh` asserted `next=[a-z-]+`,
+  which cannot match a class with digits, so its real-image branch had been
+  failing silently since CTR-127 renamed the class to `cp15-config`; the
+  pattern is now `[a-z0-9-]+` and the class itself is still the
+  interpreter's own name. Host gate **195,522 checks, 0 failures**, Python
+  **561 OK (3 skipped)**.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

@@ -25,9 +25,10 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-137 (the remaining data-processing opcodes) is
-the next dispatchable task** and the host walk now names the reset path's
-next refusal. The items at the end need the owner or hardware.
+CTR-124, CTR-126), so **M2-141 (walk registers a test writer) is the next
+dispatchable task**: the walk executes 15 instructions and stops on the CP15
+configuration write, and a registered write handler exists but the walk does
+not use it. The items at the end need the owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -870,8 +871,12 @@ gates PASS.
 - Record: CTR-126.
 - Depends on: M2-133 (**done**). May run beside M2-134 (own files only).
 
-## M2-137 — The remaining data-processing opcodes
-- Status: **queued**. Why: CTR-126's host walk goes past the CP15 stop and
+## M2-137 — The remaining data-processing opcodes (done)
+- Status: **done, verified-host (CTR-127)**. Result: all 16 data-processing
+  opcodes execute in immediate and register forms (S and non-S, carry/borrow
+  in/out, comparisons/test write no register, MVN complements operand 2);
+  host **195,522 checks / 0 failures**, Python **559 OK (2 skipped)**.
+- Why: CTR-126's host walk goes past the CP15 stop and
   refuses at `0x02000AB8` on `bic r0,r0,r1`; the subset has AND/EOR/SUB/ADD/
   ORR/MOV/CMP/TST, so RSB, ADC, SBC, RSC, TEQ, CMN, BIC and MVN are all
   refused with the class name and the reset path cannot go further.
@@ -889,6 +894,105 @@ gates PASS.
   stays a named class, never a fabricated pass.
 - Record: CTR-127.
 - Depends on: M2-134 (**done**). May run beside M2-138 (own files).
+
+## M2-138 — Executed-address trace up to the stop (host) (done)
+- Status: **done, verified-host (CTR-128)**. Result: `reset_trace --arm9`
+  prints 15 executed lines and the refusal `pc=0x02000AD4
+  word=0xEE060F10 class=cp15-config refused`; two runs hash identically.
+- Depends on: M2-135 (**done**).
+
+## M2-139 — CP15 write hook for a registered (test-configured) handler (done)
+- Status: **done, verified-host (CTR-129)**. Result: a registered write
+  handler records the write and changes nothing; with none registered the
+  refusal is byte-identical to today's console stop. Host **195,619 checks /
+  0 failures**, Python **561 OK (3 skipped)**. Named gap: the walk registers
+  no writer, so it still stops at 15 (M2-141).
+- Why: the reset walk now executes 15 instructions and
+  refuses on the DTCM configuration write `mcr p15,0,r0,c6,c0,0` at
+  `0x02000AD4`; the app has no resolver registered and unregistered
+  writes still refuse, so a registered *write* path is what the walk needs.
+- Files: `include/dqix3ds/cp15.h`, `src/core/cp15.c`,
+  `src/core/guest_interp.c` (the MCR hook), `tests/test_cp15.c`,
+  `tests/test_guest_interp.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `scripts/check_m2_reset_walk.sh`,
+  `tools/tests/test_m2_reset_walk.py` (M2-140 owns them), `tools/m2/
+  reset_trace.c`, `scripts/check_m2_reset_trace.sh`, records, `docs/`.
+- Acceptance: with no resolver the write still refuses with the same class,
+  PC and zero executed instructions (byte-identical to today's console
+  stop); a registered handler answers a *test-configured* write (labelled
+  as such, never a 3DS value) and the walk then executes more than 15
+  instructions and names its next refusal; the handler **must not change
+  the bus/DTCM layout** — it records the write only, and the walk proves
+  the memory map is unchanged; an unregistered access still refuses
+  identically whether it is a read or a write.
+- Record: CTR-129.
+- Depends on: M2-133 (**done**). May run beside M2-140 (own files).
+
+## M2-140 — Host walk without a resolver equals the console stop (done)
+- Status: **done, verified-host (CTR-130)**. Result: `--no-resolver` prints
+  `executed=6 next=coprocessor next_pc=0x02000AB0` and
+  `console-stop=equal`; two runs hash identically; the resolver mode is
+  unchanged. It also fixed a real gate bug (`next=[a-z-]+` cannot match a
+  digit-bearing class, so the real-image branch had been failing silently
+  since CTR-127). Host **195,522 / 0**, Python **561 OK (3 skipped)**.
+- Why: the console's simulated stop (CTR-122:
+  `executed=6`, `fault_pc=0x02000AB0`, `coprocessor`) is the only
+  hardware evidence; the walk's no-resolver mode must prove the app path
+  still equals it while test tools answer CP15 reads.
+- Files: `tools/m2/reset_walk.c` (`--no-resolver` mode),
+  `scripts/check_m2_reset_walk.sh`, `tools/tests/test_m2_reset_walk.py`.
+- Do not touch: `src/core/cp15.c`, `src/core/guest_interp.c`,
+  `tests/test_cp15.c`, `tests/test_guest_interp.c` (M2-139 owns them),
+  `tools/m2/reset_trace.c`, records, `docs/`.
+- Acceptance: `reset_walk --arm9 <image> --no-resolver` prints
+  `resolver=none executed=6 next=coprocessor fault_pc=0x02000AB0` and
+  `result=PASS`; any other count, class or address fails the script; two
+  runs hash identically; the resolver mode's numbers are unchanged.
+- Record: CTR-130.
+- Depends on: CTR-122 (**done**). May run beside M2-139 (own files).
+
+## M2-141 — Register a test writer in the walk so it passes the DTCM write
+- Status: **queued**. Why: the walk stops at 15 on the DTCM configuration
+  write `mcr p15,0,r0,c6,c0,0` at `0x02000AD4`; a registered handler now
+  exists (CTR-129) but the walk registers no writer, so the reset path still
+  cannot be measured past that point.
+- Files: `tools/m2/reset_walk.c`, `scripts/check_m2_reset_walk.sh`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/m2/reset_trace.c`,
+  `scripts/check_m2_reset_trace.sh`, `tools/tests/test_m2_reset_trace.py`.
+- Do not touch: `src/core/cp15.c`, `src/core/guest_interp.c`,
+  `include/dqix3ds/cp15.h`, `tests/test_cp15.c`, `tests/test_guest_interp.c`
+  (M2-139 owns them), records, `docs/`.
+- Acceptance: with a *test-configured recorder* registered, the walk and the
+  trace each execute more than 15 instructions and name the next refusal
+  (never a fabricated class); the bus digest is identical in both modes, so
+  the handler is proven to record only and the memory map is unchanged; the
+  `--no-resolver` mode still equals the console stop exactly (`executed=6`,
+  `0x02000AB0`, `coprocessor`); two runs hash identically.
+- Record: CTR-131.
+- Depends on: M2-139 (**done**). May run beside M2-142 (own files).
+
+## M2-138 — Executed-address trace up to the stop (host)
+- Status: **queued**. Why: CTR-126's walk gives a count (`executed=8`) and
+the next refusal, but not *which* addresses ran. The hardware report has
+six executed instructions; a per-instruction trace lets the owner compare
+the PC sequence directly, and it needs no resolver behaviour of its own.
+- Files: new `tools/m2/reset_trace.c`, new `scripts/check_m2_reset_trace.sh`,
+  new `tools/tests/test_m2_reset_trace.py`, `Makefile.host` target.
+- Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-137 owns
+  them), `tools/m2/reset_walk.c`, `scripts/check_m2_reset_walk.sh`,
+  `tools/tests/test_m2_reset_walk.py` (M2-135 owns them), `src/core/cp15.c`,
+  records, `docs/`.
+- Inputs: the local USA ARM9 image by path argument (git-ignored, never
+  committed), a *test-configured* CP15 resolver (CRn 1 → `0x00054078`,
+  labelled as such), entry `0x02000800`, a bounded step count.
+- Acceptance: prints one `pc=0x… word=0x… class=<name>` line per executed
+  instruction followed by `count=N` with N > 6; the last line is the stop or
+  refusal PC and the tool never steps past it or invents a class; two runs
+  hash identically; a three-instruction fixture traces exactly those three
+  and a non-image is refused by identity (exit 2).
+- Record: CTR-128.
+- Depends on: M2-135 (**done**). May run beside M2-137 (own files only).
 
 ## M2-136 — Interpreter class coverage on synthetic words (host) (done)
 - Status: **done, verified-host (CTR-125)**. Result: `tools/m2/interp_coverage.c`
