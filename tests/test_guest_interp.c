@@ -424,6 +424,45 @@ TEST_CASE(test_interp_load_store) {
     CHECK(dq_bus_read8(&s_bus, BASE + 12u, &byte));
     CHECK_EQ_INT(byte, 0x5Au);
 
+    /* Register offset (verified encodings): 0x900: MOV r0,#0x02000000;
+     * 0x904: MOV r1,#1; 0x908: STR r1,[r0,r1,LSL #2] -> 1 at BASE+4;
+     * 0x90C: LDR r2,[r0,r1,LSL #2]; 0x910: LDR r3,[r0,r1,LSL #2]!
+     * -> r0 written back to BASE+4; 0x914: LDR r4,[r0],r1 -> post-indexed,
+     * base + 1 after the transfer. */
+    setup();
+    emit(0x900u, 0xE3A00402u);
+    emit(0x904u, 0xE3A01001u);
+    emit(0x908u, 0xE7801101u);
+    emit(0x90Cu, 0xE7902101u);
+    emit(0x910u, 0xE7B03101u);
+    emit(0x914u, 0xE6904001u);
+    s_cpu.r[15] = BASE + 0x900u;
+
+    s_interp.stop_pc = BASE + 0x918u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 32), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_interp.executed, 6);
+    CHECK_EQ_INT(s_cpu.r[2], 1u);
+    CHECK_EQ_INT(s_cpu.r[3], 1u);
+    CHECK_EQ_INT(s_cpu.r[4], 1u);
+    CHECK_EQ_INT(s_cpu.r[1], 1u);
+    /* The pre-indexed writeback moved the base to BASE+4, and the
+     * post-indexed load then moved it by the offset register (1). */
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 5u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 4u, &word));
+    CHECK_EQ_INT(word, 1u);
+
+    /* The reset path's own form: STRB r12,[r5,r8] with a zero shift. */
+    setup();
+    emit(0x900u, 0xE7C5C008u);
+    s_cpu.r[15] = BASE + 0x900u;
+    s_cpu.r[5] = BASE + 0x100u;
+    s_cpu.r[8] = 0x11u;
+    s_cpu.r[12] = 0x5Au;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK(dq_bus_read8(&s_bus, BASE + 0x111u, &byte));
+    CHECK_EQ_INT(byte, 0x5Au);
+    CHECK_EQ_INT(s_cpu.r[5], BASE + 0x100u);
+
     /* Refusals: a pre-indexed writeback, the unprivileged LDRT/STRT form
      * (forced user-mode access, which this CPU and bus cannot model) and a
      * load into the PC (a branch, not a load). */
@@ -434,6 +473,10 @@ TEST_CASE(test_interp_load_store) {
         {0xE5A12004u, "load-store-writeback"},    /* STR r2,[r1,#4]! */
         {0xE4B15004u, "load-store-unprivileged"}, /* LDRT r5,[r1],#4 */
         {0xE490F004u, "pc"},                      /* LDR pc,[r0],#4 */
+        {0xE79100C0u, "load-store-register-offset"}, /* ASR #1: media bits */
+        {0xE6B15000u, "load-store-unprivileged"}, /* LDRT r5,[r1],r0 */
+        {0xE7A11000u, "pc"},                      /* STR r1,[r1,r0]! */
+        {0xE791000Fu, "pc"},                      /* LDR r0,[r1,r15] */
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         setup();
@@ -737,7 +780,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xEE000000u, "coprocessor"},
         {0xE7F000F0u, "media"},
         {0xE1A05F10u, "register-shift"}, /* MOV r5,r0,LSL r15 */
-        {0xE7912004u, "load-store-register-offset"},
+        {0xE79100C0u, "load-store-register-offset"}, /* odd shift amount */
         {0xE4B15004u, "load-store-unprivileged"},
         {0xE5A12004u, "load-store-writeback"},
         {0xE1C12090u, "extra-load-store"},

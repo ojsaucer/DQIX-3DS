@@ -50,7 +50,7 @@ expect() {
     fi
 }
 
-expect "interp-coverage: image=none covered=3 refused=18 fixtures=38"
+expect "interp-coverage: image=none covered=3 refused=18 fixtures=41"
 # The CP15 write path is covered beside the read path: a *test-configured*
 # recorder executes the DTCM configuration write and leaves the bus alone,
 # and with no recorder the same write must refuse exactly as today.

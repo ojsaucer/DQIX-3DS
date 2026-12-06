@@ -200,6 +200,34 @@ class ResetTraceTests(unittest.TestCase):
             r"first=0x[0-9A-F]{8} last=0x[0-9A-F]{8} host-only$",
         )
 
+    def test_max_steps_bounds_a_run_and_its_end_is_named(self) -> None:
+        # A bound is the caller's limit (M2-154): a lowered value fails by
+        # name instead of printing a refusal that did not happen.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        default = self.run_tool("--arm9", image)
+        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
+        lowered = self.run_tool("--arm9", image, "--max-steps", "1000")
+        self.assertEqual(lowered.returncode, 1, lowered.stdout + lowered.stderr)
+        self.assertIn("refusal=none", lowered.stdout)
+        self.assertIn("reason=budget-before-a-refusal", lowered.stdout)
+        self.assertNotIn("reset_trace: snapshot", lowered.stdout)
+        self.assertEqual(default.stdout, self.run_tool("--arm9", image).stdout)
+
+    def test_max_steps_rejects_a_non_positive_value(self) -> None:
+        for value in ("0", "-1", "12x", ""):
+            args = ["--fixture", "--max-steps"]
+            if value:
+                args.append(value)
+            run = self.run_tool(*args)
+            self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+            self.assertIn("usage:", run.stderr)
+            self.assertNotIn("host-only", run.stdout)
+        run = self.run_tool("--fixture", "--max-steps", "1")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("reason=budget-before-a-refusal", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

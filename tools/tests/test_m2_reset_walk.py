@@ -243,6 +243,38 @@ class ResetWalkTests(unittest.TestCase):
             r"value=0x00054078 last=0x00054078 varied=no host-only$",
         )
 
+    def test_max_steps_bounds_a_run_and_its_end_is_named(self) -> None:
+        # A bound is the caller's limit (M2-154): a lowered value fails by
+        # name instead of reporting a refusal that did not happen, and the
+        # default stays the compiled constant.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        default = self.run_tool("--arm9", image)
+        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
+        lowered = self.run_tool("--arm9", image, "--max-steps", "1000")
+        self.assertEqual(lowered.returncode, 1, lowered.stdout + lowered.stderr)
+        self.assertIn("next=budget", lowered.stdout)
+        self.assertIn("reason=budget-before-a-refusal", lowered.stdout)
+        self.assertNotIn("reset_walk: snapshot", lowered.stdout)
+        # The default still passes, so a typo cannot shorten a plain run.
+        self.assertEqual(default.stdout, self.run_tool("--arm9", image).stdout)
+
+    def test_max_steps_rejects_a_non_positive_value(self) -> None:
+        for value in ("0", "-1", "12x", ""):
+            args = ["--fixture", "--max-steps"]
+            if value:
+                args.append(value)
+            run = self.run_tool(*args)
+            self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+            self.assertIn("usage:", run.stderr)
+            self.assertNotIn("host-only", run.stdout)
+        # A bound below the fixture's three instructions is a named budget
+        # failure, never a pass.
+        run = self.run_tool("--fixture", "--max-steps", "1")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("reason=budget-before-a-refusal", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

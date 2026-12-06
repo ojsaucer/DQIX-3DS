@@ -9,6 +9,8 @@
  *
  *   build/host/reset_trace --arm9 PATH    the local USA image (pinned SHA-1)
  *   build/host/reset_trace --fixture      a built-in synthetic program
+ *   ... plus --max-steps N: the caller's bound (M2-154). The default is the
+ *       compiled constant, and a budget end fails by name.
  *
  * The memory-init loop after the DTCM configuration write is finite
  * (CTR-133): the prefix zeroes about 16 KiB and then refuses at
@@ -33,6 +35,7 @@
  * Nothing is committed: the image is git-ignored and never part of the
  * repository.
  */
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -51,6 +54,31 @@
 /* Must cover the reset prefix's 488,159 instructions (CTR-135); a budget end
  * is a strict failure, never a stop. */
 #define TRACE_BUDGET 1048576u
+
+/* `--max-steps N` is the caller's own bound (M2-154). The default stays the
+ * compiled constant, and a budget end is always the caller's limit: it is
+ * named as a failure, never printed as a refusal or a stop that did not
+ * happen. Zero, a sign, a fraction or anything but a positive decimal
+ * integer is a usage error, never a zero-length trace. */
+static uint32_t g_max_steps = TRACE_BUDGET;
+
+static bool parse_steps(const char *text, uint32_t *out) {
+    if (text == NULL || *text == '\0') {
+        return false;
+    }
+    for (const char *p = text; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9') {
+            return false;
+        }
+    }
+    errno = 0;
+    const unsigned long value = strtoul(text, NULL, 10);
+    if (errno != 0 || value == 0ul || value > 0xFFFFFFFFul) {
+        return false;
+    }
+    *out = (uint32_t)value;
+    return true;
+}
 #define TEST_CONTROL_VALUE 0x00054078u
 #define EXPECTED_IMAGE_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
 /* The hardware stop executed 6 instructions (CTR-122) and CTR-126's walk with
@@ -363,7 +391,7 @@ static int trace(bool fixture, const char *sha) {
     bool refused = false;
     const char *refusal = NULL;
 
-    for (uint32_t i = 0; i < TRACE_BUDGET; ++i) {
+    for (uint32_t i = 0; i < g_max_steps; ++i) {
         const uint32_t pc = cpu->r[15];
         uint32_t word = 0u;
         last_pc = pc;
@@ -415,7 +443,7 @@ static int trace(bool fixture, const char *sha) {
 
     /* A budget end is the caller's limit, not an observed stop, so it prints
      * no snapshot of a stop that did not happen. */
-    const bool hit_budget = !refused && count == TRACE_BUDGET;
+    const bool hit_budget = !refused && count == g_max_steps;
     if (!hit_budget) {
         print_snapshot(cpu, bus_after, &change);
     }
@@ -425,8 +453,15 @@ static int trace(bool fixture, const char *sha) {
         const bool pass = count == 3u && refused &&
                           strcmp(refusal, "fetch-bus") == 0 &&
                           last_pc == 0u && bus_equal;
-        printf("reset_trace: fixture result=%s\n", pass ? "PASS" : "UNEXPECTED");
-        return pass ? 0 : 1;
+        if (!pass) {
+            printf("reset_trace: fixture result=UNEXPECTED count=%u "
+                   "reason=%s\n",
+                   (unsigned)count,
+                   hit_budget ? "budget-before-a-refusal" : "differs");
+            return 1;
+        }
+        printf("reset_trace: fixture result=PASS\n");
+        return 0;
     }
 
     const bool inside = last_pc >= DQ_GAME_RAM_BASE &&
@@ -434,7 +469,7 @@ static int trace(bool fixture, const char *sha) {
     /* Past the DTCM configuration write the prefix runs a finite
      * memory-init loop and then refuses by name (CTR-133); a budget end is a
      * named failure, never a refusal that did not happen. */
-    const bool budget = !refused && count == TRACE_BUDGET;
+    const bool budget = !refused && count == g_max_steps;
     /* Past the memory-init loops the prefix writes guest memory itself, so
      * the bus digest is reported, not required to be unchanged; "the
      * handler records only" is proven by the CP15 test (byte-identical
@@ -519,13 +554,22 @@ int main(int argc, char **argv) {
             arm9 = argv[++i];
         } else if (strcmp(argv[i], "--fixture") == 0) {
             fixture = true;
+        } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
+            if (!parse_steps(argv[++i], &g_max_steps)) {
+                fprintf(stderr, "usage: --max-steps needs a positive "
+                                "decimal integer\n");
+                return 2;
+            }
         } else {
-            fprintf(stderr, "usage: reset_trace --arm9 PATH | --fixture\n");
+            fprintf(stderr,
+                    "usage: reset_trace --arm9 PATH | --fixture "
+                    "[--max-steps N]\n");
             return 2;
         }
     }
     if ((arm9 == NULL) == !fixture) {
-        fprintf(stderr, "usage: reset_trace --arm9 PATH | --fixture\n");
+        fprintf(stderr, "usage: reset_trace --arm9 PATH | --fixture "
+                        "[--max-steps N]\n");
         return 2;
     }
     return arm9 != NULL ? run_image(arm9) : run_fixture();

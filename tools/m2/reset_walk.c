@@ -8,6 +8,9 @@
  *
  *   build/host/reset_walk --arm9 PATH    the local USA image (pinned SHA-1)
  *   build/host/reset_walk --fixture      a built-in synthetic program
+ *   ... plus --max-steps N: the caller's bound (M2-154). The default is the
+ *       compiled constant, and a budget end is always the caller's limit: it
+ *       fails by name instead of reporting a stop or a refusal.
  *   ... plus --no-resolver: run exactly as the app does, with no CP15
  *       handler registered (M2-140). That is the *console's* path: the walk
  *       must then reproduce CTR-122's stop exactly - 6 executed
@@ -47,6 +50,7 @@
  * only the image file the caller names and prints no string from it. Nothing is
  * committed: the image is git-ignored and never part of the repository.
  */
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -67,6 +71,32 @@
  * the next refusal (CTR-135), so the caller's bound leaves room above it;
  * hitting the bound is still a strict failure, never a stop. */
 #define WALK_BUDGET 1048576u
+
+/* `--max-steps N` is the caller's own bound (M2-154). The default stays the
+ * compiled constant, so a plain run cannot be changed by a typo, and a budget
+ * end is always the caller's limit: it is named as a failure, never recorded
+ * as a stop or a refusal that did not happen. Zero, a sign, a fraction or
+ * anything but a positive decimal integer is a usage error, never a
+ * zero-length run. */
+static uint32_t g_max_steps = WALK_BUDGET;
+
+static bool parse_steps(const char *text, uint32_t *out) {
+    if (text == NULL || *text == '\0') {
+        return false;
+    }
+    for (const char *p = text; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9') {
+            return false;
+        }
+    }
+    errno = 0;
+    const unsigned long value = strtoul(text, NULL, 10);
+    if (errno != 0 || value == 0ul || value > 0xFFFFFFFFul) {
+        return false;
+    }
+    *out = (uint32_t)value;
+    return true;
+}
 #define TEST_CONTROL_VALUE 0x00054078u
 #define EXPECTED_IMAGE_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
 /* The hardware stop executed 6 instructions (CTR-122) and CTR-126's walk with
@@ -362,7 +392,7 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
     /* The returned value is false when the walk ends in a fault, which is the
      * expected end; the interpreter's own counters say what happened. */
     const clock_t started = clock();
-    (void)dq_game_runtime_enter_interpreted(ENTRY_PC, WALK_BUDGET);
+    (void)dq_game_runtime_enter_interpreted(ENTRY_PC, g_max_steps);
     const double elapsed_ms =
         1000.0 * (double)(clock() - started) / (double)CLOCKS_PER_SEC;
     if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_after) !=
@@ -409,7 +439,9 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
     /* The caller's budget is named as itself: the runtime's stop contract is
      * the caller's limit, never a stop of the guest. */
     const bool hit_budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
-                            interp->executed == WALK_BUDGET;
+                            interp->executed == g_max_steps;
+    const bool budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
+                        interp->executed == g_max_steps;
     print_cp15_list();
     printf("reset_walk: entry=0x%08X executed=%u next=%s next_pc=0x%08X "
            "fault_pc=0x%08X fault=%s cp15_reads=%u cp15_writes=%u "
@@ -434,8 +466,15 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         const bool pass = interp->executed == 3u &&
                           runtime->fault == DQ_RUNTIME_FAULT_BUS &&
                           strcmp(next, "bus") == 0 && bus_equal;
-        printf("reset_walk: fixture result=%s\n", pass ? "PASS" : "UNEXPECTED");
-        return pass ? 0 : 1;
+        if (!pass) {
+            printf("reset_walk: fixture result=UNEXPECTED executed=%u "
+                   "reason=%s\n",
+                   (unsigned)interp->executed,
+                   budget ? "budget-before-a-refusal" : "differs");
+            return 1;
+        }
+        printf("reset_walk: fixture result=PASS\n");
+        return 0;
     }
 
     if (no_resolver) {
@@ -468,8 +507,6 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
      * caller's limit and fails, never recorded as a refusal that did not
      * happen. */
     const bool named = runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED;
-    const bool budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
-                        interp->executed == WALK_BUDGET;
     /* Past the memory-init loops the prefix writes guest memory itself, so
      * the bus digest is reported, not required to be unchanged; "the
      * handler records only" is proven by the CP15 test (byte-identical
@@ -558,16 +595,22 @@ int main(int argc, char **argv) {
             fixture = true;
         } else if (strcmp(argv[i], "--no-resolver") == 0) {
             no_resolver = true;
+        } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
+            if (!parse_steps(argv[++i], &g_max_steps)) {
+                fprintf(stderr, "usage: --max-steps needs a positive "
+                                "decimal integer\n");
+                return 2;
+            }
         } else {
             fprintf(stderr,
                     "usage: reset_walk --arm9 PATH | --fixture "
-                    "[--no-resolver]\n");
+                    "[--no-resolver] [--max-steps N]\n");
             return 2;
         }
     }
     if ((arm9 == NULL) == !fixture) {
         fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture "
-                        "[--no-resolver]\n");
+                        "[--no-resolver] [--max-steps N]\n");
         return 2;
     }
     return arm9 != NULL ? run_image(arm9, no_resolver)

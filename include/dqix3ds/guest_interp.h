@@ -54,6 +54,18 @@
  *     (`r,[r],#±off`, which writes the base back after the transfer),
  *     including PC-relative LDR (literal pool). A load into the base
  *     register wins over the post-indexed writeback, as ARMv5 specifies;
+ *   - the same with a **register offset** (`r,[r,±r,shift]`): the offset
+ *     register is shifted by an immediate (LSL/LSR/ASR/ROR; RRX does not
+ *     exist in addressing, so ROR #0 rotates by 32 and leaves the value
+ *     alone) and the flags are never touched. Pre-indexed (with or without
+ *     writeback, `r,[r,r]!`) and post-indexed (which writes the base back)
+ *     execute. The PC as base with a post-indexed access, a register
+ *     offset of R15, and a store whose writeback targets its own base are
+ *     UNPREDICTABLE and stay `pc` refusals; a **store** into the base the
+ *     load also writes back keeps its refusal (a load has the defined
+ *     answer above). An **odd** shift amount shares its bits 7-4 with the
+ *     ARMv5TE media multiplies, so it stays the named
+ *     `load-store-register-offset` refusal;
  *   - extra load/store: LDRH, STRH, LDRSB, LDRSH with an **immediate**
  *     offset or a **register** offset, pre-indexed with or without
  *     writeback (the base is written back after a successful transfer),
@@ -87,8 +99,9 @@
  * Everything else is `DQ_INTERP_FAULT_UNIMPLEMENTED` with the class name as
  * the detail: swap, coprocessor, undefined instruction, the Thumb state,
  * media/DSP,
- * register-specified shift, load/store register offset, a pre-indexed
- * writeback, the unprivileged LDRT/STRT form (P=0 with W=1, forced
+ * register-specified shift, a load/store register offset with an odd shift
+ * amount, a pre-indexed writeback in the immediate form, the unprivileged
+ * LDRT/STRT form (P=0 with W=1, forced
  * user-mode access this CPU/bus cannot model), an extra
  * load/store register offset, extra load/store forms other than
  * LDRH/STRH/LDRSB/LDRSH (dual transfers), unaligned halfword access, and

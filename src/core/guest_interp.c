@@ -443,19 +443,60 @@ static dq_interp_result branch(dq_interp *it, uint32_t insn, uint32_t pc) {
     return DQ_INTERP_OK;
 }
 
+/* Addressing-mode shift for a register offset: `amount` is bits 11-7 and
+ * `type` bits 6-5, and it never sets the flags. ARMv5 has no RRX in
+ * addressing, so ROR #0 rotates by 32 and leaves the value alone. Only
+ * encodings whose bit 7 is clear reach here: an odd amount shares its bits
+ * 7-4 with the ARMv5TE media multiplies (`smulbb r0,r1,r2` is `0xE1600281`,
+ * the same bits 7-4 as `ldr r0,[r1,r2,lsl #1]`), so those forms stay a
+ * named refusal instead of being decoded as one or the other. */
+static uint32_t shift_offset(uint32_t value, unsigned type, unsigned amount) {
+    switch (type) {
+    case 0: /* LSL */
+        return amount >= 32u ? 0u : value << amount;
+    case 1: { /* LSR */
+        const unsigned shift = amount == 0u ? 32u : amount;
+        return shift >= 32u ? 0u : value >> shift;
+    }
+    case 2: { /* ASR */
+        const unsigned shift = amount == 0u ? 32u : amount;
+        if (shift >= 32u) {
+            return (value & 0x80000000u) ? 0xFFFFFFFFu : 0u;
+        }
+        return (uint32_t)((int32_t)value >> shift);
+    }
+    case 3: { /* ROR; #0 is a rotate by 32, i.e. no change */
+        const unsigned rotate = amount & 31u;
+        return rotate == 0u ? value
+                            : (value >> rotate) | (value << (32u - rotate));
+    }
+    }
+    return value;
+}
+
 /* --- load/store ----------------------------------------------------------- */
 
-/* Single word/byte load/store: `cond 010 P U B W L Rn Rd offset12`.
+/* Single word/byte load/store: `cond 010 P U B W L Rn Rd offset12` in the
+ * immediate form, and the register-offset form (bit 25 set, bit 4 clear,
+ * bit 7 clear) with the offset shifted by an immediate and added or
+ * subtracted.
  *
  * Implemented: pre-indexed without writeback (`LDR/STR r,[r,#±off]`) and
  * **post-indexed** with an immediate offset (`r,[r],#±off`, P=0 with W=0),
- * which always writes the base back after the transfer. P=0 with W=1 is the
- * unprivileged LDRT/STRT form (forced user-mode access), which this CPU and
- * bus have no privilege model for, so it is refused by name rather than
- * executed with a guessed privilege. A load into the base register wins over
- * the post-indexed writeback, as ARMv5 specifies, and a bus refusal leaves
- * the base unwritten because no transfer completed. */
-static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
+ * which always writes the base back after the transfer; for the register
+ * offset, the pre-indexed **with writeback** form (`r,[r,r]!`) and the
+ * post-indexed form with a register offset also execute. P=0 with W=1 is
+ * the unprivileged LDRT/STRT form (forced user-mode access), which this CPU
+ * and bus have no privilege model for, so it is refused by name rather than
+ * executed with a guessed privilege. A load into the base register wins
+ * over the writeback, as ARMv5 specifies, a post-indexed access with the PC
+ * as base and a register offset of R15 are UNPREDICTABLE and refused as
+ * `pc`, and a bus refusal leaves the base unwritten because no transfer
+ * completed. The register offset's odd shift amounts stay the named
+ * `load-store-register-offset` refusal (see `shift_offset`), and the
+ * immediate form's pre-indexed writeback keeps its own named refusal. */
+static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc,
+                                   bool register_offset) {
     dq_guest_cpu *cpu = it->cpu;
     const bool pre = ((insn >> 24) & 1u) != 0u;
     const bool up = ((insn >> 23) & 1u) != 0u;
@@ -469,7 +510,10 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
                             DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (pre && writeback) {
+    /* A pre-indexed writeback is implemented for the register offset (the
+     * common `STR r0,[r1,r2]!`); the immediate form keeps its named
+     * refusal so no existing behaviour moves. */
+    if (!register_offset && pre && writeback) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -479,7 +523,36 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    const uint32_t offset = insn & 0xFFFu;
+    /* A post-indexed access writes its base back, so a PC base would write
+     * the PC (a branch): UNPREDICTABLE, and refused before any access. */
+    if (!pre && rn == 15u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    uint32_t offset = 0;
+    if (register_offset) {
+        const unsigned rm = insn & 0xFu;
+        if (rm == 15u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        offset = shift_offset(reg(cpu, rm), (insn >> 5) & 3u,
+                              (insn >> 7) & 0x1Fu);
+    } else {
+        offset = insn & 0xFFFu;
+    }
+    /* A writeback is the post-indexed form, or the pre-indexed form with
+     * W set. */
+    const bool writes_back = !pre || writeback;
+    if (register_offset && writes_back && !load && rd == rn) {
+        /* Storing into the base it also writes back is UNPREDICTABLE on
+         * ARMv5; a load has a defined answer below (the loaded value). */
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
     const uint32_t base = rn == 15u ? pc + 8u : reg(cpu, rn);
     const uint32_t address = pre ? (up ? base + offset : base - offset) : base;
 
@@ -508,7 +581,7 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
     }
     /* Post-indexed writes the base back only after a successful transfer,
      * and a load into the base itself keeps the loaded value. */
-    if (!pre && !(load && rd == rn)) {
+    if (writes_back && !(load && rd == rn)) {
         cpu->r[rn] = up ? base + offset : base - offset;
     }
     cpu->r[15] = pc + 4u;
@@ -997,11 +1070,15 @@ dq_interp_result dq_interp_step(dq_interp *it) {
         return branch_exchange(it, insn, pc, true);
     }
     if ((insn & 0x0C000000u) == 0x04000000u &&
-        ((insn >> 25) & 1u) != 0u && ((insn >> 4) & 1u) == 0u &&
-        ((insn >> 7) & 1u) == 0u) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_LOAD_STORE_REGISTER_OFFSET),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+        ((insn >> 25) & 1u) != 0u && ((insn >> 4) & 1u) == 0u) {
+        if (((insn >> 7) & 1u) != 0u) {
+            /* An odd shift amount shares its bits 7-4 with the ARMv5TE
+             * media multiplies, so it is refused rather than guessed. */
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_LOAD_STORE_REGISTER_OFFSET),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        return load_store(it, insn, pc, true);
     }
 
     /* MRS leaves bits 11-0 at 0 and bits 19-16 at 1111; MSR register leaves
@@ -1040,7 +1117,7 @@ dq_interp_result dq_interp_step(dq_interp *it) {
     case 1: /* 001: data-processing immediate */
         return data_processing(it, insn, pc);
     case 2: /* 010: single word/byte load/store */
-        return load_store(it, insn, pc);
+        return load_store(it, insn, pc, false);
     case 3: /* 011: media or undefined */
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_MEDIA),
