@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "runtime_internal.h"
+
 static dq_runtime *g_active_runtime;
 
 static dq_guest_cpu *active_cpu(void) {
@@ -14,6 +16,19 @@ static void record_fault(dq_runtime *rt, dq_runtime_fault fault, uint32_t pc) {
         rt->fault_pc = pc;
     }
     rt->stop_requested = true;
+}
+
+/* The reset-entry fallback (src/core/reset_entry.c) records through this
+ * wrapper, so it follows the rule above instead of a second copy of it. */
+void dq_bridge_record_fault(dq_runtime *rt, dq_runtime_fault fault,
+                            uint32_t pc) {
+    if (rt) {
+        record_fault(rt, fault, pc);
+    }
+}
+
+void dq_bridge_set_active(dq_runtime *rt) {
+    g_active_runtime = rt;
 }
 
 bool dq_runtime_init(dq_runtime *rt, dq_guest_cpu *cpu, dq_bus *bus) {
@@ -29,18 +44,112 @@ bool dq_runtime_init(dq_runtime *rt, dq_guest_cpu *cpu, dq_bus *bus) {
     return true;
 }
 
-bool dq_runtime_register_bank(dq_runtime *rt, const dq_generated_bank *bank) {
-    if (!rt || !bank || !bank->lookup || bank->count == 0 || rt->bank) {
+/* Byte compare, not strcmp: the bridge's ARM link must leave no undefined
+ * symbol beyond the documented newlib ones, and strcmp is not on that list. */
+static bool same_bank_id(const char *a, const char *b) {
+    if (a == NULL || b == NULL) {
         return false;
     }
-    rt->bank = bank;
-    return true;
+    while (*a != '\0' && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+const char *dq_bank_register_result_str(dq_bank_register_result result) {
+    switch (result) {
+    case DQ_BANK_ACCEPTED: return "accepted";
+    case DQ_BANK_NULL_RUNTIME: return "null-runtime";
+    case DQ_BANK_NULL_BANK: return "null-bank";
+    case DQ_BANK_MISSING_ID: return "missing-id";
+    case DQ_BANK_MISSING_LOOKUP: return "missing-lookup";
+    case DQ_BANK_EMPTY: return "empty";
+    case DQ_BANK_DUPLICATE_ID: return "duplicate-id";
+    case DQ_BANK_FULL: break;
+    }
+    return "full";
+}
+
+dq_bank_register_result
+dq_runtime_register_bank_ex(dq_runtime *rt, const dq_generated_bank *bank,
+                             const char **refused) {
+    if (refused) {
+        *refused = NULL;
+    }
+    if (!rt) {
+        return DQ_BANK_NULL_RUNTIME;
+    }
+    if (!bank) {
+        return DQ_BANK_NULL_BANK;
+    }
+    if (bank->id == NULL || bank->id[0] == '\0') {
+        return DQ_BANK_MISSING_ID;
+    }
+    if (bank->lookup == NULL) {
+        return DQ_BANK_MISSING_LOOKUP;
+    }
+    if (bank->count == 0u) {
+        return DQ_BANK_EMPTY;
+    }
+    for (unsigned i = 0; i < rt->bank_count; ++i) {
+        if (same_bank_id(rt->banks[i]->id, bank->id)) {
+            if (refused) {
+                *refused = bank->id;
+            }
+            return DQ_BANK_DUPLICATE_ID;
+        }
+    }
+    if (rt->bank_count >= DQ_RUNTIME_MAX_BANKS) {
+        return DQ_BANK_FULL;
+    }
+    rt->banks[rt->bank_count++] = bank;
+    if (!rt->bank) {
+        rt->bank = bank;
+    }
+    return DQ_BANK_ACCEPTED;
+}
+
+bool dq_runtime_register_bank(dq_runtime *rt, const dq_generated_bank *bank) {
+    return dq_runtime_register_bank_ex(rt, bank, NULL) == DQ_BANK_ACCEPTED;
+}
+
+bool dq_runtime_select_bank(dq_runtime *rt, const char *id) {
+    if (!rt || id == NULL) {
+        return false;
+    }
+    for (unsigned i = 0; i < rt->bank_count; ++i) {
+        if (same_bank_id(rt->banks[i]->id, id)) {
+            rt->bank = rt->banks[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+const dq_generated_bank *dq_runtime_active_bank(const dq_runtime *rt) {
+    return rt ? rt->bank : NULL;
+}
+
+unsigned dq_runtime_bank_count(const dq_runtime *rt) {
+    return rt ? rt->bank_count : 0u;
 }
 
 void dq_runtime_unregister_bank(dq_runtime *rt) {
-    if (rt) {
-        rt->bank = NULL;
+    if (!rt) {
+        return;
     }
+    for (unsigned i = 0; i < rt->bank_count; ++i) {
+        if (rt->banks[i] != rt->bank) {
+            continue;
+        }
+        for (unsigned j = i + 1; j < rt->bank_count; ++j) {
+            rt->banks[j - 1] = rt->banks[j];
+        }
+        rt->banks[--rt->bank_count] = NULL;
+        break;
+    }
+    rt->bank = rt->bank_count != 0u ? rt->banks[0] : NULL;
 }
 
 void dq_runtime_reset(dq_runtime *rt) {
@@ -61,6 +170,7 @@ void dq_runtime_reset(dq_runtime *rt) {
     rt->fault_addr = 0;
     rt->fault_width = 0;
     rt->fault_write = false;
+    rt->fault_detail = NULL;
     rt->depth = 0;
     rt->dispatches = 0;
     rt->misses = 0;
@@ -84,10 +194,12 @@ bool dq_runtime_enter(dq_runtime *rt, uint32_t pc) {
     g_active_runtime = rt;
     rt->stop_requested = false;
     rt->fault = DQ_RUNTIME_FAULT_NONE;
+    rt->fault_detail = NULL;
     rt->depth = 0;
     dq_runtime_dispatch(rt, pc, true);
     return rt->fault == DQ_RUNTIME_FAULT_NONE && !rt->stop_requested;
 }
+
 
 void dq_runtime_dispatch(dq_runtime *rt, uint32_t pc, bool exchange) {
     if (!rt || !rt->cpu || !rt->bank) {
@@ -117,7 +229,21 @@ void dq_runtime_dispatch(dq_runtime *rt, uint32_t pc, bool exchange) {
     }
 
     void (*fn)(void) = NULL;
-    if (!rt->bank->lookup(rt->bank->context, addr, thumb, &fn) || !fn) {
+    /* The active bank answers first (the common case, and the only case with
+     * one bank); then every other registered bank, so a body in the ARM9
+     * bank can call into a loaded overlay and a body in the overlay can call
+     * back. Registration order is link order, so the search is
+     * deterministic. */
+    const dq_generated_bank *active = rt->bank;
+    bool resolved = active->lookup(active->context, addr, thumb, &fn) && fn;
+    for (unsigned i = 0; i < rt->bank_count && !resolved; ++i) {
+        const dq_generated_bank *bank = rt->banks[i];
+        if (bank == active) {
+            continue;
+        }
+        resolved = bank->lookup(bank->context, addr, thumb, &fn) && fn;
+    }
+    if (!resolved) {
         rt->misses++;
         record_fault(rt, DQ_RUNTIME_FAULT_DISPATCH, pc);
         return;
@@ -183,6 +309,12 @@ void dq_runtime_dispatch_fault(dq_runtime *rt, uint32_t pc) {
     }
     rt->misses++;
     record_fault(rt, DQ_RUNTIME_FAULT_DISPATCH, pc);
+}
+
+void dq_runtime_note_unimplemented(dq_runtime *rt, uint32_t pc) {
+    if (rt) {
+        record_fault(rt, DQ_RUNTIME_FAULT_UNIMPLEMENTED, pc);
+    }
 }
 
 void dq_runtime_request_stop(dq_runtime *rt) {

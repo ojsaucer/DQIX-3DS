@@ -60,7 +60,6 @@ bool dq_game_runtime_init(void) {
     if (!dq_runtime_init(&g_game_runtime, cpu, &g_game_bus)) {
         return false;
     }
-
     g_game_ready = true;
     return true;
 }
@@ -111,6 +110,10 @@ bool dq_game_runtime_enter(uint32_t pc) {
     }
     return dq_runtime_enter(&g_game_runtime, pc);
 }
+
+/* dq_game_runtime_enter_interpreted() and dq_game_runtime_interp() live in
+ * src/core/reset_entry.c: a build that links this module and a generated bank
+ * must stay free of interpreter symbols. */
 
 dq_bus *dq_game_runtime_bus(void) {
     return g_game_ready ? &g_game_bus : NULL;

@@ -104,6 +104,16 @@ bool dq_game_runtime_load_image(const void *bytes, size_t size);
  * bank, on a dispatch miss, or when the slice stopped. */
 bool dq_game_runtime_enter(uint32_t pc);
 
+/* Interpreter fallback for the reset entry, which no generated bank covers:
+ * the same contract as dq_runtime_enter_interpreted() on the owned runtime
+ * and its own bound interpreter. A caller opts in per bounded run; nothing
+ * enables it globally. */
+bool dq_game_runtime_enter_interpreted(uint32_t pc, uint32_t budget);
+
+/* The owned interpreter, for the executed count and the refusal detail, or
+ * NULL before init. */
+dq_interp *dq_game_runtime_interp(void);
+
 /* Borrowed views of the owned state, or NULL before init. The bus and runtime
  * are stable for the process lifetime; callers must not replace the storage. */
 dq_bus *dq_game_runtime_bus(void);
