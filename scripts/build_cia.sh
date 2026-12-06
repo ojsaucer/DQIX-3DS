@@ -35,6 +35,24 @@ INSTALL_URL=${INSTALL_URL:-https://dqix-3ds-test-install-80nx6c-preview.freebuff
 
 # Windows devkitPro ships makerom.exe; allow an explicit override either way.
 MAKEROM=${MAKEROM:-$HOME/tools/makerom/makerom}
+# Git Bash on Windows reports $HOME as /home/<user> while the tool lives
+# under the Windows profile, so the default falls back to it.
+if [ ! -x "$MAKEROM" ] && [ ! -x "$MAKEROM.exe" ] && \
+   [ -n "${USERPROFILE:-}" ]; then
+    # USERPROFILE is a Windows path (C:\Users\name); make it POSIX first.
+    MAKEROM="$(printf '%s' "$USERPROFILE" | tr '\\' '/')/tools/makerom/makerom"
+fi
+if [ ! -x "$MAKEROM" ] && [ ! -x "$MAKEROM.exe" ]; then
+    # A devkitPro shell can drop USERPROFILE/USERNAME, so probe the profile
+    # folders too instead of failing on an env var.
+    for candidate in /c/Users/*/tools/makerom/makerom \
+                     /c/Users/*/tools/makerom/makerom.exe; do
+        if [ -x "$candidate" ]; then
+            MAKEROM=$candidate
+            break
+        fi
+    done
+fi
 if [ ! -x "$MAKEROM" ] && [ -x "$MAKEROM.exe" ]; then
     MAKEROM="$MAKEROM.exe"
 fi
