@@ -45,7 +45,7 @@ PROBE   := build/host/reset_probe
 BUDGET  := build/host/budget_probe
 
 .PHONY: all test clean fixtures python-test check reset-probe budget-probe \
-       interp-coverage reset-walk freshness
+       interp-coverage reset-walk reset-trace freshness
 
 all: test
 
@@ -122,6 +122,19 @@ $(WALK): $(CORE) tools/m2/reset_walk.c
 reset-walk: $(WALK)
 	$(call identity,$(WALK))
 	./$(WALK) --fixture
+
+# Host executed-address trace (M2-138): prints one line per executed
+# instruction. Run it through scripts/check_m2_reset_trace.sh; `--fixture`
+# needs no image at all.
+TRACE   := build/host/reset_trace
+
+$(TRACE): $(CORE) tools/m2/reset_trace.c
+	$(call link,$@,,$(CORE) tools/m2/reset_trace.c)
+	$(call identity,$@) >&2
+
+reset-trace: $(TRACE)
+	$(call identity,$(TRACE))
+	./$(TRACE) --fixture
 
 fixtures: $(FIXDIR)
 

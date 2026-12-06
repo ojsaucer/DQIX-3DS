@@ -77,10 +77,54 @@ void dq_cp15_unregister(void);
 /* The installed resolver, or NULL. */
 const dq_cp15_resolver *dq_cp15_resolver_get(void);
 
-/* Runs one CP15 access through the installed resolver. Without one (or for
- * another coprocessor number) the result is `DQ_CP15_REFUSED` and `*detail` is
- * "coprocessor", so a caller's refusal is exactly today's. `*value` is only
- * written for an accepted read. */
+/* A registered CP15 *write* handler: the configuration writes become a caller
+ * input too.
+ *
+ * Why this exists: with the read resolver installed the reset walk executes 15
+ * instructions and then refuses on the DTCM configuration write
+ * `mcr p15,0,r0,c6,c0,0` at `0x02000AD4` (CTR-126). The write's only effect is
+ * device configuration, and this port's memory map is fixed (one 4 MiB window),
+ * so a handler records the write and changes nothing; applying a configuration
+ * write is OA-019's job, exactly like the values the resolver returns.
+ *
+ * Contract: `record` receives the decoded write (its `kind` is always
+ * `DQ_CP15_WRITE`) and the value written, records it and returns `DQ_CP15_OK`,
+ * or `DQ_CP15_REFUSED` and names the reason in `*detail`. It must never touch
+ * the bus, the TCM layout or the CPU: only the caller's own record changes,
+ * and every value it stores is a caller test configuration, never a 3DS value.
+ * It never answers a read. One handler is installed at a time. With no handler
+ * (and no resolver, or a resolver that refuses the write) the refusal is
+ * exactly today's: `coprocessor`, the same `fault_pc` and nothing executed.
+ */
+typedef dq_cp15_result (*dq_cp15_write_fn)(void *context,
+                                             const dq_cp15_access *access,
+                                             uint32_t value,
+                                             const char **detail);
+
+typedef struct dq_cp15_writer {
+    const char *name; /* named when the write is recorded; never NULL */
+    dq_cp15_write_fn record;
+    void *context;
+} dq_cp15_writer;
+
+/* Installs one write handler. Returns false (and leaves the current one alone)
+ * for a NULL/incomplete handler or when one is already installed. A handler and
+ * a resolver are independent: either may be installed alone. */
+bool dq_cp15_register_writer(const dq_cp15_writer *writer);
+
+/* Removes the installed write handler; with none installed it is a no-op.
+ * The resolver, if any, stays installed. */
+void dq_cp15_unregister_writer(void);
+
+/* The installed write handler, or NULL. */
+const dq_cp15_writer *dq_cp15_writer_get(void);
+
+/* Runs one CP15 access through the installed resolver. A write the resolver
+ * refuses (or every write when no resolver is installed) is then offered to the
+ * installed write handler; if that also refuses, the result is the resolver's
+ * refusal, or `DQ_CP15_REFUSED` with `*detail` "coprocessor" when there was
+ * none, so a caller's refusal is exactly today's. `*value` is only written for
+ * an accepted read. */
 dq_cp15_result dq_cp15_read(const dq_cp15_access *access, uint32_t *value,
                             const char **detail);
 dq_cp15_result dq_cp15_write(const dq_cp15_access *access, uint32_t value,

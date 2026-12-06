@@ -19,10 +19,15 @@
  * Covered instruction classes (ARM state, bits 27-25 = 000/001/010/100/101
  * forms):
  *
- *   - data-processing immediate-form: AND, EOR, SUB, ADD, ORR, MOV, CMP,
- *     TST, with immediate operand 2 and its rotate;
- *   - data-processing register-form with an **immediate** shift
- *     (LSL/LSR/ASR/ROR, and RRX for ROR #0);
+ *   - data-processing immediate-form: AND, EOR, SUB, RSB, ADD, ADC, SBC,
+ *     RSC, TST, TEQ, CMP, CMN, ORR, MOV, BIC, MVN, with immediate
+ *     operand 2 and its rotate;
+ *   - the same opcodes in register-form with an **immediate** shift
+ *     (LSL/LSR/ASR/ROR, and RRX for ROR #0). S writes NZCV as the
+ *     opcode defines: the logical forms set C from the shifter and leave V,
+ *     the arithmetic forms compute C and V from the operation, and
+ *     ADC/SBC/RSC read the incoming C. TST/TEQ/CMP/CMN write no register
+ *     and require S; MOV/MVN leave Rn at 0000;
  *   - multiply: MUL, MLA and the long UMULL/UMLAL/SMULL/SMLAL forms. S sets
  *     N and Z; C and V are meaningless for a multiply on ARMv5, so they keep
  *     their previous values rather than a made-up flag;
@@ -55,8 +60,10 @@
  * the detail: swap, coprocessor, undefined instruction, Thumb, media/DSP,
  * register-specified shift, load/store register offset, an extra load/store
  * register offset, extra load/store forms other than LDRH/STRH/LDRSB/LDRSH
- * (dual transfers), unaligned halfword access, an unsupported
- * data-processing opcode, and unaligned PC.
+ * (dual transfers), unaligned halfword access, and unaligned PC. A
+ * comparison or test with S = 0 or a nonzero Rd field, and MOV/MVN with a
+ * nonzero Rn, are `data-processing-opcode`: each is UNPREDICTABLE on
+ * ARMv5 and is refused rather than executed with a guessed behaviour.
  *
  * A memory access the bus refuses is `DQ_INTERP_FAULT_BUS` and names the
  * access (`fault_addr`, `fault_width` and `fault_write`); a refused

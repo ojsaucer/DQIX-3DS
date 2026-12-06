@@ -163,7 +163,7 @@ static const fix k_fixtures[] = {
      0u},
     {FIX_REFUSED, "unaligned", "LDRH at an odd address", 0xE1D000B2u, ARM_CPSR,
      BASE, DATA_ADDR + 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
-    {FIX_REFUSED, "data-processing-opcode", "BIC r0,r0,#0xFF", 0xE3C000FFu,
+    {FIX_REFUSED, "data-processing-opcode", "CMP r0,#5 without S", 0xE3400005u,
      ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "pc", "MOV r0,#5 with an unaligned PC", 0xE3A00005u, ARM_CPSR,
      BASE + 2u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},

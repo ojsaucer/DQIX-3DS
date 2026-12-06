@@ -167,29 +167,43 @@ static void set_flag(dq_guest_cpu *cpu, uint32_t bit, bool on) {
     cpu->cpsr = on ? (cpu->cpsr | bit) : (cpu->cpsr & ~bit);
 }
 
-static void set_arithmetic_flags(dq_guest_cpu *cpu, uint32_t a, uint32_t b,
-                                 uint32_t result, bool subtract) {
-    const uint32_t operands = subtract ? ~b : b;
-    const uint32_t carry_in = subtract ? 1u : 0u;
-    const uint64_t wide = (uint64_t)a + (uint64_t)operands + carry_in;
-    const bool carry = (wide >> 32) != 0u;
-    const uint32_t overflow = (a ^ result) & (operands ^ result);
+/* Flags for `a + b + carry_in`: C is the carry out of the 32-bit add and
+ * V the signed overflow of that same add. */
+static void set_add_flags(dq_guest_cpu *cpu, uint32_t a, uint32_t b,
+                           uint32_t carry_in, uint32_t result) {
+    const uint64_t wide = (uint64_t)a + (uint64_t)b + (uint64_t)carry_in;
+    const uint32_t overflow = (a ^ result) & (b ^ result);
     set_nz(cpu, result);
-    set_flag(cpu, DQ_CPSR_C_BIT, carry);
+    set_flag(cpu, DQ_CPSR_C_BIT, (wide >> 32) != 0u);
+    set_flag(cpu, DQ_CPSR_V_BIT, (overflow & 0x80000000u) != 0u);
+}
+
+/* Flags for `a - b - 1 + carry_in`, i.e. `a + NOT(b) + carry_in`: C is set
+ * when no borrow occurred and V is the signed overflow of the same add. */
+static void set_sub_flags(dq_guest_cpu *cpu, uint32_t a, uint32_t b,
+                           uint32_t carry_in, uint32_t result) {
+    const uint32_t complement = ~b;
+    const uint64_t wide = (uint64_t)a + (uint64_t)complement +
+                          (uint64_t)carry_in;
+    const uint32_t overflow = (a ^ result) & (complement ^ result);
+    set_nz(cpu, result);
+    set_flag(cpu, DQ_CPSR_C_BIT, (wide >> 32) != 0u);
     set_flag(cpu, DQ_CPSR_V_BIT, (overflow & 0x80000000u) != 0u);
 }
 
 /* --- data processing ------------------------------------------------------ */
 
 typedef enum {
-    OP_AND = 0, OP_EOR = 1, OP_SUB = 2, OP_ADD = 4,
-    OP_ORR = 12, OP_MOV = 13, OP_CMP = 10, OP_TST = 8
+    OP_AND = 0, OP_EOR = 1, OP_SUB = 2, OP_RSB = 3,
+    OP_ADD = 4, OP_ADC = 5, OP_SBC = 6, OP_RSC = 7,
+    OP_TST = 8, OP_TEQ = 9, OP_CMP = 10, OP_CMN = 11,
+    OP_ORR = 12, OP_MOV = 13, OP_BIC = 14, OP_MVN = 15
 } dp_opcode;
 
-static bool dp_supported(unsigned opcode) {
-    return opcode == OP_AND || opcode == OP_EOR || opcode == OP_SUB ||
-           opcode == OP_ADD || opcode == OP_ORR || opcode == OP_MOV ||
-           opcode == OP_CMP || opcode == OP_TST;
+/* Opcodes 1000-1011 are the comparison/test forms: they write no register
+ * and require S. */
+static bool dp_reads_only(unsigned opcode) {
+    return opcode >= (unsigned)OP_TST && opcode <= (unsigned)OP_CMN;
 }
 
 static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
@@ -201,21 +215,24 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
     const unsigned rd = (insn >> 12) & 0xFu;
     const bool immediate = ((insn >> 25) & 1u) != 0u;
 
-    if (!dp_supported(opcode)) {
+    /* TST/TEQ/CMP/CMN write no register and require S; MOV/MVN leave Rn
+     * at 0000. Any other form of those is UNPREDICTABLE on ARMv5, so it
+     * is refused by name rather than executed with a guessed behaviour. */
+    const bool reads_only = dp_reads_only(opcode);
+    const bool writes = !reads_only;
+    if (reads_only && (!set_flags || rd != 0u)) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_DATA_PROCESSING_OPCODE),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    /* Only CMP/TST are allowed to write no register; every other opcode
-     * needs a real destination. PC destinations are branches, not
-     * data-processing. */
-    const bool writes = opcode != OP_CMP && opcode != OP_TST;
+    /* Every other opcode needs a real destination. PC destinations are
+     * branches, not data-processing. */
     if (writes && rd == 15u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (!writes && !set_flags) {
+    if ((opcode == OP_MOV || opcode == OP_MVN) && rn != 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_DATA_PROCESSING_OPCODE),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -246,27 +263,51 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
     }
 
     const uint32_t source = reg(cpu, rn);
+    const uint32_t carry_in = (cpu->cpsr & DQ_CPSR_C_BIT) != 0u ? 1u : 0u;
     uint32_t result = 0;
     switch (opcode) {
-    case OP_AND: result = source & operand2; break;
-    case OP_TST: result = source & operand2; break;
-    case OP_EOR: result = source ^ operand2; break;
-    case OP_SUB: result = source - operand2; break;
-    case OP_CMP: result = source - operand2; break;
-    case OP_ADD: result = source + operand2; break;
+    case OP_AND: case OP_TST: result = source & operand2; break;
+    case OP_EOR: case OP_TEQ: result = source ^ operand2; break;
+    case OP_SUB: case OP_CMP: result = source - operand2; break;
+    case OP_RSB: result = operand2 - source; break;
+    case OP_ADD: case OP_CMN: result = source + operand2; break;
+    case OP_ADC: result = source + operand2 + carry_in; break;
+    case OP_SBC: result = source + ~operand2 + carry_in; break;
+    case OP_RSC: result = operand2 + ~source + carry_in; break;
     case OP_ORR: result = source | operand2; break;
     case OP_MOV: result = operand2; break;
+    case OP_BIC: result = source & ~operand2; break;
+    case OP_MVN: result = ~operand2; break;
     default: break;
     }
 
+    /* Arithmetic forms take C and V from the operation and ADC/SBC/RSC also
+     * read the incoming C; logical forms take C from the shifter and leave
+     * V, as ARMv5 defines them. */
     if (set_flags) {
-        if (opcode == OP_SUB || opcode == OP_CMP) {
-            set_arithmetic_flags(cpu, source, operand2, result, true);
-        } else if (opcode == OP_ADD) {
-            set_arithmetic_flags(cpu, source, operand2, result, false);
-        } else {
+        switch (opcode) {
+        case OP_SUB: case OP_CMP:
+            set_sub_flags(cpu, source, operand2, 1u, result);
+            break;
+        case OP_RSB:
+            set_sub_flags(cpu, operand2, source, 1u, result);
+            break;
+        case OP_SBC:
+            set_sub_flags(cpu, source, operand2, carry_in, result);
+            break;
+        case OP_RSC:
+            set_sub_flags(cpu, operand2, source, carry_in, result);
+            break;
+        case OP_ADD: case OP_CMN:
+            set_add_flags(cpu, source, operand2, 0u, result);
+            break;
+        case OP_ADC:
+            set_add_flags(cpu, source, operand2, carry_in, result);
+            break;
+        default:
             set_nz(cpu, result);
             set_flag(cpu, DQ_CPSR_C_BIT, carry);
+            break;
         }
     }
     if (writes) {

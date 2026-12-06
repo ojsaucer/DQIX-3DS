@@ -90,6 +90,153 @@ TEST_CASE(test_interp_data_processing_immediate) {
     CHECK_EQ_INT(s_cpu.r[1], 0xFFFFFFFBu);
     CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
     CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u);
+
+    /* Refusals: a comparison or test with S = 0 or a nonzero Rd, and
+     * MOV/MVN with a nonzero Rn, are UNPREDICTABLE forms of the subset. */
+    const struct {
+        uint32_t insn;
+        const char *detail;
+    } refused[] = {
+        {0xE3400005u, "data-processing-opcode"}, /* CMP r0,#5 without S */
+        {0xE3501005u, "data-processing-opcode"}, /* CMP r0,#5, Rd=1 */
+        {0xE3A10005u, "data-processing-opcode"}, /* MOV r1,#5, Rn=1 */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0, refused[i].insn);
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
+TEST_CASE(test_interp_data_processing_arithmetic) {
+    setup();
+    /* 0: MOV r0,#3; 4: RSBS r1,r0,#8 (8-3=5, no borrow, C=1);
+     * 8: MOV r2,#0; 12: SUBS r2,r2,#1 (0-1 borrows, C=0, N=1);
+     * 16: ADDS r3,r2,#1 (0xFFFFFFFF+1=0, C=1, Z=1);
+     * 20: ADC r4,r2,#1 (0xFFFFFFFF+1+C=1, C in); 24: SBCS r5,r2,#1
+     * (0xFFFFFFFF-1+C, C=1, N=1); 28: MOV r6,#2;
+     * 32: RSCS r7,r6,#5 (5-2-1+C=3, C=1). */
+    emit(0, 0xE3A00003u);
+    emit(4, 0xE2701008u);
+    emit(8, 0xE3A02000u);
+    emit(12, 0xE2522001u);
+    emit(16, 0xE2923001u);
+    emit(20, 0xE2A24001u);
+    emit(24, 0xE2D25001u);
+    emit(28, 0xE3A06002u);
+    emit(32, 0xE2F67005u);
+
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* RSBS */
+    CHECK_EQ_INT(s_cpu.r[1], 5u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MOV r2,#0 */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* SUBS */
+    CHECK_EQ_INT(s_cpu.r[2], 0xFFFFFFFFu);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* ADDS */
+    CHECK_EQ_INT(s_cpu.r[3], 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) == 0u);
+    /* ADC reads the incoming C (1) and leaves the flags alone. */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[4], 1u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    /* SBCS: 0xFFFFFFFF - 1 with C = 1 borrows nothing, so C stays 1. */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[5], 0xFFFFFFFEu);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MOV r6,#2 */
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u); /* no S: untouched */
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* RSCS */
+    CHECK_EQ_INT(s_cpu.r[7], 3u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK_EQ_INT(s_interp.executed, 9);
+
+    /* An S-bit arithmetic form writes the flags and the non-S form does not. */
+    setup();
+    emit(0, 0xE3A0000Fu); /* MOV r0,#15 */
+    emit(4, 0xE2901001u); /* ADDS r1,r0,#1 -> 16, no carry */
+    emit(8, 0xE2A02001u); /* ADC r2,r0,#1 -> 16 + C = 16, flags keep */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[1], 16u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[2], 16u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+}
+
+TEST_CASE(test_interp_data_processing_bitwise) {
+    setup();
+    /* 0: MOV r0,#0xF0; 4: BIC r1,r0,#0x30 -> 0xC0; 8: MVN r2,#0xF0;
+     * 12: CMP r0,#0 -> C=1; 16: MVNS r3,r0 -> ~0xF0, N=1, C keeps 1;
+     * 20: MOV r4,#0xFF; 24: MOV r6,#0x18; 28: BIC r5,r0,r6 -> 0xE0;
+     * 32: TEQ r4,#0xFF -> Z=1; 36: CMN r4,#1 -> 0x100, C=0;
+     * 40: CMP r4,#0xFF -> 0, Z=1, C=1. */
+    emit(0, 0xE3A000F0u);
+    emit(4, 0xE3C01030u);
+    emit(8, 0xE3E020F0u);
+    emit(12, 0xE3500000u);
+    emit(16, 0xE1F03000u);
+    emit(20, 0xE3A040FFu);
+    emit(24, 0xE3A06018u);
+    emit(28, 0xE1C05006u);
+    emit(32, 0xE33400FFu);
+    emit(36, 0xE3740001u);
+    emit(40, 0xE35400FFu);
+
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MOV */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* BIC */
+    CHECK_EQ_INT(s_cpu.r[1], 0xC0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u); /* no S: untouched */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MVN */
+    CHECK_EQ_INT(s_cpu.r[2], 0xFFFFFF0Fu);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* CMP */
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MVNS */
+    CHECK_EQ_INT(s_cpu.r[3], 0xFFFFFF0Fu);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    /* LSL #0 leaves C as the previous CMP set it. */
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MOV r4 */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* MOV r6 */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* BIC reg */
+    CHECK_EQ_INT(s_cpu.r[5], 0xE0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u); /* no S: untouched */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* TEQ */
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* CMN */
+    CHECK_EQ_INT(s_cpu.r[4], 0xFFu);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) == 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* CMP */
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) == 0u);
+    CHECK_EQ_INT(s_interp.executed, 11);
 }
 
 TEST_CASE(test_interp_shifts_and_flags) {
@@ -277,6 +424,27 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_interp.fault_width, 2u);
     CHECK(!s_interp.fault_write);
     CHECK_EQ_INT(s_interp.executed, 0);
+}
+
+TEST_CASE(test_interp_coprocessor_app_path) {
+    /* The app registers no CP15 resolver and no write handler, so both
+     * coprocessor directions refuse identically: "coprocessor", the
+     * instruction's own `fault_pc` and nothing executed. These are the reset
+     * path's control read (`mrc p15,0,r0,c1,c0,0`), its DTCM write
+     * (`mcr p15,0,r0,c6,c0,0`) and a cache write (`mcr p15,0,r0,c7,c0,0`). */
+    const uint32_t forms[] = {0xEE110F10u, 0xEE060F10u, 0xEE070F10u};
+    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
+        setup();
+        emit(0, forms[i]);
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp),
+                     DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, "coprocessor");
+        CHECK_EQ_INT(s_interp.fault_pc, BASE);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
 }
 
 TEST_CASE(test_interp_refusals_leave_state) {
@@ -670,6 +838,8 @@ void test_guest_interp_all(void);
 void test_guest_interp_all(void) {
     test_interp_default_off();
     test_interp_data_processing_immediate();
+    test_interp_data_processing_arithmetic();
+    test_interp_data_processing_bitwise();
     test_interp_shifts_and_flags();
     test_interp_branch_and_condition();
     test_interp_load_store();
@@ -677,6 +847,7 @@ void test_guest_interp_all(void) {
     test_interp_multiply();
     test_interp_psr_transfer();
     test_interp_block_transfer();
+    test_interp_coprocessor_app_path();
     test_interp_refusals_leave_state();
     test_interp_run_to_stop_pc();
     test_interp_names_are_locked();

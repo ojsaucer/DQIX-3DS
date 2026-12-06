@@ -8,6 +8,13 @@
  *
  *   build/host/reset_walk --arm9 PATH    the local USA image (pinned SHA-1)
  *   build/host/reset_walk --fixture      a built-in synthetic program
+ *   ... plus --no-resolver: run exactly as the app does, with no CP15
+ *       handler registered (M2-140). That is the *console's* path: the walk
+ *       must then reproduce CTR-122's stop exactly - 6 executed
+ *       instructions and the `mrc p15,0,r0,c1,c0,0` at 0x02000AB0 refused
+ *       as `coprocessor` - and any other count, class or address is a
+ *       failure. The app registers no resolver, so this mode is the
+ *       off-device double-check of the only hardware stop we have.
  *
  * The resolver below is *test-configured*: it answers the control register
  * (CRn 1, crm 0, op2 0) with 0x00054078 and CRn 7 with the documented
@@ -41,6 +48,11 @@
 /* The hardware stop executed 6 instructions (CTR-122); a walk that refuses at
  * the very same instruction has not gone further. */
 #define MIN_EXECUTED 7u
+/* Without a registered resolver the app must stop exactly where the console
+ * stopped (CTR-122): 6 executed instructions and the control-register read
+ * refused at 0x02000AB0. */
+#define CONSOLE_EXECUTED 6u
+#define CONSOLE_FAULT_PC 0x02000AB0u
 
 static unsigned g_cp15_reads;
 static unsigned g_cp15_writes;
@@ -128,11 +140,16 @@ static void build_fixture(uint8_t *image, size_t size) {
     }
 }
 
-/* The runtime must exist before an image can be loaded into it. */
-static int prepare(void) {
+/* The runtime must exist before an image can be loaded into it. With
+ * --no-resolver nothing is registered, so the walk runs the app's own path
+ * and must reproduce the console's stop. */
+static int prepare(bool no_resolver) {
     if (!dq_game_runtime_init()) {
         fprintf(stderr, "error: game runtime init failed\n");
         return 0;
+    }
+    if (no_resolver) {
+        return 1;
     }
     if (!dq_cp15_register(&k_resolver)) {
         fprintf(stderr, "error: could not register the test resolver\n");
@@ -141,7 +158,7 @@ static int prepare(void) {
     return 1;
 }
 
-static int walk(bool fixture, const char *sha) {
+static int walk(bool fixture, const char *sha, bool no_resolver) {
 
     /* The returned value is false when the walk ends in a fault, which is the
      * expected end; the interpreter's own counters say what happened. */
@@ -181,11 +198,11 @@ static int walk(bool fixture, const char *sha) {
 
     printf("reset_walk: entry=0x%08X executed=%u next=%s next_pc=0x%08X "
            "fault_pc=0x%08X fault=%s cp15_reads=%u cp15_writes=%u "
-           "cp15_refusals=%u resolver=test-configured image=%s host-only\n",
+           "cp15_refusals=%u resolver=%s image=%s host-only\n",
            (unsigned)ENTRY_PC, (unsigned)interp->executed, next,
            (unsigned)runtime->cpu->r[15], (unsigned)runtime->fault_pc,
            fault_name(runtime->fault), g_cp15_reads, g_cp15_writes,
-           g_cp15_refusals, sha);
+           g_cp15_refusals, no_resolver ? "none" : "test-configured", sha);
 
     if (fixture) {
         const bool pass = interp->executed == 3u &&
@@ -193,6 +210,26 @@ static int walk(bool fixture, const char *sha) {
                           strcmp(next, "bus") == 0;
         printf("reset_walk: fixture result=%s\n", pass ? "PASS" : "UNEXPECTED");
         return pass ? 0 : 1;
+    }
+
+    if (no_resolver) {
+        /* The console's stop, exactly (CTR-122). A resolver in the walk can
+         * only make the prefix go further; this mode says the app's own path
+         * has not moved. */
+        const bool exact = interp->executed == CONSOLE_EXECUTED &&
+                           runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED &&
+                           strcmp(next, "coprocessor") == 0 &&
+                           runtime->fault_pc == CONSOLE_FAULT_PC;
+        if (!exact) {
+            printf("reset_walk: result=UNEXPECTED executed=%u next=%s "
+                   "fault_pc=0x%08X reason=differs-from-the-console-stop\n",
+                   (unsigned)interp->executed, next,
+                   (unsigned)runtime->fault_pc);
+            return 1;
+        }
+        printf("reset_walk: console-stop=equal\n");
+        printf("reset_walk: result=PASS\n");
+        return 0;
     }
 
     const bool inside = runtime->fault_pc >= DQ_GAME_RAM_BASE &&
@@ -216,9 +253,9 @@ static int walk(bool fixture, const char *sha) {
     return 0;
 }
 
-static int run_image(const char *path) {
+static int run_image(const char *path, bool no_resolver) {
     static uint8_t image[DQ_GAME_RAM_SIZE];
-    if (!prepare()) {
+    if (!prepare(no_resolver)) {
         return 1;
     }
     FILE *file = fopen(path, "rb");
@@ -253,12 +290,12 @@ static int run_image(const char *path) {
         printf("reset_walk: refused=image-load bytes=%zu\n", size);
         return 2;
     }
-    return walk(false, sha);
+    return walk(false, sha, no_resolver);
 }
 
-static int run_fixture(void) {
+static int run_fixture(bool no_resolver) {
     static uint8_t image[0x1000u];
-    if (!prepare()) {
+    if (!prepare(no_resolver)) {
         return 1;
     }
     build_fixture(image, sizeof image);
@@ -266,26 +303,32 @@ static int run_fixture(void) {
         printf("reset_walk: refused=fixture-load\n");
         return 2;
     }
-    return walk(true, "fixture");
+    return walk(true, "fixture", no_resolver);
 }
 
 int main(int argc, char **argv) {
     const char *arm9 = NULL;
     bool fixture = false;
+    bool no_resolver = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
             arm9 = argv[++i];
         } else if (strcmp(argv[i], "--fixture") == 0) {
             fixture = true;
+        } else if (strcmp(argv[i], "--no-resolver") == 0) {
+            no_resolver = true;
         } else {
             fprintf(stderr,
-                    "usage: reset_walk --arm9 PATH | --fixture\n");
+                    "usage: reset_walk --arm9 PATH | --fixture "
+                    "[--no-resolver]\n");
             return 2;
         }
     }
     if ((arm9 == NULL) == !fixture) {
-        fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture\n");
+        fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture "
+                        "[--no-resolver]\n");
         return 2;
     }
-    return arm9 != NULL ? run_image(arm9) : run_fixture();
+    return arm9 != NULL ? run_image(arm9, no_resolver)
+                        : run_fixture(no_resolver);
 }

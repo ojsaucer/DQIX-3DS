@@ -11,7 +11,9 @@
 #   * the fixture walk is deterministic and labelled host-only (always);
 #   * a file that is not the pinned image is refused by name, exit 2 (always);
 #   * with the pinned image (`--arm9 PATH` or DQIX_ARM9_BIN) the walk reports
-#     `executed >= 7` and a named refusal inside the image window.
+#     `executed >= 7` and a named refusal inside the image window, and with
+#     `--no-resolver` it reports *exactly* the console's stop (executed=6,
+#     next=coprocessor, fault_pc=0x02000AB0) or fails.
 #
 # The image is the owner's local file and is never committed; without it the
 # real-image part is printed as skipped instead of passing silently.
@@ -96,13 +98,54 @@ if [ -n "$image" ]; then
         echo "error: the real-image walk did not pass" >&2
         exit 1
     fi
+    # A refusal class can carry digits (`cp15-config`), so the class pattern
+    # accepts them; the class is the interpreter's own name, never invented.
     if ! grep -qE -- \
-        "^reset_walk: entry=0x02000800 executed=[1-9][0-9]* next=[a-z-]+ " \
+        "^reset_walk: entry=0x02000800 executed=[1-9][0-9]* next=[a-z0-9-]+ " \
         <<<"$real_out"; then
         echo "error: the real-image walk named no refusal" >&2
+        printf '%s\n' "$real_out" >&2
         exit 1
     fi
     echo "reset-walk: real-image=PASS"
+
+    # Without a registered resolver the app's own path must stop exactly
+    # where the console stopped (CTR-122): 6 executed instructions and the
+    # control-register read refused at 0x02000AB0 as `coprocessor`.
+    no_resolver_out="$(run ./build/host/reset_walk --arm9 "$image" \
+        --no-resolver)"
+    if ! grep -qE -- \
+        "^reset_walk: entry=0x02000800 executed=6 next=coprocessor " \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk did not print the console stop" >&2
+        printf '%s\n' "$no_resolver_out" >&2
+        exit 1
+    fi
+    if ! grep -qE -- " next_pc=0x02000AB0 fault_pc=0x02000AB0 " \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk stopped at a different address" >&2
+        exit 1
+    fi
+    if ! grep -qE -- " resolver=none image=[0-9a-f]{40} host-only$" \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk is not labelled as no resolver" >&2
+        exit 1
+    fi
+    if ! grep -qxF -- "reset_walk: console-stop=equal" \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk did not equal the console stop" >&2
+        exit 1
+    fi
+    if ! grep -qxF -- "reset_walk: result=PASS" <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk did not pass" >&2
+        exit 1
+    fi
+    if [ "$no_resolver_out" != \
+        "$(run ./build/host/reset_walk --arm9 "$image" --no-resolver)" ]; then
+        echo "error: two no-resolver walks printed different text" >&2
+        exit 1
+    fi
+    echo "reset-walk: no-resolver=console-stop"
 else
     echo "reset-walk: real-image skipped (DQIX_ARM9_BIN unset)"
 fi

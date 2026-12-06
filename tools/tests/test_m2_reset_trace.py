@@ -1,0 +1,141 @@
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOL = ROOT / "tools" / "m2" / "reset_trace.c"
+BINARY = ROOT / "build" / "host" / "reset_trace"
+PINNED_SHA1 = "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
+
+
+def host_path() -> str:
+    parts = os.environ.get("PATH", "").split(os.pathsep)
+    for directory in ("/c/msys64/ucrt64/bin", "/c/msys64/usr/bin"):
+        if Path(directory + "/make.exe").exists():
+            parts.insert(0, directory)
+    return os.pathsep.join(parts)
+
+
+class ResetTraceTests(unittest.TestCase):
+    """The host executed-address trace (M2-138).
+
+    The real image is the owner's local file and is never committed, so the
+    real-image case runs only when DQIX_ARM9_BIN names it; the fixture trace
+    and the identity refusal always run and are the gate for CI.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        env = dict(os.environ)
+        env["PATH"] = host_path()
+        # GCC on Windows inherits TMP/TEMP=C:\WINDOWS; give it the OS temp
+        # folder without exporting TMP to the test itself.
+        cls.build = subprocess.run(
+            ["make", "-s", "-f", "Makefile.host", str(BINARY)],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def run_tool(self, *args: str) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["PATH"] = host_path()
+        return subprocess.run(
+            [str(BINARY), *args],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_build_succeeds(self) -> None:
+        self.assertEqual(
+            self.build.returncode, 0, self.build.stdout + self.build.stderr
+        )
+
+    def test_fixture_is_deterministic_and_host_only(self) -> None:
+        first = self.run_tool("--fixture")
+        second = self.run_tool("--fixture")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertEqual(first.stderr, second.stderr)
+        self.assertIn("reset_trace: fixture result=PASS", first.stdout)
+        self.assertIn(
+            "resolver=test-configured image=fixture host-only", first.stdout
+        )
+
+    def test_fixture_traces_exactly_its_three_instructions(self) -> None:
+        run = self.run_tool("--fixture")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        executed = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith("reset_trace: pc=")
+            and line.endswith(
+                ("data-processing", "branch", "load-store")
+            )
+        ]
+        self.assertEqual(len(executed), 3, run.stdout)
+        for pc, line in zip(
+            ("0x02000800", "0x02000804", "0x02000808"), executed
+        ):
+            self.assertIn(f"reset_trace: pc={pc} word=0x", line)
+        # The last line of the trace is the bus refusal at 0, not a fourth
+        # executed instruction.
+        self.assertIn(
+            "reset_trace: pc=0x00000000 word=(unreadable) "
+            "class=fetch-bus count=3",
+            run.stdout,
+        )
+
+    def test_a_non_image_is_refused_by_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "not-an-image.bin"
+            path.write_bytes(b"not a ds image")
+            run = self.run_tool("--arm9", str(path))
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("refused=image-identity image=", run.stdout)
+        self.assertIn(f"expected={PINNED_SHA1}", run.stdout)
+        # No instruction ran: the refusal names no trace line.
+        self.assertNotIn("reset_trace: pc=", run.stdout)
+        self.assertNotIn("host-only", run.stdout)
+
+    def test_a_missing_file_is_refused(self) -> None:
+        run = self.run_tool("--arm9", str(ROOT / "no-such-arm9.bin"))
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("refused=image-open", run.stdout)
+
+    def test_usage_without_an_input(self) -> None:
+        run = self.run_tool()
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("usage: reset_trace", run.stderr)
+
+    def test_real_image_progress_when_it_is_available(self) -> None:
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        run = self.run_tool("--arm9", image)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("reset_trace: result=PASS", run.stdout)
+        self.assertIn(f"image={PINNED_SHA1} host-only", run.stdout)
+        summary = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith("reset_trace: count=")
+        ]
+        self.assertEqual(len(summary), 1, run.stdout)
+        # The last PC is the refusal inside the image window, named by the
+        # summary rather than invented.
+        last_pc = int(summary[0].split("last_pc=0x")[1].split()[0], 16)
+        self.assertGreaterEqual(last_pc, 0x02000000)
+        self.assertLess(last_pc, 0x02400000)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -92,6 +92,33 @@ class ResetWalkTests(unittest.TestCase):
         run = self.run_tool()
         self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
         self.assertIn("usage: reset_walk", run.stderr)
+        # The mode alone names no input, so it is a usage error too.
+        run = self.run_tool("--no-resolver")
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("usage: reset_walk", run.stderr)
+
+    def test_fixture_without_a_resolver_still_passes(self) -> None:
+        first = self.run_tool("--fixture", "--no-resolver")
+        second = self.run_tool("--fixture", "--no-resolver")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertIn("reset_walk: fixture result=PASS", first.stdout)
+        self.assertIn("executed=3 next=bus", first.stdout)
+        self.assertIn("resolver=none image=fixture host-only", first.stdout)
+
+    def test_without_a_resolver_the_walk_equals_the_console_stop(self) -> None:
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        first = self.run_tool("--arm9", image, "--no-resolver")
+        second = self.run_tool("--arm9", image, "--no-resolver")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertIn("executed=6 next=coprocessor", first.stdout)
+        self.assertIn("next_pc=0x02000AB0 fault_pc=0x02000AB0", first.stdout)
+        self.assertIn(f"resolver=none image={PINNED_SHA1} host-only", first.stdout)
+        self.assertIn("reset_walk: console-stop=equal", first.stdout)
+        self.assertIn("reset_walk: result=PASS", first.stdout)
 
     def test_real_image_progress_when_it_is_available(self) -> None:
         image = os.environ.get("DQIX_ARM9_BIN")
