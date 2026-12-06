@@ -180,9 +180,17 @@ records-artifacts:
 # named skip without an image and still exercise the fixture modes, the exact
 # output text and determinism, so this is cheap on a fresh clone and needs no
 # owner file.
+# Which functions of the post-IPC closure name a DS device. The fixture mode
+# needs no image; with one it censuses the real closure (a lower bound: only
+# PC-relative literals and rotated mov immediates are seen).
+device-census:
+	@bash scripts/check_device_census.sh
+
 tool-gates:
 	@bash scripts/check_m2_reset_walk.sh
+	@bash scripts/check_m2_reset_trace.sh
 	@bash scripts/check_interp_coverage.sh
+	@bash scripts/check_device_census.sh
 
 check: test python-test records-artifacts tool-gates
 

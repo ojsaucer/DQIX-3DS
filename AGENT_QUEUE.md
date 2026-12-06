@@ -1461,6 +1461,23 @@ gates PASS.
 - Record: CTR-136.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
+## M2-171 — Trace the sub-boundary address by address (done)
+- Status: **done, verified-host (CTR-162)**. Result: `reset_trace --itcm
+  --resume-ipc` traces the continuation from `0x020CAD7C`: the 189
+  instructions are **63 distinct PCs** and **8 call targets**, all interrupt
+  setup. The tool had no `--itcm` at all before, so the premise could not be
+  reached there.
+- Files: `tools/m2/reset_trace.c`, `tools/tests/test_m2_reset_trace.py`,
+  `scripts/check_m2_reset_trace.sh`.
+
+## M2-170 — Which functions of the post-IPC closure touch a device? (done)
+- Status: **done, verified-host (CTR-161)**. Result: 491 functions, **20 name a
+  candidate device**, 471 name none, 17 distinct addresses (5 modeled, 2
+  named-refused, **10 unmodeled**). A lower bound: only PC-relative literals
+  and rotated `mov` immediates are seen, which the tool prints.
+- Files: `tools/ctr016/device_census.py`, `scripts/check_device_census.sh`,
+  `tools/tests/test_device_census.py`, `Makefile.host`.
+
 ## M2-169 — The post-IPC closure as an executed sub-boundary (done)
 - Status: **done, verified-host (CTR-160)**. Result: `reset_walk
   --resume-ipc` continues at `0x020CAD7C` with the state the run itself

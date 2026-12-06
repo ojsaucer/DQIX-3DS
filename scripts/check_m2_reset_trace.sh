@@ -19,6 +19,14 @@
 #     bus digest unchanged, its executed lines match the count (it never steps
 #     past the end) and the last line is the refusal PC; a budget end is the
 #     caller's limit and fails.
+#   * with the ITCM slice beside the image (`$(dirname IMAGE)/itcm.bin`) the
+#     post-IPC sub-boundary is traced: the entry runs to the refused FIFO store
+#     at 0x020CAD78, the continuation from 0x020CAD7C is traced address by
+#     address, and the run ends on the IPCSYNC read. It is a *sub-boundary* -
+#     the store never happened - so the gate fails if any line claims
+#     `handshake=crossed` or `ipc-store=performed`, if the pc= lines do not
+#     match the executed count, or if host timing lands on stdout. A missing
+#     slice skips that one check by name.
 #
 # The image is the owner's local file and is never committed; without it the
 # real-image part is printed as skipped instead of passing silently.
@@ -32,6 +40,28 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GCC_TMP="$(cygpath -w /tmp 2>/dev/null || printf '%s' /tmp)"
 export GCC_TMP
 cd "$root"
+
+# `--arm9 PATH` is parsed here, not read from `$1` later: `$1` is the flag
+# itself, so reading it as the path fed the tool the literal string "--arm9".
+# The environment fallback stays, because that is the convention the other
+# gates use when the owner has exported the image.
+image="${DQIX_ARM9_BIN:-}"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --arm9)
+        if [ "$#" -lt 2 ]; then
+            echo "error: --arm9 needs a path" >&2
+            exit 2
+        fi
+        image="$2"
+        shift 2
+        ;;
+    *)
+        echo "error: unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+done
 
 TMP="$GCC_TMP" TEMP="$GCC_TMP" TMPDIR="$GCC_TMP" \
     make -s -f Makefile.host build/host/reset_trace >/dev/null
@@ -114,7 +144,7 @@ if grep -q -- "^reset_trace: pc=" <<<"$refused_out"; then
 fi
 echo "reset-trace: non-image=refused"
 
-image="${1:-${DQIX_ARM9_BIN:-}}"
+# `image` was parsed from --arm9 (or the environment) above.
 if [ -n "$image" ]; then
     # The trace prints one line per executed instruction (488,159 on the
     # pinned image), which is evidence for the owner, not console noise: the
@@ -265,6 +295,93 @@ if [ -n "$image" ]; then
     fi
     rm -f "$real_file" "$real_file.lf" "$real_file.second"
     echo "reset-trace: real-image=PASS"
+
+    # The post-IPC sub-boundary (CTR-160): the continuation after the refused
+    # FIFO store, traced address by address. It is a sub-boundary - the store
+    # never happened - so the gate also checks that no line claims the
+    # handshake was crossed.
+    itcm_slice="$(dirname "$image")/itcm.bin"
+    if [ ! -f "$itcm_slice" ]; then
+        echo "reset-trace: boundary skipped (no itcm.bin beside the image)"
+    else
+        boundary_file="$tmp_root/reset-trace-boundary.$$.out"
+        set +e
+        "$PWD/build/host/reset_trace" --arm9 "$image" --itcm "$itcm_slice" \
+            --resume-ipc >"$boundary_file" 2>/dev/null
+        boundary_status=$?
+        set -e
+        tr -d '\r' <"$boundary_file" >"$boundary_file.lf"
+        rm -f "$boundary_file"
+        boundary_file="$boundary_file.lf"
+        boundary_pc_lines=$(grep -cE '^reset_trace: pc=' "$boundary_file" || true)
+        boundary_out="$(grep -vE '^reset_trace: pc=' "$boundary_file")"
+        if [ "$boundary_status" -ne 0 ]; then
+            echo "error: the post-ipc boundary did not pass (status $boundary_status)" >&2
+            printf '%s\n' "$boundary_out" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        if ! grep -qE -- \
+            '^reset_trace: boundary=post-ipc premise=0x020CAD78 resume=0x020CAD7C reached=[0-9]+ handshake=not-crossed ipc-store=not-performed host-only$' \
+            <<<"$boundary_out"; then
+            echo "error: the boundary did not name its premise and resume point" >&2
+            printf '%s\n' "$boundary_out" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        boundary_summary="$(grep -E '^reset_trace: boundary executed=' <<<"$boundary_out" || true)"
+        if [ -z "$boundary_summary" ]; then
+            echo "error: the boundary printed no summary" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        if ! grep -qE -- \
+            '^reset_trace: boundary executed=[1-9][0-9]* next=bus fault_pc=0x020CADA4 addr=0x04000180 width=2 write=0 device=IPCSYNC distinct_pcs=[1-9][0-9]* calls=[0-9]+ targets=[^ ]+ note=call-targets-not-named-functions handshake=not-crossed host-only$' \
+            <<<"$boundary_summary"; then
+            echo "error: the boundary did not reach the IPCSYNC read" >&2
+            printf '%s\n' "$boundary_summary" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        boundary_executed="$(grep -oE 'executed=[0-9]+' <<<"$boundary_summary" | head -n 1)"
+        boundary_executed="${boundary_executed#executed=}"
+        # One pc= line per executed instruction plus the refused one: the
+        # trace never steps past its end, and never prints a line it did not run.
+        if [ "$boundary_pc_lines" -ne $((boundary_executed + 1)) ]; then
+            echo "error: the boundary printed $boundary_pc_lines pc lines for $boundary_executed instructions" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        if ! grep -qxF -- \
+            "reset_trace: boundary result=PASS end=ipc device=IPCSYNC addr=0x04000180 handshake=not-crossed host-only" \
+            <<<"$boundary_out"; then
+            echo "error: the boundary verdict is not the named one" >&2
+            printf '%s\n' "$boundary_out" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        if grep -qE -- 'handshake=crossed|ipc-store=performed' <<<"$boundary_out"; then
+            echo "error: the boundary claimed the handshake was crossed" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        if [ -n "$(grep -E 'boundary_ms=|premise_ms=' "$boundary_file" || true)" ]; then
+            echo "error: host timing landed on the boundary's stdout" >&2
+            rm -f "$boundary_file"
+            exit 1
+        fi
+        "$PWD/build/host/reset_trace" --arm9 "$image" --itcm "$itcm_slice" \
+            --resume-ipc 2>/dev/null | tr -d '\r' >"$boundary_file.second"
+        if ! cmp -s "$boundary_file" "$boundary_file.second"; then
+            echo "error: two boundary runs printed different text" >&2
+            diff -u "$boundary_file" "$boundary_file.second" | head -n 20 >&2
+            rm -f "$boundary_file" "$boundary_file.second"
+            exit 1
+        fi
+        rm -f "$boundary_file" "$boundary_file.second"
+        boundary_distinct="$(grep -oE 'distinct_pcs=[0-9]+' <<<"$boundary_summary" | head -n 1)"
+        echo "reset-trace: boundary=post-ipc (executed=$boundary_executed ${boundary_distinct})"
+    fi
 else
     echo "reset-trace: real-image skipped (DQIX_ARM9_BIN unset)"
 fi

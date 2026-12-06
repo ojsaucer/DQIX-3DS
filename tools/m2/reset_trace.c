@@ -27,6 +27,27 @@
  *       usage error. Nothing is printed without the flag, so a plain trace
  *       is byte-identical.
  *
+ *   ... plus --itcm PATH: place the verified ITCM slice at 0x01FF8000, the
+ *       same contract `reset_walk --itcm` uses. Without it the prefix stops on
+ *       a fetch inside the bank's zeroed BSS at 0x01FFD364, which is a real
+ *       end but not the one the boundary needs.
+ *
+ *   ... plus --resume-ipc: trace the post-IPC **sub-boundary** (CTR-160). The
+ *       entry is run silently to the refused 2-byte write to IPCFIFOCNT at
+ *       0x020CAD78; the state that run reached is kept (nothing is reset, so
+ *       registers, flags and memory are its own) and the continuation from
+ *       0x020CAD7C is traced address by address. The premise is checked: a run
+ *       that does not first reach exactly that store refuses with the end it
+ *       did reach. Every boundary line carries
+ *       `handshake=not-crossed ipc-store=not-performed`, because the peer is
+ *       absent and this is *not* the handshake being crossed.
+ *
+ *       The premise run prints no per-instruction lines: 598,325 of them would
+ *       bury the 189 that matter. Its summary names how many distinct PCs the
+ *       continuation touched and which `bl` targets it entered, and says
+ *       `note=call-targets-not-named-functions` - this tool has no symbol
+ *       table, so it names call targets and never invents a function range.
+ *
  * The resolver below is *test-configured*: it answers the control register
  * (CRn 1, crm 0, op2 0) with 0x00054078 and CRn 7 with the documented
  * no-op. That value is not a 3DS value - OA-019 owns those - and every other
@@ -51,9 +72,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "dqix3ds/cp15.h"
+#include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/game_runtime.h"
+#include "dqix3ds/itcm_bank.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/memory.h"
 #include "dqix3ds/report_digest.h"
@@ -63,6 +87,15 @@
 /* Must cover the reset prefix's 488,159 instructions (CTR-135); a budget end
  * is a strict failure, never a stop. */
 #define TRACE_BUDGET 1048576u
+
+/* The post-IPC sub-boundary (CTR-160), the same one `reset_walk --resume-ipc`
+ * defines: the refused store is the 2-byte write to IPCFIFOCNT at 0x020CAD78,
+ * the instruction after it is 0x020CAD7C, and a run that starts there is a
+ * *sub-boundary* - it uses the state the run itself reached, and the one
+ * effect it omits is that store. */
+#define IPC_STOP_PC 0x020CAD78u
+#define IPC_STOP_ADDR 0x04000184u
+#define IPC_RESUME_PC 0x020CAD7Cu
 
 /* `--max-steps N` is the caller's own bound (M2-154). The default stays the
  * compiled constant, and a budget end is always the caller's limit: it is
@@ -704,11 +737,49 @@ static int trace(bool fixture, const char *sha) {
     return 0;
 }
 
-static int run_image(const char *path) {
-    static uint8_t image[DQ_GAME_RAM_SIZE];
-    if (!prepare()) {
-        return 1;
+/* The ITCM bank is not part of the ARM9 body: the loader copies 5,952 bytes
+ * to 0x01FF8000, and without it the prefix stops on a fetch inside that
+ * zeroed BSS at 0x01FFD364. `--itcm PATH` places the verified slice, the same
+ * contract `reset_walk --itcm` uses; nothing is placed without the flag, so a
+ * plain trace is byte-identical. */
+static const char *g_itcm_path;
+
+static int place_itcm_bank(void) {
+    if (g_itcm_path == NULL) {
+        return 0;
     }
+    static uint8_t bank[DQ_ITCM_BANK_CODE_SIZE];
+    FILE *file = fopen(g_itcm_path, "rb");
+    if (!file) {
+        printf("reset_trace: refused=itcm-open path=%s\n", g_itcm_path);
+        return 2;
+    }
+    const size_t size = fread(bank, 1, sizeof bank, file);
+    const int failed = ferror(file);
+    const int extra = fgetc(file);
+    fclose(file);
+    if (failed || extra != EOF || size != DQ_ITCM_BANK_CODE_SIZE) {
+        printf("reset_trace: refused=itcm-size path=%s bytes=%zu expected=%u\n",
+               g_itcm_path, size, (unsigned)DQ_ITCM_BANK_CODE_SIZE);
+        return 2;
+    }
+    const dq_itcm_bank_status status = dq_itcm_bank_place_verified(
+        dq_game_runtime_bus(), bank, size);
+    if (status != DQ_ITCM_BANK_OK) {
+        printf("reset_trace: refused=itcm-%s path=%s\n",
+               dq_itcm_bank_status_name(status), g_itcm_path);
+        return 2;
+    }
+    printf("reset_trace: itcm placed=0x01FF8000 bytes=%zu sha1=%s host-only\n",
+           size, DQ_ITCM_BANK_SHA1);
+    return 0;
+}
+
+/* Loads the caller's file, verifies the pinned identity, copies it into guest
+ * RAM and places the ITCM bank when one was named. Returns 0 on success or the
+ * tool's refusal status; `sha` receives the identity actually loaded. */
+static int load_pinned_image(const char *path, char sha[41]) {
+    static uint8_t image[DQ_GAME_RAM_SIZE];
     FILE *file = fopen(path, "rb");
     if (!file) {
         printf("reset_trace: refused=image-open path=%s\n", path);
@@ -729,7 +800,6 @@ static int run_image(const char *path) {
     }
 
     uint8_t digest[20];
-    char sha[41];
     dq_sha1(image, size, digest);
     hex(digest, sha);
     if (strcmp(sha, EXPECTED_IMAGE_SHA1) != 0) {
@@ -740,6 +810,256 @@ static int run_image(const char *path) {
     if (!dq_game_runtime_load_image(image, size)) {
         printf("reset_trace: refused=image-load bytes=%zu\n", size);
         return 2;
+    }
+    return place_itcm_bank();
+}
+
+/* --- the post-IPC sub-boundary (CTR-160) -------------------------------- */
+
+/* Distinct addresses, so the summary can say how much of the continuation is
+ * different code rather than 189 lines of one loop. Bounded, and a bound that
+ * is hit is named, never silently dropped. */
+#define MAX_DISTINCT_PCS 4096u
+#define MAX_CALL_TARGETS 64u
+
+static uint32_t g_seen_pc[MAX_DISTINCT_PCS];
+static unsigned g_seen_pc_count;
+static bool g_seen_pc_truncated;
+static uint32_t g_call_target[MAX_CALL_TARGETS];
+static unsigned g_call_target_count;
+
+static void note_pc(uint32_t pc) {
+    for (unsigned i = 0; i < g_seen_pc_count; ++i) {
+        if (g_seen_pc[i] == pc) {
+            return;
+        }
+    }
+    if (g_seen_pc_count >= MAX_DISTINCT_PCS) {
+        g_seen_pc_truncated = true;
+        return;
+    }
+    g_seen_pc[g_seen_pc_count++] = pc;
+}
+
+/* A `bl` (cond != 0xF, bits 27-25 = 101) enters a function, so its target is
+ * the only function boundary this tool can name without a closure manifest.
+ * It is reported as a *call target*, never as a decomp function: the tool has
+ * no symbol table and will not invent one. */
+static bool bl_target(uint32_t pc, uint32_t word, uint32_t *target) {
+    if (((word >> 25) & 7u) != 5u) {
+        return false;
+    }
+    if ((word >> 28) == 0xFu) {
+        return false;
+    }
+    uint32_t offset = (word & 0x00FFFFFFu) << 2;
+    if ((offset & 0x02000000u) != 0u) {
+        offset |= 0xFC000000u; /* sign-extend bit 25 */
+    }
+    *target = pc + 8u + offset;
+    return true;
+}
+
+static void note_call_target(uint32_t target) {
+    for (unsigned i = 0; i < g_call_target_count; ++i) {
+        if (g_call_target[i] == target) {
+            return;
+        }
+    }
+    if (g_call_target_count < MAX_CALL_TARGETS) {
+        g_call_target[g_call_target_count++] = target;
+    }
+}
+
+/* `--resume-ipc`: trace the continuation after the refused IPC FIFO store.
+ *
+ * The premise run is silent - printing 598,325 addresses would bury the 189
+ * that matter - and it is checked, not assumed: the entry must first end on a
+ * 2-byte write to 0x04000184 at 0x020CAD78, or the boundary refuses and names
+ * what it reached instead. Nothing is reset between the runs, so registers,
+ * flags and memory are the run's own; the one omitted effect is that store.
+ *
+ * This is not the handshake being crossed and no line says it was: the peer is
+ * absent, so what is traced is the code *after* the store. */
+static int run_boundary_ipc(const char *path) {
+    if (!prepare()) {
+        return 1;
+    }
+    char sha[41];
+    const int loaded = load_pinned_image(path, sha);
+    if (loaded != 0) {
+        return loaded;
+    }
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    dq_bus *bus = dq_game_runtime_bus();
+    dq_interp interp;
+    if (!cpu || !bus || !dq_interp_init(&interp, cpu, bus)) {
+        fprintf(stderr, "error: could not bind the interpreter\n");
+        return 1;
+    }
+    interp.stop_pc = 0xFFFFFFFFu;
+    cpu->r[15] = ENTRY_PC;
+    cpu->cpsr &= ~DQ_CPSR_T_BIT;
+
+    const clock_t premise_began = clock();
+    uint32_t premise_count = 0u;
+    dq_interp_result premise_result = DQ_INTERP_OK;
+    for (uint32_t i = 0; i < g_max_steps; ++i) {
+        premise_result = dq_interp_step(&interp);
+        if (premise_result != DQ_INTERP_OK) {
+            break;
+        }
+        premise_count++;
+    }
+    const double premise_ms =
+        1000.0 * (double)(clock() - premise_began) / (double)CLOCKS_PER_SEC;
+
+    const bool premise =
+        premise_result == DQ_INTERP_FAULT_BUS &&
+        interp.fault_pc == IPC_STOP_PC && interp.fault_addr == IPC_STOP_ADDR &&
+        interp.fault_width == 2u && interp.fault_write;
+    if (!premise) {
+        const char *next =
+            premise_result == DQ_INTERP_OK
+                ? "budget"
+                : (premise_result == DQ_INTERP_FAULT_BUS
+                       ? "bus"
+                       : (interp.detail != NULL
+                              ? interp.detail
+                              : dq_interp_result_name(premise_result)));
+        printf("reset_trace: boundary=post-ipc refused=premise reached=%u "
+               "next=%s fault_pc=0x%08X addr=0x%08X width=%u write=%u "
+               "expected_pc=0x%08X expected_addr=0x%08X host-only\n",
+               (unsigned)premise_count, next, (unsigned)interp.fault_pc,
+               (unsigned)interp.fault_addr, (unsigned)interp.fault_width,
+               interp.fault_write ? 1u : 0u, (unsigned)IPC_STOP_PC,
+               (unsigned)IPC_STOP_ADDR);
+        return 1;
+    }
+    printf("reset_trace: boundary=post-ipc premise=0x%08X resume=0x%08X "
+           "reached=%u handshake=not-crossed ipc-store=not-performed "
+           "host-only\n",
+           (unsigned)IPC_STOP_PC, (unsigned)IPC_RESUME_PC,
+           (unsigned)premise_count);
+
+    /* The second run. A fresh interpreter is bound to the *same* CPU and bus,
+     * so r0-r14, cpsr and every written byte carry over; only the PC moves. */
+    dq_interp second;
+    if (!dq_interp_init(&second, cpu, bus)) {
+        fprintf(stderr, "error: could not bind the interpreter again\n");
+        return 1;
+    }
+    second.stop_pc = 0xFFFFFFFFu;
+    cpu->r[15] = IPC_RESUME_PC;
+    cpu->cpsr &= ~DQ_CPSR_T_BIT;
+
+    const clock_t second_began = clock();
+    uint32_t count = 0u;
+    uint32_t last_pc = IPC_RESUME_PC;
+    bool refused = false;
+    const char *refusal = NULL;
+    dq_interp_result result = DQ_INTERP_OK;
+    for (uint32_t i = 0; i < g_max_steps; ++i) {
+        const uint32_t pc = cpu->r[15];
+        uint32_t word = 0u;
+        last_pc = pc;
+        if (!dq_bus_read32(bus, pc, &word)) {
+            printf("reset_trace: pc=0x%08X word=(unreadable) class=fetch-bus "
+                   "count=%u\n",
+                   (unsigned)pc, (unsigned)count);
+            refused = true;
+            refusal = "fetch-bus";
+            result = DQ_INTERP_FAULT_BUS;
+            break;
+        }
+        result = dq_interp_step(&second);
+        if (result == DQ_INTERP_OK) {
+            printf("reset_trace: pc=0x%08X word=0x%08X class=%s\n",
+                   (unsigned)pc, (unsigned)word,
+                   cp15_word(word) ? "cp15-transfer" : word_class(word));
+            count++;
+            note_pc(pc);
+            uint32_t target = 0u;
+            if (bl_target(pc, word, &target)) {
+                note_call_target(target);
+            }
+            continue;
+        }
+        last_pc = second.fault_pc;
+        refusal = result == DQ_INTERP_FAULT_BUS
+                      ? "bus"
+                      : (second.detail != NULL
+                             ? second.detail
+                             : dq_interp_result_name(result));
+        printf("reset_trace: pc=0x%08X word=0x%08X class=%s refused\n",
+               (unsigned)second.fault_pc, (unsigned)word, refusal);
+        refused = true;
+        break;
+    }
+    const double second_ms =
+        1000.0 * (double)(clock() - second_began) / (double)CLOCKS_PER_SEC;
+
+    const uint32_t addr = (uint32_t)second.fault_addr;
+    const char *device = NULL;
+    if (refused && result == DQ_INTERP_FAULT_BUS) {
+        device = dq_ds_io_refused_name(addr);
+        if (device == NULL) {
+            device = dq_ds_io_register_name(addr);
+        }
+        if (device == NULL) {
+            device = "unmodeled";
+        }
+    }
+    printf("reset_trace: boundary executed=%u next=%s fault_pc=0x%08X "
+           "addr=0x%08X width=%u write=%u device=%s distinct_pcs=%u",
+           (unsigned)count, refused ? (refusal != NULL ? refusal : "bus")
+                                    : "budget",
+           (unsigned)last_pc, (unsigned)addr, (unsigned)second.fault_width,
+           second.fault_write ? 1u : 0u, device != NULL ? device : "none",
+           (unsigned)g_seen_pc_count);
+    /* Call targets are the only function boundaries this tool can name without
+     * a closure manifest; they are labelled as such, never as functions. */
+    printf(" calls=%u targets=", (unsigned)g_call_target_count);
+    if (g_call_target_count == 0u) {
+        printf("none");
+    }
+    for (unsigned i = 0; i < g_call_target_count; ++i) {
+        printf("%s0x%08X", i == 0u ? "" : ",", (unsigned)g_call_target[i]);
+    }
+    printf(" note=call-targets-not-named-functions%s handshake=not-crossed "
+           "host-only\n",
+           g_seen_pc_truncated ? " distinct=truncated" : "");
+
+    const bool budget = !refused && count == g_max_steps;
+    const bool named_bus = refused && result == DQ_INTERP_FAULT_BUS &&
+                           device != NULL;
+    if (budget || count == 0u || !named_bus) {
+        printf("reset_trace: boundary result=UNEXPECTED executed=%u "
+               "reason=%s\n",
+               (unsigned)count,
+               budget ? "budget-before-a-device"
+                      : count == 0u ? "no-instruction-executed"
+                                    : "end-not-a-named-device");
+        return 1;
+    }
+    printf("reset_trace: boundary result=PASS end=ipc device=%s "
+           "addr=0x%08X handshake=not-crossed host-only\n",
+           device, (unsigned)addr);
+    fprintf(stderr,
+            "reset_trace: timing boundary_premise_ms=%.2f boundary_ms=%.2f "
+            "host-only\n",
+            premise_ms, second_ms);
+    return 0;
+}
+
+static int run_image(const char *path) {
+    if (!prepare()) {
+        return 1;
+    }
+    char sha[41];
+    const int loaded = load_pinned_image(path, sha);
+    if (loaded != 0) {
+        return loaded;
     }
     return trace(false, sha);
 }
@@ -760,11 +1080,16 @@ static int run_fixture(void) {
 int main(int argc, char **argv) {
     const char *arm9 = NULL;
     bool fixture = false;
+    bool resume_ipc = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
             arm9 = argv[++i];
+        } else if (strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
+            g_itcm_path = argv[++i];
         } else if (strcmp(argv[i], "--fixture") == 0) {
             fixture = true;
+        } else if (strcmp(argv[i], "--resume-ipc") == 0) {
+            resume_ipc = true;
         } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
             if (!parse_steps(argv[++i], &g_max_steps)) {
                 fprintf(stderr, "usage: --max-steps needs a positive "
@@ -782,17 +1107,26 @@ int main(int argc, char **argv) {
             }
         } else {
             fprintf(stderr,
-                    "usage: reset_trace --arm9 PATH | --fixture "
+                    "usage: reset_trace --arm9 PATH [--itcm PATH] "
+                    "[--resume-ipc] | --fixture "
                     "[--max-steps N] "
                     "[--dump-writes [--dump-cap N]]\n");
             return 2;
         }
     }
     if ((arm9 == NULL) == !fixture) {
-        fprintf(stderr, "usage: reset_trace --arm9 PATH | --fixture "
+        fprintf(stderr, "usage: reset_trace --arm9 PATH [--itcm PATH] "
+                        "[--resume-ipc] | --fixture "
                         "[--max-steps N] "
                         "[--dump-writes [--dump-cap N]]\n");
         return 2;
     }
-    return arm9 != NULL ? run_image(arm9) : run_fixture();
+    if (resume_ipc && arm9 == NULL) {
+        fprintf(stderr, "usage: --resume-ipc needs --arm9 PATH\n");
+        return 2;
+    }
+    if (arm9 != NULL) {
+        return resume_ipc ? run_boundary_ipc(arm9) : run_image(arm9);
+    }
+    return run_fixture();
 }

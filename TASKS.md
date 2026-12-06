@@ -3700,6 +3700,37 @@ exercised
   named device", nothing more. Three new tests (labelled run, wrong premise,
   usage); `test_m2_reset_walk` 20 tests OK, gate exit 0 with
   `boundary=post-ipc (executed=189)`.
+- The post-IPC closure is censused for device use (2026-12-06, CTR-161):
+  `tools/ctr016/device_census.py` decodes each of the 491 functions and finds
+  **20 that name a candidate device address** through a PC-relative literal,
+  **471 that name none**, across **17 distinct addresses**: 5 modeled, 2
+  named-but-refused (IPCSYNC, IPCFIFOCNT), and **10 unmodeled and unnamed**
+  (`0x04000004` DISPSTAT twice, `0x04000304`, `0x0400006C`, `0x04000020`,
+  `0x04001026`, `0x04000240`, `0x04000247`, `0x04000280`, `0x040002A0`, and an
+  unaligned `0x04000033` whose DS meaning is not asserted). The tool states
+  its own limit — `limit=pc-relative-literals-only runtime-computed-addresses-
+  not-seen` — so `clean=471` means "names no device in the two forms seen",
+  never "runs without a device". Building it fixed two decoder bugs that had
+  silently corrupted the answer: a PC-relative `ldr` names a device through
+  the word it **loads** (the first version compared the pool address), and the
+  `ldr` mask folded bit 23 (U) into the pattern, so `ldr r3,[pc,#128]`
+  decoded downward and read a code word as a literal — which hid IPCSYNC and
+  invented a false IME hit. A test now parses `ds_mmio.c` so the mirrored
+  name tables cannot drift silently. `check_device_census.sh` is in
+  `tool-gates`; 11 tests OK.
+- The sub-boundary is now readable address by address (2026-12-06, CTR-162):
+  `reset_trace` gained `--itcm` (it had no ITCM support at all, so the premise
+  was unreachable in that tool) and `--resume-ipc`, tracing the continuation
+  from `0x020CAD7C`. Result: the **189 instructions are only 63 distinct
+  PCs**, with **8 call targets** — `0x020C6D1C`, `0x020C6AEC`, `0x020C6B58`,
+  `0x020C6B10`, `0x020C6B34`, `0x020C6B50`, `0x020C6B4C`, `0x020C6CBC` — i.e.
+  a short interrupt-setup cluster, not a run of game code. The summary says
+  `note=call-targets-not-named-functions`: there is no symbol table in that
+  tool, so it reports call targets rather than pretending to know function
+  boundaries. Existing modes were diffed byte-for-byte against a binary built
+  from the previous source. The same `image="${1:-…}"` bug the walk gate had
+  was in `check_m2_reset_trace.sh` too; arguments are parsed there now, and
+  both trace and census gates run in `make check`.
 - Two platform constraints recorded from a survey (2026-12-06): VRAM is one
   shared 6 MiB pool, so a texture budget is not additive with a render-target
   budget (`docs/architecture/MEMORY_BUDGET.md`); and "buildable" is not

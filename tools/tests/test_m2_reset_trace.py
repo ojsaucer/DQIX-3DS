@@ -315,6 +315,115 @@ class ResetTraceTests(unittest.TestCase):
                 run.stdout,
             )
 
+    # --- the post-IPC sub-boundary (CTR-160) -----------------------------
+
+    def itcm_slice(self) -> Path:
+        return ROOT / "build" / "tmp" / "extract-usa" / "arm9" / "itcm.bin"
+
+    def test_the_post_ipc_boundary_traces_the_continuation(self) -> None:
+        # The entry is run silently to the refused FIFO store, then the
+        # continuation from 0x020CAD7C is traced address by address. It is a
+        # sub-boundary: the store never happened, so nothing may claim the
+        # handshake was crossed.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        itcm = self.itcm_slice()
+        if not image or not itcm.exists():
+            self.skipTest("DQIX_ARM9_BIN or the ITCM slice is unavailable")
+        run = self.run_tool(
+            "--arm9", image, "--itcm", str(itcm), "--resume-ipc"
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(
+            "reset_trace: boundary=post-ipc premise=0x020CAD78 "
+            "resume=0x020CAD7C reached=598325 handshake=not-crossed "
+            "ipc-store=not-performed host-only",
+            run.stdout,
+        )
+        # One line per executed instruction plus the refused one, in the
+        # tool's existing format.
+        lines = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith("reset_trace: pc=")
+        ]
+        self.assertEqual(len(lines), 190, run.stdout[:2000])
+        self.assertEqual(lines[0], "reset_trace: pc=0x020CAD7C word=0xEBFFEFE6 "
+                                  "class=branch")
+        self.assertIn(
+            "reset_trace: pc=0x020CADA4 word=0xE1D300B0 class=bus refused",
+            run.stdout,
+        )
+        summary = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith("reset_trace: boundary executed=")
+        ]
+        self.assertEqual(len(summary), 1, run.stdout)
+        self.assertIn("executed=189", summary[0])
+        self.assertIn("next=bus", summary[0])
+        self.assertIn("fault_pc=0x020CADA4", summary[0])
+        self.assertIn("addr=0x04000180", summary[0])
+        self.assertIn("width=2 write=0", summary[0])
+        self.assertIn("device=IPCSYNC", summary[0])
+        # Distinct PCs are reported, and the call targets are labelled as
+        # targets: the tool has no symbol table and must not invent functions.
+        self.assertRegex(summary[0], r"distinct_pcs=[1-9]\d*")
+        self.assertIn("note=call-targets-not-named-functions", summary[0])
+        self.assertNotIn("functions=", summary[0])
+        self.assertRegex(summary[0], r"calls=[1-9]\d* targets=0x[0-9A-F]{8}")
+        self.assertIn(
+            "reset_trace: boundary result=PASS end=ipc device=IPCSYNC "
+            "addr=0x04000180 handshake=not-crossed host-only",
+            run.stdout,
+        )
+        # Nothing may describe the boundary as the handshake happening.
+        self.assertNotIn("handshake=crossed", run.stdout)
+        self.assertNotIn("ipc-store=performed", run.stdout)
+        # Timing is host-only and stays on stderr, so stdout is deterministic.
+        self.assertNotIn("boundary_ms=", run.stdout)
+        self.assertIn("reset_trace: timing boundary_premise_ms=", run.stderr)
+
+    def test_the_post_ipc_boundary_refuses_a_wrong_premise(self) -> None:
+        # Without the ITCM bank the prefix ends in the bank's zeroed BSS, so
+        # the premise (the refused FIFO store) is not met: refuse, never resume.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        run = self.run_tool("--arm9", image, "--resume-ipc")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("reset_trace: boundary=post-ipc refused=premise", run.stdout)
+        self.assertIn("fault_pc=0x01FFD364", run.stdout)
+        self.assertIn(
+            "expected_pc=0x020CAD78 expected_addr=0x04000184", run.stdout
+        )
+        self.assertNotIn("resume=0x020CAD7C", run.stdout)
+        self.assertNotIn("boundary result=PASS", run.stdout)
+        # It never traces instructions it did not resume into.
+        self.assertNotIn("reset_trace: pc=", run.stdout)
+
+    def test_the_post_ipc_boundary_is_deterministic(self) -> None:
+        image = os.environ.get("DQIX_ARM9_BIN")
+        itcm = self.itcm_slice()
+        if not image or not itcm.exists():
+            self.skipTest("DQIX_ARM9_BIN or the ITCM slice is unavailable")
+        first = self.run_tool(
+            "--arm9", image, "--itcm", str(itcm), "--resume-ipc"
+        )
+        second = self.run_tool(
+            "--arm9", image, "--itcm", str(itcm), "--resume-ipc"
+        )
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+
+    def test_the_post_ipc_boundary_needs_an_image(self) -> None:
+        run = self.run_tool("--resume-ipc")
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("usage: reset_trace", run.stderr)
+        fixture = self.run_tool("--fixture", "--resume-ipc")
+        self.assertEqual(fixture.returncode, 2, fixture.stdout + fixture.stderr)
+        self.assertIn("--resume-ipc needs --arm9 PATH", fixture.stderr)
+        self.assertNotIn("host-only", fixture.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -368,6 +368,21 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-161/CTR-162): the sub-boundary is now readable two
+ways. `device_census.py` decodes the 491 post-IPC functions: **20 name a
+candidate device address** (17 distinct: 5 modeled, 2 named-refused, **10
+unmodeled**), 471 name none — a stated lower bound, since only PC-relative
+literals and rotated `mov` immediates are seen. It also fixed two decoder bugs
+that had corrupted the answer (a PC-relative `ldr` names a device through the
+word it loads, not the pool address; and bit 23 was folded into the mask, so
+`ldr r3,[pc,#128]` decoded downward and hid IPCSYNC while inventing an IME
+hit). `reset_trace --itcm --resume-ipc` then traces the same continuation:
+the **189 instructions are 63 distinct PCs**, with **8 call targets** — a short
+interrupt-setup cluster, not game code. `reset_trace` had no `--itcm` at all,
+so that premise was unreachable there; both gates (and the census) now run in
+`make check`, and `check_m2_reset_trace.sh` had the same `$1`-as-the-flag bug
+the walk gate had.
+
 Newest (2026-12-06, CTR-160): the post-IPC closure is now an **executed
 sub-boundary**. `reset_walk --resume-ipc` runs the entry to the refused FIFO
 store, keeps the state that run reached (`r14=0x020CAD2C`, `cpsr=0x6000009F`),
