@@ -133,6 +133,16 @@ static const fix k_fixtures[] = {
     {FIX_COVERED, "load-store", "LDRSH r0,[r1]", 0xE1D100F0u, ARM_CPSR,
      BASE, 0u, DATA_ADDR, 0u, DATA_ADDR, 0x00008001u, EXPECT_EXECUTED | EXPECT_R0,
      0xFFFF8001u, 0u, 0u, 0u, 0u},
+    /* Post-indexed (CTR-147): the transfer is at the base and the base is
+     * written back afterwards, here `base + 2`; the `MEM` expectation is the
+     * halfword the store leaves at the base. */
+    {FIX_COVERED, "load-store", "LDRH r0,[r1],#2", 0xE0D100B2u, ARM_CPSR,
+     BASE, 0u, DATA_ADDR, 0u, DATA_ADDR, 0x00001234u,
+     EXPECT_EXECUTED | EXPECT_R0 | EXPECT_R1, 0x1234u, DATA_ADDR + 2u, 0u, 0u, 0u},
+    {FIX_COVERED, "load-store", "LDRSB r0,[r1],#-1", 0xE05100D1u, ARM_CPSR,
+     BASE, 0u, DATA_ADDR, 0u, DATA_ADDR, 0x00000085u,
+     EXPECT_EXECUTED | EXPECT_R0 | EXPECT_R1, 0xFFFFFF85u, DATA_ADDR - 1u, 0u,
+     0u, 0u},
     /* A register offset (r0 = 0 here): the base stays put, the loaded
      * value comes from `base + r0`. */
     {FIX_COVERED, "load-store", "LDRH r0,[r1,r0]", 0xE19100B0u, ARM_CPSR,
@@ -181,8 +191,8 @@ static const fix k_fixtures[] = {
     {FIX_REFUSED, "load-store-register-offset", "LDR r0,[r1,r0,ASR #1]",
      0xE79100C0u,
      ARM_CPSR, BASE, DATA_ADDR, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
-    {FIX_REFUSED, "load-store-post-index", "STRH r0,[r1],#2", 0xE0C100B2u,
-     ARM_CPSR, BASE, 0u, DATA_ADDR, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    {FIX_REFUSED, "load-store-post-index", "LDRH r0,[r1],r1 (base as offset)",
+     0xE09100B1u, ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "load-store-unprivileged", "LDRT r0,[r1],#4", 0xE4B10004u,
      ARM_CPSR, BASE, 0u, DATA_ADDR, 0u, DATA_ADDR, 0x12345678u, 0u, 0u, 0u, 0u,
      0u, 0u},

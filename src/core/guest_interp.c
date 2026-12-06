@@ -609,20 +609,22 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
     const unsigned rd = (insn >> 12) & 0xFu;
     const unsigned op = (insn >> 5) & 3u;
     const bool byte = op == 2u;
+    /* A writeback is the post-indexed form, or the pre-indexed form with
+     * W set. */
+    const bool writes_back = !pre || writeback;
 
     if (op == 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (!pre) {
-        /* P=0 with W=1 is the unprivileged LDRHT/STRHT form; W=0 is the
-         * post-indexed form. Neither is implemented for extra load/store,
-         * so each keeps its own name. */
+    /* P=0 with W=1 is the unprivileged LDRHT/STRHT form (a forced
+     * user-mode access); this CPU and bus have no privilege model for it,
+     * so it is refused by name. P=0 with W=0 is the post-indexed form,
+     * which executes below. */
+    if (!pre && writeback) {
         return refuse(it, pc, dq_interp_unsupported_name(
-                            writeback
-                                ? DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED
-                                : DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
+                            DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
     if (rd == 15u) {
@@ -645,20 +647,38 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
                                       DQ_INTERP_UNSUPPORTED_PC),
                           DQ_INTERP_FAULT_UNIMPLEMENTED);
         }
-        if (writeback && (rm == rn || rd == rn)) {
+        /* The writeback consumes the offset register's value, so using the
+         * base itself as that register is UNPREDICTABLE on ARMv5, and the
+         * class names the form it happened in: pre-indexed keeps the
+         * register-offset name, post-indexed its own. */
+        if (writes_back && rm == rn) {
             return refuse(it, pc, dq_interp_unsupported_name(
-                      DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET),
+                      pre ? DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET
+                          : DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
                           DQ_INTERP_FAULT_UNIMPLEMENTED);
         }
         offset = reg(cpu, rm);
     }
-    if (writeback && rd == rn) {
+    if (writes_back && !load && rd == rn) {
+        /* A store whose data register is the base it also writes back is
+         * UNPREDICTABLE on ARMv5; a load has the defined answer below
+         * (the loaded value wins over the writeback). */
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
+    if (!pre && rn == 15u) {
+        /* A post-indexed access writes the base back, so a PC base would
+         * write the PC (a branch): UNPREDICTABLE, refused before any
+         * access. */
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
     const uint32_t base = rn == 15u ? pc + 8u : reg(cpu, rn);
-    const uint32_t address = up ? base + offset : base - offset;
+    /* Pre-indexed uses the offset address; the post-indexed form transfers
+     * at the base and writes `base ± offset` back afterwards. */
+    const uint32_t address = pre ? (up ? base + offset : base - offset) : base;
     if (!byte && (address & 1u) != 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_UNALIGNED),
@@ -684,10 +704,16 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
                                (uint16_t)(reg(cpu, rd) & 0xFFFFu))) {
         return refuse_bus(it, pc, address, 2u, true);
     }
-    /* Pre-indexed writeback stores the offset address only after the
-     * transfer completed; a refused transfer leaves the base unwritten. */
-    if (writeback) {
-        cpu->r[rn] = address;
+    /* The base is written back only after a successful transfer, so a
+     * refused transfer leaves it unwritten: pre-indexed stores the offset
+     * address, post-indexed stores `base ± offset`, and a load into the
+     * base keeps the loaded value. */
+    if (pre) {
+        if (writeback) {
+            cpu->r[rn] = address;
+        }
+    } else if (!(load && rd == rn)) {
+        cpu->r[rn] = up ? base + offset : base - offset;
     }
 
     cpu->r[15] = pc + 4u;

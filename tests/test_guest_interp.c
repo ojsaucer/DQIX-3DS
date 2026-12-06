@@ -588,6 +588,34 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_cpu.r[5], 0x5Au);
     CHECK_EQ_INT(s_cpu.r[0], BASE + 4u);
 
+    /* Post-indexed extra load/store (CTR-147): the transfer is at the base
+     * and the base is written back afterwards, so `strh r1,[r0],#2` stores
+     * at the base and leaves r0 at `base + 2`, a negative post-index goes
+     * back, and a load into the base keeps the loaded value.
+     * 0x800: MOV r1,#0x5A; 0x804: STRH r1,[r0],#2;
+     * 0x808: LDRH r2,[r0],#-2; 0x80C: LDRSH r3,[r0],#2;
+     * 0x810: LDRH r0,[r0],#-2 (load into the base). */
+    setup();
+    emit(0x800u, 0xE3A0105Au);
+    emit(0x804u, 0xE0C010B2u);
+    emit(0x808u, 0xE05020B2u);
+    emit(0x80Cu, 0xE0D030F2u);
+    emit(0x810u, 0xE05000B2u);
+    CHECK(dq_bus_write16(&s_bus, BASE + 2u, 0x1234u));
+    s_cpu.r[15] = BASE + 0x800u;
+    s_cpu.r[0] = BASE;
+    for (int i = 0; i < 5; i++) {
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    }
+    uint16_t post_half = 0;
+    CHECK(dq_bus_read16(&s_bus, BASE, &post_half));
+    CHECK_EQ_INT(post_half, 0x005Au);
+    /* The negative post-index loaded the halfword at base+2. */
+    CHECK_EQ_INT(s_cpu.r[2], 0x1234u);
+    CHECK_EQ_INT(s_cpu.r[3], 0x5Au);
+    /* A load into the base keeps the loaded value and skips the writeback. */
+    CHECK_EQ_INT(s_cpu.r[0], 0x1234u);
+
     /* Refusals leave the CPU and memory untouched and are named. */
     const struct {
         uint32_t insn;
@@ -600,7 +628,8 @@ TEST_CASE(test_interp_extra_load_store) {
         {0xE19050BFu, BASE, "pc"},          /* LDRH r5,[r0,r15] */
         {0xE1C11090u, BASE, "extra-load-store"}, /* op=00 */
         {0xE1E000B2u, BASE, "load-store-writeback"}, /* STRH into the base ! */
-        {0xE0C010B2u, BASE, "load-store-post-index"}, /* STRH post */
+        {0xE0E100B2u, BASE, "load-store-unprivileged"}, /* STRHT post */
+        {0xE09100B1u, BASE, "load-store-post-index"}, /* LDRH r0,[r1],r1 */
         {0xE1D0F0B0u, BASE, "pc"}, /* LDRH r15 */
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {

@@ -68,8 +68,13 @@
  *     `load-store-register-offset` refusal;
  *   - extra load/store: LDRH, STRH, LDRSB, LDRSH with an **immediate**
  *     offset or a **register** offset, pre-indexed with or without
- *     writeback (the base is written back after a successful transfer),
- *     including a PC-relative base. A halfword access to an odd address is
+ *     writeback and **post-indexed** (`r,[r],#±off`, which transfers at
+ *     the base and then writes `base ± offset` back after a successful
+ *     transfer; a load into the base keeps the loaded value), including a
+ *     PC-relative base. The unprivileged LDRHT/STRHT form (P=0 with W=1) is
+ *     a forced user-mode access with no privilege model here, so it keeps
+ *     its `load-store-unprivileged` refusal. A halfword access to an odd
+ *     address is
  *     UNPREDICTABLE on ARMv5, so it is refused as `unaligned` rather than
  *     rotated; a byte access is always aligned. A register offset of R15,
  *     a writeback whose offset register is the base, and a writeback into
