@@ -275,3 +275,29 @@ that source; the stop is the result, not a failure, and nothing is claimed
 about boot. The two sides stay in lockstep, so the CTR-050 interpreter/bank
 equality cannot be broken by one side learning a register. The rule is
 recorded as one place: `docs/architecture/M2_RUNTIME.md` §2.14.
+
+## ADR-015 — M2 exits at the IPC boundary; delivery and the peer are M3
+
+**Status:** accepted (M2 scope). **Date:** 2026-12-06.
+
+**Context.** The reset walk reaches 598,325 instructions with the ITCM slice
+and stops writing IPCFIFOCNT; the post-IPC sub-boundary continues for 189
+instructions (63 distinct PCs, 8 call targets) and stops reading IPCSYNC.
+CTR-157 established that the poll cannot exit on a zero reading —
+`0x020CADD8 movle r5, r1` resets the retry counter — so satisfying it requires
+the other CPU to return a non-zero value the hardware never guaranteed. The
+IRQ audit (CTR-166) adds that the CPU has no exception entry at all, and the
+opcode censuses (CTR-164/165) found the remaining refusals on real code to be
+instruction forms, not the peer.
+
+**Decision.** M2 owns faithful ARM9 interpretation and an honest device map.
+It exits at the IPC boundary. The ARM7 peer, exception entry, interrupt
+sources and guest timing belong to M3. M2 does not fabricate a peer to move
+the stop.
+
+**Consequences.** M2's completion is a proof, not a feature: every encoding on
+a reachable path implemented or refused by name, every device modelled or
+refused by name, the three stops pinned, and the boundary documented as out of
+scope with CTR-157 cited. Two defects found by the censuses stay in M2 because
+they are the interpreter's own, not the peer's: SWI logged as `coprocessor`
+(G4) and the refused load/store forms at real code addresses (G6).

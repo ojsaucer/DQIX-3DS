@@ -3725,6 +3725,67 @@ exercised
   functions with 20 touching, 317 with 18, so neither adds a device and the
   default 491/20 stands), and the `device-census:` make target (a second entry
   point beside the `tool-gates` line, for a script nothing else calls).
+- The M2 scope is decided and recorded as **ADR-015** (2026-12-06, CTR-166):
+  M2 exits at the IPC boundary; the ARM7 peer, exception entry, interrupt
+  sources and guest timing are M3. The reason is CTR-157's: the boundary poll
+  cannot exit on a zero reading (`0x020CADD8 movle r5, r1` resets the retry
+  counter), so satisfying it would mean fabricating a value the hardware never
+  guaranteed. M2's completion is therefore a proof — every encoding on a
+  reachable path implemented or refused by name, every device modelled or
+  refused by name, the three stops pinned — not a running game.
+- Whole-image opcode census (2026-12-06, CTR-164): `tools/m2/opcode_census.c`
+  sweeps every 4-byte word of `arm9.bin` through `dq_interp_step` in a
+  throwaway sandbox (one 128 MiB guest window, a fresh CPU per word, condition
+  flags set so the word's own condition passes) — there is **no second
+  decoder**, which is the point: a separate classifier would drift from the
+  interpreter. `arm9.bin`: **words=248,728 supported=239,575 refused=8,544
+  bus=609 swi=950**. Refused by class: undefined 2,733; coprocessor 2,391;
+  data-processing-opcode 801; pc 507; load-store-unprivileged 387;
+  load-store-writeback 386; extra-load-store-register-offset 303;
+  load-store-register-offset 289; media 288; block-transfer 269;
+  register-shift 56; psr 55; extra-load-store 36; thumb-mode 21; unaligned
+  11; swap 7; load-store-post-index 3; multiply 1. The linear count **includes
+  data** (literal pools, tables, float constants), so it is an upper bound on
+  possible gaps, not a list of them; the tool prints that limit on every run.
+  `bus=609` (0.24%) is the sandbox's own window being left by a register
+  offset — never a class gap, and a real occurrence would surface as a bus
+  fault at execution time. The gate asserts the invariant
+  `supported+refused+bus == words` and that every counted refusal names a
+  class rather than asserting `bus=0`, which the measurement does not support.
+  8 tests; gate in `make check`.
+- The census found **real opcode gaps on real code** (2026-12-06, CTR-164). A
+  one-off sweep restricted to a closure manifest (586 functions, 13,628 words)
+  reported 118 refusals and 12 bus. Three addresses were disassembled by hand:
+  `mcr 15,0,r0,cr7,cr10,{4}` at `0x020008D4` (a CP15 cache op — the ADR-014
+  refusal, expected), `ldrb r5,[r3,#-1]!` at `0x0200099C`
+  (`load-store-writeback`, 16 words) and `ldrb r1,[r0,lr,lsr #15]` at
+  `0x0200C204` (`load-store-register-offset`, 9 words). All three are real
+  instructions, so M2 has genuine gaps on code the executed prefix never
+  reached. The code list behind the 118 was not checked in, so that number is
+  context and not a gate. One claim was withdrawn on inspection:
+  `0x0200C2A0`, reported as an exception-return `ldm^`, disassembles as
+  `0xD8D9D9DA` — a byte table, not code.
+- The SWI census (2026-12-06, CTR-165) found **no real SWI** and one
+  mis-classification. 950 SWI-encoded words in `arm9.bin` across 737 distinct
+  imm24 values, but the only plausible-looking ones are data: `0xAF000001` at
+  `0x020CA958` is the literal loaded by `ldr r3,[pc,#16]` at `0x020CA940`, and
+  `0x020E7904` sits in a float table (`0x3F800000` = 1.0f). In the restricted
+  closure sweep all 4 SWI-encoded words were in in-body literal pools. So SWI
+  support is not yet demanded by anything the interpreter reaches — but when
+  it is, the log will lie: `0xEF......` has cond `0xE`, passes the `cond==0xF`
+  undefined check, takes space `111` and is rejected by `coprocessor()`'s
+  first mask, so an SWI stop is named **`coprocessor`**, indistinguishable
+  from an MRC/MCR stop, and `undefined` is unreachable for SWI (G4).
+- IRQ delivery is audited and absent (2026-12-06, CTR-166), recorded in
+  `docs/re/M2_IRQ_AUDIT.md`: no vector fetch, SPSR save, mode switch or LR_irq
+  anywhere; IME/IE/IF are modelled storage with **IF hardwired to 0** and no
+  setter (`src/core/ds_mmio.c:152-158`); TIMER0 and VCOUNT never advance;
+  `DQ_CPSR_I_BIT`/`F_BIT` are defined, settable through MSR and **read by
+  nothing**; `runtime_exception_return` restores a mode nothing can enter and
+  has no caller. The post-IPC stop `cpsr=0x6000009F` is System mode with I=1,
+  so even a working entry would be masked there. Named gaps G1–G6 are in that
+  document; G4 and G6 are M2's own, G1–G3 are the M3 delivery layer ADR-015
+  places out of scope, and G5 is a recording/assert task.
 - The post-IPC closure is censused for device use (2026-12-06, CTR-161):
   `tools/ctr016/device_census.py` decodes each of the 491 functions and finds
   **20 that name a candidate device address** through a PC-relative literal,

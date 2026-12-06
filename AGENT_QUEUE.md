@@ -1461,6 +1461,41 @@ gates PASS.
 - Record: CTR-136.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
+## M2-188 — Name SWI as `swi`, not `coprocessor` (queued, M2)
+- Status: **queued**. Gap G4. `0xEF......` is refused through
+  `coprocessor()` and logged as `coprocessor`, so a SWI stop cannot be told
+  from a CP15 one. Add `DQ_INTERP_UNSUPPORTED_SWI` with the name `swi`, a
+  fixture in `interp_coverage`, and update the header prose; the class count
+  changes 18 -> 19, so `uncovered_classes` and the docs must move with it.
+
+## M2-189 — Decide the two refused load/store forms on real code (queued, M2)
+- Status: **queued**. Gap G6, measured at `0x0200099C`
+  (`ldrb r5,[r3,#-1]!`, 16 words, `load-store-writeback`) and `0x0200C204`
+  (`ldrb r1,[r0,lr,lsr #15]`, 9 words, `load-store-register-offset`). Either
+  implement them (pre-indexed immediate writeback; odd-shift register offset)
+  with fixtures, or record why refusing is correct — the executed prefix never
+  reaches either, so this is a decision with a measurement, not a guess.
+
+## M2-173 — M2 exits at the IPC boundary (done)
+- Status: **done** — owner chose Option A; recorded as **ADR-015**. Peer,
+  exception entry, interrupt sources and timing are M3.
+
+## M2-174 — Whole-image opcode census (done)
+- Status: **done, verified-host (CTR-164)**. `words=248728 supported=239575
+  refused=8544 bus=609 swi=950` on `arm9.bin`; no second decoder; gate in
+  `make check`; 8 tests.
+- Files: `tools/m2/opcode_census.c`, `scripts/check_opcode_census.sh`,
+  `tools/tests/test_opcode_census.py`, `Makefile.host`.
+
+## M2-175 — SWI census (done)
+- Status: **done, verified-host (CTR-165)**. 950 SWI-encoded words, 737
+  distinct; every plausible site is data; refusal name is `coprocessor` (G4,
+  now M2-188).
+
+## M2-187 — IRQ delivery audit (done)
+- Status: **done** (CTR-166), recorded in `docs/re/M2_IRQ_AUDIT.md`. G1–G3 are
+  M3 (ADR-015); G4/G6 are M2 tasks above; G5 is a record/assert task.
+
 ## M2-172 — Gate hygiene: the `$1`-as-the-flag class (done)
 - Status: **done, verified-host (CTR-163)**. Three more instances swept and
   fixed; `check_m2_reset.sh` was also unwired and had drifted (`io=7` vs the

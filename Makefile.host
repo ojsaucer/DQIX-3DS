@@ -110,6 +110,15 @@ interp-coverage: $(COVERAGE)
 	$(call identity,$(COVERAGE))
 	./$(COVERAGE)
 
+# Opcode census (M2-174): every 4-byte word of an image through the real
+# interpreter, one throwaway CPU per word. Run it through
+# scripts/check_opcode_census.sh; `--fixture` needs no image at all.
+OPCODES := build/host/opcode_census
+
+$(OPCODES): $(CORE) tools/m2/opcode_census.c
+	$(call link,$@,,$(CORE) tools/m2/opcode_census.c)
+	$(call identity,$@) >&2
+
 # Host reset walk (M2-135): executes the interpreter on the owner's local
 # image, which is never committed. Run it through
 # scripts/check_m2_reset_walk.sh; `--fixture` needs no image at all.
@@ -186,6 +195,7 @@ tool-gates:
 	@bash scripts/check_m2_reset_trace.sh
 	@bash scripts/check_interp_coverage.sh
 	@bash scripts/check_device_census.sh
+	@bash scripts/check_opcode_census.sh
 
 check: test python-test records-artifacts tool-gates
 

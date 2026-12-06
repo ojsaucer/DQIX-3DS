@@ -368,6 +368,28 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-164/165/166): M2's scope is decided — **ADR-015**
+puts the IPC boundary at M2's edge, because the poll cannot exit on a zero
+reading and a fabricated peer would be the one thing M2 does not own — and the
+three censuses that prove the interpreter's generality are in. The whole-image
+sweep runs every word of `arm9.bin` through the real `dq_interp_step`
+(no second decoder): 248,728 words, 239,575 supported, 8,544 refused across
+18 named classes, 609 sandbox-window exits counted separately. It is an upper
+bound, not a gap list, because a linear sweep includes literal pools and
+tables — the tool says so on every run. Triaging by address found real code
+the prefix never reached: `mcr 15` at `0x020008D4` (ADR-014's CP15 refusal,
+expected) and two forms the interpreter refuses that the game genuinely uses —
+`ldrb r5,[r3,#-1]!` at `0x0200099C` and an odd-shift register offset at
+`0x0200C204`. The SWI census found no real SWI (950 encoded words, all
+plausible sites data: `0xAF000001` at `0x020CA958` is the literal loaded by
+`ldr r3,[pc,#16]`) but did find that an SWI would be logged as `coprocessor`,
+indistinguishable from CP15 traffic. The IRQ audit (`docs/re/M2_IRQ_AUDIT.md`)
+closes the question: there is no exception entry anywhere, IF is hardwired to
+0, TIMER0/VCOUNT never advance, and the I/F bits are read by nothing — so the
+controller is modelled storage feeding a delivery path that does not exist,
+which is M3's under ADR-015. Six named gaps are recorded; G4 (SWI naming) and
+G6 (the two refused forms) are M2's own and queued as M2-188/M2-189.
+
 Newest (2026-12-06, CTR-163): the `image="${1:-…}"` bug had three more
 instances. `check_m2_reset.sh` documented `--arm9` but used it for half its
 work, and — the real find — the gate was wired into nothing and had been
