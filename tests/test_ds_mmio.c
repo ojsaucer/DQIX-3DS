@@ -3,7 +3,9 @@
  * The block exists for the reset path: the crt0 uses IME and VCOUNT, and the
  * documented reset closure (CTR-062) reaches Initialize64BitTimer and the
  * interrupt helpers, which use TIMER0 and IE/IF. The behaviour tested here is
- * that contract: IME keeps one bit, VCOUNT reads zero and ignores writes,
+ * that contract: DISPCNT stores what the game writes (func_020c3898
+ * read-modify-writes it), IME keeps one bit, VCOUNT reads zero and ignores
+ * writes,
  * TIMER0 stores its reload and control without ever ticking, IE stores its mask
  * without delivering, IF reads pin-zero and accepts write-1-to-clear
  * acknowledges, and every other offset in the 4 KiB window still faults
@@ -15,6 +17,7 @@
 #include "dqix3ds/memory.h"
 
 #include <stdint.h>
+#include <string.h>
 
 #define RAM_BASE 0x02000000u
 
@@ -32,11 +35,13 @@ TEST_CASE(test_ds_io_reset_values) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 5);
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 7);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IME, &word));
+    CHECK_EQ_INT(word, 0u);
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DISPCNT, &word));
     CHECK_EQ_INT(word, 0u);
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_VCOUNT, &half));
     CHECK_EQ_INT(half, 0u);
@@ -49,6 +54,71 @@ TEST_CASE(test_ds_io_reset_values) {
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
     CHECK_EQ_INT(word, 0u);
     CHECK_EQ_INT(bus.fault_count, 0);
+}
+
+/* func_020c3898 read-modify-writes DISPCNT: it reads, takes bits 16-17
+ * (the BG mode), clears them and writes the rest back. A model that stores
+ * what was written is what that sequence relies on. */
+TEST_CASE(test_ds_io_dispcnt_is_stored_and_named) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    uint32_t word = 0xFFFFFFFFu;
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DISPCNT, &word));
+    CHECK_EQ_INT(word, 0u); /* nothing has written it yet */
+
+    /* The game's own sequence: read, mask bits 16-17, write back. */
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DISPCNT, &word));
+    const uint32_t mode = (word & 0x30000u) >> 16;
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DISPCNT, word & ~0x30000u));
+    CHECK_EQ_INT(mode, 0u);
+    CHECK_EQ_INT(io.dispcnt, 0u);
+
+    /* A written bit is read back, and byte lanes compose it. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DISPCNT, 0x00013F00u));
+    CHECK_EQ_INT(io.dispcnt, 0x00013F00u);
+    uint8_t byte = 0;
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_DISPCNT + 1u, &byte));
+    CHECK_EQ_INT(byte, 0x3Fu);
+    CHECK(dq_bus_write8(&bus, DQ_DS_REG_DISPCNT + 3u, 0x80u));
+    CHECK_EQ_INT(io.dispcnt, 0x80013F00u);
+
+    /* The names stay honest: the modeled registers are named, an unmodeled
+     * address is not, and a +1 address names its own register. */
+    CHECK(strcmp(dq_ds_io_register_name(0x04000000u), "DISPCNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(0x04000001u), "DISPCNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(0x04000007u), "VCOUNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(0x04000006u), "VCOUNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(0x04001000u), "DISPCNTSUB") == 0);
+    CHECK(dq_ds_io_register_name(0x04000008u) == NULL);
+    CHECK(strcmp(dq_ds_io_named_list(),
+                 "DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB") == 0);
+}
+
+/* `main` (0x02000C9C) clears bit 16 of DISPCNTSUB right after it calls
+ * func_020c3898 for DISPCNT, so the sub engine's register follows the same
+ * store-and-read-back contract. */
+TEST_CASE(test_ds_io_dispcntsub_is_stored_and_named) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    uint32_t word = 0xFFFFFFFFu;
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DISPCNTSUB, &word));
+    CHECK_EQ_INT(word, 0u);
+
+    /* main's sequence: read, clear bit 16, write back. */
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DISPCNTSUB, &word));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DISPCNTSUB, word & ~0x10000u));
+    CHECK_EQ_INT(io.dispcntsub, 0u);
+
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DISPCNTSUB, 0x00010000u));
+    CHECK_EQ_INT(io.dispcntsub, 0x00010000u);
+    CHECK_EQ_INT(io.dispcnt, 0u); /* the two engines are separate */
+    CHECK(strcmp(dq_ds_io_register_name(0x04001000u), "DISPCNTSUB") == 0);
 }
 
 TEST_CASE(test_ds_io_ime_masks_to_bit_zero) {
@@ -197,10 +267,10 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     uint8_t byte = 0;
     const uint32_t faults = bus.fault_count;
 
-    /* DISPCNT, DMA, sound, IPC, TIMER1+ and the gaps between the modeled
-     * registers are not modeled: they must fault rather than read back zero, so
-     * a missing device is visible as an address. */
-    CHECK(!dq_bus_read32(&bus, 0x04000000u, &word)); /* DISPCNT */
+    /* The sub engine's other registers, DMA, sound, IPC, TIMER1+ and the gaps
+     * between the modeled registers are not modeled: they must fault rather
+     * than read back zero, so a missing device is visible as an address. */
+    CHECK(!dq_bus_read32(&bus, 0x04001008u, &word)); /* BG0CNTSUB */
     CHECK(!dq_bus_read32(&bus, 0x0400020Cu, &word)); /* gap: IME..IE */
     CHECK(!dq_bus_read16(&bus, 0x04000008u, &half));
     CHECK(!dq_bus_read32(&bus, 0x04000104u, &word)); /* TIMER1 */
@@ -208,10 +278,14 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     CHECK(!dq_bus_read32(&bus, 0x04000218u, &word)); /* past IF */
     CHECK(!dq_bus_write32(&bus, 0x040000B0u, 0u));   /* DMA */
     CHECK(!dq_bus_read32(&bus, 0x04000400u, &word)); /* sound */
-    CHECK(!dq_bus_read8(&bus, DQ_DS_IO_BASE + DQ_DS_IO_SIZE, &byte));
+    /* The page's end is 0x04001000, which is DISPCNTSUB: the last byte of the
+     * main block (0x04000FFF) is still a gap, and the sub block's own gap is
+     * one byte further in. */
+    CHECK(!dq_bus_read8(&bus, DQ_DS_IO_BASE + DQ_DS_IO_SIZE - 1u, &byte));
+    CHECK(!dq_bus_read8(&bus, DQ_DS_REG_DISPCNTSUB + 4u, &byte));
     /* Inside TIMER0's four bytes but not on a natural boundary. */
     CHECK(!dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT + 1u, &half));
-    CHECK_EQ_INT(bus.fault_count, faults + 10u);
+    CHECK_EQ_INT(bus.fault_count, faults + 11u);
 }
 
 TEST_CASE(test_ds_io_attach_rejects_second_block) {
@@ -231,6 +305,8 @@ TEST_CASE(test_ds_io_attach_rejects_second_block) {
 void test_ds_mmio_all(void);
 void test_ds_mmio_all(void) {
     test_ds_io_reset_values();
+    test_ds_io_dispcnt_is_stored_and_named();
+    test_ds_io_dispcntsub_is_stored_and_named();
     test_ds_io_ime_masks_to_bit_zero();
     test_ds_io_vcount_reads_zero_and_ignores_writes();
     test_ds_io_timer0_stores_reload_and_control();

@@ -80,7 +80,7 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
     CHECK_EQ_INT(bus->io_count,
                  (int)(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT));
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 7);
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 9);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
@@ -137,7 +137,7 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
      * TIMER0 (0x04000100) and IE/IF (0x04000210/14) are modeled now; the
      * next timer at 0x04000104 is not. */
     const uint32_t faults = bus->fault_count;
-    CHECK(!dq_bus_read32(bus, 0x04000000u, &word)); /* DISPCNT */
+    CHECK(!dq_bus_read32(bus, 0x04001008u, &word)); /* BG0CNTSUB */
     CHECK(!dq_bus_read32(bus, 0x04000104u, &word)); /* TIMER1 */
     CHECK(!dq_bus_read32(bus, 0x06000000u, &word)); /* LCDC VRAM banks */
     CHECK(!dq_bus_read8(bus, 0x02800000u, &byte));   /* unmodeled mirror */

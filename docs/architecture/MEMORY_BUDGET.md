@@ -20,6 +20,19 @@ until a hardware report exercises the workload.
 | Peak arena / guest / asset / VRAM usage | unknown | **Not measured**; no M2 workload yet. |
 | Old 3DS application region | unknown | **Not measured**; Old/2DS hardware is deferred (ADR-009). The 96 MiB precedent is not a measurement. |
 
+## VRAM is one 6 MiB pool, shared — a constraint, not a measurement
+
+The console has **6 MiB of VRAM**, and textures, render targets and GPU
+surfaces all compete for that same 6 MiB: a texture budget is **not additive**
+with a render-target budget. (3dbrew `Hardware`, as restated in
+`Alexispher/pocketport-anything` `docs/HARDWARE.md`, MIT, read 2026-12-06.)
+The per-asset figures in this file are sizes, not VRAM allocations, and no
+VRAM cap is accepted until a hardware report measures the workload. The
+citro3d textures the presentation phase will use are a further constraint:
+sides are typically power-of-two 8–1024 in RGBA8/RGB565/RGBA4/ETC1, so a
+source PNG is not a GPU-ready texture and its VRAM cost must be derived from
+the chosen format.
+
 The current static footprint is therefore **1,016,276 B (0.97 MiB)** for
 `.text + .data + .bss`, before any M2 guest state or asset cache. The `.3dsx`
 file size is not added to resident memory.

@@ -94,6 +94,46 @@ static void reg_timer0_write(void *context, uint32_t address, uint32_t value,
     io->timer_control = (uint16_t)(block >> 16);
 }
 
+/* DISPCNT is a 32-bit register the SDK names (HWRegisters.h) and
+ * func_020c3898 read-modify-writes: it stores what the game writes and
+ * reads it back. No display, engine, layer or mode is modeled, so a value
+ * here has no rendering effect. Its stored value starts at zero because this
+ * loader does not run the DS firmware (see the header): a model boundary,
+ * not a hardware claim. */
+static uint32_t reg_dispcnt_read(void *context, uint32_t address,
+                                 unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    return block_read(io->dispcnt, DQ_DS_REG_DISPCNT, address, width);
+}
+
+static void reg_dispcnt_write(void *context, uint32_t address, uint32_t value,
+                              unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    io->dispcnt = block_write(io->dispcnt, DQ_DS_REG_DISPCNT, address, width,
+                              value);
+}
+
+/* DISPCNTSUB is the sub engine's DISPCNT, the same register at
+ * 0x04001000. `main` clears bit 16 of it (0x02000CBC..0x02000CC4), so it is
+ * stored and read back for the same reason and with the same limit: no
+ * display, layer or engine effect is modeled. */
+static uint32_t reg_dispcntsub_read(void *context, uint32_t address,
+                                    unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    return block_read(io->dispcntsub, DQ_DS_REG_DISPCNTSUB, address, width);
+}
+
+static void reg_dispcntsub_write(void *context, uint32_t address,
+                                 uint32_t value, unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    io->dispcntsub = block_write(io->dispcntsub, DQ_DS_REG_DISPCNTSUB, address,
+                                 width, value);
+}
+
 /* IE is the enabled-interrupt mask. It is stored and read back, but no handler
  * is ever delivered, because no IRQ is modeled. */
 static uint32_t reg_ie_read(void *context, uint32_t address, unsigned width) {
@@ -131,6 +171,40 @@ static void reg_if_write(void *context, uint32_t address, uint32_t value,
     io->interrupt_acks++;
 }
 
+typedef struct ds_register_name {
+    uint32_t address;
+    uint32_t size;
+    const char *name;
+} ds_register_name;
+
+/* Address order, every entry is a register this file models, and `size` is the
+ * region width the bus was given: VCOUNT is two bytes, so a name lookup at
+ * 0x04000008 must not answer "VCOUNT". */
+static const ds_register_name DS_REGISTERS[] = {
+    {DQ_DS_REG_DISPCNT, 4u, "DISPCNT"},
+    {DQ_DS_REG_VCOUNT, 2u, "VCOUNT"},
+    {DQ_DS_REG_TIMER0_COUNT, 4u, "TIMER0"},
+    {DQ_DS_REG_IME, 4u, "IME"},
+    {DQ_DS_REG_IE, 4u, "IE"},
+    {DQ_DS_REG_IF, 4u, "IF"},
+    {DQ_DS_REG_DISPCNTSUB, 4u, "DISPCNTSUB"},
+};
+
+const char *dq_ds_io_register_name(uint32_t address) {
+    for (unsigned i = 0; i < sizeof DS_REGISTERS / sizeof DS_REGISTERS[0];
+         i++) {
+        const uint32_t base = DS_REGISTERS[i].address;
+        if (address >= base && address < base + DS_REGISTERS[i].size) {
+            return DS_REGISTERS[i].name;
+        }
+    }
+    return NULL;
+}
+
+const char *dq_ds_io_named_list(void) {
+    return "DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB";
+}
+
 void dq_ds_io_init(dq_ds_io *io) {
     if (io) {
         memset(io, 0, sizeof *io);
@@ -142,7 +216,10 @@ unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
         return 0;
     }
     const dq_bus_io_region regions[DQ_DS_IO_REGION_COUNT] = {
+        {DQ_DS_REG_DISPCNT, 4u, reg_dispcnt_read, reg_dispcnt_write, io},
         {DQ_DS_REG_VCOUNT, 2u, reg_vcount_read, reg_vcount_write, io},
+        {DQ_DS_REG_DISPCNTSUB, 4u, reg_dispcntsub_read, reg_dispcntsub_write,
+         io},
         {DQ_DS_REG_IME, 4u, reg_ime_read, reg_ime_write, io},
         {DQ_DS_REG_TIMER0_COUNT, 4u, reg_timer0_read, reg_timer0_write, io},
         {DQ_DS_REG_IE, 4u, reg_ie_read, reg_ie_write, io},

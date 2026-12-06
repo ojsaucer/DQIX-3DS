@@ -9,6 +9,14 @@
  * modelled with the behaviour its function actually relies on, never with an
  * invented side effect:
  *
+ *   0x04000000 DISPCNT         32-bit  stored and read back (CTR-156)
+ *   0x04001000 DISPCNTSUB      32-bit  stored and read back (CTR-156)
+ *
+ * `main` (0x02000C9C) is the evidence for both: it calls func_020c3898 and
+ * then reads the word at its own literal 0x04001000 (0x02000CB8 `ldr r1,[pc,
+ * #2104]` -> 0x020014F8 holds 0x04001000), clears bit 16 and writes it back
+ * (0x02000CBC/0x02000CC0/0x02000CC4). The SDK header names it
+ * (`#define DISPCNTSUB (*(volatile unsigned int*)0x04001000)`).
  *   0x04000006 VCOUNT          16-bit  reads 0, writes ignored (counted)
  *   0x04000208 IME             32-bit  bit 0 stored, other bits dropped
  *   0x04000100 TIMER0 counter  16-bit  reload stored, reads it back
@@ -25,6 +33,14 @@
  *   GetCurrentTimestamp 0x020C8D5C: ldrh [0x04000100] (0x020C8D70) and
  *     ldr [0x04000214] (0x020C8D98, via lr+0x114) to fold a pending timer
  *     overflow into the high half.
+ *   func_020c3898 (0x020C3898, CTR-156) is a read-modify-write of DISPCNT:
+ *     `ldr ip, [lr]` (0x020C38A0), `and r2, ip, #0x30000` (0x020C38A8) to
+ *     take the BG-mode bits, `bic r0, ip, #0x30000` (0x020C38C0) and
+ *     `str r0, [lr]` (0x020C38C4) to write the rest back. The register is
+ *     named by the SDK header (`references/dqix-decomp/include/NitroSDK/`
+ *     `HWRegisters.h`: `#define DISPCNT (*(volatile unsigned int *)
+ *     0x04000000)`), so it is a 32-bit register, and a model that stores
+ *     what was written is the behaviour this sequence relies on.
  *   EnableSpecificInterrupts 0x020C6CBC: ldrh [0x04000208] (0x020C6CC4),
  *     strh 0 (0x020C6CC8), ldr [0x04000210], orr, str (0x020C6CCC/0x020C6CD4),
  *     then restores IME (0x020C6CE0).
@@ -46,10 +62,21 @@
  *
  * Everything else in 0x04000000-0x04000FFF is left unmapped on purpose, so the
  * bus records a fault at the exact address of a device that does not exist yet
- * (DISPCNT, TIMER1+ at 0x04000104, IPCSYNC, DMA at 0x040000B0, sound, card,
- * GPU) instead of handing generated code a fabricated zero that hides the gap.
- * A register is added here when a run needs it, not because the I/O page has
- * room.
+ * (TIMER1+ at 0x04000104, IPCSYNC, DMA at 0x040000B0, the sub engine's
+ * other registers, sound, card, GPU) instead of handing generated code a
+ * fabricated zero that hides the gap. A register is added here when a run
+ * needs it, not because the I/O page has room.
+ *
+ * DISPCNT's stored value starts at zero because this loader does not run the
+ * DS firmware: the reset path hands over from the ARM9 image directly, so no
+ * earlier boot code has set the register. That is a **model boundary, not a
+ * hardware claim** - on a real DS the firmware sets up the display before
+ * handing over. Its stored bits are the game's own writes, and nothing here
+ * interprets them (no engine, layer, mode or frame effect).
+ *
+ * `dq_ds_io_register_name` / `dq_ds_io_named_list` are what a host tool
+ * prints to stay honest about which registers are modeled and which address
+ * is refused.
  *
  * Not modeled: beam/VBlank timing, IRQ delivery, DMA, the ARM7 block, or any
  * timing effect of a register write. VCOUNT reading 0 is a model choice: the
@@ -71,6 +98,8 @@ extern "C" {
 #define DQ_DS_IO_BASE 0x04000000u
 #define DQ_DS_IO_SIZE 0x00001000u
 
+#define DQ_DS_REG_DISPCNT 0x04000000u
+#define DQ_DS_REG_DISPCNTSUB 0x04001000u
 #define DQ_DS_REG_VCOUNT 0x04000006u
 #define DQ_DS_REG_IME 0x04000208u
 
@@ -83,10 +112,12 @@ extern "C" {
 #define DQ_DS_REG_IF 0x04000214u
 
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 5u
+#define DQ_DS_IO_REGION_COUNT 7u
 
 typedef struct dq_ds_io {
-    uint32_t ime; /* bit 0 only */
+    uint32_t dispcnt;    /* stored; no display effect is modeled */
+    uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
+    uint32_t ime;     /* bit 0 only */
 
     /* TIMER0: the reload value and the control flags, both stored. No divider
      * is modeled, so the counter reads back the reload instead of advancing,
@@ -115,6 +146,14 @@ void dq_ds_io_init(dq_ds_io *io);
  * whole block must compare against DQ_DS_IO_REGION_COUNT rather than treating
  * any non-zero value as success. */
 unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus);
+
+/* The name of the modeled register at `address`, or NULL when that address is
+ * not modeled. A host tool prints this so a refusal names the address instead
+ * of implying it is a different device. */
+const char *dq_ds_io_register_name(uint32_t address);
+
+/* The modeled register names in address order, comma-separated. */
+const char *dq_ds_io_named_list(void);
 
 #ifdef __cplusplus
 }

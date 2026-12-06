@@ -65,14 +65,24 @@ PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 
 cd "$ROOT"
-[ -f "$TARGET_NAME.elf" ] || {
-    if [ "$TARGET_NAME" = dqix3ds ]; then
-        make -j2
-    else
-        echo "missing $TARGET_NAME.elf; build it before packaging" >&2
+# Always build the main target: an existing `dqix3ds.elf` proves only that some
+# earlier tree linked, and packaging a stale ELF is the same stale-green-pass
+# failure the host gate refuses. `make` is incremental, so this costs a relink
+# at most.
+if [ "$TARGET_NAME" = dqix3ds ]; then
+    make -j2
+    # And prove the link actually happened: a source newer than the ELF means
+    # make did not replace it, so the package would not be this tree.
+    newest=$(ls -t src/core/*.c src/ctr/*.c include/dqix3ds/*.h 2>/dev/null |
+             head -n 1)
+    if [ -n "$newest" ] && [ "$newest" -nt "$TARGET_NAME.elf" ]; then
+        echo "error: $TARGET_NAME.elf is older than $newest; refusing to package" >&2
         exit 1
     fi
-}
+elif [ ! -f "$TARGET_NAME.elf" ]; then
+    echo "missing $TARGET_NAME.elf; build it before packaging" >&2
+    exit 1
+fi
 
 if [ "$TARGET_NAME" = dqix3ds ]; then
     DESCRIPTION="Native Dragon Quest IX port - M1 platform test"

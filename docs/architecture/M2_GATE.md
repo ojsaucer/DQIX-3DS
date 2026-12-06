@@ -18,6 +18,16 @@ a ROM or an emulator.
 | `incomplete` | 3 | both documents are valid, but no digest could be compared |
 | `refused` | 2 | a required field is missing or malformed; nothing else is evaluated |
 
+## What is not evidence
+
+A cross-compilation is **buildable**, not **launches**: a linked ELF or `.3dsx`
+is a build result, never proof that the port runs. An emulator run or a desktop
+screenshot is **never hardware evidence** either: launch type, memory mode and
+clock mode must be recorded with a real device result. (`Alexispher/`
+`pocketport-anything` `docs/VALIDATION.md`, MIT, read 2026-12-06, draws the same
+line — L2 buildable, L3 launches, L6 hardware validated — cited as a
+comparison, not as authority.)
+
 A metadata agreement alone is never `consistent`. The current app report has no
 state digests, so a real report yields `incomplete` until the report carries
 them.

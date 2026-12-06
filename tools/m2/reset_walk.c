@@ -70,6 +70,7 @@
 #include <time.h>
 
 #include "dqix3ds/cp15.h"
+#include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/itcm_bank.h"
@@ -710,6 +711,20 @@ static int walk(int mode, const char *sha, bool no_resolver) {
                "host-only\n",
                (unsigned)interp->fault_addr, (unsigned)interp->fault_width,
                interp->fault_write ? 1u : 0u);
+        /* In the DS I/O page, say which registers are named and which
+         * address is refused: never imply that an unmodeled device was
+         * reached when it was only an access inside a named block. */
+        /* Both engine pages: the main block and the sub block at
+         * 0x04001000, which is deliberately unmodeled. */
+        const uint32_t io_at = (uint32_t)interp->fault_addr;
+        if (io_at >= DQ_DS_IO_BASE &&
+            io_at < DQ_DS_IO_BASE + 2u * DQ_DS_IO_SIZE) {
+            const char *named = dq_ds_io_register_name(io_at);
+            printf("reset_walk: io refused addr=0x%08X register=%s "
+                   "named=%s host-only\n",
+                   (unsigned)io_at, named != NULL ? named : "unmodeled",
+                   dq_ds_io_named_list());
+        }
     }
 
     /* The elapsed time is host timing, not guest state: it goes to stderr so
