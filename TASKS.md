@@ -3373,6 +3373,35 @@ exercised
   console's own state (`r15=0x02000AB0`, `cpsr=0x600000D3`). Two runs hash
   identically (`858f265a…`). Host **195,729 / 0**, Python **562 OK**.
   These are the interpreter's own values, never presented as the console's.
+- ARM register-specified shifts (2026-12-05, CTR-139): LSL/LSR/ASR/ROR by
+  another register's low byte execute with the ARMv5 rules (amount 0 leaves
+  the value and C, LSL by 32 gives 0 with C from bit 0, LSR by 32 gives 0
+  with C from bit 31, ASR by 32 or more fills with the sign, ROR by a
+  multiple of 32 keeps the value and sets C from bit 31); `Rs=R15` and bit
+  7 set stay refused. The real blocker after shifts was **RRX**, encoded
+  `ROR #0` and refused under the misleading class `register-shift`; it now
+  executes as rotate-right-through-carry (C=1, r0=2 → `0x80000001`, C
+  cleared). Note the brief's "RRX by register" does not exist on ARMv5.
+- A gate invariant was corrected deliberately (CTR-139): past the init
+  loops the game writes memory itself, so `bus=equal` fails legitimately;
+  the walk now reports `bus=changed` with a digest, and "the CP15 handler
+  changed nothing" is proven where it belongs (the CP15 unit test's
+  byte-identical bus, and `--no-resolver` still `bus=equal` + the console
+  stop). The pinned coverage fixture count moved 35 → 36 with the new
+  covered fixture.
+- Where it stops now (CTR-139): `executed=488419 next=
+  extra-load-store-register-offset next_pc=0x020CA3C8`, CPU in User mode
+  with N set (`cpsr=0x8000001F`) — real progress into the game's setup
+  code. Host **195,785 checks / 0 failures**, Python **567 OK (5 skipped)**;
+  walk stdout hashes identically (`11fb3925…`).
+- A cross-tool gate (2026-12-05, CTR-140): new
+  `scripts/check_m2_state_consistency.sh` and its Python test fail unless
+  the walk and the trace agree exactly on the executed count, next class,
+  next PC and all three snapshot lines, each labelled host-only; the
+  refusal class and PC are never pinned, and a missing image is a named
+  skip, never a pass. Result: `executed=488419 next=
+  extra-load-store-register-offset next_pc=0x020CA3C8`, `snapshots=3
+  equal`, `determinism=equal`, `result=PASS`.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

@@ -1074,8 +1074,13 @@ gates PASS.
 - Record: CTR-137.
 - Depends on: M2-145 (**done**). May run beside M2-148 (own files).
 
-## M2-149 — ARM register-specified shift (the next refusal in the reset path)
-- Status: **queued**. Why: the prefix executes 488,183 instructions and
+## M2-149 — ARM register-specified shift (the next refusal in the reset path) (done)
+- Status: **done, verified-host (CTR-139)**. Result: register shifts and
+  RRX execute; the prefix now reaches `executed=488419 next=
+  extra-load-store-register-offset next_pc=0x020CA3C8` with `bus=changed`
+  (the guest writes memory), a gate invariant corrected deliberately.
+  Host **195,785 / 0**, Python **567 OK (5 skipped)**.
+- Why: the prefix executes 488,183 instructions and
   refuses at `0x0200BA08` on `0xE1B02211` (`MOVS r2,r1,LSL r2`) as
   `register-shift`, so a register-specified shift is the next class (the
   immediate-shift forms already execute).
@@ -1093,8 +1098,11 @@ gates PASS.
 - Record: CTR-139.
 - Depends on: M2-145 (**done**). May run beside M2-150 (own files).
 
-## M2-150 — Cross-check the walk and the trace observe the same stop
-- Status: **queued**. Why: the walk and the trace are separate tools with
+## M2-150 — Cross-check the walk and the trace observe the same stop (done)
+- Status: **done, verified-host (CTR-140)**. Result: a new gate compares
+  count, class, PC and all three snapshot lines between the walk and the
+  trace; `snapshots=3 equal`, `determinism=equal`, `result=PASS`.
+- Why: the walk and the trace are separate tools with
   their own interpreter binding, and CTR-138's snapshot is only printed by
   each; nothing proves they agree on the count, refusal, PC and snapshot.
 - Files: new `scripts/check_m2_state_consistency.sh`, new
@@ -1108,6 +1116,42 @@ gates PASS.
   skip, never a pass; two runs of the pair hash identically.
 - Record: CTR-140.
 - Depends on: M2-148 (**done**). May run beside M2-149 (own files).
+
+## M2-151 — Extra load/store with a register offset
+- Status: **queued**. Why: the prefix executes 488,419 instructions and
+  refuses at `0x020CA3C8` as `extra-load-store-register-offset` (the
+  halfword/signed-byte/doubleword forms with a register offset), the next
+  class in the game's setup code.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-152 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: LDRH/STRH/LDRSB/LDRSH and LDRD/STRD with a register offset
+  (and with writeback where ARMv5 allows it) execute with correct
+  addressing and base writeback; the ARMv5 UNPREDICTABLE forms (PC as the
+  base or the offset register, writeback into a transferred base) stay
+  refused by name; the walk then executes more than 488,419 instructions
+  and names a real next refusal.
+- Record: CTR-141.
+- Depends on: M2-145 (**done**). May run beside M2-152 (own files).
+
+## M2-152 — Say what the guest wrote (`bus=changed` is not a regression)
+- Status: **queued**. Why: CTR-139 corrected `bus=equal` to `bus=changed`
+  because the guest now writes memory itself; the tools report only the
+  final digest, so a reader cannot tell how much the guest wrote or where.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
+  `scripts/check_m2_reset_walk.sh`, `scripts/check_m2_reset_trace.sh`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/tests/test_m2_reset_trace.py`.
+- Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-151 owns
+  them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: both tools print the number of changed bytes and the first
+  and last changed address as host-only lines, measured by comparing the
+  bus before and after; two runs hash identically; `--no-resolver` still
+  reports `bus=equal` with zero changed bytes, and the CP15 unit test still
+  proves a handled CP15 write changes no byte.
+- Record: CTR-142.
+- Depends on: CTR-139 (**done**). May run beside M2-151 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic
