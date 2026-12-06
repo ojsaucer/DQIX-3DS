@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "dqix3ds/cp15.h"
+
 #include "runtime_internal.h"
 
 static dq_runtime *g_active_runtime;
@@ -524,18 +526,28 @@ void runtime_msr_cpsr(uint32_t value, uint32_t mask) {
 
 void runtime_coproc_write(uint32_t cp_num, uint32_t op1, uint32_t crn,
                           uint32_t crm, uint32_t op2, uint32_t value) {
-    (void)op1;
-    (void)crm;
-    (void)op2;
-    (void)value;
     dq_runtime *rt = g_active_runtime;
     if (!rt) {
         return;
     }
     /* CRn 7 is cache maintenance (clean/invalidate by MVA). The recompiled
      * code runs against this runtime's own memory, so there is no DS cache
-     * line to maintain and no game-visible byte changes: documented no-op. */
-    if (cp_num == 15u && crn == 7u) {
+     * line to maintain and no game-visible byte changes: documented no-op.
+     * A registered CP15 resolver answers CRn 7 instead, so the interpreter
+     * and this helper ask the same resolver (its contract is that no-op). */
+    if (cp_num == 15u && crn == 7u && dq_cp15_resolver_get() == NULL) {
+        return;
+    }
+    dq_cp15_access access;
+    access.kind = DQ_CP15_WRITE;
+    access.cp = cp_num;
+    access.op1 = op1;
+    access.crn = crn;
+    access.crm = crm;
+    access.op2 = op2;
+    access.reg = 0u;
+    const char *detail = NULL;
+    if (dq_cp15_write(&access, value, &detail) == DQ_CP15_OK) {
         return;
     }
     record_fault(rt, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
@@ -544,16 +556,27 @@ void runtime_coproc_write(uint32_t cp_num, uint32_t op1, uint32_t crn,
 
 uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
                              uint32_t crm, uint32_t op2) {
-    (void)op1;
-    (void)crm;
-    (void)op2;
     dq_runtime *rt = g_active_runtime;
     if (!rt) {
         return 0u;
     }
-    /* As above: CRn 7 only reports cache-maintenance status. */
-    if (cp_num == 15u && crn == 7u) {
+    /* As above: CRn 7 only reports cache-maintenance status, and a
+     * registered resolver answers it instead. */
+    if (cp_num == 15u && crn == 7u && dq_cp15_resolver_get() == NULL) {
         return 0u;
+    }
+    dq_cp15_access access;
+    access.kind = DQ_CP15_READ;
+    access.cp = cp_num;
+    access.op1 = op1;
+    access.crn = crn;
+    access.crm = crm;
+    access.op2 = op2;
+    access.reg = 0u;
+    uint32_t value = 0u;
+    const char *detail = NULL;
+    if (dq_cp15_read(&access, &value, &detail) == DQ_CP15_OK) {
+        return value;
     }
     record_fault(rt, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
                  rt->cpu ? rt->cpu->r[15] : 0u);

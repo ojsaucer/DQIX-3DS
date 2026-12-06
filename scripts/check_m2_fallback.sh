@@ -69,7 +69,7 @@ EOF
 cflags=(-std=c11 -O2 -Iinclude -I"$armv4t" -I"$common")
 cxxflags=(-std=c++20 -O2 -Iinclude -I"$armv4t" -I"$common")
 
-for unit in generated_runtime guest_cpu memory; do
+for unit in generated_runtime guest_cpu memory cp15; do
     "$CC" "${cflags[@]}" -Wall -Wextra -Werror \
         -c "src/core/$unit.c" -o "$out/$unit.o"
 done
@@ -81,7 +81,7 @@ for unit in arm_decode arm_ir interpreter thumb_decode; do
 done
 
 "$CXX" -o "$out/replay" "$out/replay.o" "$out/generated_runtime.o" \
-    "$out/guest_cpu.o" "$out/memory.o" "$out/stub_bank.o" \
+    "$out/guest_cpu.o" "$out/memory.o" "$out/cp15.o" "$out/stub_bank.o" \
     "$out/ref_arm_decode.o" "$out/ref_arm_ir.o" "$out/ref_interpreter.o" \
     "$out/ref_thumb_decode.o"
 

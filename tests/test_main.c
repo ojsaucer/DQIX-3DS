@@ -10,6 +10,7 @@ void test_ds_mmio_all(void);
 void test_ds_vram_all(void);
 void test_overlay_all(void);
 void test_guest_interp_all(void);
+void test_cp15_all(void);
 void test_overlay_table_all(void);
 void test_lz_all(void);
 void test_savestate_all(void);
@@ -30,6 +31,7 @@ int main(void) {
     test_ds_vram_all();
     test_overlay_all();
     test_guest_interp_all();
+    test_cp15_all();
     test_overlay_table_all();
     test_lz_all();
     test_savestate_all();

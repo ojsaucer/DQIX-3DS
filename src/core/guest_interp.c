@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "dqix3ds/cp15.h"
+
 /* Encodings below are from the ARM ARM (ARMv5/v6 A5 instruction set); the
  * subset and its refusals are documented in the header. */
 
@@ -448,6 +450,58 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
     return DQ_INTERP_OK;
 }
 
+/* --- coprocessor ---------------------------------------------------------- */
+
+/* MRC/MCR are the only coprocessor forms routed (`cond 1110`, bit 4 = 1).
+ * CDP, LDC/STC and every other coprocessor form keep the `coprocessor`
+ * refusal. With no registered CP15 resolver the refusal is exactly the old
+ * one: same result, `detail`, `fault_pc`, and untouched CPU and memory. With
+ * one, the resolver's value reaches Rd (MRC) or receives Rd's value (MCR);
+ * Rd = 15 is refused because a coprocessor transfer to the PC is
+ * UNPREDICTABLE. */
+static dq_interp_result coprocessor(dq_interp *it, uint32_t insn,
+                                   uint32_t pc) {
+    if ((insn & 0x0F000010u) != 0x0E000010u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_COPROCESSOR),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    const unsigned rd = (insn >> 12) & 0xFu;
+    if (rd == 15u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_COPROCESSOR),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    dq_cp15_access access;
+    access.kind = ((insn >> 20) & 1u) != 0u ? DQ_CP15_READ : DQ_CP15_WRITE;
+    access.cp = (insn >> 8) & 0xFu;
+    access.op1 = (insn >> 21) & 7u;
+    access.crn = (insn >> 16) & 0xFu;
+    access.crm = insn & 0xFu;
+    access.op2 = (insn >> 5) & 7u;
+    access.reg = rd;
+    const char *detail = NULL;
+    uint32_t value = reg(it->cpu, rd);
+    const dq_cp15_result result =
+        access.kind == DQ_CP15_READ
+            ? dq_cp15_read(&access, &value, &detail)
+            : dq_cp15_write(&access, value, &detail);
+    if (result != DQ_CP15_OK) {
+        return refuse(it, pc,
+                      detail != NULL
+                          ? detail
+                          : dq_interp_unsupported_name(
+                                DQ_INTERP_UNSUPPORTED_COPROCESSOR),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (access.kind == DQ_CP15_READ) {
+        it->cpu->r[rd] = value;
+    }
+    it->cpu->r[15] = pc + 4u;
+    it->executed++;
+    return DQ_INTERP_OK;
+}
+
 /* --- step ----------------------------------------------------------------- */
 
 dq_interp_result dq_interp_step(dq_interp *it) {
@@ -551,9 +605,7 @@ dq_interp_result dq_interp_step(dq_interp *it) {
     case 6: /* 110 */
     case 7: /* 111 */
     default:
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_COPROCESSOR),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+        return coprocessor(it, insn, pc);
     }
 }
 

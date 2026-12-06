@@ -116,7 +116,7 @@ else
     bridge_sources=(src/core/guest_cpu.c src/core/memory.c
                     src/core/generated_runtime.c src/core/game_runtime.c
                     src/core/ds_mmio.c src/core/ds_vram.c
-                    src/core/runtime_abi.c)
+                    src/core/runtime_abi.c src/core/cp15.c)
     bank_flags=("${ARM_FLAGS[@]}")
     if [ "$INJECT" -eq 1 ]; then
         bank_flags+=(-DDQ_INJECT_UNRESOLVED)
@@ -246,7 +246,7 @@ else
         for source in src/core/guest_cpu.c src/core/memory.c \
                       src/core/generated_runtime.c src/core/game_runtime.c \
                       src/core/ds_mmio.c src/core/ds_vram.c \
-                      src/core/runtime_abi.c; do
+                      src/core/runtime_abi.c src/core/cp15.c; do
             object="$OUT/$(basename "${source%.c}").arm.o"
             if ! "$GCC" -c "${ARM_FLAGS[@]}" "$source" -o "$object"; then
                 echo "bank_link=FAIL (ARMv6K compile failed for $source)" >&2
