@@ -3351,6 +3351,28 @@ exercised
   twice, the walk prints `executed=488159 next=thumb`, stdout hashes
   identically (`95c79b79…`), host **195,722 / 0**, Python **562 OK (3
   skipped)**, `ctr-build: PASS`.
+- BX/BLX state exchange (2026-12-05, CTR-137) and a corrected premise:
+  the refusal at `0x0200EDD4` is `0xE12FFF30` (`blx r0`), and the target
+  table at `0x020EEB18` is **all even addresses** (128 checked), i.e. ARM
+  code at `0x020E5920` (`0xE92D4008` `push {r3,lr}`) — so the reset path
+  does not enter Thumb there and building a Thumb engine would have been
+  work on a false premise. `bx`/`blx` take the state from target bit 0,
+  BLX writes LR first, Rm = R15 / an unaligned ARM target / a Thumb target
+  with bit 1 set are refused as `pc` **before** any state change, and the
+  Thumb-state refusal is renamed `thumb` → `thumb-mode` (a state, not a
+  class; the enum stays 18). The prefix now executes **488,183**
+  instructions and refuses at `0x0200BA08` on `0xE1B02211`
+  (`MOVS r2,r1,LSL r2`) as `register-shift` — the next class. Host
+  **195,729 checks / 0 failures**, Python **562 OK (3 skipped)**, coverage
+  PASS, walk/trace scripts PASS, `ctr-build: PASS`.
+- A state snapshot at the stop (2026-12-05, CTR-138): both tools print
+  r0-r15, CPSR and the bus digest as three deterministic host-only lines
+  (`snapshot r0=0xB4000000 … cpsr=0x2000001F`,
+  `snapshot bus=79d41f75…`); a budget end prints none, so a caller limit
+  can never look like an observed stop, and the no-resolver mode names the
+  console's own state (`r15=0x02000AB0`, `cpsr=0x600000D3`). Two runs hash
+  identically (`858f265a…`). Host **195,729 / 0**, Python **562 OK**.
+  These are the interpreter's own values, never presented as the console's.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

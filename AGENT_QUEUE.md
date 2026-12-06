@@ -25,14 +25,15 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-147 (Thumb mode) and M2-148 (a state snapshot
-at the stop) are dispatchable together**: the reset prefix executes 488,159
-instructions and refuses when the game exchanges to Thumb code, and the
-state where it stops is not printed. None of this waits on hardware: the
-owner has nothing real to test yet, so hardware is a later input, never a
-blocker — OA-019's CP15 values are a data input, and the tools now list the
-37,094 writes the prefix performs so the owner can supply them. The items
-at the end need the owner or hardware.
+CTR-124, CTR-126), so **M2-149 (ARM register-specified shift) and M2-150
+(cross-tool state check) are dispatchable together**: the reset prefix
+executes 488,183 instructions and refuses on `MOVS r2,r1,LSL r2`, and the
+new snapshot is only printed by each tool, with nothing proving they
+agree. None of this waits on hardware: the owner has nothing real to test
+yet, so hardware is a later input, never a blocker — OA-019's CP15 values
+are a data input, and the tools now list the 37,094 writes the prefix
+performs so the owner can supply them. The items at the end need the
+owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -1051,8 +1052,12 @@ gates PASS.
 - Record: CTR-135.
 - Depends on: M2-134 (**done**). May run beside M2-146 (own files).
 
-## M2-147 — Thumb-mode execution (the reset path exchanges at 0x0200EDD4)
-- Status: **queued**. Why: the reset prefix now executes 488,159
+## M2-147 — Thumb-mode execution (the reset path exchanges at 0x0200EDD4) (done, premise corrected)
+- Status: **done, verified-host (CTR-137)**. Result: the target table at
+  `0x020EEB18` is all even (ARM), so the path does not enter Thumb; BX/BLX
+  state exchange is implemented and the prefix now refuses at
+  `0x0200BA08` as `register-shift`. Host **195,729 / 0**.
+- Why: the reset prefix now executes 488,159
   instructions and refuses at `0x0200EDD4` as `thumb`: the game hands
   control to Thumb code, which the interpreter does not decode, so the
   reset path cannot go further.
@@ -1069,8 +1074,47 @@ gates PASS.
 - Record: CTR-137.
 - Depends on: M2-145 (**done**). May run beside M2-148 (own files).
 
-## M2-148 — Snapshot the CPU state where the reset path stops
-- Status: **queued**. Why: the walk and trace name the refusal and the
+## M2-149 — ARM register-specified shift (the next refusal in the reset path)
+- Status: **queued**. Why: the prefix executes 488,183 instructions and
+  refuses at `0x0200BA08` on `0xE1B02211` (`MOVS r2,r1,LSL r2`) as
+  `register-shift`, so a register-specified shift is the next class (the
+  immediate-shift forms already execute).
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-150 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: LSL/LSR/ASR/ROR/RRX with a register shift amount execute in
+  the data-processing forms that already use immediate shifts, including the
+  C/V rules (logical C from the shifter, arithmetic overflow only for
+  ADD/SUB, a shift of 0 or 32 and RRX by register); a shift that
+  overflows the word and the ARMv5 UNPREDICTABLE forms stay refusals; the
+  walk then executes more than 488,183 instructions and names a real next
+  refusal.
+- Record: CTR-139.
+- Depends on: M2-145 (**done**). May run beside M2-150 (own files).
+
+## M2-150 — Cross-check the walk and the trace observe the same stop
+- Status: **queued**. Why: the walk and the trace are separate tools with
+  their own interpreter binding, and CTR-138's snapshot is only printed by
+  each; nothing proves they agree on the count, refusal, PC and snapshot.
+- Files: new `scripts/check_m2_state_consistency.sh`, new
+  `tools/tests/test_m2_state_consistency.py`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-148 owns them), `src/core/guest_interp.c`,
+  `tests/test_guest_interp.c` (M2-149 owns them), records, `docs/`.
+- Acceptance: the new script runs both tools on the pinned image and fails
+  unless the executed count, next class, next PC and every snapshot line
+  agree exactly and are labelled host-only; a missing image is a named
+  skip, never a pass; two runs of the pair hash identically.
+- Record: CTR-140.
+- Depends on: M2-148 (**done**). May run beside M2-149 (own files).
+
+## M2-148 — Snapshot the CPU state where the reset path stops (done)
+- Status: **done, verified-host (CTR-138)**. Result: three deterministic
+  host-only snapshot lines (r0-r15, CPSR, bus digest) at the stop; a
+  budget end prints none. Host **195,729 / 0**, Python **562 OK (3
+  skipped)**.
+- Why: the walk and trace name the refusal and the
   step count, but not the register file, CPSR or the bus digest at that
   point, so the owner cannot compare the stop's state with the console's.
 - Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
