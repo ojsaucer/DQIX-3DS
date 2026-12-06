@@ -3528,6 +3528,48 @@ exercised
   corrected to `dqix3ds.elf` 1,599,504 B `195eb57b…`,
   `dist/dqix3ds.cia` 172,992 B `ebe98287…`, `dist/dqix3ds.3dsx`
   207,092 B `502af318…`. `make check` now runs it and is green.
+- Dual (extra) load/store transfers (2026-12-06, CTR-152): LDRD/STRD
+  execute pre/post-indexed, up/down, with or without writeback and with a
+  PC-relative base; refusals by name: an odd pair, an unaligned access,
+  writeback into the pair, `P=0/W=1`, a register offset (no such form on
+  ARMv5), a pair ending in the PC, a PC base with writeback. **A silent
+  misdecode was found and fixed:** a dual transfer shares bits 7-4 with
+  LDRSB/LDRSH, so the halfword path had read an LDRD as a *byte store*
+  and written one wrong byte. With the fix the write report goes
+  `changed=6327` → **`changed=10748`** while the executed count is
+  unchanged (589,524): the reset prefix's own stack prologue was being
+  written down wrong. Host **273,887 checks / 0 failures** (the jump is the
+  ITCM bank tests below).
+- The ITCM bank's source and contract (2026-12-06, CTR-153): the loader's
+  `Itcm` autoload record is `{0x01FF8000, 0x1740, 0x5B40}`, and its
+  source offset `0x0F2E60` is exactly the pinned image's end, which is why
+  the extraction keeps the slice separately: `arm9/itcm.bin`, 5,952 B, sha1
+  `d76b5a10…` (verified with a throwaway build, reverted).
+  `dq_itcm_bank_place`/`place_verified` place the code and zero the BSS
+  only when the shape and identity are right; every refusal is named and
+  writes nothing. **A mistake was caught and reverted:** the brief said
+  *new* `src/core/reset_entry.c`, but that file is the reset-entry
+  fallback — it was overwritten, the link failed, and it was restored with
+  `git checkout`. The bank lives in new `itcm_bank.c`/`.h`, not there.
+- Window coverage in the tools (2026-12-06, CTR-154): the before-copy, the
+  digest, the `bus-write` line and `--dump-writes` now cover main RAM and
+  every attached window, with `first`/`last` as true min/max (a window sits
+  *below* RAM) and window lines named. The real image now reports the
+  previously invisible ITCM write: `first=0x01FFD364 host-only` (48
+  window bytes); `--fixture-window` proves a window-only write with
+  `main=equal`. **Premise corrected:** no window-less runtime exists any
+  more (the ITCM is always attached), so the plain digest legitimately
+  covers 4 MiB + 32 KiB and the earlier default hash no longer applies.
+- Feeding the bank to the tools (2026-12-06, CTR-155, coordinator):
+  `reset_walk --itcm PATH` places the verified slice before the entry,
+  and the reset prefix goes **589,524 → 597,959** instructions
+  (`+8,435`) then stops on a **bus read of width 4 at `0x04000000`** —
+  the NDS IO register block, which the bus does not map. The walk prints
+  a `bus-refused addr=… width=… write=…` line only for that class, so
+  every other run's text is unchanged; without `--itcm` the walk is
+  byte-for-byte the previous PASS. Host **273,887 / 0**, Python **589 OK
+  (9 skipped)**, coverage PASS, walk/trace/state-consistency PASS,
+  `records-artifacts: PASS`.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

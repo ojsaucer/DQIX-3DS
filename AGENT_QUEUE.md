@@ -25,10 +25,11 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-162 (load the ITCM bank) and M2-163 (measure
-the digest over every window) are dispatchable together**: the reset
-prefix executes 589,524 instructions and refuses on a fetch of
-`0xFFFFFFFF` at `0x01FFD364`, and the digest still covers main RAM only.
+CTR-124, CTR-126), so **M2-165 (the NDS IO block at `0x04000000`) and a
+sibling in the interpreter are dispatchable together**: with the ITCM bank
+placed the reset prefix executes 597,959 instructions and stops on a bus
+read of width 4 at `0x04000000`, and the interpreter still refuses
+several classes.
 None of this waits on hardware: OA-019 now carries a concrete request
 (CR1 read/write, CR2, CR3, CR5, CR6 c0-c7, CR9 c1) built from the tools'
 own CP15 list, with a console trace as the preferred source — a data
@@ -1323,8 +1324,13 @@ gates PASS.
   criterion in `tools/m2/reset_walk.c` and `tools/m2/reset_trace.c`.
 - Record: CTR-151.
 
-## M2-162 — Load the ITCM bank in the reset path
-- Status: **queued**. Why: the prefix reaches 589,524 instructions and
+## M2-162 — Load the ITCM bank in the reset path (done)
+- Status: **done, verified-host (CTR-153)**. Result: the bank's real
+  source is `arm9/itcm.bin` (5,952 B, sha1 `d76b5a10…`, the autoload
+  record `{0x01FF8000, 0x1740, 0x5B40}`), placed by
+  `dq_itcm_bank_place_verified` with named refusals; the app is not wired
+  yet and the tools are wired by CTR-155 (`--itcm`).
+- Why: the prefix reaches 589,524 instructions and
   refuses on a fetch at `0x01FFD364` of `0xFFFFFFFF` (the guest's own
   fill): the guest jumps into ITCM code it expects to have been placed
   there by the entry loader, which this project does not do yet.
@@ -1343,8 +1349,13 @@ gates PASS.
 - Record: CTR-152.
 - Depends on: M2-161 (**done**). May run beside M2-163 (own files).
 
-## M2-163 — Measure the digest and write report over every window
-- Status: **queued**. Why: the bus digest, the write report and
+## M2-163 — Measure the digest and write report over every window (done)
+- Status: **done, verified-host (CTR-154)**. Result: the digest, the
+  `bus-write` line and `--dump-writes` cover every attached window with
+  true min/max and named window lines; the real image now reports
+  `first=0x01FFD364` (48 ITCM bytes), and `--fixture-window` proves a
+  window-only write (`main=equal`).
+- Why: the bus digest, the write report and
   `--dump-writes` still digest main RAM only, so “the handler records
   only” and the 6,327 changed bytes are measured over part of the
   guest's memory: an ITCM write today would not appear in the report.
@@ -1359,6 +1370,32 @@ gates PASS.
   today, and a synthetic fixture proves an ITCM-only write is reported.
 - Record: CTR-153.
 - Depends on: M2-160 (**done**). May run beside M2-162 (own files).
+
+## M2-164 — Dual (extra) load/store transfers (done)
+- Status: **done, verified-host (CTR-152)**. Result: LDRD/STRD execute
+  pre/post-indexed, and a **silent misdecode was found**: an LDRD had been
+  read as a byte store (the shared bits 7-4), so the write report moves
+  `changed=6327` → `10748` with the executed count unchanged. Host
+  **273,887 / 0**, Python **589 OK (9 skipped)**.
+
+## M2-165 — Map the NDS IO register block at `0x04000000`
+- Status: **queued**. Why: with the ITCM bank placed (CTR-155) the reset
+  prefix executes **597,959** instructions (`+8,435`) and stops on a **bus
+  read of width 4 at `0x04000000`** - the NDS IO register block, which
+  the bus does not map at all.
+- Files: new `src/core/nds_io.c` + `include/dqix3ds/nds_io.h`, new
+  `tests/test_nds_io.c`, `src/core/game_runtime.c` + its header (only to
+  attach the region on init), `tests/test_game_runtime.c` (only if an
+  existing end changes).
+- Do not touch: `src/core/guest_interp.c` (a sibling may own it),
+  `tools/*`, `src/core/itcm_bank.c`, records, `docs/`.
+- Acceptance: a read of a register the table names returns that register's
+  documented value with its provenance (never a guessed value), an
+  unnamed register is refused by name with its address and width, writes
+  are refused by name until a register's write semantics is defined, and
+  nothing is fabricated: the table starts with only what a source names.
+- Record: CTR-156.
+- Depends on: M2-162 (**done**). May run beside M2-164 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic

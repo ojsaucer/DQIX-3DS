@@ -366,7 +366,24 @@ Python **589 OK (9 skipped)**, coverage PASS, walk/trace/state-consistency
 PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `dqix3ds.elf` 1,599,504 B `195eb57b…`, `dist/dqix3ds.cia` 172,992 B
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
-still did not answer, so the card is unchanged and its state is unknown.
+still did not answer.
+
+Newest (2026-12-06, CTR-152…CTR-155): dual (extra) load/store transfers
+execute, and finding them uncovered a **silent misdecode in the game's own
+code** — the halfword path had read an LDRD as a byte store, so the write
+report moved from `changed=6327` to **`changed=10748`** with the executed
+count unchanged. The ITCM bank's real source is the extracted
+`arm9/itcm.bin` (5,952 B, sha1 `d76b5a10…`; the autoload record
+`{0x01FF8000, 0x1740, 0x5B40}`), with a contract that only places a
+bank whose shape and identity match. The tools now measure the digest, the
+write report and the dump over every attached window, and `reset_walk
+--itcm PATH` feeds the bank: the reset prefix executes **597,959**
+instructions (`+8,435) and stops on a **bus read of width 4 at
+`0x04000000`** — the NDS IO register block, which the bus does not map
+(M2-165). Host **273,887 checks / 0 failures**, Python **589 OK (9
+skipped)**, coverage PASS, walk/trace/state-consistency PASS,
+`records-artifacts: PASS`, `make check` exit 0. The FTP server still did
+not answer, so the card is unchanged and its state is unknown.
 
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and
