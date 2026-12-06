@@ -37,11 +37,32 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+# The bank must be the recorded CTR-016 wide bank, not whichever directory
+# was built last: the ITCM bank, the boundary bank and the wide bank share
+# the `/tmp/ctr016-exact.*` namespace. A bank is accepted only when its
+# header records the 27 functions below, and an explicit `--bank` that does
+# not is refused before anything is compiled.
+REQUIRED_FUNCTIONS="Total functions: 27"
+bank_is_wide() {
+    [ -n "$1" ] && [ -f "$1/arm9_block.h" ] &&
+        grep -qF "$REQUIRED_FUNCTIONS" "$1/arm9_block.h"
+}
 if [ -z "$BANK" ]; then
-    BANK="$(ls -dt /tmp/ctr016-exact.*/gen 2>/dev/null | head -1 || true)"
+    while IFS= read -r candidate; do
+        if bank_is_wide "$candidate"; then
+            BANK=$candidate
+            break
+        fi
+    done < <(ls -dt /tmp/ctr016-exact.*/gen 2>/dev/null || true)
 fi
 [ -n "$BANK" ] && [ -f "$BANK/arm9_block.c" ] ||
     { echo "error: no generated bank (pass --bank DIR)" >&2; exit 2; }
+bank_is_wide "$BANK" ||
+    { echo "error: $BANK is not the recorded CTR-016 wide bank (its header" \
+           "does not say '$REQUIRED_FUNCTIONS'). Build one with" \
+           "tools/ctr016/check_exact_size_boundary.sh --config" \
+           "tools/ctr016/arm9_wide.toml --expected-functions 27 --keep." \
+           >&2; exit 2; }
 [ -n "$ARM9" ] && [ -f "$ARM9" ] ||
     { echo "error: ARM9 image required (--arm9 PATH)" >&2; exit 2; }
 

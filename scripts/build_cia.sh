@@ -62,7 +62,11 @@ else
     DESCRIPTION="Native Dragon Quest IX port - M2 target smoke"
 fi
 
-work=$(mktemp -d)
+# Native makerom only resolves paths relative to its working directory here
+# (MSYS2 path conversion is disabled in this environment), so the scratch
+# directory is project-relative and lives under build/.
+mkdir -p build
+work=$(mktemp -d "build/cia-XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
 "$PYTHON" packaging/make_icon.py "$work/icon.png"
@@ -70,42 +74,68 @@ smdhtool --create "DQIX-3DS" \
     "$DESCRIPTION" \
     "DQIX-3DS project" "$work/icon.png" "$work/dqix3ds.smdh"
 
-# makerom signs the ticket and the TMD with a freshly generated RSA key on
-# every run (its generator is seeded from the wall clock), so two builds of
-# the same inputs never match. scripts/normalize_cia.py zeroes those
-# signature fields; build twice a second apart and publish only when both
-# builds normalize to the same bytes, so a makerom change that moves a
-# field fails here instead of shipping a package that changes every run.
+# The published package is byte-reproducible and installable (2026-12-05).
+#
+# makerom 0.19 generates a random content ID unless one is given and a
+# random title key unless -titlekey is given; both feed the TMD's
+# content-info hashes, which AM verifies. The build is therefore two-step:
+# an NCCH (already deterministic), then a CIA with a fixed content ID and a
+# fixed test title key. After that, zeroing only the volatile signature and
+# identity fields (ticket signature, ticket identity, TMD signature, meta)
+# makes two builds byte-identical - and the console installed that
+# normalized package, so reproducibility and installability now hold
+# together. The two-build check below is the gate.
+SAFE_GROUPS=ticket-sig,ticket-id,tmd-sig,meta
+# Fixed inputs, not secrets: a public content ID and a test title key.
+CONTENT_ID=00000000
+TITLE_KEY=000102030405060708090a0b0c0d0e0f
+
 build_cia() {
-    "$MAKEROM" -f cia -target t -exefslogo \
+    "$MAKEROM" -f ncch -target t \
+        -o "$work/app.ncch" \
         -elf "$ROOT/$TARGET_NAME.elf" \
         -icon "$work/dqix3ds.smdh" \
+        -rsf "$ROOT/packaging/dqix3ds.rsf"
+    "$MAKEROM" -f cia -target t \
+        -o "$1" \
         -rsf "$ROOT/packaging/dqix3ds.rsf" \
-        -o "$1"
-    "$PYTHON" "$ROOT/scripts/normalize_cia.py" "$1"
+        -content "$work/app.ncch:0:$CONTENT_ID" \
+        -titlekey "$TITLE_KEY"
+    cp "$1" "$1.normalized"
+    "$PYTHON" "$ROOT/scripts/normalize_cia.py" \
+        --groups "$SAFE_GROUPS" "$1.normalized"
 }
 
 mkdir -p "$ROOT/dist"
 build_cia "$work/first.cia"
 sleep 1  # the second build must take its key seed from another second
 build_cia "$work/second.cia"
-if ! cmp -s "$work/first.cia" "$work/second.cia"; then
-    echo "two builds don't normalize to the same bytes; update" >&2
-    echo "scripts/normalize_cia.py for this makerom" >&2
+if ! cmp -s "$work/first.cia.normalized" "$work/second.cia.normalized"; then
+    echo "error: two builds normalize differently; packaging is not" >&2
+    echo "reproducible - find the remaining volatile input first" >&2
     exit 1
 fi
-cp "$work/first.cia" "$ROOT/dist/$TARGET_NAME.cia"
+cp "$work/first.cia.normalized" "$ROOT/dist/$TARGET_NAME.cia"
+
+# Everything in dist/ is something the owner may copy, so SHA256SUMS lists all
+# of it: a smoke build must not drop the M1 entry, and the M1 build must not
+# drop the smoke pair.
+refresh_sums() {
+    ( cd "$ROOT/dist"
+      # Globbed, not listed: whatever package is in dist/ gets a hash.
+      if command -v sha256sum >/dev/null 2>&1; then
+          sha256sum *.3dsx *.cia > SHA256SUMS
+      else
+          shasum -a 256 *.3dsx *.cia > SHA256SUMS
+      fi )
+}
 
 # The M1 target keeps dist/ self-contained and refreshes the published hashes.
-# Any other target is a standalone file: it must never overwrite the tracked M1
-# artifacts or the preview-site copies.
+# Any other target never overwrites the M1 artifacts or the preview-site copies,
+# but it does add its own entry to SHA256SUMS.
 if [ "$TARGET_NAME" = dqix3ds ]; then
     cp "$ROOT/dqix3ds.3dsx" "$ROOT/dist/dqix3ds.3dsx"
-    if command -v sha256sum >/dev/null 2>&1; then
-        ( cd "$ROOT/dist" && sha256sum dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
-    else
-        ( cd "$ROOT/dist" && shasum -a 256 dqix3ds.3dsx dqix3ds.cia > SHA256SUMS )
-    fi
+    refresh_sums
     if [ -d "$ROOT/site/public" ] && [ -f "$ROOT/dist/dqix3ds.3dsx" ]; then
         cp "$ROOT/dist/dqix3ds.cia" "$ROOT/site/public/dqix3ds.cia"
         cp "$ROOT/dist/dqix3ds.3dsx" "$ROOT/site/public/dqix3ds.3dsx"
@@ -123,8 +153,39 @@ if [ "$TARGET_NAME" = dqix3ds ]; then
         echo "note: segno is missing; the QR was not regenerated:" >&2
         echo "      python3 -m pip install segno" >&2
     fi
-    echo "built:"
-    cat "$ROOT/dist/SHA256SUMS"
+    # The in-app updater reads site/public/update.json: the version comes
+    # from version.h and the build id from build-id.txt, the same file the
+    # Makefile passes as DQIX3DS_BUILD_ID (falling back to the git hash), so a
+    # check from the app compares like for like. It is written after the
+    # two-build reproducibility gate, from the bytes that were just published.
+    VERSION=$(sed -n 's/^#define DQIX3DS_VERSION "\(.*\)"$/\1/p' \
+        "$ROOT/include/dqix3ds/version.h")
+    BUILD_ID=$(sed -n '1s/[[:space:]]*$//p' "$ROOT/build-id.txt" 2>/dev/null)
+    if [ -z "$BUILD_ID" ]; then
+        BUILD_ID=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null \
+            || echo local)
+        if ! git -C "$ROOT" diff --quiet 2>/dev/null || \
+           ! git -C "$ROOT" diff --cached --quiet 2>/dev/null; then
+            BUILD_ID="$BUILD_ID-dirty"
+        fi
+    fi
+    if [ -z "$VERSION" ]; then
+        echo "warning: no DQIX3DS_VERSION in version.h; update.json skipped" >&2
+    else
+        "$PYTHON" "$ROOT/scripts/make_update_manifest.py" \
+            "$ROOT/dist/update.json" "$VERSION" "$BUILD_ID" \
+            "$INSTALL_URL" "$ROOT/dist/dqix3ds.cia" \
+            "$ROOT/dist/dqix3ds.3dsx"
+        if [ -d "$ROOT/site/public" ]; then
+            cp "$ROOT/dist/update.json" "$ROOT/site/public/update.json"
+        fi
+    fi
 else
-    echo "built: $ROOT/dist/$TARGET_NAME.cia"
+    if [ -f "$ROOT/$TARGET_NAME.3dsx" ]; then
+        cp "$ROOT/$TARGET_NAME.3dsx" "$ROOT/dist/$TARGET_NAME.3dsx"
+    fi
+    refresh_sums
 fi
+
+echo "built:"
+cat "$ROOT/dist/SHA256SUMS"

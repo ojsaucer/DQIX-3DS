@@ -25,11 +25,31 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+# The bank must be the pinned ARM9 reset/boundary bank, not whichever
+# directory was built last: the ITCM bank and the wide bank live in the same
+# /tmp namespace, and picking the newest silently dispatched into the wrong
+# one (`state=fault-dispatch` at 0x0208D9E8 instead of `returned`). A bank is
+# accepted only when its header lists the recorded entry below, and an
+# explicit `--bank` that does not is refused rather than used.
+REQUIRED_ENTRY="0x0208D9E8"
+bank_has_entry() {
+    [ -n "$1" ] && [ -f "$1/arm9_block.h" ] &&
+        grep -qF "$REQUIRED_ENTRY arm */" "$1/arm9_block.h"
+}
 if [ -z "$BANK" ]; then
-    BANK="$(ls -dt /tmp/ctr016-exact.*/gen 2>/dev/null | head -1 || true)"
+    while IFS= read -r candidate; do
+        if bank_has_entry "$candidate"; then
+            BANK=$candidate
+            break
+        fi
+    done < <(ls -dt /tmp/ctr016-exact.*/gen 2>/dev/null || true)
 fi
 [ -n "$BANK" ] && [ -f "$BANK/arm9_block.c" ] ||
     { echo "error: no generated bank (pass --bank DIR)" >&2; exit 2; }
+bank_has_entry "$BANK" ||
+    { echo "error: $BANK is not the pinned ARM9 boundary bank: its header" \
+           "has no function at $REQUIRED_ENTRY. Build one with" \
+           "tools/ctr016/check_exact_size_boundary.sh --keep." >&2; exit 2; }
 
 armv4t="$REF/recompiler/armv4t"
 common="$REF/external/arm-recomp-core/common"

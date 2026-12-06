@@ -71,12 +71,22 @@ APP_AUTHOR      := DQIX-3DS contributors
 #---------------------------------------------------------------------------------
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft
 
+# Build identity: a tracked build-id.txt wins over the git hash, so a test
+# package can look newer than the installed one without a commit. It must stay
+# a valid manifest build id (under 24 of [A-Za-z0-9._-]); the same file is read
+# by scripts/build_cia.sh for update.json, so app and manifest never disagree.
+# The sub-make runs inside $(BUILD) (build/ctr), so the file is named
+# relative to the tree root it is invoked from, not to the recipe's cwd.
+BUILD_ID_FILE := $(if $(filter 1,$(CTR_SUBMAKE)),../../, )build-id.txt
+BUILD_ID    := $(shell sed -n '1s/[[:space:]]*$$//p' $(BUILD_ID_FILE) 2>/dev/null)
+ifeq ($(strip $(BUILD_ID)),)
 # Local (zip) builds have no .git; label them "local" instead of a fake hash.
 ifeq ($(shell git rev-parse --git-dir 2>/dev/null),)
-GIT_HASH    := local
+BUILD_ID    := local
 else
 GIT_DIRTY   := $(shell git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null || echo -dirty)
-GIT_HASH    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
+BUILD_ID    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
+endif
 endif
 
 #---------------------------------------------------------------------------------
@@ -114,7 +124,7 @@ LIBPATHS    := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
                -mword-relocations -ffunction-sections -fdata-sections \
                $(ARCH)
-CFLAGS      += $(INCLUDE) -D__3DS__ -DDQIX3DS_BUILD_ID=\"$(GIT_HASH)\"
+CFLAGS      += $(INCLUDE) -D__3DS__ -DDQIX3DS_BUILD_ID=\"$(strip $(BUILD_ID))\"
 CFLAGS      += $(SMOKE_CFLAGS)
 
 ASFLAGS     := -g $(ARCH)
@@ -156,8 +166,14 @@ ifneq ($(CTR_SUBMAKE),1)
 .PHONY: all clean
 
 all: $(BUILD)
+	# The sub-make puts compiler temporaries in $(BUILD)/tmp. Create it on
+	# every run: its order-only prerequisite cannot order the individual
+	# compiles of a parallel build, and a directory target alone is skipped
+	# once an earlier failed run has left $(BUILD) behind.
+	@mkdir -p $(BUILD)/tmp
 	@cd $(BUILD) && $(HOST_MAKE) --no-print-directory -f "$$(pwd)/../../Makefile" \
-		CTR_SUBMAKE=1 DEVKITARM="$(DEVKITARM)" DEVKITPRO="$(DEVKITPRO)"
+		CTR_SUBMAKE=1 DEVKITARM="$(DEVKITARM)" DEVKITPRO="$(DEVKITPRO)" \
+		SMOKE_BANK="$(SMOKE_BANK)"
 
 $(BUILD):
 	@mkdir -p $@

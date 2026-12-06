@@ -18,9 +18,18 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# GCC on Windows inherits TMP/TEMP=C:\WINDOWS, which an unprivileged user
+# cannot write to, and the probe then fails with "Cannot create temporary
+# file". Point the compiler's temporaries at the OS temp folder, outside
+# this tree, without exporting TMP to the rest of the script (Python's
+# tempfile must not write into the project).
+GCC_TMP="$(cygpath -w /tmp 2>/dev/null || printf '%s' /tmp)"
+export GCC_TMP
 cd "$root"
 
-make -s -f Makefile.host build/host/reset_probe >/dev/null
+TMP="$GCC_TMP" TEMP="$GCC_TMP" TMPDIR="$GCC_TMP" \
+    make -s -f Makefile.host build/host/reset_probe >/dev/null
 
 # Capture the status explicitly: an assignment failure under `set -e` would
 # otherwise swallow the probe's diagnostics and exit with no explanation.
@@ -41,10 +50,38 @@ expect() {
     fi
 }
 
-expect "mirrors=1 io=4"
+expect "mirrors=1 io=7"
 expect "first_unmapped=none"
+expect "access ok=10 fault=0"
+expect "closure ok=15 fault=0"
+expect "closure_first_unmapped=none"
 expect "entry pc=0x02000800 result=dispatch-fault fault_pc=0x02000800"
-expect "ok=10 fault=0"
 expect "state=preflight"
+
+# The interpreted reset entry (M2-123). The preflight above replays the crt0's
+# access sequence; this part executes it: the interpreter runs the entry on the
+# pinned image and the host test asserts the measured stop (6 instructions,
+# then 0x02000AB0 as `unimplemented` / `coprocessor`). This host's make does
+# not inherit exported variables, so the image must be passed on the command
+# line; a bad path has to fail the gate, never be skipped silently.
+if [ -n "${DQIX_ARM9_BIN:-}" ]; then
+    set +e
+    entry_out="$(make -s -f Makefile.host test \
+        DQIX_ARM9_BIN="$DQIX_ARM9_BIN" 2>&1)"
+    entry_status=$?
+    set -e
+    printf '%s\n' "$entry_out"
+    if [ "$entry_status" -ne 0 ]; then
+        echo "error: interpreted-entry failed (make exited $entry_status)" >&2
+        exit 1
+    fi
+    if ! grep -qF -- "real-image ran (" <<<"$entry_out"; then
+        echo "error: interpreted-entry did not run the real image" >&2
+        exit 1
+    fi
+    echo "interpreted-entry: result=PASS"
+else
+    echo "interpreted-entry skipped (DQIX_ARM9_BIN unset)"
+fi
 
 echo "reset: result=PASS"

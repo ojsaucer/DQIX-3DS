@@ -14,6 +14,13 @@ PYTHON  ?= $(if $(HOST_PYTHON),$(HOST_PYTHON),python3)
 # reject it and fall back to plain pwd.
 NATIVE_CURDIR := $(shell pwd -W 2>/dev/null || pwd)
 
+# GCC on Windows inherits TMP/TEMP=C:\WINDOWS, which an unprivileged build
+# cannot write to, and the compile then fails with "Cannot create temporary
+# file in C:\WINDOWS". Give the compiler a native temp directory outside
+# this tree (MSYS2 maps /tmp under the OS temp folder); clang ignores it.
+# Never export TMP: Python's tempfile would then write inside the project.
+GCC_TMP := $(shell cygpath -w /tmp 2>/dev/null || printf '%s' /tmp)
+
 # `make` defaults CC to a missing `cc` on a plain Git Bash PATH. Prefer the
 # LLVM clang installed with Visual Studio tooling, then MSYS2 GCC; CI and Unix
 # hosts still use their cc.
@@ -35,32 +42,90 @@ TESTS   := $(wildcard tests/*.c)
 FIXDIR  := build/host/fixtures
 BIN     := build/host/dqix3ds_tests
 PROBE   := build/host/reset_probe
+BUDGET  := build/host/budget_probe
 
-.PHONY: all test clean fixtures python-test check reset-probe
+.PHONY: all test clean fixtures python-test check reset-probe budget-probe \
+       freshness
 
 all: test
 
-$(BIN): $(CORE) $(TESTS) | fixtures
+# Link through a temporary name and move it into place. A linker that exits 0
+# without replacing the target (observed here: same md5 and mtime) cannot leave
+# a stale binary behind a green gate, a link that produced nothing fails
+# loudly, and a failed move (locked file) fails instead of being ignored.
+# $(1) target, $(2) extra flags, $(3) objects.
+define link
 	@mkdir -p build/host
-	"$(CC)" $(CFLAGS) -DDQ_TEST_FIXTURE_DIR=\"$(NATIVE_CURDIR)/$(FIXDIR)\" \
-		-o $@ $(CORE) $(TESTS)
+	@rm -f $(1).tmp
+	TMP="$(GCC_TMP)" TEMP="$(GCC_TMP)" TMPDIR="$(GCC_TMP)" \
+		"$(CC)" $(CFLAGS) $(2) -o $(1).tmp $(3)
+	@test -s $(1).tmp || { echo "error: link-produced-nothing $(1)" >&2; exit 1; }
+	@mv -f $(1).tmp $(1)
+endef
+
+# Every gate run names the binary it exercises, so a stale or swapped binary
+# is visible in that run's own output instead of only in the `freshness`
+# target. $(1) is the binary. The probe link targets also print this on
+# stderr: scripts/check_m2_budget.sh redirects make's stdout to /dev/null and
+# then runs the binary itself, so stdout would be lost there.
+define identity
+	@md5="$$(command -v md5sum >/dev/null 2>&1 && md5sum "$(1)" | cut -d' ' -f1 || echo '(md5sum unavailable)')"; \
+	 mtime="$$(stat -c '%y' "$(1)" 2>/dev/null || date -r "$(1)" 2>/dev/null || echo '(mtime unavailable)')"; \
+	 printf 'binary  %s  md5 %s  mtime %s\n' "$(1)" "$$md5" "$$mtime"
+endef
+
+$(BIN): $(CORE) $(TESTS) | fixtures
+	$(call link,$@,-DDQ_TEST_FIXTURE_DIR=\"$(NATIVE_CURDIR)/$(FIXDIR)\",$(CORE) $(TESTS))
 
 # Reset-path bus preflight: no generated bank, no game data. Links the same
 # core the target uses, so the bus is the one generated code will see.
 $(PROBE): $(CORE) tools/m2/reset_probe.c | fixtures
-	@mkdir -p build/host
-	"$(CC)" $(CFLAGS) -o $@ $(CORE) tools/m2/reset_probe.c
+	$(call link,$@,,$(CORE) tools/m2/reset_probe.c)
+	$(call identity,$@) >&2
 
 reset-probe: $(PROBE)
+	$(call identity,$(PROBE))
 	./$(PROBE)
+
+# M2 memory workload probe (tools/m2/budget_probe.c): synthetic, host-only,
+# deterministic. Run it through scripts/check_m2_budget.sh, which checks two
+# identical runs and the caps.
+$(BUDGET): $(CORE) tools/m2/budget_probe.c
+	$(call link,$@,,$(CORE) tools/m2/budget_probe.c)
+	$(call identity,$@) >&2
+
+budget-probe: $(BUDGET)
+	$(call identity,$(BUDGET))
+	./$(BUDGET)
 
 fixtures: $(FIXDIR)
 
 $(FIXDIR): tests/fixtures/gen_fixtures.py
 	"$(PYTHON)" tests/fixtures/gen_fixtures.py "$(NATIVE_CURDIR)/$(FIXDIR)"
 
-test: $(BIN)
-	./$(BIN)
+# The owner's image is passed as a make variable, not only through the
+# shell: this host's `make` does not inherit exported variables
+# (`export DQIX_ARM9_BIN=...; make` loses it, and so does a `VAR=... make`
+# prefix). Two invocations that work here:
+#   make -f Makefile.host check DQIX_ARM9_BIN=<path>
+#   env DQIX_ARM9_BIN=<path> make -f Makefile.host check
+# The test prints `real-image ran/skipped/FAILED` on stderr either way.
+IMAGE   := $(if $(strip $(DQIX_ARM9_BIN)),DQIX_ARM9_BIN="$(DQIX_ARM9_BIN)")
+
+test: $(BIN) freshness
+	@if command -v md5sum >/dev/null 2>&1; then \
+	     printf 'binary  %s  md5 %s\n' "$(BIN)" "$$(md5sum "$(BIN)" | cut -d' ' -f1)"; \
+	 else printf 'binary  %s  (md5sum unavailable)\n' "$(BIN)"; fi
+	$(IMAGE) ./$(BIN)
+
+# A binary that was not replaced (observed: the linker and make both exited 0
+# with the same md5 and mtime) or a missing binary must fail loudly, never run
+# as a stale green pass.
+freshness:
+	@if [ ! -f "$(BIN)" ]; then echo "error: binary-missing $(BIN)" >&2; exit 1; fi; \
+	 newest=$$(ls -t $(CORE) $(TESTS) 2>/dev/null | head -n 1); \
+	 if [ -n "$$newest" ] && [ "$$newest" -nt "$(BIN)" ]; then \
+	     echo "error: stale-binary $(BIN) is older than $$newest; the link did not replace it" >&2; exit 1; fi
 
 python-test: fixtures
 	$(PYTHON) -m unittest discover -s tools/tests -v

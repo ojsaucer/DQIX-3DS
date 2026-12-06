@@ -1,0 +1,21 @@
+# Pinned reference checkouts (M2-116, M2-117). This table is the one place the
+# pins are written: scripts/bootstrap_references.sh fetches and verifies these
+# rows into the git-ignored `references/` tree, and scripts/check_arm.sh reads
+# the same rows for the CTR include path and the reference-header parse, so a
+# pin change cannot drift between the two scripts. REFERENCES.md stays the
+# authority for the repositories, commits and licenses; a change here must
+# match it, and the referenced code never enters the repository.
+#
+# Columns are tab-separated:
+#   name | language | url | commit | checkout path | include dir | header
+#
+# `language` is `c`, `cpp` or `-`; `-` is an include-path-only pin (libctru),
+# which the CTR source compile covers and which has no standalone header parse.
+# `checkout path` is where the clone's `.git` lives and `include dir` is the
+# header path, both relative to `references/`. libctru's clone sits at
+# `references/libctru`, and its headers are one level down at
+# `libctru/libctru/include`, which is the include path the audit reads.
+libctru	-	https://github.com/devkitPro/libctru.git	0347d0da6891	libctru	libctru/libctru/include	-
+citro3d	c	https://github.com/devkitPro/citro3d.git	9f21cf7b380c	citro3d	citro3d/include	citro3d.h
+citro2d	c	https://github.com/devkitPro/citro2d.git	147b02aae021	citro2d	citro2d/include	citro2d.h
+picasso	cpp	https://github.com/devkitPro/picasso.git	d522455ea59c	picasso	picasso/source	picasso.h
