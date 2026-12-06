@@ -368,6 +368,15 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-168): the 174.8 static figure was checked against
+executed code and holds — in fact the dynamic ratio is slightly worse. Hitting
+every emitted guest instruction in the real harness (46 instructions at the
+entry, 482 across the nine switch selectors) and weighting each by its own
+compiled ARM cost gives **194.0** and **192.8** ARM instructions per guest
+instruction. That excludes the runtime helper bodies, so it is a lower bound.
+The lean-backend pivot therefore stands on measured dynamic cost, not on a
+static guess.
+
 Newest (2026-12-06, CTR-167): the recompiler's cost is now measured, and it
 is the critical blocker. The 27-function wide bank (308 guest instructions)
 compiles to 223,674 B of ARMv6K `.text` — 53,845 instructions, **174.8 per

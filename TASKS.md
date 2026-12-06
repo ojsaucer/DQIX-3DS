@@ -3725,6 +3725,19 @@ exercised
   functions with 20 touching, 317 with 18, so neither adds a device and the
   default 491/20 stands), and the `device-census:` make target (a second entry
   point beside the `tool-gates` line, for a script nothing else calls).
+- **The dynamic cost is higher than the static one, so the figure holds**
+  (2026-12-06, CTR-168). The wide bank was instrumented with a
+  per-guest-instruction hit counter and run through the real host harness: 46
+  guest instructions at the entry and 482 across the nine switch selectors.
+  Each instruction's hits were then weighted by that instruction's own ARMv6K
+  cost, attributed by debug line (99.4% of the 53,845 instructions attributed
+  to 308/308 labels). Dynamic ratio: **194.0** (entry) and **192.8** (switch)
+  ARM instructions per guest instruction, against 174.8 static — the static
+  number was, if anything, a slight *under*-estimate. The count excludes the
+  runtime helper bodies the bank calls (`bus_write_u32`, `runtime_tick`,
+  `runtime_mem_cycles`, `arm9_cycle_combine`), so it is a lower bound, and the
+  instrumentation itself does not perturb it because the costs came from the
+  uninstrumented object. Limits: two small entry points, not a game frame.
 - **Code expansion is measured and it is the port's blocker** (2026-12-06,
   CTR-167). The pinned ndsrecomp (`60f6652`) was built in a disposable tree on
   this host and emitted the 27-function wide bank: **308 guest instructions**
