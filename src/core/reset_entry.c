@@ -35,7 +35,11 @@ static bool runtime_covers(const dq_runtime *rt, uint32_t addr,
 
 bool dq_runtime_enter_interpreted(dq_runtime *rt, dq_interp *interp,
                                   uint32_t pc, uint32_t budget) {
-    if (!rt || !rt->cpu || !rt->bank || !interp || interp->cpu != rt->cpu ||
+    /* A bank is not a precondition: this is the fallback for a body no bank
+     * covers, and the console proved the difference (2026-12-05): with no
+     * bank registered the guard returned before interpreting, leaving
+     * `fault=none`/`executed=0` instead of the entry's stop. */
+    if (!rt || !rt->cpu || !interp || interp->cpu != rt->cpu ||
         interp->bus != rt->bus) {
         return false;
     }

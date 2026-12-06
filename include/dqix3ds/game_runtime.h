@@ -106,8 +106,11 @@ bool dq_game_runtime_enter(uint32_t pc);
 
 /* Interpreter fallback for the reset entry, which no generated bank covers:
  * the same contract as dq_runtime_enter_interpreted() on the owned runtime
- * and its own bound interpreter. A caller opts in per bounded run; nothing
- * enables it globally. */
+ * and its own bound interpreter. A generated bank is not required: this is
+ * the fallback for a body no bank owns, so a build with no bank still runs
+ * the entry (a run with no bank registered must interpret, never return
+ * early with no fault). A caller opts in per bounded run; nothing enables
+ * it globally. */
 bool dq_game_runtime_enter_interpreted(uint32_t pc, uint32_t budget);
 
 /* The owned interpreter, for the executed count and the refusal detail, or

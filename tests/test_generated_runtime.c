@@ -617,6 +617,32 @@ TEST_CASE(test_runtime_interpreted_stack_block) {
     CHECK_EQ_INT(it.executed, 0u);
 }
 
+TEST_CASE(test_runtime_interpreted_without_bank) {
+    /* The fallback exists for a body no bank covers: a runtime with no
+     * registered bank must interpret instead of returning early with no
+     * fault (the 2026-12-05 console packet: fault=none, executed=0). */
+    dq_runtime rt;
+    dq_bus bus;
+    dq_guest_cpu cpu;
+    dq_interp it;
+    memset(g_ram, 0, sizeof g_ram);
+    CHECK(dq_bus_init(&bus, g_ram, sizeof g_ram, 0x02000000u));
+    dq_ds_io_init(&g_interp_io);
+    CHECK_EQ_INT(dq_ds_io_attach(&g_interp_io, &bus), DQ_DS_IO_REGION_COUNT);
+    CHECK(dq_cpu_init(&cpu));
+    CHECK(dq_runtime_init(&rt, &cpu, &bus));
+    CHECK(rt.bank == NULL);
+    CHECK(dq_interp_init(&it, &cpu, &bus));
+    it.stop_pc = 0xFFFFFFFFu;
+    CHECK(dq_bus_write32(&bus, 0x02000800u, 0xEE110F10u)); /* mrc p15 */
+
+    CHECK(!dq_runtime_enter_interpreted(&rt, &it, 0x02000800u, 8u));
+    CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_INT(rt.fault_pc, 0x02000800u);
+    CHECK_EQ_STR(rt.fault_detail, "coprocessor");
+    CHECK_EQ_INT(it.executed, 0u);
+}
+
 TEST_CASE(test_runtime_interpreted_hands_off_to_bank) {
     dq_runtime rt;
     dq_bus bus;
@@ -696,6 +722,7 @@ void test_generated_runtime_all(void) {
     test_abi_unknown_dispatch_records_fault();
     test_abi_slice_yield_is_budget_driven();
     test_runtime_interpreted_reset_entry();
+    test_runtime_interpreted_without_bank();
     test_runtime_interpreted_stack_block();
     test_runtime_interpreted_hands_off_to_bank();
     test_runtime_interpreted_refusals();
