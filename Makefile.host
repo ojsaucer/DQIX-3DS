@@ -45,7 +45,7 @@ PROBE   := build/host/reset_probe
 BUDGET  := build/host/budget_probe
 
 .PHONY: all test clean fixtures python-test check reset-probe budget-probe \
-       interp-coverage freshness
+       interp-coverage reset-walk freshness
 
 all: test
 
@@ -109,6 +109,19 @@ $(COVERAGE): $(CORE) tools/m2/interp_coverage.c
 interp-coverage: $(COVERAGE)
 	$(call identity,$(COVERAGE))
 	./$(COVERAGE)
+
+# Host reset walk (M2-135): executes the interpreter on the owner's local
+# image, which is never committed. Run it through
+# scripts/check_m2_reset_walk.sh; `--fixture` needs no image at all.
+WALK    := build/host/reset_walk
+
+$(WALK): $(CORE) tools/m2/reset_walk.c
+	$(call link,$@,,$(CORE) tools/m2/reset_walk.c)
+	$(call identity,$@) >&2
+
+reset-walk: $(WALK)
+	$(call identity,$(WALK))
+	./$(WALK) --fixture
 
 fixtures: $(FIXDIR)
 

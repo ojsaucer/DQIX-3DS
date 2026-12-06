@@ -1,0 +1,291 @@
+/* Host reset walk: how far the real crt0 executes off-device (M2-135).
+ *
+ * Why this exists: the console's stop is measured (CTR-122: 6 executed
+ * instructions, then `mrc p15,0,r0,c1,c0,0` at 0x02000AB0) and the CP15 access
+ * is a registered input (CTR-123), but nothing runs the reset prefix on the
+ * host to say which instruction refuses next. This tool does exactly that, and
+ * it is not hardware or gameplay evidence.
+ *
+ *   build/host/reset_walk --arm9 PATH    the local USA image (pinned SHA-1)
+ *   build/host/reset_walk --fixture      a built-in synthetic program
+ *
+ * The resolver below is *test-configured*: it answers the control register
+ * (CRn 1, crm 0, op2 0) with 0x00054078 and CRn 7 with the documented
+ * no-op. That value is not a 3DS value - OA-019 owns those - and every other
+ * access is refused by name, so the walk ends at the first configuration the
+ * 3DS-specific inputs would have to answer. On the pinned image that refusal is
+ * `cp15-config` at the DTCM configuration write `mcr p15,0,r0,c6,c0,0`
+ * (0x02000AD4), after the control-register read/write and the three
+ * cache-maintenance writes the entry's `bl` reaches.
+ *
+ * This is execution of the interpreter on the host, not on a console. It reads
+ * only the image file the caller names and prints no string from it. Nothing is
+ * committed: the image is git-ignored and never part of the repository.
+ */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "dqix3ds/cp15.h"
+#include "dqix3ds/game_runtime.h"
+#include "dqix3ds/guest_interp.h"
+#include "dqix3ds/memory.h"
+#include "dqix3ds/sha1.h"
+
+#define ENTRY_PC 0x02000800u
+#define WALK_BUDGET 4096u
+#define TEST_CONTROL_VALUE 0x00054078u
+#define EXPECTED_IMAGE_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
+/* The hardware stop executed 6 instructions (CTR-122); a walk that refuses at
+ * the very same instruction has not gone further. */
+#define MIN_EXECUTED 7u
+
+static unsigned g_cp15_reads;
+static unsigned g_cp15_writes;
+static unsigned g_cp15_refusals;
+
+static dq_cp15_result test_resolver(void *context,
+                                    const dq_cp15_access *access,
+                                    uint32_t *value, const char **detail) {
+    (void)context;
+    if (access->kind == DQ_CP15_READ) {
+        g_cp15_reads++;
+    } else {
+        g_cp15_writes++;
+    }
+    if (access->cp != 15u) {
+        g_cp15_refusals++;
+        *detail = dq_cp15_refused_name();
+        return DQ_CP15_REFUSED;
+    }
+    /* CRn 7 is the documented no-op (ADR-014): a read yields 0 and a write
+     * changes nothing. */
+    if (access->crn == 7u) {
+        if (access->kind == DQ_CP15_READ) {
+            *value = 0u;
+        }
+        return DQ_CP15_OK;
+    }
+    /* Control register only: the test-configured value, labelled as such. */
+    if (access->crn == 1u && access->crm == 0u && access->op2 == 0u) {
+        if (access->kind == DQ_CP15_READ) {
+            *value = TEST_CONTROL_VALUE;
+        }
+        return DQ_CP15_OK;
+    }
+    g_cp15_refusals++;
+    *detail = "cp15-config";
+    return DQ_CP15_REFUSED;
+}
+
+static const dq_cp15_resolver k_resolver = {"test-configured", test_resolver,
+                                           NULL};
+
+static const char *fault_name(dq_runtime_fault fault) {
+    switch (fault) {
+    case DQ_RUNTIME_FAULT_NONE:
+        return "none";
+    case DQ_RUNTIME_FAULT_BUS:
+        return "bus";
+    case DQ_RUNTIME_FAULT_DISPATCH:
+        return "dispatch";
+    case DQ_RUNTIME_FAULT_UNIMPLEMENTED:
+        return "unimplemented";
+    case DQ_RUNTIME_FAULT_RETURN_STACK:
+        return "return-stack";
+    case DQ_RUNTIME_FAULT_STOP:
+        return "stop";
+    default:
+        return "unknown";
+    }
+}
+
+static void hex(const uint8_t digest[20], char out[41]) {
+    static const char digits[] = "0123456789abcdef";
+    for (unsigned i = 0; i < 20u; i++) {
+        out[i * 2u] = digits[digest[i] >> 4];
+        out[i * 2u + 1u] = digits[digest[i] & 0x0Fu];
+    }
+    out[40] = '\0';
+}
+
+/* The fixture is a synthetic program, never game bytes: three instructions at
+ * the entry, `mov r0,#1; add r0,r0,#1; bx lr`. `lr` is 0, so the return
+ * fetches at 0, which this bus does not map: a named bus refusal, not a
+ * fabricated stop. */
+static void build_fixture(uint8_t *image, size_t size) {
+    static const uint32_t words[] = {0xE3A00001u, 0xE2800001u, 0xE12FFF1Eu};
+    memset(image, 0, size);
+    for (unsigned i = 0; i < (unsigned)(sizeof words / sizeof words[0]); i++) {
+        const size_t at =
+            (size_t)(ENTRY_PC - DQ_GAME_RAM_BASE) + (size_t)i * 4u;
+        image[at] = (uint8_t)(words[i] & 0xFFu);
+        image[at + 1u] = (uint8_t)((words[i] >> 8) & 0xFFu);
+        image[at + 2u] = (uint8_t)((words[i] >> 16) & 0xFFu);
+        image[at + 3u] = (uint8_t)((words[i] >> 24) & 0xFFu);
+    }
+}
+
+/* The runtime must exist before an image can be loaded into it. */
+static int prepare(void) {
+    if (!dq_game_runtime_init()) {
+        fprintf(stderr, "error: game runtime init failed\n");
+        return 0;
+    }
+    if (!dq_cp15_register(&k_resolver)) {
+        fprintf(stderr, "error: could not register the test resolver\n");
+        return 0;
+    }
+    return 1;
+}
+
+static int walk(bool fixture, const char *sha) {
+
+    /* The returned value is false when the walk ends in a fault, which is the
+     * expected end; the interpreter's own counters say what happened. */
+    (void)dq_game_runtime_enter_interpreted(ENTRY_PC, WALK_BUDGET);
+    dq_interp *interp = dq_game_runtime_interp();
+    dq_runtime *runtime = dq_game_runtime_state();
+    if (!interp || !runtime) {
+        fprintf(stderr, "error: the runtime has no interpreter after the walk\n");
+        return 1;
+    }
+
+    /* `next` names what ended the walk: the refusal class (the interpreter's
+     * own detail), `budget`/`stop` for the stop contract, or `returned` when
+     * the entry handed control back to a bank. */
+    const char *next = "returned";
+    switch (runtime->fault) {
+    case DQ_RUNTIME_FAULT_UNIMPLEMENTED:
+        next = runtime->fault_detail != NULL ? runtime->fault_detail
+                                            : "unimplemented";
+        break;
+    case DQ_RUNTIME_FAULT_BUS:
+        next = "bus";
+        break;
+    case DQ_RUNTIME_FAULT_STOP:
+        next = runtime->fault_detail != NULL ? runtime->fault_detail : "stop";
+        break;
+    case DQ_RUNTIME_FAULT_DISPATCH:
+        next = "dispatch";
+        break;
+    case DQ_RUNTIME_FAULT_RETURN_STACK:
+        next = "return-stack";
+        break;
+    case DQ_RUNTIME_FAULT_NONE:
+    default:
+        break;
+    }
+
+    printf("reset_walk: entry=0x%08X executed=%u next=%s next_pc=0x%08X "
+           "fault_pc=0x%08X fault=%s cp15_reads=%u cp15_writes=%u "
+           "cp15_refusals=%u resolver=test-configured image=%s host-only\n",
+           (unsigned)ENTRY_PC, (unsigned)interp->executed, next,
+           (unsigned)runtime->cpu->r[15], (unsigned)runtime->fault_pc,
+           fault_name(runtime->fault), g_cp15_reads, g_cp15_writes,
+           g_cp15_refusals, sha);
+
+    if (fixture) {
+        const bool pass = interp->executed == 3u &&
+                          runtime->fault == DQ_RUNTIME_FAULT_BUS &&
+                          strcmp(next, "bus") == 0;
+        printf("reset_walk: fixture result=%s\n", pass ? "PASS" : "UNEXPECTED");
+        return pass ? 0 : 1;
+    }
+
+    const bool inside = runtime->fault_pc >= DQ_GAME_RAM_BASE &&
+                        runtime->fault_pc <
+                            DQ_GAME_RAM_BASE + DQ_GAME_RAM_SIZE;
+    const bool pass = interp->executed >= MIN_EXECUTED &&
+                      runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED &&
+                      inside;
+    if (!pass) {
+        printf("reset_walk: result=UNEXPECTED executed=%u next=%s fault_pc=0x%08X "
+               "reason=%s\n",
+               (unsigned)interp->executed, next, (unsigned)runtime->fault_pc,
+               interp->executed < MIN_EXECUTED
+                   ? "no-progress-past-the-hardware-stop"
+                   : runtime->fault != DQ_RUNTIME_FAULT_UNIMPLEMENTED
+                         ? "no-named-refusal"
+                         : "fault-outside-the-window");
+        return 1;
+    }
+    printf("reset_walk: result=PASS\n");
+    return 0;
+}
+
+static int run_image(const char *path) {
+    static uint8_t image[DQ_GAME_RAM_SIZE];
+    if (!prepare()) {
+        return 1;
+    }
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        printf("reset_walk: refused=image-open path=%s\n", path);
+        return 2;
+    }
+    const size_t size = fread(image, 1, sizeof image, file);
+    const int failed = ferror(file);
+    const int extra = fgetc(file);
+    fclose(file);
+    if (failed || extra != EOF) {
+        printf("reset_walk: refused=image-size path=%s bytes=%zu\n", path,
+               size);
+        return 2;
+    }
+    if (size == 0u) {
+        printf("reset_walk: refused=image-size path=%s bytes=0\n", path);
+        return 2;
+    }
+
+    uint8_t digest[20];
+    char sha[41];
+    dq_sha1(image, size, digest);
+    hex(digest, sha);
+    if (strcmp(sha, EXPECTED_IMAGE_SHA1) != 0) {
+        printf("reset_walk: refused=image-identity image=%s expected=%s\n", sha,
+               EXPECTED_IMAGE_SHA1);
+        return 2;
+    }
+    if (!dq_game_runtime_load_image(image, size)) {
+        printf("reset_walk: refused=image-load bytes=%zu\n", size);
+        return 2;
+    }
+    return walk(false, sha);
+}
+
+static int run_fixture(void) {
+    static uint8_t image[0x1000u];
+    if (!prepare()) {
+        return 1;
+    }
+    build_fixture(image, sizeof image);
+    if (!dq_game_runtime_load_image(image, sizeof image)) {
+        printf("reset_walk: refused=fixture-load\n");
+        return 2;
+    }
+    return walk(true, "fixture");
+}
+
+int main(int argc, char **argv) {
+    const char *arm9 = NULL;
+    bool fixture = false;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
+            arm9 = argv[++i];
+        } else if (strcmp(argv[i], "--fixture") == 0) {
+            fixture = true;
+        } else {
+            fprintf(stderr,
+                    "usage: reset_walk --arm9 PATH | --fixture\n");
+            return 2;
+        }
+    }
+    if ((arm9 == NULL) == !fixture) {
+        fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture\n");
+        return 2;
+    }
+    return arm9 != NULL ? run_image(arm9) : run_fixture();
+}
