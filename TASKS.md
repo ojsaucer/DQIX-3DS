@@ -3446,6 +3446,28 @@ exercised
   request built from the tools' CP15 list (CR1 read and write, CR2, CR3,
   CR5, CR6 c0-c7, CR9 c1; the cache maintenance ops need no data), with a
   console-side CP15 trace named as the preferred source.
+- Single load/store with a register offset (2026-12-06, CTR-146):
+  LDR/STR/LDRB/STRB `r,[r,r,LSL #n]` (and the unshifted form) execute
+  pre- and post-indexed, with base writeback; odd shift amounts are a
+  **named refusal, not a guess** — `smulbb r0,r1,r2` shares bits 7-4 with
+  `ldr r0,[r1,r2,lsl #1]`, so refusing avoids decoding one as the other;
+  `LDRT/STRT`, PC as base/offset and writeback into a transferred base
+  keep their names. The prefix now executes **496,558** instructions and
+  refuses at `0x02001A4C` on `0xE0D130D1` (`LDRSB r3,[r1],#0xD1`) as
+  `load-store-post-index` — the *extra* (halfword/signed) post-indexed
+  form, which is the next class. Host **195,918 checks / 0 failures**,
+  Python **571 OK (7 skipped)**, `covered=3 refused=18 fixtures=41`; stdout
+  hashes identically (`bce3ddde…`). `r14` is now `0x020827D8`, a real
+  return address, which explains the earlier `0xFFFFFFFF` observation.
+- `--max-steps` for the tools (2026-12-06, CTR-144): a run can be bounded
+  per invocation. The default stays 1,048,576 and is byte-identical to
+  before; a lowered bound (`--max-steps 1000`) ends in
+  `next=budget fault=budget` plus `result=UNEXPECTED …
+  reason=budget-before-a-refusal` and prints **no snapshot**; 0, a negative
+  value, a malformed value or a missing one are `exit 2` usage errors, and
+  a value above `0xFFFFFFFF` is a usage error rather than a wrap. The
+  scripts keep the default by construction. Host **195,918 / 0**, Python
+  **571 OK (7 skipped)**.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

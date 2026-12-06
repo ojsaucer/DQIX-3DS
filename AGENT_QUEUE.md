@@ -25,14 +25,15 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-155 (single load/store register offset) and
-M2-154 (`--max-steps`) are dispatchable together**: the reset prefix
-executes 489,472 instructions and refuses on `LDR/STR r,[r,r]`, and the
-step bound is still a compiled constant. None of this waits on hardware:
-OA-019 now carries a concrete request (CR1 read/write, CR2, CR3, CR5,
-CR6 c0-c7, CR9 c1) built from the tools' own CP15 list, with a console
-trace as the preferred source — a data input, not a blocker for the
-interpreter work. The items at the end need the owner or hardware.
+CTR-124, CTR-126), so **M2-157 (post-indexed extra load/store) and M2-158
+(artifact-table gate) are dispatchable together**: the reset prefix
+executes 496,558 instructions and refuses on `LDRSB r3,[r1],#0xD1`, and the
+artifact table has drifted from the files it describes at least twice.
+None of this waits on hardware: OA-019 now carries a concrete request
+(CR1 read/write, CR2, CR3, CR5, CR6 c0-c7, CR9 c1) built from the tools'
+own CP15 list, with a console trace as the preferred source — a data
+input, not a blocker for the interpreter work. The items at the end need
+the owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -1184,8 +1185,12 @@ gates PASS.
 - Record: CTR-143.
 - Depends on: M2-134 (**done**). May run beside M2-154 (own files).
 
-## M2-154 — `--max-steps` for the walk and the trace
-- Status: **queued**. Why: the step bound is a compiled constant, so a
+## M2-154 — `--max-steps` for the walk and the trace (done)
+- Status: **done, verified-host (CTR-144)**. Result: `--max-steps N`
+  bounds a run, its end is a named budget failure with no snapshot, the
+  default is unchanged, and invalid values are `exit 2` usage errors.
+  Host **195,918 / 0**, Python **571 OK (7 skipped)**.
+- Why: the step bound is a compiled constant, so a
   caller cannot raise it for one run (CTR-135 needed a code change to go
   from 65,536 to 1,048,576) and cannot lower it to prove a budget end is
   a failure.
@@ -1202,8 +1207,13 @@ gates PASS.
 - Record: CTR-144.
 - Depends on: M2-143 (**done**). May run beside M2-155 (own files).
 
-## M2-155 — Single word/byte load/store with a register offset
-- Status: **queued**. Why: the prefix executes 489,472 instructions and
+## M2-155 — Single word/byte load/store with a register offset (done)
+- Status: **done, verified-host (CTR-146)**. Result: register-offset loads
+  and stores execute pre- and post-indexed; odd shift amounts stay a named
+  refusal (the Smulbb encoding collision). The prefix reaches **496,558**
+  instructions and refuses at `0x02001A4C` on a post-indexed *extra*
+  load/store. Host **195,918 / 0**, Python **571 OK (7 skipped)**.
+- Why: the prefix executes 489,472 instructions and
   refuses at `0x0207C34C` as `load-store-register-offset` — `LDR/STR
   r,[r,r]` with a register offset, the last common addressing form the
   game's code uses (the extra load/store register-offset forms already
@@ -1219,6 +1229,43 @@ gates PASS.
   the walk then executes more and names a real next refusal.
 - Record: CTR-146.
 - Depends on: M2-145 (**done**). May run beside M2-154 (own files).
+
+## M2-157 — Post-indexed extra load/store (halfword/signed)
+- Status: **queued**. Why: the prefix executes 496,558 instructions and
+  refuses at `0x02001A4C` on `0xE0D130D1` (`LDRSB r3,[r1],#0xD1`) as
+  `load-store-post-index` — the extra (halfword/signed-byte) form with a
+  post-index, which the extra path does not yet take.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-158 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: LDRH/STRH/LDRSB/LDRSH with a post-indexed immediate offset
+  (positive and negative) execute with the base written back after the
+  transfer and the ARMv5 alignment rules; a load into the base keeps the
+  loaded value; dual transfers (LDRD/STRD) and the unprivileged forms
+  keep their names; the walk then executes more and names a real next
+  refusal.
+- Record: CTR-147.
+- Depends on: M2-151 (**done**). May run beside M2-158 (own files).
+
+## M2-158 — Gate the artifact table against `dist/SHA256SUMS`
+- Status: **queued**. Why: PROJECT_STATE's artifact table has carried a
+  stale size/hash row at least twice (the current `dqix3ds.cia` row still
+  says it is on the card, which the FTP failures contradict), and nothing
+  checks the table against the files it describes.
+- Files: new `scripts/check_records_artifacts.sh`, new
+  `tools/tests/test_records_artifacts.py`.
+- Do not touch: the tools and their scripts/tests, `src/core/*`,
+  `tests/*` (M2-157 owns them), `TASKS.md`, `PROJECT_STATE.md`,
+  `OWNER_ACTIONS.md`, `docs/` — the gate only **reads** them.
+- Acceptance: for each `dist/` package the script compares the table's size
+  and sha256 with the actual file and with `dist/SHA256SUMS`, failing with
+  the differing field named; a missing file is a named failure; one
+  recently-superseded row (named `superseded`) may differ only because it
+  is labelled as superseded; a report names the card status as `unknown`
+  when the last upload failed, never `on the card`.
+- Record: CTR-148.
+- Depends on: CTR-145 (**done**). May run beside M2-157 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic

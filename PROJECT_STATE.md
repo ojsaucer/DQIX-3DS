@@ -98,8 +98,8 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 204,676 B | current link, built 2026-12-06 with CTR-123…CTR-145; **not on the card** (the FTP server did not answer); sha256 `03a255cb9f12d95ecaed4eddb57b057a2954cfff7913abe94ec7fd69d417f7e4` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 170,944 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-145 modules; the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `9dbc2878e7816cec6ffb1021711a5a71bd8af5a80cf53655a1623b84898cf75a` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); the package is on the card at `sdmc:/cias/dqix3ds.cia`, re-uploaded and round-trip verified; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
+| `dqix3ds.3dsx` | 205,064 B | current link, built 2026-12-06 with CTR-123…CTR-148; **card state unknown** (every upload since CTR-131 timed out); sha256 `3a397645fc027b59e58669323270daf21042801e413b56ef59493f84413c25f9` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 171,456 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-148 modules; the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `8832b8b3bdb68d8478d0ce07896576aa4cc3b4336c88dbac3f7aa6cbf6e16d3c` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
 | `dqix3ds.elf` | 1,544,664 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `ed84f7eca039c192fd78a457ffba366064c8e2f05e51799ab8b3451e1cd073c8`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
@@ -330,6 +330,23 @@ the card is unchanged. OA-019 now carries the concrete request: CR1 read
 and write, CR2, CR3, CR5, CR6 c0-c7 and CR9 c1 (the cache maintenance
 ops need no data), preferring a console-side CP15 trace over documented
 values, and never a guess.
+
+Newest (2026-12-06, CTR-144/CTR-146): register-offset loads and stores
+(single word/byte) execute pre- and post-indexed, with odd shift amounts
+kept as a named refusal because `SMULBB` shares their encoding. The prefix
+now executes **496,558** instructions and refuses at `0x02001A4C` on
+`0xE0D130D1` (`LDRSB r3,[r1],#0xD1`) — a post-indexed *extra*
+load/store, M2-157. `r14` is a real return address (`0x020827D8`), so the
+earlier `0xFFFFFFFF` observation is explained by the return path being
+taken. Both tools also take `--max-steps N` now: the default is unchanged,
+a lowered bound is a named budget failure with no snapshot, and invalid
+values are `exit 2` usage errors. The guest's writes are up to 2,688
+bytes (`first=0x020F33BA last=0x023E3FFF`). Host **195,918 checks / 0
+failures**, Python **571 OK (7 skipped)**, coverage PASS (`fixtures=41`),
+walk/trace/state-consistency PASS, `ctr-build: PASS`; stdout hashes
+identically (`bce3ddde…`). The rebuilt pair (`dist/dqix3ds.cia` 171,456 B
+`8832b8b3…`; `dist/dqix3ds.3dsx` 205,064 B `3a397645…`) is built and the
+FTP server still did not answer.
 
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and
