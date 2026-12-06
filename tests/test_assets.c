@@ -449,6 +449,8 @@ TEST_CASE(test_report_smoke) {
     CHECK(strstr(buffer, "\"entry\":34134504") != NULL);
     CHECK(strstr(buffer, "\"budget\":200000") != NULL);
     CHECK(strstr(buffer, "\"insns\":46") != NULL);
+    CHECK(strstr(buffer, "\"fault\":5") != NULL);
+    CHECK(strstr(buffer, "\"fault_str\":\"stop\"") != NULL);
     CHECK(strstr(buffer, "\"fault_pc\":4294901760") != NULL);
     CHECK(strstr(buffer, "\"cpsr\":536871123") != NULL);
     CHECK(strstr(buffer, "\"mem_hash\":") != NULL);

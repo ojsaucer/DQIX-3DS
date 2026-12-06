@@ -36,7 +36,7 @@ class CollectionTests(unittest.TestCase):
         self.assertEqual(manifest["source"], collector.SOURCE)
         self.assertEqual(manifest["arm9_sha1"], collector.ARM9_SHA1)
         self.assertEqual(manifest["load_address"], 0x02000000)
-        self.assertEqual(manifest["size"], 0x000F4618)
+        self.assertEqual(manifest["size"], 0x000F2E60)
         self.assertEqual(manifest["functions"], [
             {"name": "func_0208d994", "addr": 0x0208D994, "size": 0x54, "mode": "arm"},
             {"name": "func_0208d9e8", "addr": 0x0208D9E8, "size": 0x18, "mode": "arm"},
@@ -140,7 +140,7 @@ class CollectionTests(unittest.TestCase):
         manifest = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(manifest["source"], collector.SOURCE)
         self.assertEqual(manifest["load_address"], 0x02000000)
-        self.assertEqual(manifest["size"], 0x000F4618)
+        self.assertEqual(manifest["size"], 0x000F2E60)
         self.assertEqual(len(manifest["functions"]), 27)
         self.assertEqual(manifest["functions"][0]["addr"], 0x0208CF98)
         self.assertEqual(manifest["functions"][-1]["addr"], 0x0208E7D0)

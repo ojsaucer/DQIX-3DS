@@ -8,10 +8,19 @@ void test_assets_all(void);
 void test_memory_all(void);
 void test_ds_mmio_all(void);
 void test_ds_vram_all(void);
+void test_overlay_all(void);
+void test_guest_interp_all(void);
+void test_overlay_table_all(void);
+void test_lz_all(void);
+void test_savestate_all(void);
 void test_guest_cpu_all(void);
 void test_cpu_abi_all(void);
 void test_generated_runtime_all(void);
 void test_game_runtime_all(void);
+void test_update_all(void);
+void test_research_log_all(void);
+void test_report_digest_all(void);
+void test_trace_all(void);
 
 int main(void) {
     test_core_all();
@@ -19,10 +28,19 @@ int main(void) {
     test_memory_all();
     test_ds_mmio_all();
     test_ds_vram_all();
+    test_overlay_all();
+    test_guest_interp_all();
+    test_overlay_table_all();
+    test_lz_all();
+    test_savestate_all();
     test_guest_cpu_all();
     test_cpu_abi_all();
     test_generated_runtime_all();
     test_game_runtime_all();
+    test_update_all();
+    test_research_log_all();
+    test_report_digest_all();
+    test_trace_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

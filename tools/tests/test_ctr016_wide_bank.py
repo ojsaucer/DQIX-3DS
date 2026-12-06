@@ -20,7 +20,7 @@ START = 0x0208D9E8
 def manifest(functions=None):
     return {
         "source": "synthetic symbols",
-        "arm9_sha1": "cfd424453f10115736d2a167e41e5c440a57cd98",
+        "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
         "load_address": LOAD,
         "size": SIZE,
         "functions": functions
@@ -61,6 +61,38 @@ class WideBankTests(unittest.TestCase):
         self.assertIn("name arm9_block", text)
         self.assertIn("g_dispatch_arm9_block", text)
         self.assertNotIn("\r\n", text)
+
+    def test_bank_name_is_the_registration_id_not_the_c_symbol(self):
+        out = self.root / "wide.toml"
+        result = gen_wide_bank.generate(self.write(manifest()), out,
+                                        bank_name="overlay_30")
+        self.assertEqual(result["bank_name"], "overlay_30")
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("# runtime bank name: overlay_30", text)
+        # The recompiler's C symbol is unchanged: it is not ours to rename.
+        self.assertIn("g_dispatch_arm9_block", text)
+        default = self.root / "default.toml"
+        result = gen_wide_bank.generate(self.write(manifest()), default)
+        self.assertEqual(result["bank_name"], "arm9_block")
+        self.assertIn("# runtime bank name: arm9_block",
+                      default.read_text(encoding="utf-8"))
+
+    def test_rejects_a_bank_name_that_is_not_an_identifier(self):
+        with self.assertRaisesRegex(gen_wide_bank.ManifestError, "C identifier"):
+            gen_wide_bank.generate(self.write(manifest()),
+                                   self.root / "wide.toml",
+                                   bank_name="not a name")
+
+    def test_cli_prints_the_bank_name(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            result = gen_wide_bank.main(
+                ["--seeds", str(self.write(manifest())),
+                 "--out", str(self.root / "wide.toml"),
+                 "--bank-name", "overlay_30"]
+            )
+        self.assertEqual(result, 0)
+        self.assertIn("bank overlay_30", stdout.getvalue())
 
     def test_output_is_byte_stable_when_input_order_changes(self):
         first = self.root / "first.toml"
@@ -104,11 +136,13 @@ class WideBankTests(unittest.TestCase):
         with self.assertRaisesRegex(gen_wide_bank.ManifestError, "zero or negative"):
             gen_wide_bank.generate(self.write(manifest(rows)), self.root / "wide.toml")
 
-    def test_rejects_non_arm_entry(self):
+    def test_rejects_an_unknown_mode(self):
+        # `thumb` is a real mode now; only an unknown one is refused.
         rows = [
-            {"name": "entry", "addr": START, "size": 0x18, "mode": "thumb"},
+            {"name": "entry", "addr": START, "size": 0x18, "mode": "armx"},
         ]
-        with self.assertRaisesRegex(gen_wide_bank.ManifestError, "mode 'arm'"):
+        with self.assertRaisesRegex(gen_wide_bank.ManifestError,
+                                    "'arm' or 'thumb'"):
             gen_wide_bank.generate(self.write(manifest(rows)), self.root / "wide.toml")
 
     def test_rejects_entry_outside_program(self):

@@ -1,0 +1,309 @@
+#include "dqix3ds/report.h"
+#include "dqix3ds/report_digest.h"
+#include "harness.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* Known-answer fixtures: digests computed once with an independent SHA-256
+ * (Python hashlib) over the documented byte streams. They pin the field order,
+ * the little-endian encoding and the sampling, not any device behaviour. */
+static const char CPU_FIXTURE_HEX[] =
+    "053da3172b603071a88436f8c4caf0d1d65ee8479f071216d21516e1babffde0";
+static const char MEMORY_FIXTURE_HEX[] =
+    "957ab7fce81b1d27dd8a4af6ec0da455be4134b755bf9bff84b06abe61c51c59";
+static const char RENDER_FIXTURE_HEX[] =
+    "15d2358696539d2caa295c932c7361a2abd8a1c71b4716df95ffdd93920063c0";
+
+/* r[i] = i, cpsr = 0x13 (Supervisor/ARM), banked_sp[i] = 0x200 + i,
+ * banked_lr[i] = 0x300 + i, banked_spsr[i] = 0x400 + i,
+ * r8_12_user[i] = 0x500 + i, r8_12_fiq[i] = 0x600 + i. */
+static void fill_cpu(dq_guest_cpu *cpu) {
+    memset(cpu, 0, sizeof *cpu);
+    for (unsigned i = 0; i < DQ_CPU_REGISTER_COUNT; i++) {
+        cpu->r[i] = i;
+    }
+    cpu->cpsr = 0x00000013u;
+    for (unsigned i = 0; i < DQ_CPU_BANK_COUNT; i++) {
+        cpu->banked_sp[i] = 0x200u + i;
+        cpu->banked_lr[i] = 0x300u + i;
+        cpu->banked_spsr[i] = 0x400u + i;
+    }
+    for (unsigned i = 0; i < 5u; i++) {
+        cpu->r8_12_user[i] = 0x500u + i;
+        cpu->r8_12_fiq[i] = 0x600u + i;
+    }
+}
+
+TEST_CASE(test_cpu_digest_fixture) {
+    dq_guest_cpu cpu;
+    fill_cpu(&cpu);
+    char hex[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_cpu(&cpu, hex), DQ_DIGEST_OK);
+    CHECK(strcmp(hex, CPU_FIXTURE_HEX) == 0);
+    CHECK(dq_report_digest_hex_ok(hex));
+    CHECK_EQ_INT(strlen(hex), DQ_SHA256_HEX);
+
+    /* Deterministic: the same state twice is the same hex. */
+    char again[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_cpu(&cpu, again), DQ_DIGEST_OK);
+    CHECK(strcmp(hex, again) == 0);
+
+    /* Sensitive to the last field in the documented order. */
+    cpu.r8_12_fiq[4] ^= 0x1u;
+    char changed[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_cpu(&cpu, changed), DQ_DIGEST_OK);
+    CHECK(strcmp(hex, changed) != 0);
+}
+
+TEST_CASE(test_cpu_digest_refusals) {
+    char hex[DQ_SHA256_HEX + 1];
+    const dq_guest_cpu *null_cpu = NULL;
+    CHECK_EQ_INT(dq_report_digest_cpu(null_cpu, hex), DQ_DIGEST_NO_CPU);
+    CHECK(hex[0] == '\0');
+
+    /* A zeroed state has CPSR mode 0, which is not an ARM mode. */
+    dq_guest_cpu zeroed;
+    memset(&zeroed, 0, sizeof zeroed);
+    CHECK_EQ_INT(dq_report_digest_cpu(&zeroed, hex), DQ_DIGEST_NO_CPU);
+    CHECK(hex[0] == '\0');
+
+    /* An unallocated mode encoding is refused as well. */
+    fill_cpu(&zeroed);
+    zeroed.cpsr = (zeroed.cpsr & ~DQ_CPSR_MODE_MASK) | 0x14u;
+    CHECK_EQ_INT(dq_report_digest_cpu(&zeroed, hex), DQ_DIGEST_NO_CPU);
+
+    /* A NULL destination hashes and writes nothing. */
+    dq_guest_cpu cpu;
+    fill_cpu(&cpu);
+    CHECK_EQ_INT(dq_report_digest_cpu(&cpu, NULL), DQ_DIGEST_NULL_OUTPUT);
+}
+
+TEST_CASE(test_memory_digest_fixture) {
+    uint32_t words[64];
+    for (unsigned i = 0; i < 64u; i++) {
+        words[i] = i;
+    }
+    char hex[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_memory(words, sizeof words, hex),
+                 DQ_DIGEST_OK);
+    CHECK(strcmp(hex, MEMORY_FIXTURE_HEX) == 0);
+    CHECK(dq_report_digest_hex_ok(hex));
+
+    /* Only words 0, 16, 32 and 48 are sampled: a change between samples
+     * cannot change the digest. */
+    words[1] = 0xFFFFu;
+    char same[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_memory(words, sizeof words, same),
+                 DQ_DIGEST_OK);
+    CHECK(strcmp(hex, same) == 0);
+
+    words[16] = 0xFFFFu;
+    char changed[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_memory(words, sizeof words, changed),
+                 DQ_DIGEST_OK);
+    CHECK(strcmp(hex, changed) != 0);
+
+    /* A trailing partial word is ignored, not padded or invented. */
+    char trailing[DQ_SHA256_HEX + 1];
+    for (unsigned i = 0; i < 64u; i++) {
+        words[i] = i;
+    }
+    CHECK_EQ_INT(dq_report_digest_memory(words, sizeof words - 2u, trailing),
+                 DQ_DIGEST_OK);
+    CHECK(strcmp(hex, trailing) == 0);
+}
+
+TEST_CASE(test_memory_digest_refusals) {
+    char hex[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_memory(NULL, 256u, hex), DQ_DIGEST_NO_MEMORY);
+    CHECK(hex[0] == '\0');
+
+    uint32_t word = 1;
+    CHECK_EQ_INT(dq_report_digest_memory(&word, sizeof word - 1u, hex),
+                 DQ_DIGEST_NO_MEMORY);
+    CHECK_EQ_INT(dq_report_digest_memory(&word, 0u, hex), DQ_DIGEST_NO_MEMORY);
+
+    CHECK_EQ_INT(dq_report_digest_memory(&word, sizeof word, NULL),
+                 DQ_DIGEST_NULL_OUTPUT);
+}
+
+TEST_CASE(test_render_digest_fixture) {
+    uint16_t pixels[16];
+    for (unsigned i = 0; i < 16u; i++) {
+        pixels[i] = (uint16_t)(0x8000u + i);
+    }
+    char hex[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_rgb565(pixels, 16u, hex), DQ_DIGEST_OK);
+    CHECK(strcmp(hex, RENDER_FIXTURE_HEX) == 0);
+    CHECK(dq_report_digest_hex_ok(hex));
+
+    pixels[15] ^= 0x1u;
+    char changed[DQ_SHA256_HEX + 1];
+    CHECK_EQ_INT(dq_report_digest_rgb565(pixels, 16u, changed), DQ_DIGEST_OK);
+    CHECK(strcmp(hex, changed) != 0);
+}
+
+TEST_CASE(test_render_digest_refusals) {
+    char hex[DQ_SHA256_HEX + 1];
+    uint16_t pixel = 0x8000u;
+    CHECK_EQ_INT(dq_report_digest_rgb565(NULL, 1u, hex), DQ_DIGEST_NO_PIXELS);
+    CHECK(hex[0] == '\0');
+    CHECK_EQ_INT(dq_report_digest_rgb565(&pixel, 0u, hex), DQ_DIGEST_NO_PIXELS);
+    CHECK_EQ_INT(dq_report_digest_rgb565(&pixel, 1u, NULL),
+                 DQ_DIGEST_NULL_OUTPUT);
+}
+
+TEST_CASE(test_digest_hex_format) {
+    CHECK(dq_report_digest_hex_ok(CPU_FIXTURE_HEX));
+    CHECK(!dq_report_digest_hex_ok(NULL));
+    CHECK(!dq_report_digest_hex_ok(""));
+
+    char upper[DQ_SHA256_HEX + 1];
+    for (unsigned i = 0; i < DQ_SHA256_HEX; i++) {
+        upper[i] = 'A';
+    }
+    upper[DQ_SHA256_HEX] = '\0';
+    CHECK(!dq_report_digest_hex_ok(upper));
+
+    char short_hex[DQ_SHA256_HEX + 1];
+    memcpy(short_hex, CPU_FIXTURE_HEX, DQ_SHA256_HEX - 1u);
+    short_hex[DQ_SHA256_HEX - 1u] = '\0';
+    CHECK(!dq_report_digest_hex_ok(short_hex));
+
+    CHECK(!dq_report_digest_hex_ok("g53da3172b603071a88436f8c4caf0d1d65ee"
+                                  "8479f071216d21516e1babffde0"));
+
+    CHECK(strcmp(dq_digest_result_str(DQ_DIGEST_OK), "ok") == 0);
+    CHECK(strcmp(dq_digest_result_str(DQ_DIGEST_NO_CPU), "no-cpu") == 0);
+    CHECK(strcmp(dq_digest_result_str(DQ_DIGEST_NO_MEMORY), "no-memory") == 0);
+    CHECK(strcmp(dq_digest_result_str(DQ_DIGEST_NO_PIXELS), "no-pixels") == 0);
+    CHECK(strcmp(dq_digest_result_str(DQ_DIGEST_NULL_OUTPUT),
+                 "null-output") == 0);
+}
+
+static void base_report(dq_report *report) {
+    memset(report, 0, sizeof *report);
+    report->test_id = "m2-digest-test";
+    report->workload = "synthetic";
+    report->result = "pass";
+    report->frames = 600u;
+    dq_timing_init(&report->timing, 16667u);
+    report->device.model = "new3ds";
+    report->device.launch = "cia";
+    report->device.display_mode = "dual-native";
+    report->device.app_mem_kb = 126976u;
+}
+
+TEST_CASE(test_report_digests_object) {
+    char without[4096];
+    char empty[4096];
+    dq_report report;
+    base_report(&report);
+
+    /* No pointer and a pointer with every member NULL are the same document. */
+    CHECK(dq_report_write(without, sizeof without, &report));
+    dq_report_digests none = {NULL, NULL, NULL};
+    report.digests = &none;
+    CHECK(dq_report_write(empty, sizeof empty, &report));
+    CHECK(strcmp(without, empty) == 0);
+    CHECK(strstr(without, "\"digests\"") == NULL);
+
+    /* Only the digest that was computed appears. */
+    dq_report_digests some = {CPU_FIXTURE_HEX, NULL, RENDER_FIXTURE_HEX};
+    report.digests = &some;
+    char buffer[4096];
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    /* Exactly the two computed digests, in cpu-then-render order: the
+     * report's own "memory" object is not a digest, so the digests object
+     * must not gain a memory key. */
+    char exact[512];
+    (void)snprintf(exact, sizeof exact,
+                   "\"digests\":{\"cpu\":\"%s\",\"render\":\"%s\"}",
+                   CPU_FIXTURE_HEX, RENDER_FIXTURE_HEX);
+    CHECK(strstr(buffer, exact) != NULL);
+
+    /* The report still parses as the gate expects: closed object, no trailing
+     * separators around the digests member. */
+    CHECK(strchr(buffer, '{') == buffer);
+    CHECK(buffer[strlen(buffer) - 1u] == '}');
+    CHECK(strstr(buffer, "\"digests\":{") != NULL);
+    CHECK(strstr(buffer, "},\"digests\"") != NULL);
+
+    /* A too-small buffer still fails cleanly with digests present. */
+    char small[32];
+    CHECK(!dq_report_write(small, sizeof small, &report));
+}
+
+static void test_report_entry_object(void);
+
+void test_report_digest_all(void) {
+    test_cpu_digest_fixture();
+    test_cpu_digest_refusals();
+    test_memory_digest_fixture();
+    test_memory_digest_refusals();
+    test_render_digest_fixture();
+    test_render_digest_refusals();
+    test_digest_hex_format();
+    test_report_digests_object();
+    test_report_entry_object();
+}
+
+/* M2-128: the interpreted reset entry's stop reaches the report, and a run
+ * that did not attempt the entry keeps the previous document's exact bytes. */
+TEST_CASE(test_report_entry_object) {
+    char without[4096];
+    char empty[4096];
+    dq_report report;
+    base_report(&report);
+
+    /* No pointer and a pointer with a zeroed stop are not the same document:
+     * a pointer means the entry ran, so the object is written. The M1-shaped
+     * document has no entry key at all. */
+    CHECK(dq_report_write(without, sizeof without, &report));
+    CHECK(strstr(without, "\"entry\"") == NULL);
+    dq_report_entry zeroed;
+    memset(&zeroed, 0, sizeof zeroed);
+    report.entry = &zeroed;
+    CHECK(dq_report_write(empty, sizeof empty, &report));
+    CHECK(strstr(empty, "\"entry\"") != NULL);
+
+    /* The measured stop, decimal fields in written order: entry 0x02000800
+     * (33556480), six executed instructions, the named refusal and its class,
+     * the stop PC 0x02000AB0 (33557168) and IME still masked. */
+    dq_report_entry entry;
+    memset(&entry, 0, sizeof entry);
+    entry.pc = 0x02000800u;
+    entry.executed = 6u;
+    entry.fault = "unimplemented";
+    entry.detail = "coprocessor";
+    entry.fault_pc = 0x02000AB0u;
+    entry.ime = 0u;
+    report.entry = &entry;
+    char buffer[4096];
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"entry\":{\"pc\":33556480,\"executed\":6,"
+                         "\"fault\":\"unimplemented\","
+                         "\"detail\":\"coprocessor\","
+                         "\"fault_pc\":33557168,\"ime\":0}") != NULL);
+
+    /* A stop with no refusal class still writes `detail`, as "none": the
+     * gate requires the key to be a string, and an absent key would be
+     * refused as `report-entry`. */
+    dq_report_entry clean;
+    memset(&clean, 0, sizeof clean);
+    clean.pc = 0x02000800u;
+    clean.fault = "none";
+    report.entry = &clean;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"detail\":\"none\"") != NULL);
+    CHECK(strchr(buffer, '{') == buffer);
+    CHECK(buffer[strlen(buffer) - 1u] == '}');
+    CHECK(strstr(buffer, "\"fault\":\"none\"") != NULL);
+    CHECK(strcmp(buffer, without) != 0);
+
+    /* A too-small buffer still fails cleanly with the object present. */
+    report.entry = &entry;
+    char small[32];
+    CHECK(!dq_report_write(small, sizeof small, &report));
+}

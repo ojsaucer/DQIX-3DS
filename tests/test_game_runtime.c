@@ -80,7 +80,7 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
     CHECK_EQ_INT(bus->io_count,
                  (int)(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT));
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 4);
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 7);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
@@ -133,10 +133,12 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
     CHECK(!dq_bus_read32(bus, 0x05000400u, &word));
     CHECK(!dq_bus_read32(bus, 0x070007FCu, &word));
 
-    /* Still unmapped, and recorded as such: I/O the reset path does not use. */
+    /* Still unmapped, and recorded as such: I/O the reset path does not use.
+     * TIMER0 (0x04000100) and IE/IF (0x04000210/14) are modeled now; the
+     * next timer at 0x04000104 is not. */
     const uint32_t faults = bus->fault_count;
     CHECK(!dq_bus_read32(bus, 0x04000000u, &word)); /* DISPCNT */
-    CHECK(!dq_bus_read32(bus, 0x04000100u, &word)); /* timers */
+    CHECK(!dq_bus_read32(bus, 0x04000104u, &word)); /* TIMER1 */
     CHECK(!dq_bus_read32(bus, 0x06000000u, &word)); /* LCDC VRAM banks */
     CHECK(!dq_bus_read8(bus, 0x02800000u, &byte));   /* unmodeled mirror */
     CHECK_EQ_INT(bus->fault_count, faults + 4u);
@@ -252,6 +254,82 @@ TEST_CASE(test_game_runtime_bank_and_entry) {
     CHECK(dq_runtime_active() != rt);
 }
 
+/* M2-114: the reset entry runs through the owned interpreter instead of
+ * ending in a dispatch fault. The fixture words are ARM encodings, not game
+ * bytes; the real image is read only when DQIX_ARM9_BIN names it. */
+TEST_CASE(test_game_runtime_executes_reset_entry) {
+    dq_runtime *rt = dq_game_runtime_state();
+    CHECK(rt != NULL);
+    /* Bound lazily: the generated path never initializes it. */
+    CHECK(dq_game_runtime_interp() == NULL);
+
+    static uint32_t image[520]; /* 0x820 bytes: the entry lives at 0x800 */
+    memset(image, 0, sizeof image);
+    image[512] = 0xE3A0C301u; /* mov ip,#0x04000000 */
+    image[513] = 0xE58CC208u; /* str ip,[ip,#0x208] (IME) */
+    image[514] = 0xE1DC00B6u; /* ldrh r0,[ip,#6] (VCOUNT) */
+    image[515] = 0xE3500000u; /* cmp r0,#0 */
+    image[516] = 0x1AFFFFFCu; /* bne -4 (back to the poll; VCOUNT reads 0) */
+    image[517] = 0xEB000000u; /* bl +0 -> 0x0200081C */
+    image[519] = 0xEE110F10u; /* mrc p15 (coprocessor) */
+
+    CHECK(dq_game_runtime_reset());
+    CHECK(dq_game_runtime_load_image(image, sizeof image));
+    CHECK(!dq_game_runtime_enter_interpreted(0x02000800u, 64u));
+    dq_interp *it = dq_game_runtime_interp();
+    CHECK(it != NULL);
+    CHECK_EQ_INT(rt->fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_INT(rt->fault_pc, 0x0200081Cu);
+    CHECK_EQ_STR(rt->fault_detail, "coprocessor");
+    CHECK_EQ_INT(it->executed, 6u);
+    CHECK_EQ_INT(dq_game_runtime_io()->ime, 0u);
+
+    /* The owner's image, when named: the same path on the real crt0. A
+     * missing variable is a visible skip; a named image that cannot be
+     * opened or run is a failure, never a silent skip. */
+    const char *path = getenv("DQIX_ARM9_BIN");
+    if (path == NULL) {
+        fprintf(stderr, "real-image skipped (DQIX_ARM9_BIN unset)\n");
+    } else {
+        FILE *file = fopen(path, "rb");
+        if (file == NULL) {
+            fprintf(stderr, "real-image FAILED (cannot open %s)\n", path);
+            CHECK(file != NULL);
+        }
+        if (file != NULL) {
+            fprintf(stderr, "real-image ran (%s)\n", path);
+            CHECK_EQ_INT(fseek(file, 0, SEEK_END), 0);
+            const long size = ftell(file);
+            CHECK(size > 0 && (unsigned long)size <= DQ_GAME_RAM_SIZE);
+            rewind(file);
+            if (size > 0 && (unsigned long)size <= DQ_GAME_RAM_SIZE) {
+                uint8_t *bytes = (uint8_t *)malloc((size_t)size);
+                CHECK(bytes != NULL);
+                if (bytes != NULL) {
+                    CHECK_EQ_INT(fread(bytes, 1, (size_t)size, file),
+                                 (size_t)size);
+                    CHECK(dq_game_runtime_reset());
+                    CHECK(dq_game_runtime_load_image(bytes, (size_t)size));
+                    CHECK(!dq_game_runtime_enter_interpreted(0x02000800u,
+                                                             1000u));
+                    const dq_interp *real = dq_game_runtime_interp();
+                    CHECK(real != NULL);
+                    CHECK_EQ_INT(rt->fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
+                    /* Measured on the owner's image: the entry executes 6
+                     * instructions (mov, IME store, the VCOUNT halfword
+                     * read, the count compare, the not-taken branch and the
+                     * call) and stops at the CP15 control read. */
+                    CHECK_EQ_INT(rt->fault_pc, 0x02000AB0u);
+                    CHECK_EQ_STR(rt->fault_detail, "coprocessor");
+                    CHECK_EQ_INT(real->executed, 6u);
+                    free(bytes);
+                }
+            }
+            fclose(file);
+        }
+    }
+}
+
 void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
@@ -261,4 +339,5 @@ void test_game_runtime_all(void) {
     test_game_runtime_ram_window();
     test_game_runtime_image_load();
     test_game_runtime_bank_and_entry();
+    test_game_runtime_executes_reset_entry();
 }

@@ -17,9 +17,12 @@ import unittest
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
+ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(ROOT / "tools" / "ctr016"))
 
 import dqixboot  # noqa: E402
+import reach_closure  # noqa: E402
 
 BASE = 0x02000000
 
@@ -252,6 +255,157 @@ class BootToolTest(unittest.TestCase):
             self.assertIn(key, data)
         self.assertEqual(data["instructions"][0]["text"], "bx\tlr")
         self.assertIsNone(data["header"])
+
+
+class ExploreRootsTest(unittest.TestCase):
+    """`roots` seeds the same bodies as `reach_closure.walk`'s `roots`.
+
+    The closure tool took the option first (the ITCM is entered from six ARM9
+    sites); the boot tool must seed exactly the same depth-0 bodies, or the
+    CTR-066 parity claim only covers the no-roots case.
+    """
+
+    def image(self) -> bytes:
+        # The entry calls BASE+0x20; BASE+0x40 is only a root.
+        return build({
+            BASE + 0x00: branch(BASE + 0x00, BASE + 0x20, link=True),
+            BASE + 0x04: BX_LR,
+            BASE + 0x20: BX_LR,
+            BASE + 0x40: BX_LR,
+        }, size=0x60)
+
+    def test_roots_match_the_closure_walk(self) -> None:
+        data = self.image()
+        roots = (BASE + 0x40,)
+        for depth in (0, 1, 2):
+            explored = dqixboot.explore(data, BASE, BASE, depth, [], True,
+                                        roots=roots)
+            walked = reach_closure.walk(data, BASE, BASE, depth, (), None,
+                                        False, roots=roots)
+            self.assertEqual(sorted(explored["bodies"]),
+                             sorted(walked["bodies"]))
+            self.assertEqual(explored["insns"], walked["insns"])
+            # Without a root the two still agree on the entry chain alone.
+            plain = dqixboot.explore(data, BASE, BASE, depth, [], True)
+            walked_plain = reach_closure.walk(data, BASE, BASE, depth, (),
+                                              None, False)
+            self.assertEqual(sorted(plain["bodies"]),
+                             sorted(walked_plain["bodies"]))
+            self.assertEqual(plain["insns"], walked_plain["insns"])
+
+    def test_a_root_is_seeded_at_depth_zero(self) -> None:
+        data = self.image()
+        result = dqixboot.explore(data, BASE, BASE, 0, [],
+                                  roots=(BASE + 0x40,))
+        self.assertEqual(sorted(result["bodies"]), [BASE, BASE + 0x40])
+        self.assertEqual(result["bodies"][BASE + 0x40]["depth"], 0)
+        self.assertEqual(result["bodies"][BASE + 0x40]["path"], [BASE + 0x40])
+        # Without the root the entry's call target is outside depth 0 and the
+        # root body is not walked at all.
+        plain = dqixboot.explore(data, BASE, BASE, 0, [])
+        self.assertEqual(sorted(plain["bodies"]), [BASE])
+
+    def test_root_outside_the_image_is_refused(self) -> None:
+        data = self.image()
+        with self.assertRaises(dqixboot.BootError) as caught:
+            dqixboot.explore(data, BASE, BASE, 2, [], roots=(BASE + 0x1000,))
+        self.assertIn("outside the image", str(caught.exception))
+
+    def test_unaligned_root_is_refused(self) -> None:
+        data = self.image()
+        with self.assertRaises(dqixboot.BootError) as caught:
+            dqixboot.explore(data, BASE, BASE, 2, [], roots=(BASE + 2,))
+        self.assertIn("4-byte aligned", str(caught.exception))
+
+
+class CliRootsTest(unittest.TestCase):
+    """`--roots` on the CLI seeds exactly `reach_closure`'s roots.
+
+    The closure tool took the option first (the ITCM is entered from six
+    ARM9 sites), so without it the same closure could not be reproduced
+    through the boot tool. These tests pin the CLI to the walker.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def image(self) -> str:
+        # The entry calls BASE+0x20; BASE+0x40 is only a root.
+        data = build({
+            BASE + 0x00: branch(BASE + 0x00, BASE + 0x20, link=True),
+            BASE + 0x04: BX_LR,
+            BASE + 0x20: BX_LR,
+            BASE + 0x40: BX_LR,
+        }, size=0x60)
+        path = self.dir / "roots.bin"
+        path.write_bytes(data)
+        return str(path)
+
+    def run_cli(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dqixboot.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_cli_roots_seed_a_depth_zero_body(self) -> None:
+        root = BASE + 0x40
+        code, out, err = self.run_cli([
+            "--arm9", self.image(), "--entry", f"0x{BASE:08x}",
+            "--trace-depth", "0", "--roots", f"0x{root:08x}", "--json"])
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["reachable"]["roots"], [f"0x{root:08x}"])
+        self.assertEqual([item["addr"] for item in data["trace"]],
+                         [BASE, root])
+
+    def test_cli_without_roots_is_unchanged(self) -> None:
+        path = self.image()
+        code, out, err = self.run_cli([
+            "--arm9", path, "--entry", f"0x{BASE:08x}",
+            "--trace-depth", "0", "--json"])
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertNotIn("roots", payload["reachable"])
+        self.assertEqual([item["addr"] for item in payload["trace"]], [BASE])
+        plain = dqixboot.explore(Path(path).read_bytes(), BASE, BASE, 0, [])
+        self.assertEqual(sorted(plain["bodies"]), [BASE])
+
+    def test_unaligned_root_is_rejected(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as caught:
+                dqixboot.main(["--arm9", self.image(), "--entry",
+                               f"0x{BASE:08x}", "--roots",
+                               f"0x{BASE + 2:08x}"])
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("4-byte aligned", err.getvalue())
+
+    def test_root_outside_the_image_is_rejected(self) -> None:
+        code, _, err = self.run_cli([
+            "--arm9", self.image(), "--entry", f"0x{BASE:08x}",
+            "--roots", f"0x{BASE + 0x1000:08x}"])
+        self.assertEqual(code, 2)
+        self.assertIn("outside the image", err)
+
+    def test_cli_roots_match_the_closure_walk(self) -> None:
+        path = self.image()
+        roots = (BASE + 0x40,)
+        code, out, err = self.run_cli([
+            "--arm9", path, "--entry", f"0x{BASE:08x}",
+            "--trace-depth", "2", "--follow-literals",
+            "--roots", f"0x{BASE + 0x40:08x}", "--json"])
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        walked = reach_closure.walk(Path(path).read_bytes(), BASE, BASE, 2,
+                                    (), None, False, roots=roots)
+        self.assertEqual(sorted(item["addr"] for item in payload["trace"]),
+                         sorted(walked["bodies"]))
+        self.assertEqual(payload["reachable"]["instructions"],
+                         walked["insns"])
 
 
 if __name__ == "__main__":
