@@ -218,9 +218,10 @@ unregistered path is proven byte-identical (host **195,147 checks / 0
 failures**, Python **546 OK**, `ctr-build: PASS`, elf 1,554,004 B, 3dsx
 201,256 B). A host tool now counts the interpreter's classes (33 synthetic
 words, `covered=3 refused=17 uncovered_classes=0 result=PASS`). The card
-carries the rebuilt pair (`dist/dqix3ds.cia` 168,896 B, `36d682b8…`;
-`dist/dqix3ds.3dsx` 201,256 B, `e732d617…`, both round-trip verified),
-and no resolver is registered in the app, so the console stop is unchanged.
+then carried the pair rebuilt for that work (`dist/dqix3ds.cia` 168,896 B,
+`36d682b8…`; `dist/dqix3ds.3dsx` 201,256 B, `e732d617…`, both round-trip
+verified; superseded by CTR-124/CTR-126's package below), and no resolver is
+registered in the app, so the console stop is unchanged.
 
 Off-device progress past the stop (2026-12-05, CTR-124 / CTR-126): the
 interpreter now covers PSR transfer, multiply and block transfer (host
