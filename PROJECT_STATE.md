@@ -102,7 +102,7 @@ CTR-016 exact-size boundary: PASS
 | `dist/dqix3ds.cia` | 161,216 B | **stale**: not rebuilt since M2-128 (this host has no `makerom`/`bannertool`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `5e95f7f2617fcdc510a6721330e8b243dc529c89e9c0a06724ed36d460b615fa`; this is the exact file the console installed, and two builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,544,504 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `d3bd39be56b8f42de9ce82bfdc6775f312be7ae860ff5f0b17c686a7d4e40be3`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `dqix3ds.elf` | 1,544,504 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `22fa245d3dec600c40518ec28b1a1315bb96b56c6a060c69df842bab921d2c5d`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four packages and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
 
@@ -163,17 +163,18 @@ digests, not gameplay — is part of the record (CTR-099). This is **not** M2
 acceptance: CPU/memory digests need the guest runtime, and whole-game
 differential evidence is still missing.
 
-The first `.3dsx` hardware packet (2026-12-05, CTR-117): the owner installed
-the fresh `dqix3ds.3dsx` (200,488 B, sha256 `aa0e3857…4de913d`, build id
-`m2-2026-12-05.1`) and ran it from the Homebrew Launcher on the same New 3DS
-XL, returning a report (929 B, sha256 `78db6d49…0f4b52`) and trace (360 B,
-sha256 `103b0996…853cce`). `scripts/check_m2_gate.sh` prints `digests: 1
-compared, all equal` / `verdict: consistent`, exit 0: 600/600 frames, 0
-missed, 100.00% on time, mean 16.704 ms, 16,750 µs budget, 0 audio
-underruns. The report carries **no `entry`** because no image was on the SD
-card (`entry   no-image`), so the gate prints `entry: not in the report` —
-the correct omission path, now hardware-verified (M2-128), while the stop
-itself (CTR-115) stays unverified until OA-020. The same trace against the
+The first `.3dsx` hardware packet (2026-12-05, CTR-117): the owner ran the
+app from the Homebrew Launcher on the New 3DS XL, returning a report (929 B,
+sha256 `78db6d49…0f4b52`) and trace (360 B, sha256 `103b0996…853cce`).
+`scripts/check_m2_gate.sh` prints `digests: 1 compared, all equal` /
+`verdict: consistent`, exit 0: 600/600 frames, 0 missed, 100.00% on time,
+mean 16.704 ms, 16,750 µs budget, 0 audio underruns. The report has no
+`entry` and no `smoke` object. **Which `.3dsx` ran is not established**:
+the report carries neither its size nor its hash, and the card then held
+only the 189,400 B file built before M2-128; the fresh 200,488 B app and
+`boot/arm9.bin` (994,912 B, SHA-1 `c7bd3a50…`) were uploaded after the run
+and verified by round-trip hash, so the next run should carry `entry`
+(CTR-115 stays unverified until then). The same trace against the
 previous `.cia` report is a negative control: `device-launch: trace '3dsx'
 report 'cia'`, `verdict: inconsistent (1 field)`, exit 1.
 
@@ -188,7 +189,7 @@ fixed build's pacing on New 3DS XL.
 normalized package installs (OA-013 closed, CTR-056 accepted). The owner also
 supplied the panel's raw touch range from 3DSident, (005,005)-(314,234):
 CTR-061 now maps only that usable area onto the DS 256x192 grid, host-tested
-(193,244 checks, 0 failures). Tier 3 now exercises the crosshair: `sh scripts/check_azahar_smoke.sh
+(195,025 checks, 0 failures). Tier 3 now exercises the crosshair: `sh scripts/check_azahar_smoke.sh
 --scenario touch` injects three panel points and requires the centre within
 1 px of this mapping (0.0 px at all three, build `6f96167-dirty`; TEST_MATRIX
 tier 3, `checks=19 failed=0`). The on-device stylus/crosshair check is still
@@ -409,7 +410,7 @@ remaining finder diagnostic at
 are inside `func_0208da18`; all nine selectors now match the IR interpreter at
 both host widths, while most other emitted functions still lack per-function
 runtime evidence. The M2 foundation now has a host-tested guest bus (one RAM
-window, eight MMIO regions, 193,244 checks), an ARM9 register/CPSR state
+window, eight MMIO regions, 195,025 checks), an ARM9 register/CPSR state
 container (16 core objects), a generated-bank bridge that replays the CTR-016
 start and switch selectors on the host, and a measured budget plan. Targeted execution
 now covers the switch plus one additional bounded leaf; the SB2 container
