@@ -15,13 +15,16 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | CTR-054 located `GameState::SetGameSpeed` at `0x02010228`; executable independently of bring-up |
 
-**M2-190 (done, CTR-169): lean emitter measured at 55.3 per guest instruction,
-4.6x over budget.** Timing scaffolding was half the cost. **Next: M2-191** —
-cut the remaining 4.6x at the lowering: lazy NZCV (only compute flags when a
-consumer reads them), inline RAM fast path with a single mapped check, block
-dispatch that keeps the PC in a host register between instructions, and a
-coarse block/frame timing model to replace the removed per-instruction tick.
-Target ≤ 12.0 dynamic on the same two workloads.
+**M2-191 (done, CTR-170): none of the three lowering cuts helped.** Inline
+main-RAM ld/st measured 71.1 (the stock bus is already inline over a registered
+fast window), inlined flag setters 58.0 (no lazy work exists — generated code
+never reads NZCV), and a register-resident PC is blocked by the runtime's
+per-instruction `R[15]` observation (diverges at 2/46). Lean stays at 55.3,
+4.6x over budget. **Next: M2-192** — the gap is structural: emit superblocks
+with guest registers mapped to host registers, an explicit PC handoff at block
+exits instead of a per-instruction store, a register-resident instruction
+counter, and block-level timing. Re-measure on the same two workloads against
+12.0.
 
 **M2-190 brief (original): measure a lean backend.** Take the wide bank and cut the
 per-instruction overhead at the emitter (not by post-processing): no per-insn

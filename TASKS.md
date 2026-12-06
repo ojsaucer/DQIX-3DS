@@ -3725,6 +3725,53 @@ exercised
   functions with 20 touching, 317 with 18, so neither adds a device and the
   default 491/20 stands), and the `device-census:` make target (a second entry
   point beside the `tool-gates` line, for a script nothing else calls).
+- **M2-191: the three named cuts do not move the ratio; 55.3 still stands, 4.6x
+  over budget** (2026-12-06, CTR-170). Implemented in the same disposable
+  emitter, each measured on the same two workloads on top of the CTR-169 lean
+  bank (static / dynamic switch / entry):
+
+  | change | static | dynamic | vs 55.3 |
+  | --- | --- | --- | --- |
+  | lean baseline (CTR-169) | 56.9 | 55.3 (56.7) | — |
+  | inline main-RAM ld/st (`nds_ld32`..`nds_st8`) | 62.3 | **71.1** (71.8) | +29% worse |
+  | inline flag setters (`nds_set_nz*`) | 58.9 | **58.0** (59.6) | +5% worse |
+  | PC store every 8th instruction | 56.6 | invalid | diverges 2/46 |
+  | no PC store at all (CTR-169) | 178.3 | invalid | diverges 2/46 |
+
+  Why each failed, which is the useful part:
+
+  - **Inline RAM path was already there.** `bus_read_u32`/`bus_write_u32` are
+    `static inline` in `runtime_arm.h` over `nds_busf_classify`, and the harness
+    registers `g_busf_main` over its full 16 MB window (`harness.cpp:573-576`),
+    so main-RAM accesses already compile to an inline range check plus a load.
+    Replacing the classifier with a hand-rolled `addr - 0x02000000 < size`
+    check adds a second bound check at every site and *grows* the bank by ~1,700
+    instructions; measured 71.1, worse both statically and dynamically. The
+    stock classifier constant-folds better than the hand-rolled version.
+  - **Lazy NZCV has nothing to defer.** Generated code reads no NZCV bits at
+    all; the only readers are the condition helpers (`arm_cond_passes_i`),
+    which test CPSR bits directly at the condition site. Deferring N/Z would
+    therefore only move work to readers that already pay two bit tests. The
+    remaining cost is the setters themselves, and inlining those (exact
+    bodies from `runtime_arm.cpp`, C/V included) measured 58.0 — no gain; they
+    are cold enough that the call is not the bottleneck.
+  - **PC in a host register is blocked by the exit contract, not the emitter.**
+    The bank's exit state *is* `g_cpu.R[15]`: `runtime_should_yield_slow`
+    (`harness.cpp:340-345`) and the harness completion check
+    (`harness.cpp:607-610`, `R[15] == g_stop`) both read it, so the store is the
+    observation point, not decoration. Spacing it out (1 in 8) fails at guest
+    instruction 2 exactly like removing it entirely. A register-resident PC
+    needs the exit path to publish the PC explicitly at every block exit — an
+    interface change, and a different experiment from a line cut.
+
+  Conclusion: the remaining 4.6x is **structural**, not scaffolding. Per guest
+  instruction the lean bank still pays a global counter increment (~4), a
+  label/goto plus PC store (~5), an inline bus classify plus access (~6 per
+  memory op), and memory-resident register traffic (`g_cpu.R[]`). Closing it
+  needs a different code generator — block/superblock emission with guest
+  registers mapped to host registers, an explicit PC handoff at block exits,
+  and a register-resident counter — not more line cuts. Note the attribution
+  method's noise floor is about +-3 per guest instruction (coverage 97-99%).
 - **The lean-emitter experiment is measured: 55.3 per guest instruction, 4.6x
   over the 804 MHz budget** (2026-12-06, CTR-169). A disposable copy of the
   pinned recompiler (with the tracked exact-size finder patch) was given an

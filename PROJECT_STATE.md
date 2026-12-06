@@ -368,6 +368,19 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-170): M2-191 tried the three lowering cuts and all
+three failed to help. Inline main-RAM access measured 71.1 (worse: `bus_read_*`
+is already `static inline` over a registered fast window), inlined NZCV setters
+58.0 (no lazy work exists because generated code never reads flags outside the
+condition helpers), and a register-resident PC is blocked by the exit contract:
+the bank publishes its stop position through `g_cpu.R[15]`, which both the
+slice-yield check and the harness completion test read, so spacing the store
+out diverges at guest instruction 2. The lean bank therefore stays at 55.3, 4.6x over the 12.0
+budget at 804 MHz. The remaining cost is structural — counter, per-instruction
+control, and memory-resident guest registers — so the next step is a
+superblock code generator with guest registers in host registers, not further
+line cuts.
+
 Newest (2026-12-06, CTR-169): the lean-emitter experiment answers the pivot
 question. Cutting the per-instruction timing scaffolding at the emitter
 (`runtime_tick` + `runtime_mem_cycles`) halves the dynamic cost, 192.8 → 94.1;
