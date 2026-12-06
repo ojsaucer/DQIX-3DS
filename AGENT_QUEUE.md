@@ -25,10 +25,10 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-159 (PC-destination switch jump) and M2-160
-(write-report mode) are dispatchable together**: the reset prefix
-executes 511,603 instructions and refuses on `addls pc,pc,r0,lsl #2`, and
-the write report can only be audited with a temporary diagnostic today.
+CTR-124, CTR-126), so **M2-162 (load the ITCM bank) and M2-163 (measure
+the digest over every window) are dispatchable together**: the reset
+prefix executes 589,524 instructions and refuses on a fetch of
+`0xFFFFFFFF` at `0x01FFD364`, and the digest still covers main RAM only.
 None of this waits on hardware: OA-019 now carries a concrete request
 (CR1 read/write, CR2, CR3, CR5, CR6 c0-c7, CR9 c1) built from the tools'
 own CP15 list, with a console trace as the preferred source — a data
@@ -1265,8 +1265,12 @@ gates PASS.
 - Record: CTR-148.
 - Depends on: CTR-145 (**done**). May run beside M2-157 (own files).
 
-## M2-159 — Data-processing with the PC as destination (switch jump)
-- Status: **queued**. Why: the prefix executes 511,603 instructions and
+## M2-159 — Data-processing with the PC as destination (switch jump) (done)
+- Status: **done, verified-host (CTR-149)**. Result: the switch jump
+  branches (at `BASE` with `r0=1`, `PC=BASE+12`), `MOV pc,lr` returns and
+  a failed condition continues; the prefix reaches **584,291**
+  instructions. Host **196,003 / 0**, Python **588 OK (9 skipped)**.
+- Why: the prefix executes 511,603 instructions and
   refuses at `0x02001F68` on `0x908FF100` (`addls pc,pc,r0,lsl #2`) as
   `pc` — a PC-relative switch-table jump (data-processing with
   `Rd=R15`), the idiom the game's compiled jump tables use.
@@ -1282,8 +1286,13 @@ gates PASS.
 - Record: CTR-149.
 - Depends on: M2-157 (**done**). May run beside M2-160 (own files).
 
-## M2-160 — A permanent write-report mode for the tools
-- Status: **queued**. Why: the write report (`changed=N first last`) was
+## M2-160 — A permanent write-report mode for the tools (done)
+- Status: **done, verified-host (CTR-150)**. Result: `--dump-writes`
+  prints the changed aligned words and a digest up to a named cap, with a
+  plain run byte-identical (default stdout `eed85948…` = the recorded
+  `ee85948d…` on the committed interpreter). Host **195,918 / 0** at that
+  point, Python **588 OK (9 skipped)**.
+- Why: the write report (`changed=N first last`) was
   verified by a temporary diagnostic that had to be reverted, and nobody
   can repeat that check. A capped `--dump-writes` that prints the changed
   bytes (aligned word runs, capped and hashed)   makes the report routine auditable, with temp files under the ignored
@@ -1297,6 +1306,59 @@ gates PASS.
   byte-identical to today; the scripts keep the default.
 - Record: CTR-150.
 - Depends on: M2-154 (**done**). May run beside M2-159 (own files).
+
+## M2-161 — Serve the ITCM as its own RAM window
+- Status: **done, verified-host (CTR-151)**. Result: the brief's alias
+  premise was wrong - the mirror at `0x02400000` already worked, and a
+  temporary debug print (reverted) found the refused byte write at
+  `0x01FFD364`, inside the ITCM at `0x01FF8000`. The bus gained
+  `dq_bus_attach_ram_window` (its own bytes), the runtime attaches a
+  zeroed 32 KiB ITCM, and the walk/trace `inside` criterion covers
+  attached windows. The prefix now reaches **589,524** instructions and
+  refuses on a fetch at `0x01FFD364`. Host **196,040 / 0**, Python
+  **589 OK (9 skipped)**.
+- Files: `src/core/memory.c`, `include/dqix3ds/memory.h`,
+  `src/core/game_runtime.c`, `include/dqix3ds/game_runtime.h`,
+  `tests/test_memory.c`, `tests/test_game_runtime.c`; plus the `inside`
+  criterion in `tools/m2/reset_walk.c` and `tools/m2/reset_trace.c`.
+- Record: CTR-151.
+
+## M2-162 — Load the ITCM bank in the reset path
+- Status: **queued**. Why: the prefix reaches 589,524 instructions and
+  refuses on a fetch at `0x01FFD364` of `0xFFFFFFFF` (the guest's own
+  fill): the guest jumps into ITCM code it expects to have been placed
+  there by the entry loader, which this project does not do yet.
+- Files: new `src/core/reset_entry.c` + `include/dqix3ds/reset_entry.h`,
+  new `tests/test_reset_entry.c`, `Makefile.host` (only to register the
+  new test file).
+- Do not touch: `src/core/memory.c`, `include/dqix3ds/memory.h`,
+  `src/core/game_runtime.c` or `game_runtime.h` (M2-161 owns them), the
+  tools, records, `docs/`.
+- Acceptance: the reset path places a named bank into the ITCM window
+  before the prefix starts (bounded by the window size, with a short bank
+  a named refusal and never a silent overrun), proven with a synthetic
+  fixture that executes the placed bank; the pinned image's ITCM source
+  data must be identified from the image, and if it cannot be, that is
+  reported as a gap rather than fabricated.
+- Record: CTR-152.
+- Depends on: M2-161 (**done**). May run beside M2-163 (own files).
+
+## M2-163 — Measure the digest and write report over every window
+- Status: **queued**. Why: the bus digest, the write report and
+  `--dump-writes` still digest main RAM only, so “the handler records
+  only” and the 6,327 changed bytes are measured over part of the
+  guest's memory: an ITCM write today would not appear in the report.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/tests/test_m2_reset_trace.py`.
+- Do not touch: `src/core/*`, `include/dqix3ds/*`, `tests/*`,
+  `tools/m2/interp_coverage.c` (M2-162 owns the reset path), records,
+  `docs/`.
+- Acceptance: the digest, the `bus-write` line and the dump cover main
+  RAM **and** each attached window, with the window named per line, a
+  bounded total and a named truncation; a plain run is byte-identical to
+  today, and a synthetic fixture proves an ITCM-only write is reported.
+- Record: CTR-153.
+- Depends on: M2-160 (**done**). May run beside M2-162 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic

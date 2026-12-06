@@ -3490,9 +3490,44 @@ exercised
   `dqix3ds.elf` row (1,544,664 vs 1,583,036 B) and the missing
   `dqix3ds-smoke.3dsx` row, naming the differing fields. The rows were
   corrected (never the gate), the smoke 3DSX row added as *not* the
-  current link, and it now reports `issues=0 result=PASS`. It is run by
-  hand before a handoff, not wired into `make check` (a fresh clone has
-  no `dist/`).
+  current link, and it now reports `issues=0 result=PASS`. It is wired
+  into `make check` as its own `records-artifacts` target, and a tree
+  with no `dist/SHA256SUMS` prints a named `result=SKIP` rather than a
+  green pass.
+- Data-processing with the PC as destination (2026-12-06, CTR-149):
+  `ADD pc,pc,r0,LSL #2` is now the game's computed switch jump (at `BASE`
+  with `r0=1`, `PC=BASE+12`), `MOV pc,lr` returns, and a failed
+  condition simply continues. An S-set write to the PC, a register-
+  specified shift of the PC and an odd target keep their named refusals;
+  one existing refusal test changed honestly (`MOV pc,#0` now executes, so
+  it uses `MOVS pc,#0`). The prefix reaches **584,291** instructions and
+  ends on a *bus* refusal at `0x020A18E0`; host **196,003 / 0**, Python
+  **588 OK (9 skipped)**, `fixtures=49`.
+- The ITCM is its own RAM window (2026-12-06, CTR-151): the brief's alias
+  premise was **wrong** - the mirror at `0x02400000` already worked (the
+  guest's stack at `0x027E3B2C` is the mirror of `0x023E3B2C`). A
+  temporary debug print (reverted) showed the refused byte write at
+  `0x01FFD364`, inside the ITCM window `0x01FF8000`. The bus gained
+  `dq_bus_attach_ram_window` (its own bytes, byte lanes and unaligned
+  included, rejecting overlap/NULL/oversize), the runtime attaches a
+  zeroed 32 KiB ITCM on init, and one test assumption was corrected
+  (`0x01FFFFFF` is the ITCM's last byte, not a hole). The prefix reaches
+  **589,524** instructions and now refuses on a *fetch* at `0x01FFD364`
+  (`0xFFFFFFFF`, the guest's own fill). The walk's `inside` criterion now
+  covers every attached window, so the walk and trace PASS again; the bus
+  digest and write report still cover main RAM only (M2-163). Host
+  **196,040 checks / 0 failures**, Python **589 OK (9 skipped)**.
+- The records gate had a hole (2026-12-06): a row counted as "marked" if
+  a MARKED word appeared anywhere in its prose, so a late "card state
+  unknown" excused a whole stale build (the gate passed with
+  205,880/171,968 B files against 205,200/171,456 B rows - the reviewer
+  found it when `grep` disagreed with the gate). Fixed so the mark must
+  sit at the row's lead (48 characters), with a test that late "unknown"
+  prose does not excuse a stale row and two fixtures moved their mark to
+  the lead; it flagged the drift again immediately and the rows were
+  corrected to `dqix3ds.elf` 1,599,504 B `195eb57b…`,
+  `dist/dqix3ds.cia` 172,992 B `ebe98287…`, `dist/dqix3ds.3dsx`
+  207,092 B `502af318…`. `make check` now runs it and is green.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

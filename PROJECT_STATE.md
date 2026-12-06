@@ -98,11 +98,11 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 205,200 B | current link, built 2026-12-06 with CTR-123…CTR-147; **card state unknown** (every upload since CTR-131 timed out); sha256 `104d646dd0f0d9275143503a738f3a5a6aa47fc94d709f45a0766b9c2b635b3d` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 171,456 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-148 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `ce8cefe9efa3691d7862e58ec66fbfa8eb8274628895705059294bb1578dac4f` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
+| `dqix3ds.3dsx` | 207,092 B | current link, built 2026-12-06 with CTR-123…CTR-151; **card state unknown** (every upload since CTR-131 timed out); sha256 `502af318ea7aa5ea31f1013197dabd156047b1b2311464a09ab7c2ef5b064007` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 172,992 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-151 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `ebe98287a2dde5530c7d06318e630f897614d896a9af6b3ee625ced0902c5559` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,583,036 B | linked 2026-12-06 from the M2-157 tree (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `4d33157d6c27bbf031da928c4d40ba9de4db1cc48f297563a4c0ed43febaf0df`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `dqix3ds.elf` | 1,599,504 B | linked 2026-12-06 from the M2-159…M2-161 tree (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `195eb57b12e020f446361d04faf980f53eca1bbe32bf9b51e18d802055e99dbf`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; it predates the CTR-061 touch mapping and M2-157, so it is **not** the current link (the smoke `.cia` beside it is the artifact that was installed once) |
 | `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four build products and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
@@ -348,6 +348,25 @@ walk/trace/state-consistency PASS, `ctr-build: PASS`; stdout hashes
 identically (`bce3ddde…`). The rebuilt pair (`dist/dqix3ds.cia` 171,456 B
 `8832b8b3…`; `dist/dqix3ds.3dsx` 205,064 B `3a397645…`) is built and the
 FTP server still did not answer.
+
+Newest (2026-12-06, CTR-149…CTR-151): data-processing with the PC as
+destination now branches (the game's computed switch jump), the guest's
+stack runs through the mirror and its byte write into the **ITCM** at
+`0x01FF8000` is served by a second RAM window (the alias premise was
+wrong — the mirror already worked). The prefix reaches **589,524**
+instructions and refuses on a fetch at `0x01FFD364` of `0xFFFFFFFF` (the
+guest's own fill), which is M2-162's ITCM bank load. The walk and trace
+`inside` criterion now covers every attached window, and their digest and
+write report still cover main RAM only (M2-163). The records gate is now
+part of `make check` (`records-artifacts`): a tree without `dist/` prints
+a named `result=SKIP`, and its earlier hole — any "unknown" anywhere in
+a row excusing a whole stale build — is closed (the mark must sit at the
+row's lead), with a test for it. Host **196,040 checks / 0 failures**,
+Python **589 OK (9 skipped)**, coverage PASS, walk/trace/state-consistency
+PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
+`dqix3ds.elf` 1,599,504 B `195eb57b…`, `dist/dqix3ds.cia` 172,992 B
+`ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
+still did not answer, so the card is unchanged and its state is unknown.
 
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and
