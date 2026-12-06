@@ -666,7 +666,11 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-020 — The game image on the SD card, so the entry stop appears (open; blocks M2-130)
 
-- **ID / status:** OA-020 / **open**.
+- **ID / status:** OA-020 / **open** — **set up on 2026-12-05**: the image
+  and the app were copied to the card over your FTP and verified by
+  round-trip hash (`boot/arm9.bin` 994,912 B, SHA-1 `c7bd3a50…`;
+  `/3ds/dqix3ds.3dsx` 200,488 B, sha256 `aa0e3857…`), so only the run and
+  the report remain.
 - **Why it needs you:** the new build runs the interpreted reset entry only
   when it finds the decoded ARM9 image at
   `sdmc:/3ds/dqix3ds/boot/arm9.bin` (the path `src/ctr/main.c` reads).

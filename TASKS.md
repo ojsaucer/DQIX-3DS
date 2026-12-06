@@ -3087,26 +3087,30 @@ exercised
   with the image **195,037 checks, 0 failures**. Limit: no `entry` stop has
   been produced on a console yet; the first hardware packet (CTR-117) ran
   with no image on the SD card, so the object was correctly absent.
-- The first hardware packet of the `.3dsx` build (2026-12-05, CTR-117): the
-  owner ran `dqix3ds.3dsx` (200,488 B, sha256 `aa0e3857…4de913d`, build id
-  `m2-2026-12-05.1`, launch `3dsx`, workload `synthetic-4:3-pattern-600f`)
-  from the Homebrew Launcher on a New 3DS XL. The report (`78db6d49…0f4b52`,
-  929 B) and trace (`103b0996…853cce`, 360 B) give 600/600 frames, 0 missed,
-  100.00% on time, mean 16.704 ms (16.690–16.719), budget 16,750 µs,
-  ticks_per_ms 268,252 (~804 MHz), 0 audio underruns, and the gate prints
-  `digests: 1 compared, all equal` / `verdict: consistent`, exit 0 (render
-  `7804042c…4162`, the same digest as the previous `.cia` packet). The report
-  has **no `entry`**: `/3ds/dqix3ds/boot/arm9.bin` was not on the card, the
-  app printed `entry   no-image`, and the gate printed `entry: not in the
-  report (no interpreted reset entry ran)`. That is the correct omission, so
-  M2-128's absent-when-nothing-ran path is now **verified-hardware**, while
-  the stop itself stays unverified. Negative control: the same trace against
-  the previous `.cia` report (`e39f97a1…b5be92f7`, launch `cia`) gives
-  `check: device-launch: trace '3dsx' report 'cia'` / `verdict: inconsistent
-  (1 field)`, exit 1 — the gate compares launch type on real files. Also
-  recorded: `memory` is still not compared (the report has `app_mem_kb`, not a
-  mode name; M2_GATE.md's limit). Next: OA-020 asks the owner for the SD copy
-  so `entry` can appear.
+- The first hardware packet of a `.3dsx` launch (2026-12-05, CTR-117): the
+  owner ran the app from the Homebrew Launcher on a New 3DS XL (launch
+  `3dsx`, workload `synthetic-4:3-pattern-600f`; report `78db6d49…0f4b52`,
+  929 B; trace `103b0996…853cce`, 360 B). Both documents agree: 600/600
+  frames, 0 missed, 100.00% on time, mean 16.704 ms (16.690–16.719), budget
+  16,750 µs, ticks_per_ms 268,252 (~804 MHz), 0 audio underruns, and the
+  gate prints `digests: 1 compared, all equal` / `verdict: consistent`,
+  exit 0 (render `7804042c…4162`, the same digest as the previous `.cia`
+  packet). The report has no `entry` and no `smoke` object. **Which `.3dsx`
+  ran is not established**: the report carries neither its size nor its
+  hash, and the card held only `sdmc:/3ds/dqix3ds.3dsx` (189,400 B, built
+  before M2-128) at the time — the fresh 200,488 B file was uploaded
+  afterwards. So this packet does **not** verify M2-128's omission path; it
+  verifies a `.3dsx` launch of a main build (not smoke) with agreeing
+  documents. Negative control: the same trace against the previous `.cia`
+  report (`e39f97a1…b5be92f7`, launch `cia`) gives `check:
+  device-launch: trace '3dsx' report 'cia'` / `verdict: inconsistent
+  (1 field)`, exit 1, so the gate compares launch type on real files.
+  Also recorded: `memory` is still not compared (the report has
+  `app_mem_kb`, not a mode name; M2_GATE.md's limit). Set up afterwards
+  (OA-020): `/3ds/dqix3ds/boot/arm9.bin` (994,912 B, SHA-1 `c7bd3a50…`,
+  the USA image) and the fresh `dqix3ds.3dsx` (200,488 B, sha256
+  `aa0e3857…4de913d`), both verified by round-trip hash over the owner's
+  FTP. The next hardware run should carry `entry`.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
