@@ -26,18 +26,41 @@
  * refused) has at least one fixture. A class added to the header without one
  * fails the report, which is the intended regression alarm.
  *
+ * With no argument the tool reads no file at all, so a ROM path cannot reach
+ * it and `image=none` stays true. `--arm9 PATH [--itcm PATH] [--max-steps N]`
+ * adds a *measured* census of the real reset prefix: the image is loaded and
+ * run through the interpreter exactly as `reset_walk` does it (same
+ * test-configured CP15 resolver, same verified ITCM bank), and the tool then
+ * reports which refusal class the prefix actually reached, with the executed
+ * count and the fault PC. It prints no string and no instruction word from
+ * the image.
+ *
+ * The census is deliberately a **single run**. The prefix stops at its first
+ * refusal, so one run can only ever name one class. A per-class tally that
+ * claimed more would need each refused instruction to be *executed* as if it
+ * were supported, which is a change to `src/core/guest_interp.c` - and a
+ * re-entry at `fault_pc + 4` would instead step over the instruction without
+ * its register or memory effects, so every later address and count would
+ * describe a machine that never existed. Neither is done: the census reports
+ * the one class that was measured and says so.
+ *
  * Status: host-only evidence. This is not hardware, not a DS timing model and
  * not execution of game code.
  */
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "dqix3ds/cp15.h"
+#include "dqix3ds/game_runtime.h"
 #include "dqix3ds/guest_interp.h"
+#include "dqix3ds/itcm_bank.h"
 #include "dqix3ds/memory.h"
+#include "dqix3ds/sha1.h"
 
 #define BASE 0x02000000u
 #define RAM_BYTES 0x1000u
@@ -486,7 +509,269 @@ static bool run_cp15_write(void) {
     return pass && refuses;
 }
 
-int main(void) {
+/* --- the real-image census (measured, single run) ------------------ */
+/* Mirrors `tools/m2/reset_walk.c` exactly: the same entry, the same
+ * test-configured CP15 resolver (CRn 1/CRm 0/op2 0 answers the test value,
+ * CRn 7 is the documented no-op, everything else refuses by name), and the
+ * same verified ITCM bank. Nothing here is a 3DS value. */
+#define CENSUS_ENTRY_PC 0x02000800u
+#define CENSUS_BUDGET 1048576u
+#define CENSUS_CONTROL_VALUE 0x00054078u
+#define CENSUS_EXPECTED_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
+
+static dq_cp15_result census_resolver(void *context,
+                                      const dq_cp15_access *access,
+                                      uint32_t *value, const char **detail) {
+    (void)context;
+    if (access->cp != 15u) {
+        *detail = dq_cp15_refused_name();
+        return DQ_CP15_REFUSED;
+    }
+    if (access->crn == 7u) {
+        if (access->kind == DQ_CP15_READ) {
+            *value = 0u;
+        }
+        return DQ_CP15_OK;
+    }
+    if (access->crn == 1u && access->crm == 0u && access->op2 == 0u) {
+        if (access->kind == DQ_CP15_READ) {
+            *value = CENSUS_CONTROL_VALUE;
+        }
+        return DQ_CP15_OK;
+    }
+    *detail = "cp15-config";
+    return DQ_CP15_REFUSED;
+}
+
+static dq_cp15_result census_recorder(void *context,
+                                      const dq_cp15_access *access,
+                                      uint32_t value, const char **detail) {
+    (void)context;
+    (void)value;
+    if (access->cp != 15u) {
+        *detail = dq_cp15_refused_name();
+        return DQ_CP15_REFUSED;
+    }
+    return DQ_CP15_OK;
+}
+
+static const dq_cp15_resolver k_census_resolver = {"test-configured",
+                                                  census_resolver, NULL};
+static const dq_cp15_writer k_census_writer = {"test-recorder",
+                                               census_recorder, NULL};
+
+static void hex20(const uint8_t digest[20], char out[41]) {
+    static const char digits[] = "0123456789abcdef";
+    for (unsigned i = 0; i < 20u; i++) {
+        out[i * 2u] = digits[digest[i] >> 4];
+        out[i * 2u + 1u] = digits[digest[i] & 0x0Fu];
+    }
+    out[40] = '\0';
+}
+
+/* Reads exactly one file into `buffer`, refusing anything that does not fit or
+ * that has bytes left over, so a truncated or padded image is named rather
+ * than silently half-loaded. */
+static bool read_exact(const char *path, uint8_t *buffer, size_t capacity,
+                       size_t *size_out) {
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        printf("census: refused=open path=%s\n", path);
+        return false;
+    }
+    const size_t size = fread(buffer, 1, capacity, file);
+    const int failed = ferror(file);
+    const int extra = fgetc(file);
+    fclose(file);
+    if (failed || extra != EOF || size == 0u) {
+        printf("census: refused=size path=%s bytes=%zu\n", path, size);
+        return false;
+    }
+    *size_out = size;
+    return true;
+}
+
+static const char *census_fault_name(dq_runtime_fault fault) {
+    switch (fault) {
+    case DQ_RUNTIME_FAULT_NONE: return "none";
+    case DQ_RUNTIME_FAULT_BUS: return "bus";
+    case DQ_RUNTIME_FAULT_DISPATCH: return "dispatch";
+    case DQ_RUNTIME_FAULT_UNIMPLEMENTED: return "unimplemented";
+    case DQ_RUNTIME_FAULT_RETURN_STACK: return "return-stack";
+    case DQ_RUNTIME_FAULT_STOP: return "stop";
+    }
+    return "unknown";
+}
+
+/* Runs the prefix once and reports the refusal class it actually reached. A
+ * class is counted only when the run ended on DQ_RUNTIME_FAULT_UNIMPLEMENTED
+ * and the interpreter named a class this header owns; anything else is
+ * reported as no class, never rounded to one. */
+static bool run_census(const char *arm9, const char *itcm, uint32_t budget) {
+    static uint8_t image[DQ_GAME_RAM_SIZE];
+    static uint8_t bank[DQ_ITCM_BANK_CODE_SIZE];
+    size_t size = 0u;
+
+    if (!dq_game_runtime_init()) {
+        printf("census: refused=runtime-init\n");
+        return false;
+    }
+    if (!read_exact(arm9, image, sizeof image, &size)) {
+        return false;
+    }
+    uint8_t digest[20];
+    char sha[41];
+    dq_sha1(image, size, digest);
+    hex20(digest, sha);
+    if (strcmp(sha, CENSUS_EXPECTED_SHA1) != 0) {
+        printf("census: refused=image-identity image=%s expected=%s\n", sha,
+               CENSUS_EXPECTED_SHA1);
+        return false;
+    }
+    if (!dq_game_runtime_load_image(image, size)) {
+        printf("census: refused=image-load bytes=%zu\n", size);
+        return false;
+    }
+
+    bool itcm_placed = false;
+    if (itcm != NULL) {
+        size_t bank_size = 0u;
+        if (!read_exact(itcm, bank, sizeof bank, &bank_size)) {
+            return false;
+        }
+        if (bank_size != DQ_ITCM_BANK_CODE_SIZE) {
+            printf("census: refused=itcm-size bytes=%zu expected=%u\n",
+                   bank_size, (unsigned)DQ_ITCM_BANK_CODE_SIZE);
+            return false;
+        }
+        const dq_itcm_bank_status status = dq_itcm_bank_place_verified(
+            dq_game_runtime_bus(), bank, bank_size);
+        if (status != DQ_ITCM_BANK_OK) {
+            printf("census: refused=itcm-%s\n",
+                   dq_itcm_bank_status_name(status));
+            return false;
+        }
+        itcm_placed = true;
+    }
+
+    if (!dq_cp15_register(&k_census_resolver)) {
+        printf("census: refused=resolver-register\n");
+        return false;
+    }
+    if (!dq_cp15_register_writer(&k_census_writer)) {
+        printf("census: refused=writer-register\n");
+        return false;
+    }
+
+    (void)dq_game_runtime_enter_interpreted(CENSUS_ENTRY_PC, budget);
+    dq_interp *interp = dq_game_runtime_interp();
+    dq_runtime *runtime = dq_game_runtime_state();
+    if (!interp || !runtime) {
+        printf("census: refused=no-runtime\n");
+        return false;
+    }
+
+    unsigned counts[DQ_INTERP_UNSUPPORTED_COUNT];
+    for (unsigned i = 0; i < (unsigned)DQ_INTERP_UNSUPPORTED_COUNT; i++) {
+        counts[i] = 0u;
+    }
+    int reached = -1;
+    if (runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED &&
+        interp->detail != NULL) {
+        reached = refused_index(interp->detail);
+        if (reached >= 0) {
+            counts[reached] = 1u;
+        }
+    }
+
+    printf("census: image=%s itcm=%s budget=%u executed=%u fault_pc=0x%08X "
+           "end=%s\n",
+           sha, itcm_placed ? "placed" : "none", (unsigned)budget,
+           (unsigned)interp->executed, (unsigned)runtime->fault_pc,
+           census_fault_name(runtime->fault));
+    if (runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED && reached < 0) {
+        /* A refusal the header does not name: reported as itself, never
+         * rounded into a class it is not. */
+        printf("census: unnamed-refusal detail=%s\n",
+               interp->detail != NULL ? interp->detail : "(none)");
+    }
+
+    /* A missing ITCM bank lets the prefix run into the zeroed BSS that the
+     * bank would have filled, so an `undefined` there is an artifact of the
+     * missing slice, not an instruction the game contains. It is flagged,
+     * never reported as the class to implement next. */
+    const bool artifact =
+        !itcm_placed && reached >= 0 &&
+        strcmp(s_refused[reached], "undefined") == 0;
+    if (!itcm_placed) {
+        printf("census: warning=no-itcm-bank-so-the-prefix-can-run-into-zeroed-"
+               "memory\n");
+    }
+
+    for (unsigned i = 0; i < (unsigned)DQ_INTERP_UNSUPPORTED_COUNT; i++) {
+        printf("census: class %s refusals=%u\n", s_refused[i], counts[i]);
+    }
+    if (reached >= 0) {
+        printf("census: summary class=%s refusals=%u measured=single-run%s\n",
+               s_refused[reached], counts[reached],
+               artifact ? " artifact=missing-itcm" : "");
+    } else {
+        printf("census: summary class=none refusals=0 measured=single-run "
+               "note=the-run-ended-on-%s-not-a-refusal\n",
+               census_fault_name(runtime->fault));
+    }
+    /* The limit is part of the result: one run, one class, nothing stepped
+     * over. A reader must not take these counts as a per-class tally. */
+    printf("census: limit=stops-at-the-first-refusal nothing-allowed "
+           "nothing-stepped-over\n");
+    const bool pass = !artifact;
+    printf("census: result=%s\n", pass ? "PASS" : "FAIL");
+    return pass;
+}
+
+static bool parse_budget(const char *text, uint32_t *out) {
+    if (text == NULL || *text == '\0') {
+        return false;
+    }
+    for (const char *p = text; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9') {
+            return false;
+        }
+    }
+    errno = 0;
+    const unsigned long value = strtoul(text, NULL, 10);
+    if (errno != 0 || value == 0ul || value > 0xFFFFFFFFul) {
+        return false;
+    }
+    *out = (uint32_t)value;
+    return true;
+}
+
+int main(int argc, char **argv) {
+    const char *arm9 = NULL;
+    const char *itcm = NULL;
+    uint32_t budget = CENSUS_BUDGET;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
+            arm9 = argv[++i];
+        } else if (strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
+            itcm = argv[++i];
+        } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
+            if (!parse_budget(argv[++i], &budget)) {
+                fprintf(stderr, "usage: --max-steps needs a positive integer\n");
+                return 2;
+            }
+        } else {
+            fprintf(stderr,
+                    "usage: interp_coverage [--arm9 PATH [--itcm PATH] "
+                    "[--max-steps N]]\n");
+            return 2;
+        }
+    }
+    if (itcm != NULL && arm9 == NULL) {
+        fprintf(stderr, "usage: --itcm needs --arm9\n");
+        return 2;
+    }
     load_names();
     /* Nothing registers a CP15 resolver in this run, so the coprocessor class
      * must still refuse as "coprocessor" - the class cannot drift. */
@@ -570,5 +855,14 @@ int main(void) {
     printf("uncovered_classes=%u\n", uncovered);
     printf("unknown_fixtures=%u\n", unknown);
     printf("result=%s\n", pass ? "PASS" : "FAIL");
+
+    /* The real-image census runs after the synthetic block, so the synthetic
+     * output above stays byte-identical and `resolver=none` still describes
+     * it. With no `--arm9` nothing below prints and no file is opened. */
+    if (arm9 != NULL) {
+        if (!run_census(arm9, itcm, budget)) {
+            pass = false;
+        }
+    }
     return pass ? 0 : 1;
 }

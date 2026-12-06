@@ -121,12 +121,105 @@ class InterpCoverageTests(unittest.TestCase):
         self.assertIn('\"test-configured\"', text)
         self.assertNotIn("dq_bus_write", text[start:end])
 
-    def test_tool_reads_no_image(self) -> None:
-        text = TOOL.read_text(encoding="utf-8")
-        self.assertNotIn("fopen", text)
-        self.assertNotIn("argv", text)
-        self.assertIn("int main(void)", text)
+    def test_no_argument_run_reads_no_image(self) -> None:
+        # The tool grew an opt-in `--arm9` census, so the premise is now
+        # narrower and stronger: with no argument it still opens no file and
+        # prints no census. (It used to be "the source contains no fopen at
+        # all"; that stopped being true when the census landed.)
         self.assertIn("image=none", self.out)
+        self.assertNotIn("census:", self.out)
+        text = TOOL.read_text(encoding="utf-8")
+        self.assertIn("int main(int argc, char **argv)", text)
+        self.assertIn("if (arm9 != NULL)", text)
+        # The image path cannot be reached by accident: --itcm alone is a
+        # usage error, and nothing registers a CP15 resolver in this run.
+        self.assertIn("resolver=none", self.out)
+        run = subprocess.run(
+            [str(BINARY), "--itcm", "x"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+
+    def test_no_argument_run_cannot_open_a_file(self) -> None:
+        # A truncated image path must not be reachable without --arm9: the
+        # only argument this tool accepts by default is none at all.
+        run = subprocess.run(
+            [str(BINARY), "--nonsense"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertNotIn("census:", run.stdout)
+
+    def census_args(self) -> list[str]:
+        image = ROOT / "build" / "tmp" / "extract-usa" / "arm9" / "arm9.bin"
+        if not image.exists():
+            self.skipTest("the pinned image is not present")
+        args = ["--arm9", str(image)]
+        itcm = image.parent / "itcm.bin"
+        if itcm.exists():
+            args += ["--itcm", str(itcm)]
+        return args
+
+    def test_census_measures_the_real_prefix(self) -> None:
+        args = self.census_args()
+        run = subprocess.run(
+            [str(BINARY)] + args, cwd=ROOT, capture_output=True, text=True,
+            check=False,
+        )
+        out = run.stdout + run.stderr
+        self.assertEqual(run.returncode, 0, out)
+        # The census names what it measured and where it stopped.
+        self.assertRegex(
+            out,
+            r"(?m)^census: image=[0-9a-f]{40} itcm=(placed|none) "
+            r"budget=\d+ executed=\d+ fault_pc=0x[0-9A-F]{8} end=[a-z-]+$",
+        )
+        # One run names one class at most, so a count above 1 would be a lie.
+        counts = [int(m) for m in re.findall(r"refusals=(\d+)", out)]
+        self.assertTrue(counts, out)
+        self.assertLessEqual(max(counts), 1, out)
+        self.assertRegex(
+            out,
+            r"(?m)^census: summary class=[a-z-]+ refusals=[01] "
+            r"measured=single-run( note=[a-z-]+)?$",
+        )
+        self.assertIn(
+            "census: limit=stops-at-the-first-refusal nothing-allowed "
+            "nothing-stepped-over",
+            out,
+        )
+        self.assertIn("census: result=PASS", out)
+        # Every refused class has exactly one census line, so a class cannot
+        # silently vanish from the report.
+        for name in self.refused.values():
+            self.assertEqual(
+                len(re.findall(rf"^census: class {re.escape(name)} ", out, re.M)),
+                1,
+                name,
+            )
+
+    def test_census_flags_a_missing_bank_as_an_artifact(self) -> None:
+        # Without the ITCM bank the prefix runs into zeroed memory; an
+        # `undefined` refusal there is the missing slice, so the tool must
+        # flag it and fail instead of naming it as the next class to build.
+        image = ROOT / "build" / "tmp" / "extract-usa" / "arm9" / "arm9.bin"
+        if not image.exists():
+            self.skipTest("the pinned image is not present")
+        run = subprocess.run(
+            [str(BINARY), "--arm9", str(image)], cwd=ROOT,
+            capture_output=True, text=True, check=False,
+        )
+        out = run.stdout + run.stderr
+        self.assertIn("census: warning=no-itcm-bank", out)
+        self.assertIn("artifact=missing-itcm", out)
+        self.assertIn("census: result=FAIL", out)
+        self.assertNotEqual(run.returncode, 0, out)
 
 
 if __name__ == "__main__":

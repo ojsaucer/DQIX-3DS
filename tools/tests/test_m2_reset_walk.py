@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +9,22 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "m2" / "reset_walk.c"
 BINARY = ROOT / "build" / "host" / "reset_walk"
 PINNED_SHA1 = "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
+
+
+# stderr carries the host's elapsed time, which is host timing and may differ
+# between two runs of the same input. Comparing stderr verbatim made this test
+# flaky (observed 0.00 ms vs 1.00 ms); the value is normalised out and the
+# line's shape is asserted instead, so anything else on stderr still has to
+# match exactly.
+_TIMING_LINE = re.compile(
+    r"^reset_walk: timing elapsed_ms=\d+\.\d{2} host-only$", re.MULTILINE
+)
+
+
+def strip_timing(text: str) -> str:
+    return _TIMING_LINE.sub(
+        "reset_walk: timing elapsed_ms=<host> host-only", text
+    )
 
 
 def host_path() -> str:
@@ -64,7 +81,11 @@ class ResetWalkTests(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         self.assertEqual(first.stdout, second.stdout)
-        self.assertEqual(first.stderr, second.stderr)
+        self.assertRegex(first.stderr, _TIMING_LINE)
+        self.assertRegex(second.stderr, _TIMING_LINE)
+        self.assertEqual(
+            strip_timing(first.stderr), strip_timing(second.stderr)
+        )
         self.assertIn("reset_walk: fixture result=PASS", first.stdout)
         self.assertIn("executed=3 next=bus", first.stdout)
         # The fixture writes no configuration and touches no RAM byte.

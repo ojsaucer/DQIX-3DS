@@ -41,6 +41,24 @@ timing wait, so `docs/re/HLE_CONTRACTS.md` keeps the device queued rather than
 fabricating a peer's nibble sequence. Mapping the register alone would only
 move the stop into a poll loop that never sees an answer (M2-166).
 
+This is measured, not assumed: the class census (CTR-159) runs the prefix
+through the interpreter and reports **every interpreter refusal class at zero
+refusals**, ending on this bus fault — so the wall here is the device, not an
+unimplemented instruction. The prefix reaches the IPC init through a thunk
+(`InitializeInterProcessorCommunication` at `0x020CAD18`, `ldr ip,[pc]` to
+`0x020CAD24`) called from eight sites, so the handshake is a repeated service
+rather than a one-shot start-up step. Consequently the walk reports the end as
+`stop=ipc … peer=unmodeled` and the gate accepts it as a **named end**; the
+device stays unattached.
+
+Why a zero-reading IPCSYNC is not enough either: with the peer's nibble stuck
+at 0 the retry counter is reset by the inner wait
+(`0x020CADD8` `movle r5, r1` runs when the 1,000-iteration budget expires), so
+`r5` never exceeds 4 and the `bgt 0x020CADFC` exit is never taken — the loop
+runs until the caller's `--max-steps`. This is a disassembly reading, not a
+measurement; it is recorded so a later attempt to "just model the register as
+zero" does not expect the loop to fall out after five rounds.
+
 ## Modeled registers (seven)
 
 | Address | Name | Width | Behaviour | Evidence |

@@ -368,6 +368,24 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-158/CTR-159): the reset-walk gate now covers the IPC
+named end, and its `--arm9 PATH` never worked — the script read `$1`, which is
+the flag, so the real-image branch failed on an identity refusal while an
+exported environment passed. It is parsed now, `--itcm` uses the slice beside
+the image (missing slice = named skip), the stop line is asserted exactly, and
+`itcm_executed > non-itcm_executed` is read from the runs rather than pinning
+598,325. Both this gate and `check_interp_coverage.sh` now run in `make check`
+(`tool-gates`, image-free, ~1 s, named skip), because neither was ever invoked
+by it. The **class census** (`interp_coverage --arm9`) then answered the next
+question by measurement: with the bank placed the prefix executes 598,325
+instructions and ends on a bus fault with **every interpreter class at 0
+refusals** — the next blocker is a device, not an opcode. Its limit is stated
+in its own output (`stops-at-the-first-refusal nothing-allowed
+nothing-stepped-over`); without the bank it flags `artifact=missing-itcm` and
+fails rather than reporting `undefined` as a class. Host **273,935 checks / 0
+failures**, Python **593 OK (10 skipped)**, `make check` exit 0 including both
+tool gates.
+
 Newest (2026-12-06, CTR-156): the DS I/O page is now a documented model, not
 just two registers — DISPCNT (`0x04000000`) and DISPCNTSUB (`0x04001000`) are
 stored and named, `docs/re/NDS_IO_MODEL.md` records each register's evidence

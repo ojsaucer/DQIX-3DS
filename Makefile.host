@@ -174,7 +174,17 @@ python-test: fixtures
 records-artifacts:
 	@bash scripts/check_records_artifacts.sh
 
-check: test python-test records-artifacts
+# The two tool gates that need no game image are run here so they cannot rot
+# unnoticed. Both were found drifted behind real changes (one read its own
+# flag as the image path, so its real-image branch never ran). They keep a
+# named skip without an image and still exercise the fixture modes, the exact
+# output text and determinism, so this is cheap on a fresh clone and needs no
+# owner file.
+tool-gates:
+	@bash scripts/check_m2_reset_walk.sh
+	@bash scripts/check_interp_coverage.sh
+
+check: test python-test records-artifacts tool-gates
 
 clean:
 	rm -rf build/host

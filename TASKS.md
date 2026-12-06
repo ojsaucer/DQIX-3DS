@@ -3637,6 +3637,49 @@ exercised
   the missing-image case it describes — the test now passes an explicit
   environment. Root causes fixed; no assertion widened into meaninglessness
   and none dropped.
+- The reset-walk gate now covers the IPC named end, and the `--arm9` path it
+  was supposed to test had never worked (2026-12-06, CTR-158):
+  `scripts/check_m2_reset_walk.sh` read `image="${1:-…}"`, so `--arm9 PATH`
+  made the image the literal string `--arm9` and the real-image branch failed
+  on an identity refusal nobody could explain — while a shell with the image
+  exported passed. It is parsed now (and an unknown argument is a named
+  exit 2). The gate additionally runs `--itcm` with the slice taken from
+  `$(dirname IMAGE)/itcm.bin` (a missing slice is a named skip of that one
+  check), asserts the exact stop
+  `stop=ipc device=IPCFIFOCNT addr=0x04000184 peer=unmodeled` and
+  `result=PASS`, asserts `itcm_executed > non-itcm_executed` **read from the
+  runs** rather than pinning 598,325 (pinning would make every honest
+  interpreter fix a gate failure), and keeps the `--fixture-io` negative
+  control (TIMER1 must stay `UNEXPECTED`, and must never print `stop=ipc`).
+  Mutation-tested: changing the expected device or the control's address
+  fails the gate. Both this gate and `check_interp_coverage.sh` are now run
+  by `make check` (`tool-gates`), because both were found drifted and neither
+  was ever invoked by it; both are image-free, ~1 s, and keep a named skip.
+  Wiring them in immediately found a **flaky test**: the fixture determinism
+  check compared both runs' whole stderr, which carries the host's
+  `elapsed_ms` (observed `0.00` vs `1.00`). It now asserts the timing line's
+  shape and compares stderr with that one value normalised out, so every
+  other stderr byte still has to match; three consecutive runs OK.
+- The interpreter class census says the next blocker is a **device, not a
+  class** (2026-12-06, CTR-159): `interp_coverage --arm9 PATH [--itcm PATH]`
+  runs the real prefix through the interpreter and tallies the refusal
+  classes. With the bank placed it executes 598,325 instructions and ends on
+  a **bus** fault at `0x020CAD78` with **every class at `refusals=0`** —
+  `census: summary class=none refusals=0 … note=the-run-ended-on-bus-not-a-
+  refusal`. Without the bank it runs into zeroed ITCM memory and prints
+  `class=undefined artifact=missing-itcm … result=FAIL`, so a missing bank is
+  never reported as a real class. The census deliberately does **not** step
+  over refusals: re-entering at `fault_pc + 4` would skip an instruction's
+  own effects and describe a machine that never existed, so the tool states
+  its ceiling (`census: limit=stops-at-the-first-refusal nothing-allowed
+  nothing-stepped-over`). Synthetic output is byte-identical
+  (`image=none covered=3 refused=18 fixtures=49`, two runs identical).
+  Supporting structure, from the image: the IPC init is reached through a
+  thunk `InitializeInterProcessorCommunication` at `0x020CAD18`
+  (`ldr ip,[pc]` → `0x020CAD24`) with 8 direct `bl` call sites, and the code
+  reachable from the stop's continuation `0x020CAD7C` is 491 functions /
+  12,115 instructions at depth 12 — a map of what lies beyond, not an
+  execution.
 - Two platform constraints recorded from a survey (2026-12-06): VRAM is one
   shared 6 MiB pool, so a texture budget is not additive with a render-target
   budget (`docs/architecture/MEMORY_BUDGET.md`); and "buildable" is not

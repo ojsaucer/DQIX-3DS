@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Gate for the interpreter's class coverage (M2-136).
 #
-#   bash scripts/check_interp_coverage.sh
+#   bash scripts/check_interp_coverage.sh [--arm9 PATH] [--itcm PATH]
+#
+# The synthetic half needs no file and always runs. `--arm9 PATH` (or
+# DQIX_ARM9_BIN) adds the measured census of the real reset prefix, which
+# reports the refusal class the prefix actually reaches instead of the
+# project guessing which class to implement next.
 #
 # Builds and runs tools/m2/interp_coverage, which decodes synthetic
 # instruction words through dq_interp_step. It opens no file, so a ROM path
@@ -17,6 +22,20 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+arg_image=""
+arg_itcm=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --arm9) arg_image="${2:-}"; shift 2 ;;
+        --itcm) arg_itcm="${2:-}"; shift 2 ;;
+        *) echo "usage: $0 [--arm9 PATH] [--itcm PATH]" >&2; exit 2 ;;
+    esac
+done
+if [ -n "$arg_itcm" ] && [ -z "$arg_image" ]; then
+    echo "usage: --itcm needs --arm9" >&2
+    exit 2
+fi
 
 # GCC on Windows inherits TMP/TEMP=C:\WINDOWS, which an unprivileged user
 # cannot write to. Point the compiler's temporaries at the OS temp folder,
@@ -86,5 +105,74 @@ for class in multiply block-transfer psr swap coprocessor undefined thumb-mode \
         exit 1
     fi
 done
+
+# --- the measured census on the real reset prefix -------------------
+# Optional: with the pinned image the tool reports which refusal class the
+# prefix actually reaches, instead of the project guessing. The census is a
+# single run by design, so a class count is never above 1 and the tool says so
+# in its own `limit=` line; a run that ends on a device reports class=none
+# rather than rounding to a class it did not reach.
+image="${arg_image:-${DQIX_ARM9_BIN:-}}"
+if [ -z "$image" ] || [ ! -f "$image" ]; then
+    echo "interp-census: real-image skipped (no --arm9 and DQIX_ARM9_BIN unset)"
+else
+    itcm="${arg_itcm:-${DQIX_ITCM_BIN:-$(dirname "$image")/itcm.bin}}"
+    census_args=(--arm9 "$image")
+    if [ -f "$itcm" ]; then
+        census_args+=(--itcm "$itcm")
+    fi
+    set +e
+    census_out="$(./build/host/interp_coverage "${census_args[@]}" 2>&1)"
+    census_status=$?
+    set -e
+    census_out="${census_out//$'\r'/}"
+    printf '%s\n' "$census_out" | grep '^census:' || true
+    if [ "$census_status" -ne 0 ]; then
+        echo "error: the census exited $census_status" >&2
+        exit 1
+    fi
+    if ! grep -qxF -- "census: result=PASS" <<<"$census_out"; then
+        echo "error: the census did not pass" >&2
+        exit 1
+    fi
+    # One measured class per run, and the run must say what it stopped on.
+    summary_re='^census: summary class=[a-z-]+ refusals=[01] measured=single-run'
+    if ! grep -qE -- "$summary_re" <<<"$census_out"; then
+        echo "error: the census summary is missing or claims a tally" >&2
+        exit 1
+    fi
+    limit_line="census: limit=stops-at-the-first-refusal nothing-allowed nothing-stepped-over"
+    if ! grep -qxF -- "$limit_line" <<<"$census_out"; then
+        echo "error: the census does not state its limit" >&2
+        exit 1
+    fi
+    # With the bank placed the run must not be flagged as an artifact.
+    if grep -qF -- "artifact=missing-itcm" <<<"$census_out"; then
+        echo "error: the census reports an artifact with the bank placed" >&2
+        exit 1
+    fi
+
+    # Without the bank the prefix runs into zeroed memory. An `undefined`
+    # refusal there is the missing slice, not a game instruction, so the tool
+    # must flag it and FAIL rather than name it as the next class to build.
+    set +e
+    bare_out="$(./build/host/interp_coverage --arm9 "$image" 2>&1)"
+    bare_status=$?
+    set -e
+    bare_out="${bare_out//$'\r'/}"
+    if [ "$bare_status" -eq 0 ]; then
+        echo "error: a bank-less census passed; the artifact is not flagged" >&2
+        exit 1
+    fi
+    if ! grep -qF -- "artifact=missing-itcm" <<<"$bare_out"; then
+        echo "error: a bank-less census did not flag the artifact" >&2
+        exit 1
+    fi
+    if ! grep -qxF -- "census: result=FAIL" <<<"$bare_out"; then
+        echo "error: a bank-less census did not FAIL" >&2
+        exit 1
+    fi
+    echo "interp-census: artifact-flagged-without-bank"
+fi
 
 echo "interp-coverage: result=PASS"

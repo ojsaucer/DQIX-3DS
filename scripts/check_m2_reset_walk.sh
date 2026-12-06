@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate for the host reset walk (M2-135).
+# Gate for the host reset walk (M2-135, extended by CTR-157/M2-166).
 #
 #   bash scripts/check_m2_reset_walk.sh [--arm9 PATH]
 #
@@ -9,19 +9,40 @@
 # console run.
 #
 #   * the fixture walk is deterministic and labelled host-only (always);
+#   * the fixture-window walk still writes exactly one byte, inside the
+#     attached window, and leaves main RAM equal (always);
 #   * a file that is not the pinned image is refused by name, exit 2 (always);
-#   * with the pinned image (`--arm9 PATH` or DQIX_ARM9_BIN) the walk reports
+#   * with the pinned image (`--arm9 PATH` or DQIX_ARM9_BIN`) the walk reports
 #     `executed > 15` (past the DTCM configuration write CTR-126 stopped on)
-#     reaching a *named* refusal inside the image window (the finite memory-init
-#     loop ends at `load-store-post-index`, CTR-133), a test-configured write
-#     recorder that recorded at least one write, an unchanged bus digest, and a
-#     reported elapsed time; a budget end is the caller's limit and fails; and
-#     with
+#     reaching a *named* refusal, a test-configured write recorder that
+#     recorded at least one write, an unchanged bus digest, and a reported
+#     elapsed time; a budget end is the caller's limit and fails; and with
 #     `--no-resolver` it reports *exactly* the console's stop (executed=6,
-#     next=coprocessor, fault_pc=0x02000AB0) or fails.
+#     next=coprocessor, fault_pc=0x02000AB0) or fails;
+#   * with the pinned image the walk ends at 0x01FFD364, an unimplemented
+#     instruction inside the ITCM's zeroed BSS, which is why the next check
+#     places the ITCM bank;
+#   * with the ITCM slice beside the image (`$(dirname IMAGE)/itcm.bin`,
+#     5,952 B) `--itcm` places the bank and the prefix runs further, ending on
+#     the IPC device: `stop=ipc device=IPCFIFOCNT addr=0x04000184
+#     peer=unmodeled` then `result=PASS`.
+#
+# The IPC end is a *named end*, not a modelled device. The map names the
+# registers (IPCSYNC 0x04000180, IPCFIFOCNT 0x04000184, IPCFIFOSEND
+# 0x04000188) and this model refuses them on purpose: answering them needs a
+# documented peer nibble sequence and its timing, which this project may not
+# invent. The walk prints the name so a refusal is not mistaken for an unknown
+# address, and `--fixture-io` is the negative control that keeps the new PASS
+# from being vacuous: a synthetic store to a *different* I/O address (TIMER1)
+# must still end `UNEXPECTED ... reason=no-named-refusal` and must never print
+# `stop=ipc`.
+#
+# Every number here is host execution of the owner's image through the
+# interpreter. None of it is hardware evidence, a frame, or a timing claim.
 #
 # The image is the owner's local file and is never committed; without it the
-# real-image part is printed as skipped instead of passing silently.
+# real-image part is printed as skipped instead of passing silently. A missing
+# ITCM slice skips only the ITCM check, never the rest of the gate.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,6 +53,29 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GCC_TMP="$(cygpath -w /tmp 2>/dev/null || printf '%s' /tmp)"
 export GCC_TMP
 cd "$root"
+
+# `--arm9 PATH` is parsed here, not read from `$1` later: `$1` is the flag
+# itself, so the earlier form fed the walk the literal string "--arm9" and the
+# real-image branch failed on an identity refusal nobody could explain. The
+# environment fallback stays, because that is the convention the other gates
+# use when the owner has exported the image.
+image="${DQIX_ARM9_BIN:-}"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --arm9)
+        if [ "$#" -lt 2 ]; then
+            echo "error: --arm9 needs a path" >&2
+            exit 2
+        fi
+        image="$2"
+        shift 2
+        ;;
+    *)
+        echo "error: unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+done
 
 TMP="$GCC_TMP" TEMP="$GCC_TMP" TMPDIR="$GCC_TMP" \
     make -s -f Makefile.host build/host/reset_walk >/dev/null
@@ -47,6 +91,17 @@ run() {
     # line comparison matches the tool's own text.
     out="${out//$'\r'/}"
     printf '%s\n' "$out"
+    return 0
+}
+
+# The same capture, but quiet: the gate prints its own verdict lines, and a
+# captured run's text is only dumped when one of its checks fails.
+capture() {
+    set +e
+    cap_out="$("$@" 2>/dev/null)"
+    cap_status=$?
+    set -e
+    cap_out="${cap_out//$'\r'/}"
     return 0
 }
 
@@ -79,6 +134,30 @@ if [ "$fixture_out" != "$second" ]; then
 fi
 echo "reset-walk: fixture=deterministic"
 
+# The window fixture proves the digest and the write report cover an attached
+# window that sits below main RAM (CTR-154/M2-163). Its exact line is the
+# contract: one changed byte at the window base, main RAM equal.
+capture ./build/host/reset_walk --fixture-window
+if [ "$cap_status" -ne 0 ]; then
+    echo "error: the fixture-window walk did not pass (status $cap_status)" >&2
+    printf '%s\n' "$cap_out" >&2
+    exit 1
+fi
+if ! grep -qxF -- \
+    "reset_walk: fixture-window result=PASS executed=5 changed=1 first=0x01FF8000 main=equal" \
+    <<<"$cap_out"; then
+    echo "error: the fixture-window walk printed a different result" >&2
+    printf '%s\n' "$cap_out" >&2
+    exit 1
+fi
+window_first="$cap_out"
+capture ./build/host/reset_walk --fixture-window
+if [ "$window_first" != "$cap_out" ]; then
+    echo "error: two fixture-window walks printed different text" >&2
+    exit 1
+fi
+echo "reset-walk: fixture-window=deterministic"
+
 # A file that is not the pinned image is a named refusal, exit 2.
 not_image="${TMPDIR:-/tmp}/reset-walk-not-an-image.bin"
 printf 'not a ds image' >"$not_image"
@@ -100,7 +179,7 @@ if ! grep -qE -- "^reset_walk: refused=image-identity image=[0-9a-f]{40} " \
 fi
 echo "reset-walk: non-image=refused"
 
-image="${1:-${DQIX_ARM9_BIN:-}}"
+# `image` was parsed from --arm9 (or the environment) above.
 if [ -n "$image" ]; then
     # Timing goes to stderr; capturing the streams separately keeps a stderr
     # byte from landing inside a buffered stdout line.
@@ -313,8 +392,131 @@ if [ -n "$image" ]; then
         exit 1
     fi
     echo "reset-walk: no-resolver=console-stop"
+
+    # The IPC named end (CTR-157 / M2-166). The ITCM bank is not part of the
+    # ARM9 body: the loader's autoload record copies it to 0x01FF8000, and
+    # without it the prefix stops on the zeroed BSS (the 0x01FFD364 end the
+    # checks above report). The slice is the extractor's own file beside the
+    # image, so nothing is located by an absolute path or committed here.
+    itcm_slice="$(dirname "$image")/itcm.bin"
+    if [ ! -f "$itcm_slice" ]; then
+        echo "reset-walk: ipc-end skipped (no itcm.bin beside the image)"
+    else
+        itcm_err="$tmp_root/reset-walk-itcm-timing.$$.txt"
+        set +e
+        itcm_out="$(./build/host/reset_walk --arm9 "$image" \
+            --itcm "$itcm_slice" 2>"$itcm_err")"
+        itcm_status=$?
+        set -e
+        itcm_out="${itcm_out//$'\r'/}"
+        if [ "$itcm_status" -ne 0 ]; then
+            echo "error: the itcm walk did not pass (status $itcm_status)" >&2
+            printf '%s\n' "$itcm_out" >&2
+            exit 1
+        fi
+        # The bank is placed, not assumed: the tool verifies the slice's shape
+        # and SHA-1 before it is used, and says where it landed.
+        if ! grep -qE -- \
+            '^reset_walk: itcm placed=0x01FF8000 bytes=[0-9]+ sha1=[0-9a-f]{40} host-only$' \
+            <<<"$itcm_out"; then
+            echo "error: the itcm walk did not report placing the bank" >&2
+            printf '%s\n' "$itcm_out" >&2
+            exit 1
+        fi
+        # The stop itself is the contract and is asserted exactly: this is the
+        # device the map names and the model refuses, at the address and width
+        # the game's own store uses.
+        if ! grep -qxF -- \
+            "reset_walk: stop=ipc device=IPCFIFOCNT addr=0x04000184 peer=unmodeled host-only" \
+            <<<"$itcm_out"; then
+            echo "error: the itcm walk did not name the IPC end" >&2
+            printf '%s\n' "$itcm_out" >&2
+            exit 1
+        fi
+        if ! grep -qxF -- \
+            "reset_walk: bus-refused addr=0x04000184 width=2 write=1 host-only" \
+            <<<"$itcm_out"; then
+            echo "error: the itcm walk refused a different access" >&2
+            exit 1
+        fi
+        # The refusal names the device the map knows, so it is never read as
+        # an address nobody recognises.
+        if ! grep -qxF -- \
+            "reset_walk: io refused addr=0x04000184 register=IPCFIFOCNT modeled=DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB host-only" \
+            <<<"$itcm_out"; then
+            echo "error: the itcm walk did not name the refused register" >&2
+            exit 1
+        fi
+        if ! grep -qxF -- "reset_walk: result=PASS" <<<"$itcm_out"; then
+            echo "error: the itcm walk did not pass" >&2
+            printf '%s\n' "$itcm_out" >&2
+            exit 1
+        fi
+        # The count is not hardcoded: the bank is a real bank, so the prefix
+        # must run strictly further than the same image without it. Pinning
+        # 598,325 here would turn every honest interpreter fix into a gate
+        # failure and invite someone to edit the number instead of the code.
+        itcm_executed="$(grep -oE 'executed=[0-9]+' <<<"$itcm_out" | head -n 1)"
+        itcm_executed="${itcm_executed#executed=}"
+        if ! [ "$itcm_executed" -gt "$executed" ]; then
+            echo "error: placing the ITCM bank did not advance the prefix" \
+                "(itcm=$itcm_executed non-itcm=$executed)" >&2
+            exit 1
+        fi
+        # Timing stays on stderr here too, so the summary compared below
+        # cannot be decided by host speed.
+        if ! grep -qE -- '^reset_walk: timing elapsed_ms=[0-9]+\.[0-9]{2} host-only$' \
+            <"$itcm_err"; then
+            echo "error: the itcm walk did not report its elapsed time on stderr" >&2
+            exit 1
+        fi
+        if ! grep -qE -- ' resolver=test-configured image=[0-9a-f]{40} host-only$' \
+            <<<"$itcm_out"; then
+            echo "error: the itcm walk is not labelled host-only" >&2
+            exit 1
+        fi
+        # Two runs must print the same text, as for every other mode.
+        itcm_second="$(./build/host/reset_walk --arm9 "$image" \
+            --itcm "$itcm_slice" 2>/dev/null)"
+        itcm_second="${itcm_second//$'\r'/}"
+        if [ "$itcm_out" != "$itcm_second" ]; then
+            echo "error: two itcm walks printed different text" >&2
+            exit 1
+        fi
+        echo "reset-walk: ipc-end=named (executed=$itcm_executed non-itcm=$executed)"
+    fi
+
+    # The negative control that keeps the line above from being vacuous: the
+    # same walker, a synthetic store to a *different* I/O address (TIMER1 at
+    # 0x04000104), must still end UNEXPECTED and must never print stop=ipc.
+    # Without this, "the IPC end passes" could be satisfied by any bus fault.
+    capture ./build/host/reset_walk --fixture-io
+    if [ "$cap_status" -ne 1 ]; then
+        echo "error: the fixture-io control exited $cap_status, expected 1" >&2
+        printf '%s\n' "$cap_out" >&2
+        exit 1
+    fi
+    if ! grep -qxF -- \
+        "reset_walk: result=UNEXPECTED executed=19 next=bus fault_pc=0x0200084C reason=no-named-refusal" \
+        <<<"$cap_out"; then
+        echo "error: the fixture-io control did not stay an unnamed refusal" >&2
+        printf '%s\n' "$cap_out" >&2
+        exit 1
+    fi
+    if grep -q -- 'stop=ipc' <<<"$cap_out"; then
+        echo "error: the fixture-io control claimed the IPC end" >&2
+        exit 1
+    fi
+    if ! grep -qxF -- \
+        "reset_walk: io refused addr=0x04000104 register=unmodeled modeled=DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB host-only" \
+        <<<"$cap_out"; then
+        echo "error: the fixture-io control did not name TIMER1 as unnamed" >&2
+        exit 1
+    fi
+    echo "reset-walk: ipc-end=negative-control-refused"
 else
     echo "reset-walk: real-image skipped (DQIX_ARM9_BIN unset)"
+    echo "reset-walk: ipc-end skipped (DQIX_ARM9_BIN unset)"
 fi
 
 echo "reset-walk: result=PASS"

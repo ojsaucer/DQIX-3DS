@@ -1461,6 +1461,30 @@ gates PASS.
 - Record: CTR-136.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
+## M2-167 — The walk gate must cover the named end (done)
+- Status: **done, verified-host (CTR-158)**. Why: `check_m2_reset_walk.sh`
+  never ran `--itcm`, so M2-166's named end was covered only by a Python
+  test, and its documented `--arm9 PATH` was parsed as `$1` (the flag), so
+  the real-image branch could not run from the command line at all.
+- Result: arguments parsed (unknown → exit 2); `--itcm` slice derived from
+  the image's directory (missing slice = named skip of that check); exact
+  stop line asserted; `itcm_executed > non-itcm_executed` read from the runs
+  instead of pinning a count; `--fixture-io` negative control kept and
+  mutation-tested. Both this gate and `check_interp_coverage.sh` now run in
+  `make check` (`tool-gates`, image-free, ~1 s, named skip).
+- Files: `scripts/check_m2_reset_walk.sh`, `Makefile.host`.
+
+## M2-168 — Which refusal class does the real prefix reach? (done)
+- Status: **done, verified-host (CTR-159)**. Result: **none**. With the ITCM
+  bank placed the prefix executes 598,325 instructions and ends on a bus
+  fault at the IPC device; all 18 classes report `refusals=0`. So the next
+  blocker on this path is a device, not an instruction class — which is the
+  measured reason not to prioritise interpreter classes for the reset path.
+- Limit stated by the tool itself: it stops at the first refusal and steps
+  over nothing, because skipping an instruction would fabricate state.
+- Files: `tools/m2/interp_coverage.c`, `scripts/check_interp_coverage.sh`,
+  `tools/tests/test_interp_coverage.py`.
+
 ## M2-142 — A CP15-write fixture in the class-coverage tool
 - Status: **done, verified-host (CTR-132)** — the entry was stale at
   "queued"; the fixture landed in `dd218f7` and was re-verified 2026-12-06:
