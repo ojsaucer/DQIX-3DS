@@ -806,7 +806,16 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
                                   DQ_INTERP_UNSUPPORTED_BLOCK_TRANSFER),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (rn == 15u || (list & 0x8000u) != 0u) {
+    if (rn == 15u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    /* An LDM whose list holds the PC is the game's function return: the PC
+     * is loaded last and the base is written back before the branch. An STM
+     * that writes the PC and an LDM that loads it with S set (a CPSR
+     * restore) stay outside the subset, by name. */
+    if ((list & 0x8000u) != 0u && (!load || user_bank)) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -832,6 +841,8 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
     }
 
     uint32_t next = address;
+    uint32_t loaded_pc = 0;
+    bool pc_loaded = false;
     for (unsigned i = 0; i < 16u; i++) {
         if (((list >> i) & 1u) == 0u) {
             continue;
@@ -841,7 +852,23 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
             if (!dq_bus_read32(it->bus, next, &value)) {
                 return refuse_bus(it, pc, next, 4u, false);
             }
-            cpu->r[i] = value;
+            if (i == 15u) {
+                /* Loaded last, after the other registers. An odd value
+                 * would switch state, which an LDM cannot do on ARMv5, so
+                 * it is UNPREDICTABLE and refused: the base is not
+                 * written back and the PC does not move (the registers
+                 * loaded before it are kept, as a mid-transfer bus
+                 * refusal already keeps the transfers made). */
+                if ((value & 1u) != 0u) {
+                    return refuse(it, pc, dq_interp_unsupported_name(
+                                              DQ_INTERP_UNSUPPORTED_PC),
+                                  DQ_INTERP_FAULT_UNIMPLEMENTED);
+                }
+                loaded_pc = value;
+                pc_loaded = true;
+            } else {
+                cpu->r[i] = value;
+            }
         } else if (!dq_bus_write32(it->bus, next, reg(cpu, i))) {
             return refuse_bus(it, pc, next, 4u, true);
         }
@@ -850,6 +877,15 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
     if (writeback) {
         cpu->r[rn] = up ? reg(cpu, rn) + 4u * count
                         : reg(cpu, rn) - 4u * count;
+    }
+    if (pc_loaded) {
+        /* The function return: the writeback is already done and the PC is
+         * the last value the transfer loaded, so it becomes the next PC
+         * instead of `pc + 4`. It is an even (ARM-state) address, checked
+         * above. */
+        cpu->r[15] = loaded_pc;
+        it->executed++;
+        return DQ_INTERP_OK;
     }
     cpu->r[15] = pc + 4u;
     it->executed++;

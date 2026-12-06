@@ -47,7 +47,8 @@
  *     ARMv5 defines them. The exchange does not make Thumb code
  *     executable: a target with bit 0 set enters the Thumb state, which is
  *     refused by name (`thumb-mode`, not `thumb`); BX LR returning to the
- *     stop PC ends the run;
+ *     stop PC ends the run; an LDM whose register list holds the PC is the
+ *     game's function return (below);
  *   - single word/byte load/store with an immediate offset: LDR, STR,
  *     LDRB, STRB, pre-indexed without writeback and post-indexed
  *     (`r,[r],#±off`, which writes the base back after the transfer),
@@ -65,16 +66,21 @@
  *     transfers (LDRD/STRD, op 00) are not implemented;
  *   - block transfer: LDMIA/LDMIB/LDMDA/LDMDB and STMIA/STMIB/STMDA/STMDB
  *     in the active bank, lowest-numbered register at the lowest address,
- *     with writeback. A block transfer is not atomic: a bus refusal names
- *     the failing access and keeps the transfers already made.
+ *     with writeback. An **LDM whose list holds the PC is a function
+ *     return**: the PC is loaded last, the base is written back before the
+ *     branch, and an odd loaded value would switch state, which an LDM
+ *     cannot do on ARMv5, so it is refused as `pc`. A block transfer is
+ *     not atomic: a bus refusal names the failing access and keeps the
+ *     transfers already made.
  *
  * Every UNPREDICTABLE or undefined form inside a covered class is refused
  * by name rather than guessed: a multiply or PSR transfer naming R15 is
  * `pc`; a long multiply whose halves are one register and an empty
- * block-transfer list are the class's own name; a block transfer with the
- * PC in its list or R15 as its base is `pc`; the `^` user-register block
- * form and a writeback to a base the transfer also covers are
- * `block-transfer`; a post-indexed load/store whose base is the PC is `pc`
+ * block-transfer list are the class's own name; a block transfer with R15
+ * as its base, an STM that writes the PC, an LDM whose loaded PC value is
+ * odd, and an LDM that loads the PC with S set are `pc`; the `^`
+ * user-register block form and a writeback to a base the transfer also
+ * covers are `block-transfer`; a post-indexed load/store whose base is the PC is `pc`
  * (it would write the PC back); and an MSR with a zero field mask or an
  * SPSR access in User/System is `psr`.
  *

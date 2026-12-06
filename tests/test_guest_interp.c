@@ -589,6 +589,72 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_interp.executed, 0);
 }
 
+/* LDM with the PC in its list is the game's function return (CTR-143): the
+ * PC is loaded last, the base is written back before the branch, and an odd
+ * loaded value (which would switch state) is UNPREDICTABLE and refused. */
+TEST_CASE(test_interp_ldm_pc_return) {
+    /* The reset path's own return: LDMIA r13!,{r4,pc}. Registers are
+     * loaded lowest-first, so [r13] is r4 and [r13+4] is the return
+     * address. */
+    setup();
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x100u, 0x55u));
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x104u, 0x02000100u));
+    emit(0, 0xE8BD8010u);
+    s_cpu.r[13] = BASE + 0x100u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_interp.executed, 1);
+    CHECK_EQ_INT(s_cpu.r[4], 0x55u);
+    /* The base is written back before the branch (the PC is not `+4`). */
+    CHECK_EQ_INT(s_cpu.r[13], BASE + 0x108u);
+    CHECK_EQ_INT(s_cpu.r[15], 0x02000100u);
+
+    /* The writeback happens before the branch. The data lives above the
+     * code, which stays at the base of the window. */
+    setup();
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x200u, 7u));
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x204u, 0x02000200u));
+    emit(0, 0xE8B08002u); /* LDMIA r0!,{r1,pc} */
+    s_cpu.r[0] = BASE + 0x200u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[1], 7u);
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 0x208u);
+    CHECK_EQ_INT(s_cpu.r[15], 0x02000200u);
+
+    /* An odd loaded value is UNPREDICTABLE on ARMv5: refused as `pc`, with
+     * the PC and the base unchanged (no writeback). */
+    setup();
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x200u, 0x02000001u));
+    emit(0, 0xE8B08000u); /* LDMIA r0!,{pc} */
+    s_cpu.r[0] = BASE + 0x200u;
+    dq_guest_cpu before;
+    copy_cpu(&before);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_STR(s_interp.detail, "pc");
+    CHECK_EQ_INT(s_interp.executed, 0);
+    CHECK(same_cpu(&before, &s_cpu));
+
+    /* An STM that writes the PC and an LDM that loads it with S set (a CPSR
+     * restore) stay outside the subset, by name. */
+    const struct {
+        uint32_t insn;
+        const char *detail;
+    } refused[] = {
+        {0xE8808000u, "pc"}, /* STMIA r0,{pc} */
+        {0xE8D08000u, "pc"}, /* LDMIA r0,{pc}^ (S set with the PC) */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0, refused[i].insn);
+        s_cpu.r[0] = BASE;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp),
+                     DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
 TEST_CASE(test_interp_bx_blx_exchange_state) {
     /* BX and BLX (register) share bits 27-20 with MSR, so neither may be
      * decoded as a PSR transfer. Both take the next state from bit 0 of the
@@ -1038,7 +1104,6 @@ TEST_CASE(test_interp_block_transfer) {
         const char *detail;
     } refused[] = {
         {0xE8900000u, "block-transfer"}, /* LDMIA r0,{} */
-        {0xE8908000u, "pc"},             /* LDMIA r0,{r15} */
         {0xE8D00002u, "block-transfer"}, /* LDMIA r0,{r1}^ */
         {0xE8B40010u, "block-transfer"}, /* LDMIA r4!,{r4} */
         {0xE89F0001u, "pc"},             /* LDMIA r15,{r0} */
@@ -1089,6 +1154,7 @@ void test_guest_interp_all(void) {
     test_interp_multiply();
     test_interp_psr_transfer();
     test_interp_block_transfer();
+    test_interp_ldm_pc_return();
     test_interp_bx_blx_exchange_state();
     test_interp_coprocessor_app_path();
     test_interp_refusals_leave_state();
