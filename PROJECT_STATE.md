@@ -368,6 +368,17 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-169): the lean-emitter experiment answers the pivot
+question. Cutting the per-instruction timing scaffolding at the emitter
+(`runtime_tick` + `runtime_mem_cycles`) halves the dynamic cost, 192.8 → 94.1;
+yield/hook/unwind checks are worth another 11%; trace events are free. All three
+together give **55.3 ARM instructions per guest instruction**, down 71% but
+still **4.6x over the 12.0 real-time budget at 804 MHz**. The per-instruction PC
+store turned out to be semantic (removing it breaks dispatch), so it cannot be
+cut as scaffolding. The remaining gap has to come from the lowering itself:
+lazy NZCV, inlined RAM fast path, block dispatch and a coarse timing model to
+replace the per-instruction tick.
+
 Newest (2026-12-06, CTR-168): the 174.8 static figure was checked against
 executed code and holds — in fact the dynamic ratio is slightly worse. Hitting
 every emitted guest instruction in the real harness (46 instructions at the

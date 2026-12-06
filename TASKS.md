@@ -3725,8 +3725,41 @@ exercised
   functions with 20 touching, 317 with 18, so neither adds a device and the
   default 491/20 stands), and the `device-census:` make target (a second entry
   point beside the `tool-gates` line, for a script nothing else calls).
-- **The dynamic cost is higher than the static one, so the figure holds**
-  (2026-12-06, CTR-168). The wide bank was instrumented with a
+- **The lean-emitter experiment is measured: 55.3 per guest instruction, 4.6x
+  over the 804 MHz budget** (2026-12-06, CTR-169). A disposable copy of the
+  pinned recompiler (with the tracked exact-size finder patch) was given an
+  env-gated line filter at the single per-instruction emission point
+  (`main.cpp`: the `ArmCodegen::emit_instr` call), so every variant came from
+  the recompiler rather than from hand-edited C. Dynamic ratios, same harness
+  and weighting as CTR-168 (switch workload, 482 guest instructions; entry in
+  brackets):
+
+  | variant | static | dynamic | vs base |
+  | --- | --- | --- | --- |
+  | baseline | 174.8 | 192.8 (194.0) | — |
+  | no trace events | 171.7 | 193.3 (196.3) | ~0 |
+  | no timing (tick + mem cycles) | 87.8 | **94.1** (96.5) | **-51%** |
+  | no yield/hook/unwind checks | 154.9 | 171.4 (178.9) | -11% |
+  | all three | 56.9 | **55.3** (56.7) | **-71%** |
+  | no per-insn PC store | 178.3 | invalid | diverges at 2/46 |
+
+  So the answer to the question is **no**: 55.3 is still 4.6x over the 12.0
+  budget at 804 MHz (and ~14x over at 268 MHz). **Timing scaffolding bought
+  the most** — removing `runtime_tick` and the per-access `runtime_mem_cycles`
+  alone halves the cost, because every instruction was carrying cycle
+  accumulation and two code/data cycle counters; the yield/hook/unwind checks
+  are worth another 11%; trace events are free in this workload. The combined
+  cut is superadditive (55.3 rather than the ~74 the single cuts suggest),
+  because dropping the tick also lets the compiler drop the cycle temporaries
+  and their register pressure. The **per-instruction PC store is not
+  scaffolding**: removing it broke dispatch and return, so a lean backend has
+  to keep the PC in a host register and materialise it only on exit — a design
+  change, not a line deletion. All valid variants kept the semantic
+  comparison PASS; note that the lean bank has **no cycle model at all**, so a
+  shipping port still needs a replacement (block- or frame-level) timing
+  scheme. Rig lives in the ignored `build/tmp/lean/` (`one.sh`, `instrument.py`,
+  `ratio.py`), not yet tracked.
+- **The dynamic cost is higher than the static one, so the figure holds** (2026-12-06, CTR-168). The wide bank was instrumented with a
   per-guest-instruction hit counter and run through the real host harness: 46
   guest instructions at the entry and 482 across the nine switch selectors.
   Each instruction's hits were then weighted by that instruction's own ARMv6K

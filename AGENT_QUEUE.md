@@ -15,7 +15,15 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | CTR-054 located `GameState::SetGameSpeed` at `0x02010228`; executable independently of bring-up |
 
-**M2-190 (next): measure a lean backend.** Take the wide bank and cut the
+**M2-190 (done, CTR-169): lean emitter measured at 55.3 per guest instruction,
+4.6x over budget.** Timing scaffolding was half the cost. **Next: M2-191** —
+cut the remaining 4.6x at the lowering: lazy NZCV (only compute flags when a
+consumer reads them), inline RAM fast path with a single mapped check, block
+dispatch that keeps the PC in a host register between instructions, and a
+coarse block/frame timing model to replace the removed per-instruction tick.
+Target ≤ 12.0 dynamic on the same two workloads.
+
+**M2-190 brief (original): measure a lean backend.** Take the wide bank and cut the
 per-instruction overhead at the emitter (not by post-processing): no per-insn
 PC store, lazy NZCV, inline RAM fast path, block chaining. Target the measured
 ratio against the 12.0 budget at 804 MHz and report the per-feature
