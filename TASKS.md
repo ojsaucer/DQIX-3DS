@@ -3271,6 +3271,86 @@ exercised
   pattern is now `[a-z0-9-]+` and the class itself is still the
   interpreter's own name. Host gate **195,522 checks, 0 failures**, Python
   **561 OK (3 skipped)**.
+- A registered CP15 write handler (2026-12-05, CTR-129): `cp15.h` gains an
+  independent write-handler registry whose handler **records the write and
+  changes nothing** (no bus, no TCM layout, no CPU); an unregistered or
+  unhandled write still refuses with the same class and PC and executes
+  nothing, and the whole 4 KiB bus RAM is byte-identical after a handled
+  write. Host gate **195,619 checks, 0 failures**, Python **561 OK (3
+  skipped)**. Named gap: the walk registered only a read resolver, so it
+  still stopped at 15 — M2-141's.
+- A CP15-write fixture in the class-coverage tool (2026-12-05, CTR-132):
+  `tools/m2/interp_coverage.c` registers a **test-configured** writer, runs
+  the DTCM configuration write, asserts the recorded `crn=6`/value and the
+  byte-identical 4 KiB bus, and then runs the same write with no writer,
+  asserting today's `coprocessor` refusal with `executed=0`; it prints
+  `cp15-write fixture=test-configured result=PASS` and `cp15-write
+  unregistered=refused`, and the pinned `covered=3 refused=17 fixtures=33`
+  counts are unchanged. Host gate **195,619 / 0**, Python **562 OK (3
+  skipped)**.
+- A test recorder in the walk and the trace (2026-12-05, CTR-131, one
+  clause unmet): both tools register a test-configured recorder, record 15
+  writes (`last_write=0x15111011`) and digest the bus equal in both modes,
+  so "records only" is measured. It executed 4096 steps and ended on the
+  budget, not on a refusal, so the "names the next refusal" clause was NOT
+  met (the loop is M2-143). Host **195,619 / 0**, Python **562 OK**.
+- The memory-init loop is finite (2026-12-05, CTR-133): raising the bound
+  to 65,536 executes **18,546** instructions and refuses by name —
+  `next=load-store-post-index next_pc=0x02000A34` on `ldr r5,[r1],#4`
+  (`0xE4915004`) — after the loop zeroes ~14.8 KiB. The trace prints all
+  18,546 executed lines and the same refusal in 0.095 s. A budget end is a
+  strict failure (`budget-before-a-refusal`), never a stop or a refusal.
+  Host **195,640 checks, 0 failures**, Python **562 OK (3 skipped)**.
+- A named budget verdict (2026-12-05, CTR-134): `dq_interp.run_executed`
+  carries the steps a `dq_interp_run` executed, and budget 0 is named
+  `DQ_INTERP_BUDGET` with its count; the header documents the budget as a
+  caller limit, never hardware behaviour or a 3DS value. Host **195,640 / 0**,
+  Python **562 OK (3 skipped)**, `ctr-build: PASS`.
+- Coordinator fix (2026-12-05, after CTR-133): the walk reported
+  `elapsed_ms` inside the summary line it is compared on, so the
+  "two identical runs" gate passed only when two runs rounded the same way
+  — a flaky determinism gate, not a deterministic output. The timing now
+  goes to stderr as `reset_walk: timing elapsed_ms=… host-only`, the script
+  compares every other line and fails if timing leaks into the summary, and
+  the Python tests assert the same. Re-verified: two stdout runs hash
+  identically (`64751b58…`), host **195,640 / 0**, Python **562 OK (3
+  skipped)**, walk/trace scripts PASS, `ctr-build: PASS`.
+- Post-indexed load/store (2026-12-05, CTR-135): LDR/STR/LDRB/STRB with an
+  immediate post-index offset (positive and negative) write the base back,
+  a load into the base keeps the loaded value, and a mid-transfer bus
+  refusal leaves the base unwritten; pre-indexed writeback, unprivileged
+  LDRT/STRT and a load into the PC keep their named refusals. A decoder
+  bug was found and fixed: BLX (register) was decoded as MSR (the MSR
+  pattern was too coarse), so the walk named `psr` for a BLX. With the
+  post-index class the prefix executes **488,159** instructions and refuses
+  at `0x0200EDD4` as `thumb` — a BLX exchange, so the next class is
+  Thumb-mode execution. Host **195,722 checks, 0 failures**, Python **562
+  OK (3 skipped)**; the CPU's own coverage counts `covered=3 refused=18
+  fixtures=35`.
+- Coordinator fixes after CTR-135 (2026-12-05): the walk/trace budget was
+  raised to 1,048,576 (the prefix needs 488,159, and a budget end is still
+  a strict failure); the trace's `word_class` switched from bits 27-25 to
+  27-26, which had labelled post-indexed loads `data-processing` (bit 25 is
+  the load/store immediate flag) — it now prints `load-store` for
+  `0xE4915004` and names a multiply as `multiply`.
+- The CP15 writes grouped per register (2026-12-05, CTR-136): both tools
+  list every executed CP15 access once per (kind, CRn, CRm, op2) with a
+  count and its first/last value (`count=12358 value=0x00000000
+  last=0x021536C0 varied=yes`); the reset prefix writes CP15 **37,094**
+  times (mostly `crn=7 crm=5/crm=14` cache maintenance and a
+  `crn=7 crm=10` invalidate), which is what OA-019 must supply. Refused
+  accesses are never listed, truncation fails the gate, and the counts
+  total the summary's reads and writes. Host **195,722 / 0**, Python **562
+  OK (3 skipped)**.
+- Coordinator fixes after CTR-136 (2026-12-05): a per-access list could not
+  hold 37,094 writes, so it is grouped per register (a per-access cap hid
+  values); the stderr timing was landing inside a buffered stdout line, so
+  the scripts capture the streams separately; the native Windows tools did
+  not understand MSYS `/tmp` paths, so every temp path is converted with
+  `cygpath -m` and made unique per run. Re-verified: both scripts PASS
+  twice, the walk prints `executed=488159 next=thumb`, stdout hashes
+  identically (`95c79b79…`), host **195,722 / 0**, Python **562 OK (3
+  skipped)**, `ctr-build: PASS`.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

@@ -25,10 +25,14 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-141 (walk registers a test writer) is the next
-dispatchable task**: the walk executes 15 instructions and stops on the CP15
-configuration write, and a registered write handler exists but the walk does
-not use it. The items at the end need the owner or hardware.
+CTR-124, CTR-126), so **M2-147 (Thumb mode) and M2-148 (a state snapshot
+at the stop) are dispatchable together**: the reset prefix executes 488,159
+instructions and refuses when the game exchanges to Thumb code, and the
+state where it stops is not printed. None of this waits on hardware: the
+owner has nothing real to test yet, so hardware is a later input, never a
+blocker — OA-019's CP15 values are a data input, and the tools now list the
+37,094 writes the prefix performs so the owner can supply them. The items
+at the end need the owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -951,8 +955,16 @@ gates PASS.
 - Record: CTR-130.
 - Depends on: CTR-122 (**done**). May run beside M2-139 (own files).
 
-## M2-141 — Register a test writer in the walk so it passes the DTCM write
-- Status: **queued**. Why: the walk stops at 15 on the DTCM configuration
+## M2-141 — Register a test writer in the walk so it passes the DTCM write (done, one clause unmet)
+- Status: **done, verified-host (CTR-131), one acceptance clause NOT met**.
+  Result: both tools register a test-configured recorder; the prefix now
+  executes `4096` steps (`next=budget fault=stop` at `0x02000958`) and the
+  DTCM write is recorded (`recorded=15 last_write=0x15111011`), and the bus
+  is digested equal in both modes, so the handler records only. The unmet
+  clause: it does **not** name a next refusal — it enters a zeroing loop
+  between `0x02000958` and `0x02000968` that runs to the budget instead of
+  terminating. It was not faked; the loop and its bounds are M2-143.
+- Why: the walk stops at 15 on the DTCM configuration
   write `mcr p15,0,r0,c6,c0,0` at `0x02000AD4`; a registered handler now
   exists (CTR-129) but the walk registers no writer, so the reset path still
   cannot be measured past that point.
@@ -971,28 +983,154 @@ gates PASS.
 - Record: CTR-131.
 - Depends on: M2-139 (**done**). May run beside M2-142 (own files).
 
-## M2-138 — Executed-address trace up to the stop (host)
-- Status: **queued**. Why: CTR-126's walk gives a count (`executed=8`) and
-the next refusal, but not *which* addresses ran. The hardware report has
-six executed instructions; a per-instruction trace lets the owner compare
-the PC sequence directly, and it needs no resolver behaviour of its own.
-- Files: new `tools/m2/reset_trace.c`, new `scripts/check_m2_reset_trace.sh`,
-  new `tools/tests/test_m2_reset_trace.py`, `Makefile.host` target.
+## M2-143 — Classify the zeroing loop and raise the bound honestly (done)
+- Status: **done, verified-host (CTR-133)**. Result: the loop is finite —
+  `executed=18546 next=load-store-post-index next_pc=0x02000A34` on
+  `ldr r5,[r1],#4`; budget ends are strict failures. Host **195,640 / 0**,
+  Python **562 OK (3 skipped)**.
+- Why: with a recorder registered the prefix reaches
+  `0x02000958` and zeroes memory between `0x02000958` and `0x02000968`
+  (`cmp r1,r12` / `stmia r1!,{r0}`) until the 4096-step budget — 4096 words
+  is ~16 KiB, so the loop may simply be longer than the budget rather than
+  endless.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
+  `scripts/check_m2_reset_walk.sh`, `scripts/check_m2_reset_trace.sh`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/tests/test_m2_reset_trace.py`.
 - Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
-  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-137 owns
-  them), `tools/m2/reset_walk.c`, `scripts/check_m2_reset_walk.sh`,
-  `tools/tests/test_m2_reset_walk.py` (M2-135 owns them), `src/core/cp15.c`,
-  records, `docs/`.
-- Inputs: the local USA ARM9 image by path argument (git-ignored, never
-  committed), a *test-configured* CP15 resolver (CRn 1 → `0x00054078`,
-  labelled as such), entry `0x02000800`, a bounded step count.
-- Acceptance: prints one `pc=0x… word=0x… class=<name>` line per executed
-  instruction followed by `count=N` with N > 6; the last line is the stop or
-  refusal PC and the tool never steps past it or invents a class; two runs
-  hash identically; a three-instruction fixture traces exactly those three
-  and a non-image is refused by identity (exit 2).
-- Record: CTR-128.
-- Depends on: M2-135 (**done**). May run beside M2-137 (own files only).
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-144 owns
+  them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: with the raised bound the prefix either names a real next
+  refusal (a class the interpreter itself names, at an address) or prints
+  `loop=<start>..<end> words=N bounds=stable` with the loop's own bounds —
+  never a fabricated refusal and never an invented class; the loop bounds
+  must be identical over two runs; `--no-resolver` still equals the console
+  stop exactly; the bus equality in recorder mode is still measured and
+  reported, and the budget being hit is named, never called a stop.
+- Record: CTR-133.
+- Depends on: M2-141 (**done**). May run beside M2-144 (own files).
+
+## M2-144 — A named budget verdict in the interpreter API (done)
+- Status: **done, verified-host (CTR-134)**. Result: `dq_interp.run_executed`
+  plus `DQ_INTERP_BUDGET` for a caller-set bound, with the counts the run
+  reached; the coverage tool prints its own lines. Host **195,640 / 0**.
+- Why: CTR-131 shows the tool cannot tell "ran out of
+  budget" from "no progress" except through its own loop counter; the
+  runtime's step loop needs a verdict the interpreter owns, so a budget is
+  never reported as a stop or a refusal.
+- Files: `include/dqix3ds/guest_interp.h`, `src/core/guest_interp.c`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-143 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: a bounded run that exhausts its step budget returns a verdict
+  named `DQ_INTERP_BUDGET` (not a class, not a stop), with the step count
+  it reached; the C API documents it as a *caller-set* budget, not a
+  hardware behaviour; an unbounded run never returns it; the class-coverage
+  tool counts it as its own line and keeps the pinned counts true; no
+  existing refusal changes.
+- Record: CTR-134.
+- Depends on: M2-134 (**done**). May run beside M2-143 (own files).
+
+## M2-145 — Post-indexed load/store (the next refusal in the reset path) (done)
+- Status: **done, verified-host (CTR-135)**. Result: post-indexed LDR/STR/
+  LDRB/STRB with writeback execute; the prefix reaches **488,159**
+  instructions and refuses at `0x0200EDD4` as `thumb` (a BLX exchange).
+  Host **195,722 / 0**, Python **562 OK (3 skipped)**.
+- Why: the reset prefix now executes 18,546 instructions
+  and refuses at `0x02000A34` on `ldr r5,[r1],#4` (`0xE4915004`) as
+  `load-store-post-index` — the next class in the reset path.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-146 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: post-indexed LDR/STR/LDRB/STRB with an immediate offset
+  (positive and negative) read/write the right address, write back the base
+  register and honour the PC rules; the pre-indexed and register-offset
+  forms keep their named refusals; a test proves base writeback and a bus
+  refusal mid-transfer keeps the base unwritten; the walk then executes more
+  than 18,546 instructions and names a real next refusal.
+- Record: CTR-135.
+- Depends on: M2-134 (**done**). May run beside M2-146 (own files).
+
+## M2-147 — Thumb-mode execution (the reset path exchanges at 0x0200EDD4)
+- Status: **queued**. Why: the reset prefix now executes 488,159
+  instructions and refuses at `0x0200EDD4` as `thumb`: the game hands
+  control to Thumb code, which the interpreter does not decode, so the
+  reset path cannot go further.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-148 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: `bx`/`blx` switch state and the FREE[0] bit drives the
+  decode; the Thumb subset the reset path needs (MOV/CMP/ADD/SUB, push/pop,
+  LDR literal, conditional/unconditional branch, BL) executes with correct
+  flags; every other Thumb class is refused by its own name (never
+  `thumb`); the walk then executes more and names a real next refusal;
+  nothing becomes a timing or gameplay claim.
+- Record: CTR-137.
+- Depends on: M2-145 (**done**). May run beside M2-148 (own files).
+
+## M2-148 — Snapshot the CPU state where the reset path stops
+- Status: **queued**. Why: the walk and trace name the refusal and the
+  step count, but not the register file, CPSR or the bus digest at that
+  point, so the owner cannot compare the stop's state with the console's.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
+  `scripts/check_m2_reset_walk.sh`, `scripts/check_m2_reset_trace.sh`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/tests/test_m2_reset_trace.py`.
+- Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-147 owns
+  them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: at the stop both tools print r0-r15, CPSR and the bus digest
+  as one deterministic multi-line block labelled host-only; two runs hash
+  identically; the values are the interpreter's own (never presented as
+  the console's), and a budget end still fails instead of printing a
+  snapshot that did not happen.
+- Record: CTR-138.
+- Depends on: M2-143 (**done**). May run beside M2-147 (own files).
+
+## M2-146 — List the CP15 writes the game actually performs (done)
+- Status: **done, verified-host (CTR-136)**. Result: the tools group the
+  CP15 accesses per register with a count and first/last value; the prefix
+  writes CP15 37,094 times (cache maintenance). Host **195,722 / 0**, Python
+  **562 OK (3 skipped)**.
+- Why: OA-019 needs to know which CP15 values the
+  reset prefix uses; CTR-131 reports only `last_write`, so the set of
+  writes is not listed, and the owner cannot supply the real values.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
+  `scripts/check_m2_reset_walk.sh`, `scripts/check_m2_reset_trace.sh`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/tests/test_m2_reset_trace.py`.
+- Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (M2-145 owns
+  them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: both tools print one deterministic line per CP15 access
+  (`cp15 write crn=6 value=0x…`, `cp15 read crn=1`), capped and labelled
+  host-only; the list is identical over two runs; a register/read the walk
+  refuses still names its class, so the list is only about what executed;
+  the list is never presented as a 3DS value and the tests assert the
+  labels and the determinism.
+- Record: CTR-136.
+- Depends on: M2-141 (**done**). May run beside M2-145 (own files).
+
+## M2-142 — A CP15-write fixture in the class-coverage tool
+- Status: **queued**. Why: CTR-129 registers a write handler, but
+  `tools/m2/interp_coverage.c` covers the classes only through read and
+  `coprocessor` fixtures; a registered write has no synthetic fixture, so
+  the write path is uncovered while the read path is gated.
+- Files: `tools/m2/interp_coverage.c`, `tools/tests/test_interp_coverage.py`,
+  `scripts/check_interp_coverage.sh`.
+- Do not touch: `src/core/cp15.c`, `include/dqix3ds/cp15.h`,
+  `tests/test_cp15.c`, `tests/test_guest_interp.c` (M2-139 owns them),
+  `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their scripts and tests
+  (M2-141 owns them), records, `docs/`.
+- Acceptance: the tool registers a *test-configured* writer (labelled as
+  such), runs `mcr p15,0,r0,c6,c0,0`, asserts the recorded value and that
+  the bus is byte-unchanged, and names a `cp15-write` fixture; the pinned
+  `covered=` / `refused=` / `fixtures=` counts stay true; without a
+  registered writer the same MCR is refused as today and counted as
+  `coprocessor`; `uncovered_classes=0` and `result=PASS` still print, and
+  two runs are identical.
+- Record: CTR-132.
+- Depends on: M2-139 (**done**), M2-136 (**done**). May run beside M2-141
+  (own files).
 
 ## M2-136 — Interpreter class coverage on synthetic words (host) (done)
 - Status: **done, verified-host (CTR-125)**. Result: `tools/m2/interp_coverage.c`
