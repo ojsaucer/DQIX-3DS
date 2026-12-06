@@ -48,12 +48,13 @@ static void reg_vcount_write(void *context, uint32_t address, uint32_t value,
 }
 
 /* IME is one bit. The crt0 writes the full literal 0x04000000 into it, which
- * hardware accepts and masks; so do we, and a read returns only bit 0. */
+ * hardware accepts and masks; so does this, and a read returns only bit 0. The
+ * stored bit lives in guest_irq, which also gates delivery with it. */
 static uint32_t reg_ime_read(void *context, uint32_t address, unsigned width) {
     dq_ds_io *io = (dq_ds_io *)context;
     io->reads++;
     const uint32_t shift = lane_shift(DQ_DS_REG_IME, address);
-    return ((io->ime >> shift) & width_mask(width)) & 1u;
+    return ((io->irq.ime >> shift) & width_mask(width)) & 1u;
 }
 
 static void reg_ime_write(void *context, uint32_t address, uint32_t value,
@@ -62,17 +63,18 @@ static void reg_ime_write(void *context, uint32_t address, uint32_t value,
     io->writes++;
     if (address == DQ_DS_REG_IME && width >= 1u) {
         /* Only bit 0 exists; every other lane is dropped. */
-        io->ime = value & 1u;
+        dq_guest_irq_write_ime(&io->irq, value);
     }
 }
 
 /* TIMER0's counter and control. Initialize64BitTimer writes the control and
- * the reload and GetCurrentTimestamp reads the counter, so both halfwords are
- * stored. No divider is modeled: the counter reads back the reload instead of
- * advancing, so a value written here never turns into ticks, an overflow or an
- * IRQ. Control flags are kept for read-back only. */
+ * the counter, GetCurrentTimestamp reads the counter, and the divider lives in
+ * guest_irq: writing the counter sets both the reload and the counter (GBATEK),
+ * and the control halfword selects the prescaler, cascade, IRQ-on-overflow and
+ * start. The block read is therefore the live counter, not a stored copy. */
 static uint32_t timer0_block(const dq_ds_io *io) {
-    return (uint32_t)io->timer_reload | ((uint32_t)io->timer_control << 16);
+    return (uint32_t)dq_guest_timer_counter(&io->irq, 0) |
+           ((uint32_t)io->irq.timers[0].control << 16);
 }
 
 static uint32_t reg_timer0_read(void *context, uint32_t address,
@@ -90,8 +92,14 @@ static void reg_timer0_write(void *context, uint32_t address, uint32_t value,
     const uint32_t block = block_write(timer0_block(io),
                                        DQ_DS_REG_TIMER0_COUNT, address,
                                        width, value);
-    io->timer_reload = (uint16_t)(block & 0xFFFFu);
-    io->timer_control = (uint16_t)(block >> 16);
+    /* A lane below +2 touches the counter register, a lane at or past +2 the
+     * control halfword. A 32-bit write touches both. */
+    if (address < DQ_DS_REG_TIMER0_CONTROL) {
+        dq_guest_timer_write_counter(&io->irq, 0, (uint16_t)block);
+    }
+    if (address + width > DQ_DS_REG_TIMER0_CONTROL) {
+        dq_guest_timer_set_control(&io->irq, 0, (uint16_t)(block >> 16));
+    }
 }
 
 /* DISPCNT is a 32-bit register the SDK names (HWRegisters.h) and
@@ -134,41 +142,40 @@ static void reg_dispcntsub_write(void *context, uint32_t address,
                                  width, value);
 }
 
-/* IE is the enabled-interrupt mask. It is stored and read back, but no handler
- * is ever delivered, because no IRQ is modeled. */
+/* IE is the enabled-interrupt mask. guest_irq stores it and ANDs it with IF
+ * under IME at the delivery point. */
 static uint32_t reg_ie_read(void *context, uint32_t address, unsigned width) {
     dq_ds_io *io = (dq_ds_io *)context;
     io->reads++;
-    return block_read(io->ie, DQ_DS_REG_IE, address, width);
+    return block_read(io->irq.ie, DQ_DS_REG_IE, address, width);
 }
 
 static void reg_ie_write(void *context, uint32_t address, uint32_t value,
                          unsigned width) {
     dq_ds_io *io = (dq_ds_io *)context;
     io->writes++;
-    io->ie = block_write(io->ie, DQ_DS_REG_IE, address, width, value);
+    dq_guest_irq_write_ie(&io->irq,
+                          block_write(io->irq.ie, DQ_DS_REG_IE, address, width,
+                                      value));
 }
 
-/* IF holds the pending-request flags on hardware. No source is modeled (no
- * timer overflow, VBlank or IPC edge), so it always reads 0. A write is the
- * hardware's write-1-to-clear acknowledge: it is accepted and counted, and it
- * clears bits that are always already clear. */
+/* IF holds the pending-request flags. guest_irq raises the timer bits on
+ * overflow, so a read returns whatever is pending. A write is the hardware's
+ * write-1-to-clear acknowledge: each 1 bit clears that flag, each 0 leaves it. */
 static uint32_t reg_if_read(void *context, uint32_t address, unsigned width) {
-    (void)address;
-    (void)width;
     dq_ds_io *io = (dq_ds_io *)context;
     io->reads++;
-    return 0;
+    return block_read(dq_guest_irq_read_if(&io->irq), DQ_DS_REG_IF, address,
+                       width);
 }
 
 static void reg_if_write(void *context, uint32_t address, uint32_t value,
                          unsigned width) {
-    (void)address;
-    (void)value;
-    (void)width;
     dq_ds_io *io = (dq_ds_io *)context;
     io->writes++;
     io->interrupt_acks++;
+    dq_guest_irq_acknowledge(
+        &io->irq, block_write(0u, DQ_DS_REG_IF, address, width, value));
 }
 
 typedef struct ds_register_name {
@@ -238,7 +245,32 @@ const char *dq_ds_io_refused_name(uint32_t address) {
 void dq_ds_io_init(dq_ds_io *io) {
     if (io) {
         memset(io, 0, sizeof *io);
+        dq_guest_irq_init(&io->irq);
     }
+}
+
+void dq_ds_io_advance(dq_ds_io *io, uint32_t guest_cycles) {
+    if (io) {
+        dq_guest_irq_advance(&io->irq, guest_cycles);
+    }
+}
+
+dq_guest_irq_step_info dq_ds_io_step(dq_ds_io *io, uint32_t guest_cycles,
+                                     bool cpsr_i) {
+    dq_guest_irq_step_info info = {0u, 0u, false};
+    if (!io) {
+        return info;
+    }
+    info = dq_guest_irq_step(&io->irq, guest_cycles, cpsr_i);
+    if (info.deliverable) {
+        /* The request is real and unmasked. Entering the exception is G1's job
+         * (docs/re/M2_IRQ_AUDIT.md); this records the decision only, and the
+         * caller still owns the acknowledge. */
+        io->deliveries++;
+        io->last_source = info.source;
+        io->last_vector = DQ_GUEST_IRQ_VECTOR;
+    }
+    return info;
 }
 
 unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {

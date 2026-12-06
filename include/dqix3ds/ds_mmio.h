@@ -18,11 +18,11 @@
  * (0x02000CBC/0x02000CC0/0x02000CC4). The SDK header names it
  * (`#define DISPCNTSUB (*(volatile unsigned int*)0x04001000)`).
  *   0x04000006 VCOUNT          16-bit  reads 0, writes ignored (counted)
- *   0x04000208 IME             32-bit  bit 0 stored, other bits dropped
- *   0x04000100 TIMER0 counter  16-bit  reload stored, reads it back
- *   0x04000102 TIMER0 control  16-bit  flags stored, no timing effect
- *   0x04000210 IE              32-bit  mask stored, no delivery
- *   0x04000214 IF              32-bit  reads 0; writes are acknowledges
+ *   0x04000208 IME             32-bit  bit 0; gates delivery (guest_irq)
+ *   0x04000100 TIMER0 counter  16-bit  live counter; a write sets reload+counter
+ *   0x04000102 TIMER0 control  16-bit  prescaler/cascade/IRQ-enable/start
+ *   0x04000210 IE              32-bit  enabled mask (guest_irq)
+ *   0x04000214 IF              32-bit  pending bits; writes are write-1-to-clear
  *
  * Evidence for the four added registers (local USA image, disassembly):
  *
@@ -48,17 +48,23 @@
  *     (0x020C6D24/0x020C6D28/0x020C6D3C), reads IF (0x020C6D2C) and writes
  *     the mask to IF (0x020C6D30) as a write-1-to-clear acknowledge.
  *
- * What is modelled and what is deliberately not:
+ * Timer, IE, IME and IF state lives in `dq_guest_irq` (guest_irq.h), not in
+ * this file: the register callbacks are a thin router over that module, so
+ * there is exactly one source of truth for a counter, a mask or a pending bit.
  *
- *   - No divider, clock, beam, VBlank edge, timer overflow or IRQ delivery is
- *     modelled. TIMER0's counter therefore reads back its reload value instead
- *     of advancing, its control flags have no timing effect, IE stores the mask
- *     without ever enabling a handler, and IF always reads 0 because nothing
- *     sets a pending bit. A write to IF is a valid write-1-to-clear acknowledge
- *     of nothing: accepted, counted, no fault.
- *   - These four registers stop being addresses the run reports as a missing
- *     device; they are not a claim that interrupts work. IRQ/VBlank/IPC
- *     delivery stays queued in docs/re/HLE_CONTRACTS.md.
+ * What is modelled here and what is not:
+ *
+ *   - TIMER0 advances and can overflow (guest_irq's divider, prescaler and
+ *     reload), raises its IF bit when IRQ-on-overflow is set, and IE/IME gate
+ *     the request. IF writes are the hardware write-1-to-clear acknowledge.
+ *   - `dq_ds_io_step` is the single delivery point: it advances the timers and
+ *     reports the gated request, its lowest source, and whether CPSR.I lets it
+ *     through. It records a delivery in the diagnostics but does not enter the
+ *     exception: vector fetch, SPSR save, mode switch and LR_irq are G1's job
+ *     (docs/re/M2_IRQ_AUDIT.md) and the entry constants live in guest_irq.h.
+ *   - VBlank/HBlank/VCOUNT-match, keypad, IPC and DMA interrupt sources, timer
+ *     cascade, and the BIOS trampoline at DTCM+3FFC are not modelled; the IF
+ *     bits they own are never raised here.
  *
  * Everything else in 0x04000000-0x04000FFF is left unmapped on purpose, so the
  * bus records a fault at the exact address of a device that does not exist yet
@@ -98,6 +104,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "dqix3ds/guest_irq.h"
 #include "dqix3ds/memory.h"
 
 #ifdef __cplusplus
@@ -126,28 +133,39 @@ extern "C" {
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
-    uint32_t ime;     /* bit 0 only */
 
-    /* TIMER0: the reload value and the control flags, both stored. No divider
-     * is modeled, so the counter reads back the reload instead of advancing,
-     * and no value here starts a timer or raises an overflow. */
-    uint16_t timer_reload;
-    uint16_t timer_control;
-
-    /* IE keeps the enabled mask; IF never reports a pending flag because no
-     * source is modeled. Neither delivers an interrupt. */
-    uint32_t ie;
+    /* Timers, IE, IME and IF: the guest_irq module is the only store. */
+    dq_guest_irq irq;
 
     /* Diagnostics: every access that reached a modeled register. */
     uint32_t reads;
     uint32_t writes;
     uint32_t ignored_writes; /* writes hardware defines as no-ops (VCOUNT) */
-    uint32_t interrupt_acks; /* IF write-1-to-clear acknowledges (nothing
-                                is ever pending, so they clear nothing) */
+    uint32_t interrupt_acks; /* IF write-1-to-clear acknowledges */
+
+    /* The delivery point's own counters. `deliveries` counts steps whose
+     * request was deliverable (IME, IE and CPSR.I permitting); the exception
+     * entry that would consume it does not exist yet (G1). */
+    uint32_t deliveries;
+    uint32_t last_source; /* IF bit of the last deliverable request, or 0 */
+    uint32_t last_vector; /* DQ_GUEST_IRQ_VECTOR when a delivery was recorded */
 } dq_ds_io;
 
 /* Zeroes the register file. Call before attaching, and on guest reset. */
 void dq_ds_io_init(dq_ds_io *io);
+
+/* Advances the guest timers by `guest_cycles`. The runtime calls this through
+ * `dq_ds_io_step`; it is separate so a caller that only wants time to pass
+ * (no delivery decision) does not have to fabricate a CPSR.I value. */
+void dq_ds_io_advance(dq_ds_io *io, uint32_t guest_cycles);
+
+/* The single delivery point. Advances the timers by `guest_cycles` and returns
+ * the gated request, its lowest source and whether CPSR.I allows delivery. A
+ * deliverable request is recorded in the diagnostics; entering the exception
+ * is deferred to G1, so nothing here fetches a vector, saves SPSR or switches
+ * mode. The caller still owns acknowledging the source it handles. */
+dq_guest_irq_step_info dq_ds_io_step(dq_ds_io *io, uint32_t guest_cycles,
+                                     bool cpsr_i);
 
 /* Attaches one region per modeled register or block to `bus`. Returns the
  * number of regions attached: DQ_DS_IO_REGION_COUNT on success, fewer when the

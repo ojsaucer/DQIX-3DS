@@ -20,6 +20,18 @@ void dq_guest_timer_set_reload(dq_guest_irq *irq, unsigned index,
     irq->timers[index].reload = reload;
 }
 
+void dq_guest_timer_write_counter(dq_guest_irq *irq, unsigned index,
+                                  uint16_t value) {
+    if (!timer_index_valid(index)) {
+        return;
+    }
+    /* GBATEK: a write to the counter sets the reload and the counter to the
+     * written value. The prescaler phase is left alone; only a start edge
+     * resets it. */
+    irq->timers[index].reload = value;
+    irq->timers[index].counter = value;
+}
+
 void dq_guest_timer_set_control(dq_guest_irq *irq, unsigned index,
                                 uint16_t control) {
     if (!timer_index_valid(index)) {

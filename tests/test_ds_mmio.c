@@ -150,13 +150,13 @@ TEST_CASE(test_ds_io_ime_masks_to_bit_zero) {
 
     /* What the crt0 actually writes: the full 0x04000000 literal. */
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_IME, 0x04000000u));
-    CHECK_EQ_INT(io.ime, 0u);
+    CHECK_EQ_INT(io.irq.ime, 0u);
     uint32_t word = 0xFFFFFFFFu;
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IME, &word));
     CHECK_EQ_INT(word, 0u);
 
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_IME, 0xFFFFFFFFu));
-    CHECK_EQ_INT(io.ime, 1u);
+    CHECK_EQ_INT(io.irq.ime, 1u);
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IME, &word));
     CHECK_EQ_INT(word, 1u);
 
@@ -166,13 +166,13 @@ TEST_CASE(test_ds_io_ime_masks_to_bit_zero) {
     CHECK(dq_bus_read8(&bus, DQ_DS_REG_IME + 1u, &byte));
     CHECK_EQ_INT(byte, 0u);
     CHECK(dq_bus_write8(&bus, DQ_DS_REG_IME + 2u, 0x80u));
-    CHECK_EQ_INT(io.ime, 1u);
+    CHECK_EQ_INT(io.irq.ime, 1u);
 
     /* A byte write to the low lane is the only way to set the bit directly. */
     CHECK(dq_bus_write8(&bus, DQ_DS_REG_IME, 0u));
-    CHECK_EQ_INT(io.ime, 0u);
+    CHECK_EQ_INT(io.irq.ime, 0u);
     CHECK(dq_bus_write8(&bus, DQ_DS_REG_IME, 1u));
-    CHECK_EQ_INT(io.ime, 1u);
+    CHECK_EQ_INT(io.irq.ime, 1u);
 
     /* The SDK's interrupt helpers guard with a 16-bit access at this base. */
     uint16_t half = 0xFFFFu;
@@ -212,8 +212,8 @@ TEST_CASE(test_ds_io_timer0_stores_reload_and_control) {
     CHECK(dq_bus_write16(&bus, DQ_DS_REG_TIMER0_CONTROL, 0u));
     CHECK(dq_bus_write16(&bus, DQ_DS_REG_TIMER0_COUNT, 0x1234u));
     CHECK(dq_bus_write16(&bus, DQ_DS_REG_TIMER0_CONTROL, 0x00C1u));
-    CHECK_EQ_INT(io.timer_reload, 0x1234u);
-    CHECK_EQ_INT(io.timer_control, 0x00C1u);
+    CHECK_EQ_INT(io.irq.timers[0].reload, 0x1234u);
+    CHECK_EQ_INT(io.irq.timers[0].control, 0x00C1u);
 
     uint16_t half = 0u;
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT, &half));
@@ -221,8 +221,9 @@ TEST_CASE(test_ds_io_timer0_stores_reload_and_control) {
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_TIMER0_CONTROL, &half));
     CHECK_EQ_INT(half, 0x00C1u);
 
-    /* No divider is modeled: the counter reads back the reload, so a started
-     * timer never advances and can never overflow. */
+    /* No time has passed, so the counter still reads the value the start
+     * edge loaded from the reload; advancing it is covered by the wired
+     * overflow tests below. */
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT, &half));
     CHECK_EQ_INT(half, 0x1234u);
 
@@ -231,13 +232,13 @@ TEST_CASE(test_ds_io_timer0_stores_reload_and_control) {
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_TIMER0_COUNT, &word));
     CHECK_EQ_INT(word, 0x00C11234u);
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_TIMER0_COUNT, 0x00020077u));
-    CHECK_EQ_INT(io.timer_reload, 0x0077u);
-    CHECK_EQ_INT(io.timer_control, 0x0002u);
+    CHECK_EQ_INT(io.irq.timers[0].reload, 0x0077u);
+    CHECK_EQ_INT(io.irq.timers[0].control, 0x0002u);
 
     /* An 8-bit lane touches only its own byte. */
     CHECK(dq_bus_write8(&bus, DQ_DS_REG_TIMER0_CONTROL + 1u, 0x80u));
-    CHECK_EQ_INT(io.timer_control, 0x8002u);
-    CHECK_EQ_INT(io.timer_reload, 0x0077u);
+    CHECK_EQ_INT(io.irq.timers[0].control, 0x8002u);
+    CHECK_EQ_INT(io.irq.timers[0].reload, 0x0077u);
 
     /* An unaligned halfword inside the block is still a fault. */
     const uint32_t faults = bus.fault_count;
@@ -251,18 +252,18 @@ TEST_CASE(test_ds_io_interrupt_masks_stored_but_never_fire) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
 
-    /* Nothing sets a pending flag, so IF always reads zero. */
+    /* No timer has overflowed yet, so IF reads zero. */
     uint32_t word = 0xFFFFFFFFu;
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
     CHECK_EQ_INT(word, 0u);
 
     /* EnableSpecificInterrupts ORs the mask into IE and reads it back. */
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_IE, 8u));
-    CHECK_EQ_INT(io.ie, 8u);
+    CHECK_EQ_INT(io.irq.ie, 8u);
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IE, &word));
     CHECK_EQ_INT(word, 8u);
     CHECK(dq_bus_write8(&bus, DQ_DS_REG_IE + 1u, 0x80u));
-    CHECK_EQ_INT(io.ie, 0x8008u);
+    CHECK_EQ_INT(io.irq.ie, 0x8008u);
 
     /* AcknowledgeSpecificInterrupts writes the mask to IF: a valid
      * write-1-to-clear of nothing. Accepted, counted, no fault. */
@@ -323,6 +324,97 @@ TEST_CASE(test_ds_io_attach_rejects_second_block) {
     CHECK_EQ_INT(dq_ds_io_attach(&io, NULL), 0);
 }
 
+/* A timer overflow must reach the mmio readback and the delivery point. The
+ * sequence is the game's: write the counter, start with IRQ-on-overflow, then
+ * let time pass. */
+TEST_CASE(test_ds_io_timer_overflow_reaches_if_and_delivery) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IE, DQ_GUEST_IF_TIMER0));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IME, 1u));
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_TIMER0_COUNT, 0xFFFFu));
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_TIMER0_CONTROL,
+                         (uint16_t)(0x0080u | 0x0040u)));
+
+    /* Not yet: one tick short of the wrap the counter still reads low. */
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT, &(uint16_t){0}));
+    const dq_guest_irq_step_info before = dq_ds_io_step(&io, 0u, false);
+    CHECK_EQ_INT(before.pending, 0u);
+    CHECK_EQ_INT(io.deliveries, 0u);
+
+    uint32_t word = 0u;
+    const dq_guest_irq_step_info step = dq_ds_io_step(&io, 1u, false);
+    CHECK_EQ_INT(step.pending, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(step.source, DQ_GUEST_IF_TIMER0);
+    CHECK(step.deliverable);
+    CHECK_EQ_INT(io.deliveries, 1u);
+    CHECK_EQ_INT(io.last_source, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(io.last_vector, DQ_GUEST_IRQ_VECTOR);
+
+    /* The overflow is visible through IF and the counter wrapped mid-block. */
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
+    CHECK_EQ_INT(word, DQ_GUEST_IF_TIMER0);
+    uint16_t half = 0u;
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT, &half));
+    CHECK_EQ_INT(half, 0xFFFFu);
+}
+
+/* AcknowledgeSpecificInterrupts' write to IF clears exactly the bits it names. */
+TEST_CASE(test_ds_io_if_write_one_to_clear_through_mmio) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    io.irq.iflags = DQ_GUEST_IF_TIMER0 | DQ_GUEST_IF_TIMER1;
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
+    CHECK_EQ_INT(word, DQ_GUEST_IF_TIMER0 | DQ_GUEST_IF_TIMER1);
+
+    /* A 0 bit leaves its flag alone. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IF, DQ_GUEST_IF_TIMER0));
+    CHECK_EQ_INT(io.interrupt_acks, 1u);
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
+    CHECK_EQ_INT(word, DQ_GUEST_IF_TIMER1);
+
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IF, DQ_GUEST_IF_TIMER1));
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
+    CHECK_EQ_INT(word, 0u);
+}
+
+/* IME, IE and CPSR.I each gate the same pending request, through the mmio. */
+TEST_CASE(test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    io.irq.iflags = DQ_GUEST_IF_TIMER0;
+
+    /* IME clear: nothing pending. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IE, DQ_GUEST_IF_TIMER0));
+    CHECK_EQ_INT(dq_ds_io_step(&io, 0u, false).pending, 0u);
+
+    /* IME set: pending, but CPSR.I masks delivery. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IME, 1u));
+    const dq_guest_irq_step_info masked = dq_ds_io_step(&io, 0u, true);
+    CHECK_EQ_INT(masked.pending, DQ_GUEST_IF_TIMER0);
+    CHECK(!masked.deliverable);
+    CHECK_EQ_INT(io.deliveries, 0u);
+
+    /* Unmasked: deliverable, and the decision is recorded. */
+    CHECK(dq_ds_io_step(&io, 0u, false).deliverable);
+    CHECK_EQ_INT(io.deliveries, 1u);
+
+    /* IE clear again: the same flag is no longer a request. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IE, 0u));
+    CHECK_EQ_INT(dq_ds_io_step(&io, 0u, false).pending, 0u);
+    CHECK_EQ_INT(io.deliveries, 1u);
+}
+
 void test_ds_mmio_all(void);
 void test_ds_mmio_all(void) {
     test_ds_io_reset_values();
@@ -331,6 +423,9 @@ void test_ds_mmio_all(void) {
     test_ds_io_ime_masks_to_bit_zero();
     test_ds_io_vcount_reads_zero_and_ignores_writes();
     test_ds_io_timer0_stores_reload_and_control();
+    test_ds_io_timer_overflow_reaches_if_and_delivery();
+    test_ds_io_if_write_one_to_clear_through_mmio();
+    test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i();
     test_ds_io_interrupt_masks_stored_but_never_fire();
     test_ds_io_unmapped_offsets_fault();
     test_ds_io_attach_rejects_second_block();

@@ -116,7 +116,7 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
 
     /* The two I/O accesses that precede every other instruction in the crt0. */
     CHECK(dq_bus_write32(bus, DQ_DS_REG_IME, 0x04000000u));
-    CHECK_EQ_INT(io->ime, 0u);
+    CHECK_EQ_INT(io->irq.ime, 0u);
     uint16_t half = 0xFFFFu;
     CHECK(dq_bus_read16(bus, DQ_DS_REG_VCOUNT, &half));
     CHECK_EQ_INT(half, 0u);
@@ -159,7 +159,7 @@ TEST_CASE(test_game_runtime_reset_contract) {
     CHECK(dq_bus_write32(dq_game_runtime_bus(), DQ_DS_PALETTE_BASE, 0xFFFFu));
 
     CHECK(dq_game_runtime_reset());
-    CHECK_EQ_INT(dq_game_runtime_io()->ime, 0u);
+    CHECK_EQ_INT(dq_game_runtime_io()->irq.ime, 0u);
     uint32_t cleared = 0xFFFFFFFFu;
     CHECK(dq_bus_read32(dq_game_runtime_bus(), DQ_DS_PALETTE_BASE, &cleared));
     CHECK_EQ_INT(cleared, 0u);
@@ -292,7 +292,7 @@ TEST_CASE(test_game_runtime_executes_reset_entry) {
     CHECK_EQ_INT(rt->fault_pc, 0x0200081Cu);
     CHECK_EQ_STR(rt->fault_detail, "coprocessor");
     CHECK_EQ_INT(it->executed, 6u);
-    CHECK_EQ_INT(dq_game_runtime_io()->ime, 0u);
+    CHECK_EQ_INT(dq_game_runtime_io()->irq.ime, 0u);
 
     /* The owner's image, when named: the same path on the real crt0. A
      * missing variable is a visible skip; a named image that cannot be

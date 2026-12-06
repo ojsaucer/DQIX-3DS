@@ -5,6 +5,106 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-176 — All 85 delta-time sites classified; one of them is simulation (correction #7)
+- Owner: gameplay research (workstream: speed control). Status:
+  **verified-host** (static evidence, 85/85 sites).
+- Machine-scanned every `BL`/`BLX`/literal reference to `GetEffectiveDeltaTime`
+  (`0x02010208`) and `GetAnimationDeltaTime` (`0x02010218`) across `arm9.bin`
+  and all 35 overlays: **85 sites in 64 functions across 10 modules** (33 in the
+  main image, 52 in overlays) — matching CTR-172's 81+4.
+- Module roles identified from embedded strings (new evidence): **ov025 is the
+  battle action module** (`tenchi_att`, `counter`, `skill1`, `damage`, `escape`,
+  `actspl.nsarc`, `actskl.nsarc`) with 20 sites; **ov017 is character/animation**
+  (17 sites); ov003/ov006/ov023 are menus, ov020 a character viewer.
+- Verdicts: PRESENTATION 22, BATTLE-PACING 20, UNKNOWN-TIMER 17, UNKNOWN 21,
+  RENDER-INTERP 3, SIMULATION-CANDIDATE 1, **SIMULATION 1**.
+- **The gating answer: global scaling is not presentation-only.**
+  `0x02049964` in `func_0204956c` calls the getter (`bl 0x2010208`), loads an
+  object field (`ldrsh r3,[r6,#0x50]`) and feeds `Vector3fixMultiplyScalar` →
+  `Vector3fix_Add` into a position vector, so scaling the global delta there
+  changes entity movement and collision outcomes. (Coordinator re-derived the
+  getter call and the field load from the image.) `0x02033104` is a second
+  vector path treated as unsafe because its scalar could not be traced.
+- So CTR-172's conclusion is confirmed with a specific address, and battle
+  fast-forward must use the per-object lever (`Object3D::SetAnimationPlaybackSpeed`
+  @`0x02037620`) or compress the 20 ov025 phase gates with an A/B proving
+  action selection and count are unchanged.
+- Residue, named: 24 sites (21 UNKNOWN + 3 float) and 17 timer fields need
+  runtime tracing of the 3-instruction getter (caller PC, return value,
+  destination field per frame at `gameSpeed` 4096 vs 8192) before any
+  fast-forward ships enabled.
+- Artifacts: `build/tmp/delta-sites/{scan.py,windows.py,classify.py,FINDINGS.md}`
+  with `sites.csv`, `windows.txt`, `classification.csv` (85 rows with evidence).
+
+### CTR-175 — Guest timer/IRQ module wired into mmio; delivery point exposed (correction #4)
+- Owner: runtime core (workstream: scheduling). Status: **verified-host**.
+- `src/core/ds_mmio.c` is now a thin register router over `dq_guest_irq`; the
+  duplicate TIMER/IE/IF state is gone. `dq_ds_io_step` is the single delivery
+  point — it records source/vector but does not enter the exception (G1 still
+  absent, deliberately). `dq_guest_timer_write_counter` was added because a
+  counter write sets reload *and* counter (GBATEK).
+- Files: `include/dqix3ds/guest_irq.h`, `include/dqix3ds/ds_mmio.h`,
+  `src/core/guest_irq.c`, `src/core/ds_mmio.c`, `src/ctr/main.c`,
+  `tests/test_guest_irq.c`, `tests/test_ds_mmio.c`, `tests/test_game_runtime.c`,
+  `tests/test_generated_runtime.c`, `tools/m2/reset_probe.c`,
+  `tools/ctr016/check_bridge_link.sh` (the gate links a fixed source list, so
+  the module had to be added there; that adds a source, it does not skip a
+  check).
+- Assertions changed: **field paths only** (`io.ime` → `io.irq.ime`,
+  `io.timer_reload` → `io.irq.timers[0].reload`, `io.ie` → `io.irq.ie`). No
+  numeric expectation was relaxed. Two comments describing the old model
+  ("counter reads back the reload", "IF always reads 0") were corrected; the
+  assertions still hold in those tests because no time passes.
+- Verification, re-run by the coordinator after the build: `make -f
+  Makefile.host check` **exit 0, 274,032 checks, 0 failures**; Python suite
+  **622 OK (16 skipped)**; CTR `make` links, `dqix3ds.elf` 1,623,908 B with the
+  module's symbols present. The rebuild made the artifact records stale, and
+  `dist/SHA256SUMS` plus the `PROJECT_STATE` rows were refreshed until
+  `records-artifacts` reports `issues=0` again.
+- Deferred and named: exception entry (G1: vector fetch, SPSR save, mode
+  switch, LR_irq), timer cascade, prescaler phase across stop/start,
+  VBlank/HBlank/VCOUNT/keypad/IPC/DMA sources, the BIOS trampoline at
+  DTCM+3FFC, timer IRQ latency.
+- Next blocker: `dq_ds_io_step` has **no caller** — the runtime has no guest
+  fixed-step loop, and nothing produces CPSR.I. The loop plus the G1 consumer
+  is the next task.
+
+### CTR-174 — A PC-passing backend still floors at 27.4; 12.0 is out of reach for AOT translation (correction #1)
+- Owner: coordinator (workstream: throughput). Status: **verified-host**.
+- Measured on the same bank, harness and weighting as CTR-171:
+
+  | variant | static | entry | switch | compare |
+  | --- | --- | --- | --- | --- |
+  | timing residue + local counter | 35.2 | 28.0 | **27.4** | PASS 46/46 |
+  | M2-192 t3 (whole-file spill) | 39.2 | 28.3 | 27.5 | PASS 46/46 |
+  | PC by argument, file by pointer | 38.5 | 21.7 | 22.2 | **FAIL 42/46** |
+  | same, per-instruction PC stores kept | 39.2 | 26.6 | 27.2 | **FAIL 42/46** |
+
+- Valid floor **27.4** = 1.84 G ARM insn/s against 0.804 G at 804 MHz = **2.28x
+  over**. The fast-but-invalid variant reaches 22.2 (1.85x over) — so even a
+  perfect repair stays over budget. **No transformation of this generated C
+  reaches 12.0.**
+- The PC-passing convention failed, and not for the reason CTR-171 guessed:
+  both variants stop at guest instruction 42/46 at `r15=0x0208D9F0` with
+  `sentinel=0`, `return_checks=1` where the valid run has 2 — the bank takes a
+  `runtime_call_should_return(...)` true branch one check early. Keeping every
+  PC store does not fix it, so the break is in the impl/wrapper split and the
+  register-file-by-pointer argument, not in deleting the stores. Repairing it
+  needs per-call-site knowledge of which PC the return check must observe — a
+  backend decision.
+- Residual at 27.4 (coordinator re-ran the ratio): bus lowering ~13 (dominated
+  by `bus_read_u32` and sign-extending `bus_read_u8` sites), one per-instruction
+  PC store 2.2, registers-in-locals flat.
+- **Reframing that matters more than the floor.** 12.0 is the *worst case*
+  (guest at 1 IPC = 67.03 M instructions/s). The real requirement is
+  `27.4 x guest instructions per second`. At a realistic ARM11 IPC of ~0.7
+  (804 MHz), 27.4 only fits if the guest runs below ~20.5 M instructions/s —
+  which DS-era game code plausibly does, but this has **not** been measured.
+  So the next throughput question is not "cut 27.4 to 12" but "what is the
+  game's actual instruction rate per frame", which needs a running scene.
+- Limits: two workloads, 27-function bank, mechanical transforms. A
+  purpose-built emitter would beat 27.4, but that was not measured.
+
 ### CTR-173 — Guest timer/IRQ slice, and HLE replaces the ARM7 peer (corrections #3, #4)
 - Owner: runtime core (workstream: scheduling). Status: **verified-host** for
   the module; **not wired in**.

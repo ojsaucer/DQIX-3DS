@@ -115,7 +115,7 @@ else
     # supplied by the final target link, never by the bridge.
     bridge_sources=(src/core/guest_cpu.c src/core/memory.c
                     src/core/generated_runtime.c src/core/game_runtime.c
-                    src/core/ds_mmio.c src/core/ds_vram.c
+                    src/core/ds_mmio.c src/core/ds_vram.c src/core/guest_irq.c
                     src/core/runtime_abi.c src/core/cp15.c)
     bank_flags=("${ARM_FLAGS[@]}")
     if [ "$INJECT" -eq 1 ]; then
@@ -245,7 +245,7 @@ else
         bridge_objects=()
         for source in src/core/guest_cpu.c src/core/memory.c \
                       src/core/generated_runtime.c src/core/game_runtime.c \
-                      src/core/ds_mmio.c src/core/ds_vram.c \
+                      src/core/ds_mmio.c src/core/ds_vram.c src/core/guest_irq.c \
                       src/core/runtime_abi.c src/core/cp15.c; do
             object="$OUT/$(basename "${source%.c}").arm.o"
             if ! "$GCC" -c "${ARM_FLAGS[@]}" "$source" -o "$object"; then

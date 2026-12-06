@@ -98,11 +98,11 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 207,924 B | current link, built 2026-12-06 with CTR-123…CTR-156; **card state unknown** (every upload since CTR-131 timed out); sha256 `7945d4c1c1745976a3ed4d40812b287d9e86bf2f5d95edf66376d6c97eb2b99f` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dqix3ds.3dsx` | 208,340 B | current link, built 2026-12-06 with CTR-123…CTR-175 (the guest timer/IRQ module is linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `a83ba3a802999e0e1f5dc42e56760853191bb7591cf9075fec2fbcb64d07151d` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
 | `dist/dqix3ds.cia` | 172,992 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-151 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `70463ee4d3d6b6cf901ff487062d787acd4a24d4147a7b954fcfa8b928a72af2` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,610,796 B | linked 2026-12-06 from the CTR-157 tree (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `b58175b6e2a33b89dd631ccf1b3fff2f6ccfca8531a04ae7bd09d792d76ac5ed`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,609,968 B `a7fa198a…` (CTR-156) |
+| `dqix3ds.elf` | 1,623,908 B | linked 2026-12-06 from the CTR-157 tree plus CTR-173/175 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `10c49270258fe34d9d06db9d4cd802334a652e9874c7c326930092bf3ba62cf7`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,609,968 B `a7fa198a…` (CTR-156) |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; it predates the CTR-061 touch mapping and M2-157, so it is **not** the current link (the smoke `.cia` beside it is the artifact that was installed once) |
 | `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four build products and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
@@ -368,7 +368,26 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-06, CTR-171/172/173 — parallel workstreams):
+Newest (2026-12-06, CTR-174/175/176 — parallel workstreams):
+
+- **Throughput is bounded out for AOT translation, and the question changed.**
+  The valid floor is **27.4** (entry 28.0), still **2.28x over the worst-case
+  12.0**; the PC-passing variants were faster (22.2) but semantically broken
+  (return-check protocol), so even a repair stays over. But 12.0 assumes the
+  guest at 1 IPC; the real requirement is `27.4 x guest instructions/s`, and at
+  ~0.7 ARM11 IPC that fits below ~20.5 M guest instructions/s. **The next
+  throughput step is measuring the game's actual rate**, not cutting further.
+- **Interrupts are wired.** `ds_mmio` is a thin router over `dq_guest_irq`,
+  `dq_ds_io_step` is the single delivery point, host suite green
+  (`274,032 checks, 0 failures`, 622 Python tests, records gate PASS after the
+  artifact rows were refreshed). Missing: a caller (no guest fixed-step loop)
+  and the G1 exception entry.
+- **Battle fast-forward is gated by one address.** All 85 delta-time sites are
+  classified; `0x02049964` multiplies the delta into a position vector, so the
+  global scale is not presentation-only. ov025 is the battle module (20
+  phase-gate sites); the per-object animation lever is the safe route.
+
+Older (2026-12-06, CTR-171/172/173 — parallel workstreams):
 
 - **Throughput.** A mechanical superblock transform of the lean bank measures
   **27.5** ARM instructions per guest instruction (entry 28.3), i.e. **2.29x

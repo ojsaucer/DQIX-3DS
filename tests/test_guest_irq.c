@@ -215,6 +215,23 @@ TEST_CASE(test_guest_timer_cascade_is_deferred) {
     CHECK_EQ_INT(irq.overflows, 0u);
 }
 
+TEST_CASE(test_guest_timer_counter_write_sets_reload_and_counter) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    /* Initialize64BitTimer writes the counter and then starts the timer. */
+    dq_guest_timer_write_counter(&irq, 0, 0x8000u);
+    CHECK_EQ_INT(irq.timers[0].reload, 0x8000u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0x8000u);
+
+    /* A start edge is a no-op for the value: the reload already equals it. */
+    dq_guest_timer_set_control(&irq, 0, DQ_TIMER_START);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0x8000u);
+
+    /* Out-of-range writes are ignored, like the other register writes. */
+    dq_guest_timer_write_counter(&irq, 4u, 0x1234u);
+    CHECK_EQ_INT(irq.timers[0].reload, 0x8000u);
+}
+
 TEST_CASE(test_guest_timer_out_of_range_index_is_ignored) {
     dq_guest_irq irq;
     dq_guest_irq_init(&irq);
@@ -234,6 +251,7 @@ void test_guest_irq_all(void) {
     test_guest_irq_acknowledge_is_write_one_to_clear();
     test_guest_irq_two_timers_are_deterministic();
     test_guest_timer_reload_wraps_arithmetic();
+    test_guest_timer_counter_write_sets_reload_and_counter();
     test_guest_timer_cascade_is_deferred();
     test_guest_timer_out_of_range_index_is_ignored();
 }

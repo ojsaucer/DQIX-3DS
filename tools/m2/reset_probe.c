@@ -321,7 +321,8 @@ int main(int argc, char **argv) {
 
     printf("reset io ime=%u timer_control=0x%04X ie=0x%08X acks=%u reads=%u "
            "writes=%u ignored=%u\n",
-           (unsigned)io->ime, (unsigned)io->timer_control, (unsigned)io->ie,
+           (unsigned)io->irq.ime, (unsigned)io->irq.timers[0].control,
+           (unsigned)io->irq.ie,
            (unsigned)io->interrupt_acks, (unsigned)io->reads,
            (unsigned)io->writes, (unsigned)io->ignored_writes);
     if (first_unmapped != 0u) {

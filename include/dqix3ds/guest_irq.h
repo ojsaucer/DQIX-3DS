@@ -115,6 +115,13 @@ void dq_guest_irq_init(dq_guest_irq *irq);
  * current counter. */
 void dq_guest_timer_set_reload(dq_guest_irq *irq, unsigned index,
                                uint16_t reload);
+
+/* Writing the counter register copies the value into BOTH the reload and the
+ * counter (GBATEK, "GBA Timers": the written value is the new reload and the
+ * timer restarts from it). Initialize64BitTimer writes 0 to the counter and
+ * then starts the timer expecting the first tick to run from that value. */
+void dq_guest_timer_write_counter(dq_guest_irq *irq, unsigned index,
+                                  uint16_t value);
 void dq_guest_timer_set_control(dq_guest_irq *irq, unsigned index,
                                 uint16_t control);
 uint16_t dq_guest_timer_counter(const dq_guest_irq *irq, unsigned index);

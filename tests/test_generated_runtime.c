@@ -595,7 +595,7 @@ TEST_CASE(test_runtime_interpreted_reset_entry) {
     CHECK_EQ_STR(rt.fault_detail, "coprocessor");
     CHECK_EQ_INT(it.executed, 6u);
     /* The IME write landed on the modelled register and stays masked. */
-    CHECK_EQ_INT(g_interp_io.ime, 0u);
+    CHECK_EQ_INT(g_interp_io.irq.ime, 0u);
     CHECK_EQ_INT(g_interp_io.reads, 1u); /* the VCOUNT poll ran once */
     CHECK(dq_runtime_stopped(&rt));
 }

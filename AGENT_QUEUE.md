@@ -7,13 +7,22 @@ architectural corrections, in order, with current status:
 
 | # | Correction | Status |
 | --- | --- | --- |
-| 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.5, 2.29x over 12.0** (CTR-171). Landed via mechanical superblock transform; needs a native backend |
+| 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.4, 2.28x over the worst-case 12.0** (CTR-174); PC-passing variants are fast but semantically broken. The real gate is `27.4 x guest IPS`, which needs a running scene |
 | 2 | Guest ARM946E-S CP15 vs physical ARM11 | Guest side recorded (ADR-014) and refuses by name; the values still need OA-019 |
 | 3 | ARM7 peer or game-specific service replacement | **Decided: HLE replacement** (CTR-173), module `src/core/guest_irq.c` verified-host |
-| 4 | Guest scheduling, timers, interrupt delivery | **Timer/IRQ module implemented-host** (CTR-173), not wired; `ds_mmio.c` still holds the opposite contract |
+| 4 | Guest scheduling, timers, interrupt delivery | **Wired and verified-host** (CTR-175); `ds_mmio.c` routes to `dq_guest_irq`, `dq_ds_io_step` is the delivery point. Missing: the fixed-step loop that calls it and the G1 entry |
 | 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
-| 7 | Speed-control / battle acceleration research | **Spec done** (CTR-172): the global scale is not presentation-only; use `Object3D::SetAnimationPlaybackSpeed` @0x02037620. CTR-054 revised |
+| 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
+
+**M2-194 (next): measure the game's actual guest instruction rate, then decide.**
+The 12.0 budget assumes the guest runs at 1 IPC (67.03 M/s); the real requirement
+is `27.4 x guest IPS`. At ~0.7 ARM11 IPC, 27.4 fits only below ~20.5 M guest
+instructions/s. Until that number exists, cutting the ratio further is a guess.
+The measurement needs a host-executed scene (the melonDS oracle frontend or the
+interpreter over a real frame) reporting guest instructions per frame; then
+hardware IPS (owner-batched) closes the comparison. In parallel: the fixed-step
+loop that calls `dq_ds_io_step`, and the G1 entry that consumes it.
 
 **M2-192 (done, CTR-171): a superblock transform floors at 27.5, 2.29x over the
 12.0 budget, so 12.0 is not reachable by transforming generated C.** The next

@@ -170,7 +170,7 @@ static bool run_reset_entry(dq_report_entry *out) {
     printf("entry   %s 0x%08X insns=%u fault=%s pc=0x%08X ime=%u\n",
            entered ? "handoff" : "stop", (unsigned)DQ_BOOT_ENTRY_PC,
            (unsigned)interp->executed, dq_runtime_fault_str(rt->fault),
-           (unsigned)rt->fault_pc, (unsigned)io->ime);
+           (unsigned)rt->fault_pc, (unsigned)io->irq.ime);
 
     /* The report carries this measured stop, not a placeholder: the same
      * values the line above printed, so the document and the console agree. */
@@ -179,7 +179,7 @@ static bool run_reset_entry(dq_report_entry *out) {
     out->fault = dq_runtime_fault_str(rt->fault);
     out->detail = rt->fault_detail;
     out->fault_pc = rt->fault_pc;
-    out->ime = io->ime;
+    out->ime = io->irq.ime;
     return true;
 }
 
