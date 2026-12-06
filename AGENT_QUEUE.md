@@ -23,10 +23,11 @@ Rules that bind every dispatch (see `AGENTS.md`):
 Backlog state (2026-12-05, after CTR-122): M2-101…M2-112 are done, M2-110
 is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
-M2-133 (CP15 resolver) and M2-136 (class coverage) are done (CTR-123,
-CTR-125), so **M2-134 is the next dispatchable task** and M2-135 (host
-reset walk) is queued when the class work lands. The items at the end need
-the owner or hardware.
+M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
+block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
+CTR-124, CTR-126), so **M2-137 (the remaining data-processing opcodes) is
+the next dispatchable task** and the host walk now names the reset path's
+next refusal. The items at the end need the owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -816,8 +817,12 @@ gates PASS.
 - Depends on: M2-108 (**done**). Owns `guest_interp.c` and
   `generated_runtime.c` in this dispatch.
 
-## M2-134 — Interpreter: PSR transfer, multiply and block transfer
-- Status: **queued**, waits for M2-133 (same interpreter file). Why: past the
+## M2-134 — Interpreter: PSR transfer, multiply and block transfer (done)
+- Status: **done, verified-host (CTR-124)**. Result: MRS/MSR, MUL/MLA/MULL,
+  LDM/STM in all four modes with writeback, UNPREDICTABLE forms refused by
+  name, `DQ_INTERP_STOP`'s wording aligned; host **195,390 checks / 0
+  failures**, Python **552 OK (1 skip)**, `ctr-build: PASS`.
+- Why: past the
   CP15 read the reset path's next constructs are MSR and the stack work before
   the constructor walk (section 2.11: 3 `msr cpsr` sites in `Entry`). Without
   these classes the interpreter can only refuse them.
@@ -833,6 +838,57 @@ gates PASS.
 - Depends on: M2-133. It also aligns `DQ_INTERP_STOP`'s wording with the
   measured `bx lr` (the step executes, the stop applies to the next step),
   which is CTR-125's named gap.
+
+## M2-135 — Host reset walk: how far the reset prefix executes (host) (done)
+- Status: **done, verified-host (CTR-126)**. Result: the pinned image walks
+  `executed=8`, past the hardware's six, with the CP15 read answered by a
+  test-configured resolver; the next refusal is `bic r0,r0,r1` at
+  `0x02000AB8` (`data-processing-opcode`); two runs hash identically; host
+  **195,390 / 0**, Python **552 OK**.
+- Why: the console's stop is measured (CTR-122) and the
+  CP15 read is a registered input (CTR-123), but nothing runs the real reset
+  prefix off-device to say which instruction class refuses next. A host walk
+  with a *test-configured* CP15 resolver is that progress measure, and it is
+  not hardware or gameplay evidence.
+- Files: new `tools/m2/reset_walk.c`, new `scripts/check_m2_reset_walk.sh`,
+  new `tools/tests/test_m2_reset_walk.py`.
+- Do not touch: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c` (M2-134 owns them), `src/core/cp15.c`, records,
+  `docs/`.
+- Inputs: the local USA ARM9 image by path argument (the pinned image
+  `c7bd3a50…`, 994,912 B; git-ignored, never committed), loaded into the
+  4 MiB window at `0x02000000`, entry `0x02000800`, and a resolver that
+  answers CP15 CRn 1 with a *test-configured* `0x00054078` labelled as such
+  (not a 3DS value; OA-019 owns those).
+- Acceptance: prints `entry=0x02000800 executed=N next_refusal=<class>
+  fault_pc=0x… resolver=test-configured image=c7bd3a50…` where N > 6 (the
+  hardware stop's six instructions) and the refusal is a named class at an
+  address, never invented; a missing or other image is a named refusal with
+  exit 2; the tool never writes outside the window and never prints game
+  strings; a test asserts a synthetic fixture's result is deterministic and
+  that the output is labelled host-only.
+- Record: CTR-126.
+- Depends on: M2-133 (**done**). May run beside M2-134 (own files only).
+
+## M2-137 — The remaining data-processing opcodes
+- Status: **queued**. Why: CTR-126's host walk goes past the CP15 stop and
+  refuses at `0x02000AB8` on `bic r0,r0,r1`; the subset has AND/EOR/SUB/ADD/
+  ORR/MOV/CMP/TST, so RSB, ADC, SBC, RSC, TEQ, CMN, BIC and MVN are all
+  refused with the class name and the reset path cannot go further.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c` (its fixtures
+  move only where a previously refused encoder now executes).
+- Do not touch: `tools/m2/reset_walk.c`, `scripts/check_m2_reset_walk.sh`,
+  `tools/tests/test_m2_reset_walk.py` (M2-135 owns them), records, `docs/`.
+- Acceptance: the 8 missing opcodes pass exact state tests in immediate and
+  register forms (carry for ADC/SBC/RSC, borrow for RSB, `TEQ`/`CMN`/`TST`/
+  `CMP` write no register but set flags, `MVN` complements operand 2), an
+  S-bit form writes the flags and the non-S form does not, and every form
+  outside the subset still refuses by name; re-running `reset_walk --arm9`
+  must name a later refusal than `0x02000AB8` and the tool's own expectation
+  stays a named class, never a fabricated pass.
+- Record: CTR-127.
+- Depends on: M2-134 (**done**). May run beside M2-138 (own files).
 
 ## M2-136 — Interpreter class coverage on synthetic words (host) (done)
 - Status: **done, verified-host (CTR-125)**. Result: `tools/m2/interp_coverage.c`

@@ -3204,6 +3204,33 @@ exercised
   "nothing was executed", while a measured `bx lr` executes and then stops —
   that wording/behaviour alignment is M2-134's. Gate: host **195,147 / 0**,
   Python **546 tests OK**.
+- The interpreter covers PSR transfer, multiply and block transfer
+  (2026-12-05, CTR-124): `src/core/guest_interp.c` adds MRS/MSR (CPSR/SPSR,
+  bank switch through the CTR-042 container), MUL/MLA/UMULL/UMLAL/SMULL/SMLAL
+  and all four LDM/STM addressing modes with writeback, and refuses by name
+  the UNPREDICTABLE forms (PC in the mask or list, `^`, writeback into a
+  transferred base, an empty list, an illegal mode, a User-mode SPSR read).
+  Host gate **195,390 checks, 0 failures** (243 added), Python **552 OK
+  (1 skip)**, `ctr-build: PASS`; the CP15 refusal is unchanged.
+  `tests/test_generated_runtime.c`'s block-transfer fixture moved to the
+  empty-list form because its old form now executes — the only expectation
+  that changed, and it still asserts a refusal before any access. Named gap:
+  `tools/m2/interp_coverage.c` counts the new forms only through their class
+  fixtures.
+- The reset prefix walks past the stop on the host (2026-12-05, CTR-126): new
+  `tools/m2/reset_walk.c` (`--arm9` / `--fixture`),
+  `scripts/check_m2_reset_walk.sh` and `tools/tests/test_m2_reset_walk.py`
+  load the pinned image by path, verify its SHA-1, register a
+  **test-configured** CP15 resolver (CRn 1 → `0x00054078`, labelled as such,
+  not a 3DS value), and run the real reset prefix from `0x02000800`:
+  `entry=0x02000800 executed=8 next=data-processing-opcode
+  next_pc=0x02000AB8 fault_pc=0x02000AB8 fault=unimplemented cp15_reads=1
+  cp15_writes=0 cp15_refusals=0 resolver=test-configured image=c7bd3a50…
+  host-only`; two runs hash identically. So the CP15 read is answered and
+  the next refusal is `bic r0,r0,r1` at `0x02000AB8` — `BIC` is outside the
+  interpreter's data-processing subset (M2-137). The script refuses a
+  non-image by identity (exit 2) and prints `real-image skipped` when no
+  image is passed.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
