@@ -8,8 +8,15 @@
  * in real stores — and that entering 0x02000800 reaches the dispatch layer
  * instead of failing on I/O.
  *
- * The access list is the decoded entry body (docs/re/ARM9_ENTRY.md §1): one
- * representative access per distinct address, in program order.
+ * Two access lists are driven:
+ *
+ *   - the decoded entry body (docs/re/ARM9_ENTRY.md §1): one representative
+ *     access per distinct address, in program order;
+ *   - the documented reset closure past the entry body (CTR-062 /
+ *     CTR050_RESET_CLOSURE.md): the SDK timer and interrupt helpers it
+ *     executes. Each address there is quoted from the local image's
+ *     disassembly, and the list is representative, not a claim of execution
+ *     order.
  *
  *   build/host/reset_probe [--arm9 PATH]
  *
@@ -72,6 +79,47 @@ static const entry_access k_entry_accesses[] = {
 static const unsigned k_entry_access_count =
     (unsigned)(sizeof k_entry_accesses / sizeof k_entry_accesses[0]);
 
+/* The documented reset closure's I/O accesses, each quoted from the local USA
+ * image's disassembly (CTR-062):
+ *
+ *   Initialize64BitTimer 0x020C8C6C: control=0 (0x020C8CA4), counter=0
+ *     (0x020C8CAC), control=start|irq|prescale64=0xC1 (0x020C8CB8).
+ *   GetCurrentTimestamp 0x020C8D5C: counter read (0x020C8D70), IF read
+ *     (0x020C8D98).
+ *   EnableSpecificInterrupts 0x020C6CBC: IME read (0x020C6CC4), IME=0
+ *     (0x020C6CC8), IE read (0x020C6CCC), IE write (0x020C6CD4), IME
+ *     restored (0x020C6CE0).
+ *   AcknowledgeSpecificInterrupts 0x020C6D1C: IME read (0x020C6D24), IME=0
+ *     (0x020C6D28), IF read (0x020C6D2C), IF acknowledge (0x020C6D30),
+ *     IME restored (0x020C6D3C).
+ *
+ * This is the sequence the model must answer, not proof that these
+ * instructions execute in this order on hardware. */
+static const entry_access k_closure_accesses[] = {
+    {0x020C8CACu, DQ_DS_REG_TIMER0_COUNT, 2u, true, 0u, "TIMER0 counter=0"},
+    {0x020C8CA4u, DQ_DS_REG_TIMER0_CONTROL, 2u, true, 0u,
+     "TIMER0 control=0"},
+    {0x020C8CB8u, DQ_DS_REG_TIMER0_CONTROL, 2u, true, 0x00C1u,
+     "TIMER0 control=start|irq|prescale64"},
+    {0x020C8D70u, DQ_DS_REG_TIMER0_COUNT, 2u, false, 0u,
+     "TIMER0 counter read"},
+    {0x020C6CC4u, DQ_DS_REG_IME, 2u, false, 0u, "IME read (enable window)"},
+    {0x020C6CC8u, DQ_DS_REG_IME, 2u, true, 0u, "IME=0 (enable window)"},
+    {0x020C6CCCu, DQ_DS_REG_IE, 4u, false, 0u, "IE read"},
+    {0x020C6CD4u, DQ_DS_REG_IE, 4u, true, 8u, "IE |= timer0 overflow"},
+    {0x020C6CE0u, DQ_DS_REG_IME, 2u, true, 0u, "IME restored (enable)"},
+    {0x020C6D24u, DQ_DS_REG_IME, 2u, false, 0u, "IME read (acknowledge)"},
+    {0x020C6D28u, DQ_DS_REG_IME, 2u, true, 0u, "IME=0 (acknowledge)"},
+    {0x020C6D2Cu, DQ_DS_REG_IF, 4u, false, 0u, "IF read"},
+    {0x020C6D30u, DQ_DS_REG_IF, 4u, true, 8u, "IF acknowledge timer0"},
+    {0x020C6D3Cu, DQ_DS_REG_IME, 2u, true, 0u, "IME restored (acknowledge)"},
+    {0x020C8D98u, DQ_DS_REG_IF, 4u, false, 0u,
+     "IF read (GetCurrentTimestamp)"},
+};
+
+static const unsigned k_closure_access_count =
+    (unsigned)(sizeof k_closure_accesses / sizeof k_closure_accesses[0]);
+
 /* A bank that declares one entry and resolves nothing: it exists only so the
  * entry attempt reaches the runtime's dispatch layer and records the miss that
  * the real bank (which has no reset-path row) would record. No generated code
@@ -105,7 +153,8 @@ static bool run_access(dq_bus *bus, const entry_access *access, uint32_t *out) {
         }
     case 2u:
         if (access->write) {
-            return dq_bus_write16(bus, access->address, (uint16_t)access->value);
+            return dq_bus_write16(bus, access->address,
+                                   (uint16_t)access->value);
         }
         {
             uint16_t value = 0u;
@@ -123,6 +172,43 @@ static bool run_access(dq_bus *bus, const entry_access *access, uint32_t *out) {
     default:
         return false;
     }
+}
+
+/* Drives one access list through the bus. A fault is reported with its address
+ * so a missing device stays visible; the returned first unmapped address is 0
+ * when every access was answered. */
+static bool drive_table(dq_bus *bus, const char *label,
+                        const entry_access *table, unsigned count,
+                        uint32_t *first_unmapped) {
+    unsigned ok = 0;
+    unsigned faults = 0;
+    *first_unmapped = 0u;
+    for (unsigned i = 0; i < count; i++) {
+        const entry_access *access = &table[i];
+        uint32_t value = 0u;
+        const bool good = run_access(bus, access, &value);
+        if (good) {
+            ok++;
+            if (access->write) {
+                printf("reset %s access pc=0x%08X %s ok\n", label,
+                       (unsigned)access->pc, access->what);
+            } else {
+                printf("reset %s access pc=0x%08X %s ok value=0x%08X\n",
+                       label, (unsigned)access->pc, access->what,
+                       (unsigned)value);
+            }
+        } else {
+            faults++;
+            if (*first_unmapped == 0u) {
+                *first_unmapped = access->address;
+            }
+            printf("reset %s access pc=0x%08X %s fault 0x%08X\n", label,
+                   (unsigned)access->pc, access->what,
+                   (unsigned)access->address);
+        }
+    }
+    printf("reset %s ok=%u fault=%u\n", label, ok, faults);
+    return ok == count && faults == 0u && *first_unmapped == 0u;
 }
 
 static int load_image(const char *path) {
@@ -193,32 +279,13 @@ int main(int argc, char **argv) {
            (unsigned)bus->ram_size, (unsigned)bus->alias_count,
            (unsigned)bus->io_count);
 
-    unsigned ok = 0;
-    unsigned faults = 0;
+    /* Entry body, then the documented closure past it. */
     uint32_t first_unmapped = 0u;
-    for (unsigned i = 0; i < k_entry_access_count; i++) {
-        const entry_access *access = &k_entry_accesses[i];
-        uint32_t value = 0u;
-        const bool good = run_access(bus, access, &value);
-        if (good) {
-            ok++;
-            if (access->write) {
-                printf("reset access pc=0x%08X %s ok\n", (unsigned)access->pc,
-                       access->what);
-            } else {
-                printf("reset access pc=0x%08X %s ok value=0x%04X\n",
-                       (unsigned)access->pc, access->what, (unsigned)value);
-            }
-        } else {
-            faults++;
-            if (first_unmapped == 0u) {
-                first_unmapped = access->address;
-            }
-            printf("reset access pc=0x%08X %s fault 0x%08X\n",
-                   (unsigned)access->pc, access->what,
-                   (unsigned)access->address);
-        }
-    }
+    pass = drive_table(bus, "access", k_entry_accesses, k_entry_access_count,
+                        &first_unmapped) && pass;
+    uint32_t closure_unmapped = 0u;
+    pass = drive_table(bus, "closure", k_closure_accesses,
+                        k_closure_access_count, &closure_unmapped) && pass;
 
     /* The mirror must be the same storage, not a copy: the last stack word was
      * written through 0x027E3FFC and must read back at 0x023E3FFC. */
@@ -252,19 +319,25 @@ int main(int argc, char **argv) {
     printf("reset entry pc=0x%08X result=%s fault_pc=0x%08X\n",
            (unsigned)ENTRY_PC, result, (unsigned)runtime->fault_pc);
 
-    printf("reset io ime=%u reads=%u writes=%u ignored=%u\n",
-           (unsigned)io->ime, (unsigned)io->reads, (unsigned)io->writes,
-           (unsigned)io->ignored_writes);
+    printf("reset io ime=%u timer_control=0x%04X ie=0x%08X acks=%u reads=%u "
+           "writes=%u ignored=%u\n",
+           (unsigned)io->ime, (unsigned)io->timer_control, (unsigned)io->ie,
+           (unsigned)io->interrupt_acks, (unsigned)io->reads,
+           (unsigned)io->writes, (unsigned)io->ignored_writes);
     if (first_unmapped != 0u) {
         printf("reset first_unmapped=0x%08X\n", (unsigned)first_unmapped);
     } else {
         printf("reset first_unmapped=none\n");
     }
-    printf("reset ok=%u fault=%u\n", ok, faults);
+    if (closure_unmapped != 0u) {
+        printf("reset closure_first_unmapped=0x%08X\n",
+               (unsigned)closure_unmapped);
+    } else {
+        printf("reset closure_first_unmapped=none\n");
+    }
 
-    pass = pass && ok == k_entry_access_count && faults == 0u &&
-           first_unmapped == 0u && alias_ok &&
-           strcmp(result, "dispatch-fault") == 0 &&
+    pass = pass && first_unmapped == 0u && closure_unmapped == 0u &&
+           alias_ok && strcmp(result, "dispatch-fault") == 0 &&
            runtime->fault_pc == ENTRY_PC;
     printf("reset state=%s\n", pass ? "preflight" : "unexpected");
     return pass ? 0 : 1;

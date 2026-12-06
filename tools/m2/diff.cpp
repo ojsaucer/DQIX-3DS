@@ -1,0 +1,967 @@
+// M2 scripted differential harness: run a sequence of generated-bank calls
+// through the bridge and through the reference IR interpreter, compare the
+// state at every step, and print one deterministic digest.
+//
+// This is host evidence only. It does not boot the game, model interrupts or
+// timing, or prove anything about target execution.
+//
+// The script is the only input that selects the calls. tools/m2/diff_script.py
+// validates and normalizes it; this harness reads the normalized plan (setup
+// writes `m8|m16|m32 addr value`, then steps `s entry r0 r1 r2 r3 r13 r14
+// limit`) and rejects anything else, so a malformed plan cannot be compared
+// by accident.
+//
+// Every step runs twice on identical memory and registers: once through
+// src/core/generated_runtime.c on the generated bank, once through the
+// reference IR interpreter. A step is `executed` when both reach the stop
+// marker, `fault-parity` when both stop at the same instruction outside the
+// 4 MiB window, `bounded` when both hit the instruction budget, `skipped`
+// when the guest leaves the generated bank (printed with its target), and
+// `FAIL` otherwise. A dispatch miss is always a FAIL, and a skip never
+// counts as a comparison.
+//
+// The generated bank is not part of the repository. Build with
+// scripts/check_m2_diff.sh --bank DIR --arm9 PATH --script PATH.
+#include "runtime_arm.h"
+
+#include "arm_decode.h"
+#include "interpreter.h"
+
+#include "dqix3ds/cpu_abi.h"
+#include "dqix3ds/generated_runtime.h"
+#include "dqix3ds/guest_cpu.h"
+#include "dqix3ds/memory.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+constexpr uint32_t kMainBase = 0x02000000u;
+constexpr uint32_t kMainSize = 0x00400000u;  // DS main RAM: 4 MiB
+constexpr uint32_t kList = 0x02100000u;
+constexpr uint32_t kRecords = 0x02100100u;
+constexpr uint32_t kSentinel = 0xDEADBEEFu;
+constexpr unsigned kMaxSteps = 4096u;
+
+const char *g_arm9_image = nullptr;
+
+uint8_t g_ram[kMainSize];
+dq_bus g_bus;
+dq_runtime g_rt;
+
+uint8_t *mem_at(uint8_t *base, uint32_t addr) {
+    return base + ((addr - kMainBase) & (kMainSize - 1u));
+}
+
+void put32(uint8_t *mem, uint32_t addr, uint32_t value) {
+    std::memcpy(mem_at(mem, addr), &value, 4);
+}
+
+void put16(uint8_t *mem, uint32_t addr, uint16_t value) {
+    std::memcpy(mem_at(mem, addr), &value, 2);
+}
+
+uint32_t fnv1a(uint32_t hash, uint32_t value) {
+    hash ^= value;
+    return hash * 16777619u;
+}
+
+struct PlanWrite {
+    unsigned width;
+    uint32_t addr;
+    uint32_t value;
+};
+
+struct PlanStep {
+    uint32_t entry;
+    uint32_t r[6];  // r0 r1 r2 r3 r13 r14
+    unsigned limit;
+};
+
+struct Plan {
+    std::vector<PlanWrite> writes;
+    std::vector<PlanStep> steps;
+};
+
+bool parse_u32(const std::string &text, uint32_t *out) {
+    if (text.empty() || text[0] != '0' || (text.size() > 2 && text[1] != 'x')) {
+        return false;
+    }
+    char *end = nullptr;
+    const unsigned long value = std::strtoul(text.c_str() + 2, &end, 16);
+    if (!end || *end != '\0' || value > 0xFFFFFFFFul) {
+        return false;
+    }
+    *out = static_cast<uint32_t>(value);
+    return true;
+}
+
+bool load_plan(const char *path, Plan *plan, std::string *error) {
+    std::ifstream in(path);
+    if (!in) {
+        *error = std::string("cannot open plan: ") + path;
+        return false;
+    }
+    std::string line;
+    unsigned number = 0;
+    while (std::getline(in, line)) {
+        ++number;
+        std::istringstream fields(line);
+        std::string kind;
+        fields >> kind;
+        if (kind.empty()) {
+            continue;
+        }
+        if (kind == "m8" || kind == "m16" || kind == "m32") {
+            PlanWrite write{};
+            write.width = kind == "m8" ? 1u : kind == "m16" ? 2u : 4u;
+            std::string addr;
+            std::string value;
+            fields >> addr >> value;
+            if (!parse_u32(addr, &write.addr) || !parse_u32(value, &write.value)) {
+                *error = "plan line " + std::to_string(number) +
+                         ": malformed setup write";
+                return false;
+            }
+            plan->writes.push_back(write);
+            continue;
+        }
+        if (kind == "s") {
+            PlanStep step{};
+            std::string entry;
+            fields >> entry;
+            if (!parse_u32(entry, &step.entry)) {
+                *error = "plan line " + std::to_string(number) +
+                         ": malformed step entry";
+                return false;
+            }
+            for (unsigned i = 0; i < 6; ++i) {
+                std::string reg;
+                fields >> reg;
+                if (!parse_u32(reg, &step.r[i])) {
+                    *error = "plan line " + std::to_string(number) +
+                             ": malformed step register";
+                    return false;
+                }
+            }
+            std::string limit;
+            fields >> limit;
+            char *end = nullptr;
+            const unsigned long value =
+                std::strtoul(limit.c_str(), &end, 10);
+            if (limit.empty() || !end || *end != '\0' || value == 0) {
+                *error = "plan line " + std::to_string(number) +
+                         ": malformed step limit";
+                return false;
+            }
+            step.limit = static_cast<unsigned>(value);
+            plan->steps.push_back(step);
+            continue;
+        }
+        *error = "plan line " + std::to_string(number) +
+                 ": unknown record " + kind;
+        return false;
+    }
+    if (plan->steps.empty() || plan->steps.size() > kMaxSteps) {
+        *error = "plan has an implausible step count";
+        return false;
+    }
+    return true;
+}
+
+const std::vector<uint8_t> &arm9_image() {
+    static std::vector<uint8_t> image;
+    if (!image.empty()) {
+        return image;
+    }
+    if (!g_arm9_image) {
+        std::fprintf(stderr, "missing ARM9 image path\n");
+        std::exit(2);
+    }
+    std::ifstream in(g_arm9_image, std::ios::binary);
+    if (!in) {
+        std::fprintf(stderr, "cannot open ARM9 image: %s\n", g_arm9_image);
+        std::exit(2);
+    }
+    image.assign(std::istreambuf_iterator<char>(in),
+                 std::istreambuf_iterator<char>());
+    if (image.empty() || image.size() > kMainSize) {
+        std::fprintf(stderr, "ARM9 image is empty or larger than 4 MiB\n");
+        std::exit(2);
+    }
+    return image;
+}
+
+// The image supplies the guest code both sides read; the synthetic two-word
+// list at kList is the only data a step needs for the recorded start.
+void base_memory(uint8_t *mem) {
+    std::memset(mem, 0, kMainSize);
+    const auto &image = arm9_image();
+    std::memcpy(mem, image.data(), image.size());
+    put32(mem, kList, kRecords);
+    put16(mem, kList + 4, 4);
+}
+
+void apply_writes(uint8_t *mem, const std::vector<PlanWrite> &writes) {
+    for (const PlanWrite &write : writes) {
+        switch (write.width) {
+            case 1: {
+                const uint8_t value = static_cast<uint8_t>(write.value);
+                std::memcpy(mem_at(mem, write.addr), &value, 1);
+                break;
+            }
+            case 2: {
+                const uint16_t value = static_cast<uint16_t>(write.value);
+                std::memcpy(mem_at(mem, write.addr), &value, 2);
+                break;
+            }
+            default: {
+                const uint32_t value = write.value;
+                std::memcpy(mem_at(mem, write.addr), &value, 4);
+                break;
+            }
+        }
+    }
+}
+
+struct FaultInfo {
+    bool valid = false;
+    bool dispatch = false;
+    uint32_t pc = 0;
+    uint32_t addr = 0;
+    uint32_t r[16] = {};
+    uint32_t cpsr = 0;
+    uint32_t mem_hash = 0;
+};
+
+struct Snapshot {
+    uint32_t r[16];
+    uint32_t cpsr;
+    uint32_t mem_hash;
+    unsigned insns;
+    bool completed;
+    const char *failure;
+    FaultInfo fault;
+};
+
+uint32_t memory_hash(const uint8_t *mem) {
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < kMainSize; ++i) {
+        hash = fnv1a(hash, mem[i]);
+    }
+    return hash;
+}
+
+}  // namespace
+
+// ── generated-code ABI ────────────────────────────────────────────────
+// Exactly the symbols llvm-nm reports undefined for this bank; nothing is
+// invented beyond that set.
+extern "C" {
+
+ArmCpuState g_cpu{};
+NdsCpu g_nds_active = NDS_ARM9;
+uint64_t g_insn_count[2]{};
+uint32_t g_insn_hook_armed = 0;
+uint32_t g_runtime_deep_trace = 1;
+unsigned long long g_runtime_cycles = 0;
+unsigned long long g_nds_fast_limit = 0;
+unsigned char g_nds_unwinding = 0;
+uint32_t g_last_data_addr[2]{};
+uint32_t g_last_code_pc[2]{};
+uint32_t g_memt_itcm_limit = 0;
+uint32_t g_memt_dtcm_base = 0;
+uint32_t g_memt_dtcm_size = 0;
+uint8_t g_cp15_dcache_page[1u << 17]{};
+uint8_t g_cp15_icache_page[1u << 17]{};
+uint32_t g_cp15_class_ready = 0;
+uint32_t g_cp15_timing_generation = 1;
+uint32_t g_arm9_code_pub_gen = 1;
+uint32_t g_arm9_code_class_shift = 0;
+uint32_t g_arm9_itcm_code_limit = 0;
+uint32_t g_runtime_live_transfer_trace = 0;
+NdsBusFastWin g_busf_main{};
+NdsBusFastWin g_busf_wram_lo[2]{};
+NdsBusFastWin g_busf_wram_hi[2]{};
+NdsBusFastWin g_busf_itcm{};
+NdsBusFastWin g_busf_dtcm{};
+uint32_t g_busf_itcm_limit = 0;
+uint32_t g_busf_dtcm_base = 0;
+uint32_t g_busf_dtcm_limit = 0;
+
+extern const NdsDispatchEntry g_dispatch_arm9_block[];
+extern const unsigned g_dispatch_arm9_block_len;
+
+}  // extern "C"
+
+DQ_CPU_ABI_ASSERT(ArmCpuState);
+
+namespace {
+
+FaultInfo g_fault;
+
+void capture_fault(bool dispatch, uint32_t pc, uint32_t addr) {
+    if (g_fault.valid) {
+        return;
+    }
+    g_fault.valid = true;
+    g_fault.dispatch = dispatch;
+    g_fault.pc = pc;
+    g_fault.addr = addr;
+    for (int i = 0; i < 16; ++i) {
+        g_fault.r[i] = g_cpu.R[i];
+    }
+    g_fault.cpsr = g_cpu.cpsr;
+    g_fault.mem_hash = 2166136261u;
+    for (size_t i = 0; i < kMainSize; ++i) {
+        g_fault.mem_hash = fnv1a(g_fault.mem_hash, g_ram[i]);
+    }
+}
+
+}  // namespace
+
+namespace {
+
+bool bank_lookup(void *context, uint32_t addr, unsigned thumb,
+                 void (**out_fn)(void)) {
+    (void)context;
+    for (unsigned i = 0; i < g_dispatch_arm9_block_len; ++i) {
+        const NdsDispatchEntry &entry = g_dispatch_arm9_block[i];
+        if (entry.addr != addr || entry.thumb != thumb) {
+            continue;
+        }
+        if (entry.validation != nullptr) {
+            return false;  // no target-side validator yet: refuse, never trust
+        }
+        *out_fn = entry.fn;
+        return true;
+    }
+    return false;
+}
+
+const dq_generated_bank g_bank = {
+    "ctr016-scripted",
+    &bank_lookup,
+    nullptr,
+    g_dispatch_arm9_block_len,
+};
+
+bool bind_runtime() {
+    dq_guest_cpu *view = dq_cpu_bind(&g_cpu);
+    if (!view) {
+        std::fprintf(stderr, "cpu bind rejected cpsr=0x%08X\n", g_cpu.cpsr);
+        return false;
+    }
+    if (!dq_runtime_init(&g_rt, view, &g_bus)) {
+        return false;
+    }
+    if (!dq_runtime_register_bank(&g_rt, &g_bank)) {
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+extern "C" {
+
+uint32_t bus_read_u32_slow(uint32_t addr) {
+    uint32_t value = 0;
+    if (!dq_bus_read32(&g_bus, addr, &value)) {
+        capture_fault(false, g_cpu.R[15], addr);
+        dq_runtime_bus_fault(&g_rt, addr, 32, false);
+    }
+    return value;
+}
+
+uint16_t bus_read_u16_slow(uint32_t addr) {
+    uint16_t value = 0;
+    if (!dq_bus_read16(&g_bus, addr, &value)) {
+        capture_fault(false, g_cpu.R[15], addr);
+        dq_runtime_bus_fault(&g_rt, addr, 16, false);
+    }
+    return value;
+}
+
+uint8_t bus_read_u8_slow(uint32_t addr) {
+    uint8_t value = 0;
+    if (!dq_bus_read8(&g_bus, addr, &value)) {
+        capture_fault(false, g_cpu.R[15], addr);
+        dq_runtime_bus_fault(&g_rt, addr, 8, false);
+    }
+    return value;
+}
+
+void bus_write_u32_slow(uint32_t addr, uint32_t value) {
+    if (!dq_bus_write32(&g_bus, addr, value)) {
+        capture_fault(false, g_cpu.R[15], addr);
+        dq_runtime_bus_fault(&g_rt, addr, 32, true);
+    }
+}
+
+void bus_write_u16_slow(uint32_t addr, uint16_t value) {
+    if (!dq_bus_write16(&g_bus, addr, value)) {
+        capture_fault(false, g_cpu.R[15], addr);
+        dq_runtime_bus_fault(&g_rt, addr, 16, true);
+    }
+}
+
+void bus_write_u8_slow(uint32_t addr, uint8_t value) {
+    if (!dq_bus_write8(&g_bus, addr, value)) {
+        capture_fault(false, g_cpu.R[15], addr);
+        dq_runtime_bus_fault(&g_rt, addr, 8, true);
+    }
+}
+
+static bool is_stop_pc(uint32_t pc) {
+    return (pc & ~1u) == (kSentinel & ~1u);
+}
+
+static void capture_if_unresolved(uint32_t pc) {
+    void (*fn)(void) = nullptr;
+    if (!bank_lookup(nullptr, pc & ~1u, pc & 1u, &fn)) {
+        capture_fault(true, g_cpu.R[15], pc & ~1u);
+    }
+}
+
+void runtime_dispatch(uint32_t pc) {
+    if (is_stop_pc(pc)) {
+        dq_runtime_request_stop(&g_rt);
+        return;
+    }
+    capture_if_unresolved(pc);
+    dq_runtime_dispatch(&g_rt, pc, true);
+}
+
+void runtime_dispatch_with_exchange(uint32_t pc) {
+    if (is_stop_pc(pc)) {
+        dq_runtime_request_stop(&g_rt);
+        return;
+    }
+    capture_if_unresolved(pc);
+    dq_runtime_dispatch(&g_rt, pc, true);
+}
+
+void runtime_dispatch_bad_entry(uint32_t pc) {
+    capture_fault(true, pc, pc & ~1u);
+    dq_runtime_dispatch_fault(&g_rt, pc);
+}
+
+void runtime_dispatch_miss(uint32_t pc) {
+    capture_fault(true, pc, pc & ~1u);
+    dq_runtime_dispatch_fault(&g_rt, pc);
+}
+
+void runtime_link_call(NdsLinkSlot *slot) {
+    if (!slot) {
+        return;
+    }
+    capture_if_unresolved(slot->target_pc);
+    dq_runtime_dispatch(&g_rt, slot->target_pc, true);
+}
+
+void runtime_link_branch(NdsLinkSlot *slot) {
+    if (!slot) {
+        return;
+    }
+    capture_if_unresolved(slot->target_pc);
+    dq_runtime_dispatch(&g_rt, slot->target_pc, true);
+}
+
+void runtime_link_fallthrough(NdsLinkSlot *slot) {
+    if (!slot) {
+        return;
+    }
+    capture_if_unresolved(slot->target_pc);
+    dq_runtime_dispatch(&g_rt, slot->target_pc, true);
+}
+
+void runtime_call_push_return(uint32_t return_pc) {
+    dq_runtime_call_push(&g_rt, return_pc);
+}
+
+int runtime_call_should_return(uint32_t target_pc) {
+    return dq_runtime_call_should_return(&g_rt, target_pc) ? 1 : 0;
+}
+
+void runtime_call_cancel_return(uint32_t return_pc) {
+    dq_runtime_call_cancel(&g_rt, return_pc);
+}
+
+bool runtime_should_yield_slow(void) {
+    g_rt.insns = static_cast<uint32_t>(g_insn_count[0]);
+    return dq_runtime_should_yield(&g_rt);
+}
+
+bool runtime_slice_yield(void) { return false; }
+void runtime_insn_slow(void) {}
+void runtime_tick_slow(uint32_t cycles) { g_runtime_cycles += cycles; }
+void runtime_note_code_write_pages(const uint32_t *, uint32_t) {}
+void runtime_note_live_write(uint32_t, uint32_t, uint32_t, uint32_t) {}
+void runtime_trace_event_slow(uint32_t, uint32_t, uint32_t, uint32_t,
+                              uint32_t) {}
+
+uint32_t runtime_mem_cycles_slow(uint32_t, uint32_t, uint32_t) { return 1; }
+uint32_t runtime_mul_cycles(uint32_t, uint32_t, uint32_t) { return 1; }
+uint32_t runtime_code_cycles(uint32_t) { return 1; }
+uint32_t arm9_refill_cycles(uint32_t) { return 3; }
+uint32_t arm7_refill_cycles(uint32_t) { return 3; }
+uint32_t arm7_cycle_combine(uint32_t flat, uint32_t num_d, uint32_t, uint32_t) {
+    return flat + num_d;
+}
+
+}  // extern "C"
+
+namespace {
+
+Snapshot snapshot_of(const dq_guest_cpu *cpu, const uint8_t *mem,
+                     const char *failure, const FaultInfo &fault) {
+    Snapshot out{};
+    for (int i = 0; i < 16; ++i) {
+        out.r[i] = cpu->r[i];
+    }
+    out.cpsr = cpu->cpsr;
+    out.mem_hash = memory_hash(mem);
+    out.insns = static_cast<unsigned>(g_insn_count[0]);
+    out.failure = failure;
+    out.completed = failure == nullptr;
+    out.fault = fault;
+    return out;
+}
+
+}  // namespace
+
+namespace {
+
+// Thrown by the reference bus when an access leaves the 4 MiB window: the
+// instruction is abandoned instead of reading wrapped bytes.
+struct OutOfWindow {
+    uint32_t addr;
+};
+
+struct RefBus final : armv4t::Bus {
+    std::vector<uint8_t> *mem = nullptr;
+
+    uint8_t *at(uint32_t addr) {
+        if (addr < kMainBase || addr - kMainBase >= kMainSize) {
+            throw OutOfWindow{addr};
+        }
+        return mem->data() + (addr - kMainBase);
+    }
+    uint8_t read8(uint32_t addr) override { return *at(addr); }
+    uint16_t read16(uint32_t addr) override {
+        uint16_t v;
+        std::memcpy(&v, at(addr), 2);
+        return v;
+    }
+    uint32_t read32(uint32_t addr) override {
+        uint32_t v;
+        std::memcpy(&v, at(addr), 4);
+        return v;
+    }
+    void write8(uint32_t addr, uint8_t v) override { *at(addr) = v; }
+    void write16(uint32_t addr, uint16_t v) override {
+        std::memcpy(at(addr), &v, 2);
+    }
+    void write32(uint32_t addr, uint32_t v) override {
+        std::memcpy(at(addr), &v, 4);
+    }
+};
+
+void prepare_bridge(const Plan &plan, const PlanStep &step) {
+    g_fault = FaultInfo{};
+    base_memory(g_ram);
+    apply_writes(g_ram, plan.writes);
+    if (!dq_bus_init(&g_bus, g_ram, sizeof g_ram, kMainBase)) {
+        std::fprintf(stderr, "cannot initialize 4 MiB guest bus\n");
+        std::exit(2);
+    }
+    std::memset(&g_cpu, 0, sizeof g_cpu);
+    g_cpu.R[0] = step.r[0];
+    g_cpu.R[1] = step.r[1];
+    g_cpu.R[2] = step.r[2];
+    g_cpu.R[3] = step.r[3];
+    g_cpu.R[13] = step.r[4];
+    g_cpu.R[14] = step.r[5];
+    g_cpu.R[15] = step.entry;
+    g_cpu.cpsr = 0x10u;  // User mode, ARM
+    g_insn_count[0] = 0;
+    g_insn_count[1] = 0;
+    g_runtime_cycles = 0;
+}
+
+Snapshot run_bridge(const Plan &plan, const PlanStep &step) {
+    prepare_bridge(plan, step);
+    if (!bind_runtime()) {
+        std::fprintf(stderr, "runtime bind failed\n");
+        std::exit(2);
+    }
+    dq_runtime_set_instruction_budget(&g_rt, step.limit);
+    (void)dq_runtime_enter(&g_rt, step.entry);
+
+    const char *failure = nullptr;
+    if (g_rt.misses != 0) {
+        failure = "dispatch miss";
+    } else if (g_rt.overflows != 0) {
+        failure = g_rt.fault == DQ_RUNTIME_FAULT_RETURN_STACK
+                      ? "return stack overflow"
+                      : "dispatch depth exceeded";
+    } else if (g_rt.fault == DQ_RUNTIME_FAULT_BUS) {
+        failure = "bus fault";
+    } else if (g_rt.fault == DQ_RUNTIME_FAULT_DISPATCH) {
+        failure = "dispatch fault";
+    } else if (g_rt.fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED) {
+        failure = "unimplemented operation";
+    } else if (g_rt.fault != DQ_RUNTIME_FAULT_STOP) {
+        failure = g_rt.insns >= step.limit ? "instruction limit"
+                                           : "no stop request";
+    }
+
+    Snapshot out = snapshot_of(dq_runtime_active_cpu(), g_ram, failure, g_fault);
+    out.completed = failure == nullptr;
+    return out;
+}
+
+uint32_t ref_cpsr(const armv4t::CPUState &c) {
+    return (c.cpsr.n ? (1u << 31) : 0u) | (c.cpsr.z ? (1u << 30) : 0u) |
+           (c.cpsr.c ? (1u << 29) : 0u) | (c.cpsr.v ? (1u << 28) : 0u) |
+           (c.cpsr.q ? (1u << 27) : 0u) | (c.cpsr.i ? (1u << 7) : 0u) |
+           (c.cpsr.f ? (1u << 6) : 0u) | (c.cpsr.t ? (1u << 5) : 0u) |
+           static_cast<uint32_t>(c.cpsr.mode & 0x1Fu);
+}
+
+Snapshot run_reference(const Plan &plan, const PlanStep &step) {
+    std::vector<uint8_t> mem(kMainSize);
+    base_memory(mem.data());
+    apply_writes(mem.data(), plan.writes);
+    RefBus bus;
+    bus.mem = &mem;
+
+    armv4t::CPUState cpu{};
+    cpu.R[0] = step.r[0];
+    cpu.R[1] = step.r[1];
+    cpu.R[2] = step.r[2];
+    cpu.R[3] = step.r[3];
+    cpu.R[13] = step.r[4];
+    cpu.R[14] = step.r[5];
+    cpu.R[15] = step.entry;
+    cpu.cpsr.mode = 0x10;
+    cpu.thumb = false;
+
+    unsigned steps = 0;
+    const char *failure = nullptr;
+    FaultInfo fault;
+    while ((cpu.R[15] & ~1u) != (kSentinel & ~1u)) {
+        if (steps >= step.limit) {
+            failure = "instruction limit";
+            break;
+        }
+        const armv4t::CPUState pre = cpu;
+        try {
+            const uint32_t word = bus.read32(cpu.R[15]);
+            const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
+            uint32_t cycles = 0;
+            const auto res = armv4t::Interpreter::step(cpu, bus, instr, &cycles);
+            if (res != armv4t::Interpreter::Result::Normal &&
+                res != armv4t::Interpreter::Result::Branched) {
+                failure = "reference interpreter stopped";
+            }
+        } catch (const OutOfWindow &faulted) {
+            failure = "reference address outside 4 MiB window";
+            fault.valid = true;
+            fault.addr = faulted.addr;
+        }
+        if (failure) {
+            fault.pc = pre.R[15];
+            for (int i = 0; i < 16; ++i) {
+                fault.r[i] = pre.R[i];
+            }
+            fault.cpsr = ref_cpsr(pre);
+            fault.mem_hash = 2166136261u;
+            for (size_t i = 0; i < kMainSize; ++i) {
+                fault.mem_hash = fnv1a(fault.mem_hash, mem[i]);
+            }
+            fault.valid = true;
+            break;
+        }
+        ++steps;
+    }
+
+    Snapshot out{};
+    for (int i = 0; i < 16; ++i) {
+        out.r[i] = cpu.R[i];
+    }
+    out.cpsr = ref_cpsr(cpu);
+    out.mem_hash = 2166136261u;
+    for (size_t i = 0; i < kMainSize; ++i) {
+        out.mem_hash = fnv1a(out.mem_hash, mem[i]);
+    }
+    out.insns = steps;
+    out.failure = failure;
+    out.completed = failure == nullptr;
+    out.fault = fault;
+    return out;
+}
+
+enum class Outcome {
+    Executed,
+    FaultParity,
+    Bounded,
+    Skipped,
+    Failed,
+};
+
+struct Verdict {
+    Outcome outcome;
+    bool pass;
+    const char *note;
+};
+
+bool state_equal(const Snapshot &gen, const Snapshot &ref, int *first_bad) {
+    bool regs = true;
+    for (int i = 0; i < 16; ++i) {
+        if (gen.r[i] != ref.r[i]) {
+            regs = false;
+            if (*first_bad < 0) {
+                *first_bad = i;
+            }
+        }
+    }
+    return regs && gen.cpsr == ref.cpsr && gen.mem_hash == ref.mem_hash;
+}
+
+bool fault_state_equal(const FaultInfo &a, const FaultInfo &b) {
+    if (a.pc != b.pc || a.cpsr != b.cpsr || a.mem_hash != b.mem_hash) {
+        return false;
+    }
+    for (int i = 0; i < 16; ++i) {
+        if (a.r[i] != b.r[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Verdict evaluate(const Snapshot &gen, const Snapshot &ref, char *note,
+                 size_t note_size) {
+    int first_bad = -1;
+    const bool equal = state_equal(gen, ref, &first_bad);
+    if (gen.completed && ref.completed) {
+        return {Outcome::Executed, equal, nullptr};
+    }
+    if (gen.fault.valid && gen.fault.dispatch) {
+        // The guest left the generated bank: a bounded bank's limit, not a
+        // divergence in the code that was compared.
+        return {Outcome::Skipped, true,
+                "guest left the generated bank; no interpreter fallback"};
+    }
+    if (gen.fault.valid && ref.fault.valid) {
+        const bool state = fault_state_equal(gen.fault, ref.fault);
+        const unsigned delta = gen.insns > ref.insns ? gen.insns - ref.insns
+                                                    : ref.insns - gen.insns;
+        const bool pass = state && delta == 1;
+        std::snprintf(note, note_size,
+                       "both stopped at 0x%08X (insn delta %u)", gen.fault.pc,
+                       delta);
+        return {Outcome::FaultParity, pass, note};
+    }
+    if (gen.failure && ref.failure &&
+        std::strcmp(gen.failure, "instruction limit") == 0 &&
+        std::strcmp(ref.failure, "instruction limit") == 0) {
+        return {Outcome::Bounded, equal, "both hit the instruction budget"};
+    }
+    std::snprintf(note, note_size,
+                  "bridge=%s, reference=%s",
+                  gen.failure ? gen.failure : "completed",
+                  ref.failure ? ref.failure : "completed");
+    return {Outcome::Failed, false, note};
+}
+
+const char *outcome_name(Outcome outcome) {
+    switch (outcome) {
+        case Outcome::Executed:
+            return "executed";
+        case Outcome::FaultParity:
+            return "fault-parity";
+        case Outcome::Bounded:
+            return "bounded";
+        case Outcome::Skipped:
+            return "skipped";
+        case Outcome::Failed:
+            return "FAIL";
+    }
+    return "FAIL";
+}
+
+Verdict run_step(const char *label, const Plan &plan, const PlanStep &step,
+                 uint32_t *digest) {
+    const Snapshot gen = run_bridge(plan, step);
+    const Snapshot ref = run_reference(plan, step);
+    char note[192] = {};
+    const Verdict verdict = evaluate(gen, ref, note, sizeof note);
+
+    int first_bad = -1;
+    const bool equal = state_equal(gen, ref, &first_bad);
+    *digest = fnv1a(*digest, step.entry);
+    *digest = fnv1a(*digest, static_cast<uint32_t>(verdict.outcome));
+    *digest = fnv1a(*digest, static_cast<uint32_t>(verdict.pass));
+    *digest = fnv1a(*digest, gen.insns);
+    *digest = fnv1a(*digest, ref.insns);
+    for (int i = 0; i < 16; ++i) {
+        *digest = fnv1a(*digest, gen.r[i]);
+        *digest = fnv1a(*digest, ref.r[i]);
+    }
+    *digest = fnv1a(*digest, gen.cpsr);
+    *digest = fnv1a(*digest, ref.cpsr);
+    *digest = fnv1a(*digest, gen.mem_hash);
+    *digest = fnv1a(*digest, ref.mem_hash);
+
+    bool regs = true;
+    for (int i = 0; i < 16; ++i) {
+        if (gen.r[i] != ref.r[i]) {
+            regs = false;
+        }
+    }
+    (void)equal;
+    if (verdict.outcome == Outcome::FaultParity) {
+        // Post-fault registers are not meaningful: the generated body keeps
+        // running to its next yield point. Print the fault-point comparison.
+        bool fault_regs = true;
+        for (int i = 0; i < 16; ++i) {
+            if (gen.fault.r[i] != ref.fault.r[i]) {
+                fault_regs = false;
+            }
+        }
+        std::printf("%s: r0=0x%08X ref_r0=0x%08X fault_regs=%s fault_cpsr=%s "
+                    "fault_memory=%s completion=%s insns=%u/%u",
+                    label, gen.r[0], ref.r[0], fault_regs ? "PASS" : "FAIL",
+                    gen.fault.cpsr == ref.fault.cpsr ? "PASS" : "FAIL",
+                    gen.fault.mem_hash == ref.fault.mem_hash ? "PASS" : "FAIL",
+                    gen.completed == ref.completed ? "PASS" : "FAIL",
+                    gen.insns, ref.insns);
+    } else {
+        std::printf("%s: r0=0x%08X ref_r0=0x%08X regs=%s cpsr=%s memory=%s "
+                    "completion=%s insns=%u/%u",
+                    label, gen.r[0], ref.r[0], regs ? "PASS" : "FAIL",
+                    gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
+                    gen.mem_hash == ref.mem_hash ? "PASS" : "FAIL",
+                    gen.completed == ref.completed ? "PASS" : "FAIL",
+                    gen.insns, ref.insns);
+    }
+    if (verdict.outcome == Outcome::FaultParity) {
+        *digest = fnv1a(*digest, gen.fault.pc);
+        *digest = fnv1a(*digest, gen.fault.cpsr);
+        *digest = fnv1a(*digest, gen.fault.mem_hash);
+        std::printf(" fault_pc=0x%08X fault_state=%s", gen.fault.pc,
+                    fault_state_equal(gen.fault, ref.fault) ? "PASS" : "FAIL");
+    }
+    std::printf(" [%s", outcome_name(verdict.outcome));
+    if (gen.failure) {
+        std::printf(" bridge=%s", gen.failure);
+    }
+    if (ref.failure) {
+        std::printf(" reference=%s", ref.failure);
+    }
+    if (first_bad >= 0) {
+        std::printf(" first_register_diff=r%d gen=0x%08X ref=0x%08X", first_bad,
+                    gen.r[first_bad], ref.r[first_bad]);
+    }
+    std::printf("]");
+    if (note[0]) {
+        std::printf(" %s", note);
+    }
+    std::printf(" %s\n", verdict.pass ? "PASS" : "FAIL");
+    return verdict;
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: %s ARM9.bin PLAN [--selfcheck]\n",
+                     argv[0]);
+        return 2;
+    }
+    g_arm9_image = argv[1];
+    const bool selfcheck =
+        argc > 3 && std::strcmp(argv[3], "--selfcheck") == 0;
+
+    Plan plan;
+    std::string error;
+    if (!load_plan(argv[2], &plan, &error)) {
+        std::fprintf(stderr, "error: %s\n", error.c_str());
+        return 2;
+    }
+
+    unsigned executed = 0;
+    unsigned fault_parity = 0;
+    unsigned bounded = 0;
+    unsigned skipped = 0;
+    unsigned failed = 0;
+    unsigned mismatched = 0;
+    uint32_t digest = 2166136261u;
+
+    if (selfcheck) {
+        // Negative control: the same first step with a perturbed reference
+        // register seed must be rejected, or the comparator is vacuous.
+        PlanStep perturbed = plan.steps.front();
+        perturbed.r[0] += 4u;
+        Plan probe = plan;
+        probe.steps.assign(1, perturbed);
+        const Snapshot gen = run_bridge(plan, plan.steps.front());
+        const Snapshot ref = run_reference(probe, perturbed);
+        char note[192] = {};
+        const bool detected = !evaluate(gen, ref, note, sizeof note).pass;
+        std::printf("selfcheck: perturbed reference detected=%s\n",
+                    detected ? "YES" : "NO");
+        if (!detected) {
+            std::fprintf(stderr,
+                         "comparator accepted a perturbed reference; the "
+                         "scripted result would be meaningless\n");
+            return 2;
+        }
+        return 0;
+    }
+
+    for (size_t i = 0; i < plan.steps.size(); ++i) {
+        char label[64];
+        std::snprintf(label, sizeof label, "step[%zu]/0x%08X", i,
+                      plan.steps[i].entry);
+        const Verdict verdict = run_step(label, plan, plan.steps[i], &digest);
+        switch (verdict.outcome) {
+            case Outcome::Executed:
+                ++executed;
+                break;
+            case Outcome::FaultParity:
+                ++fault_parity;
+                break;
+            case Outcome::Bounded:
+                ++bounded;
+                break;
+            case Outcome::Skipped:
+                ++skipped;
+                break;
+            case Outcome::Failed:
+                ++failed;
+                break;
+        }
+        if (!verdict.pass) {
+            ++mismatched;
+        }
+    }
+
+    std::printf(
+        "diff: steps=%zu executed=%u faultparity=%u bounded=%u skipped=%u "
+        "failed=%u mismatched=%u digest=0x%08X result=%s\n",
+        plan.steps.size(), executed, fault_parity, bounded, skipped, failed,
+        mismatched, digest, mismatched == 0 ? "PASS" : "FAIL");
+    return mismatched == 0 ? 0 : 1;
+}

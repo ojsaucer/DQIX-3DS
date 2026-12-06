@@ -88,6 +88,34 @@ def parse_range(text: str) -> tuple[int, int]:
     return lo, hi
 
 
+def parse_roots(text: str) -> tuple[int, ...]:
+    """Parse `ADDR[,ADDR...]`, extra depth-0 roots beside the entry.
+
+    Same seeds as `tools/ctr016/reach_closure.py --roots`: the ITCM is
+    entered from six ARM9 sites, so a walk from its own base is not a
+    closure. Only the 4-byte alignment is checked here; whether a root is
+    inside the image depends on `--base` and the loaded file, so
+    `explore` refuses an out-of-image root with a named error instead of
+    silently dropping it.
+    """
+
+    roots: list[int] = []
+    for piece in text.split(","):
+        piece = piece.strip()
+        try:
+            value = int(piece, 0)
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                f"expected comma-separated addresses, got {text!r}"
+            ) from None
+        if value % 4 != 0:
+            raise argparse.ArgumentTypeError(
+                f"root {piece} is not 4-byte aligned"
+            )
+        roots.append(value)
+    return tuple(roots)
+
+
 def _shift_text(word: int) -> str:
     """Render the shift half of a register operand (bits 11-4)."""
     shift = (word >> 4) & 0xFF
@@ -103,7 +131,7 @@ def _shift_text(word: int) -> str:
 def decode(word: int, addr: int, image: bytes, base: int) -> dict:
     """Decode one ARM instruction into a small structural record.
 
-    `kind` is one of: "b", "bcc", "bl", "return", "indirect", "other",
+    `kind` is one of: "b", "bcc", "bl", "blx", "return", "indirect", "other",
     "undecoded". `target` is a direct branch target; `literal` is
     (pool_address, value) for a PC-relative load; `writes_sp` is set when the
     instruction's destination register is r13.
@@ -136,11 +164,18 @@ def decode(word: int, addr: int, image: bytes, base: int) -> dict:
         out["kind"] = "bl" if link else ("b" if cond == 0xE else "bcc")
         return emit("bl" if link else "b", f"0x{target:08x}")
 
-    # BX / BLX (register).
-    if word & 0x0FFFFFF0 == 0x012FFF10:
+    # BX / BLX (register). BLX has its own encoding (`0x012FFF30`), and it is
+    # how compiled C calls a function pointer (`blx ip`), so treating it as an
+    # unrelated instruction would lose every indirect call in the image. Unlike
+    # BX, BLX returns, so the calling body continues after it.
+    if word & 0x0FFFFFF0 in (0x012FFF10, 0x012FFF30):
         rm = word & 0xF
+        if word & 0x0FFFFFF0 == 0x012FFF30:
+            out["reg"] = rm
+            out["kind"] = "blx"
+            return emit("blx", REG_NAMES[rm])
         out["reg"] = rm
-        out["kind"] = "return" if rm == 14 else "indirect"
+        out["kind"] = "indirect" if rm != 14 else "return"
         return emit("bx", REG_NAMES[rm])
 
     # MRS / MSR.
@@ -237,13 +272,18 @@ def decode(word: int, addr: int, image: bytes, base: int) -> dict:
         pre = (word >> 24) & 1
         up = (word >> 23) & 1
         out["writes_sp"] = rn == 13 and bool(writeback)
+        # A load that writes pc leaves the straight-line path, whether or not
+        # the disassembly name is `pop`: `pop {r4, pc}` ends a function
+        # exactly like `ldm sp!, {r4, pc}`. The `pop` alias returned before
+        # the kind was set, so `pop {...,pc}` stayed an `other` instruction
+        # and a body decoded through the next function.
+        if load and mask & (1 << 15):
+            out["kind"] = "return"
         if rn == 13 and writeback and pre and not up and not load:
             return emit("push", reg_list(mask))
         if rn == 13 and writeback and not pre and up and load:
             return emit("pop", reg_list(mask))
         name = ("ldm" if load else "stm") + {(0, 0): "da", (0, 1): "ia", (1, 0): "db", (1, 1): "ib"}[(pre, up)]
-        if mask & (1 << 15) and load:
-            out["kind"] = "return"
         return emit(name, f"{REG_NAMES[rn]}{'!' if writeback else ''}, {reg_list(mask)}")
 
     # Data processing.
@@ -308,6 +348,12 @@ def scan_body(image: bytes, base: int, entry: int, budget: int) -> dict:
     literals: list[dict] = []
     sp_writes: list[dict] = []
     last_literal: dict[int, tuple[int, int | None]] = {}
+    # Every `bl` whose r0-r3 hold a PC-relative literal value is a function
+    # pointer passed as an argument: `__cxa_vec_ctor(array, count, size, ctor,
+    # dtor)` takes the constructor in r3 and a runtime callback table is
+    # filled the same way, so those values are call targets that no branch
+    # names.
+    assigns: list[dict] = []
     count = 0
 
     while pending and count < budget:
@@ -335,6 +381,12 @@ def scan_body(image: bytes, base: int, entry: int, budget: int) -> dict:
                 sp_writes.append({"addr": pc, "text": insn["text"]})
 
             kind = insn["kind"]
+            if kind in ("bl", "blx"):
+                for reg in range(4):
+                    pool = last_literal.get(reg)
+                    if pool is not None and pool[1] is not None:
+                        assigns.append({"addr": pc, "reg": reg,
+                                        "pool": pool[0], "value": pool[1]})
             if kind == "b":
                 targets.append(insn["target"])
                 pending.append(insn["target"])
@@ -346,6 +398,14 @@ def scan_body(image: bytes, base: int, entry: int, budget: int) -> dict:
                 continue
             if kind == "bl":
                 targets.append(insn["target"])
+                pc += 4
+                continue
+            if kind == "blx":
+                # A call through a register returns: follow the target when a
+                # literal in this body supplied it, then keep decoding.
+                pool = last_literal.get(insn["reg"])
+                if pool and in_image(pool[1], base, len(image)):
+                    targets.append(pool[1])
                 pc += 4
                 continue
             if kind == "return":
@@ -387,6 +447,7 @@ def scan_body(image: bytes, base: int, entry: int, budget: int) -> dict:
         "indirect": indirect,
         "literal_edge": literal_edge,
         "literals": literals,
+        "assigns": assigns,
         "sp_writes": sp_writes,
         "insns": count,
         "addrs": sorted(seen),
@@ -395,16 +456,31 @@ def scan_body(image: bytes, base: int, entry: int, budget: int) -> dict:
 
 def explore(image: bytes, base: int, entry: int, max_depth: int,
             watches: list[tuple[int, int]], follow_literals: bool = False,
-            max_functions: int = 4096, max_insns: int = 400000) -> dict:
+            max_functions: int = 4096, max_insns: int = 400000,
+            roots: tuple[int, ...] = ()) -> dict:
     """Breadth-first follow of branch targets, bounded by depth.
 
     Direct B/BL targets are always followed. With `follow_literals`, an
     indirect transfer whose target was loaded from a PC-relative literal inside
-    the image is followed too and marked as a literal edge.
+    the image is followed too and marked as a literal edge. `roots` are extra
+    depth-0 seeds beside the entry, the same seeds `reach_closure.walk` takes
+    (`--roots`): the ITCM is entered from six ARM9 sites, so a walk from its
+    own base is not a closure. Each root must be in-image and 4-byte aligned
+    and adds no clamp of its own; the default seeds nothing extra.
     """
+    for root in roots:
+        if not in_image(root, base, len(image)):
+            raise BootError(
+                f"root {root:#010x} is outside the image "
+                f"[{base:#010x}, {base + len(image):#010x})"
+            )
+        if root % 4 != 0:
+            raise BootError(f"root {root:#010x} is not 4-byte aligned")
     bodies: dict[int, dict] = {}
     order: list[int] = []
     queue: deque[tuple[int, int, tuple[int, ...]]] = deque([(entry, 0, (entry,))])
+    for root in roots:
+        queue.append((root, 0, (root,)))
     sp_writes: list[dict] = []
     literal_hits: list[dict] = []
     depth_limited: list[int] = []
@@ -506,6 +582,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="address range to test for reachability (repeatable)")
     parser.add_argument("--follow-literals", action="store_true",
                         help="also follow an indirect target loaded from an in-image literal")
+    parser.add_argument("--roots", type=parse_roots, default=(),
+                        metavar="ADDR[,ADDR...]",
+                        help="extra depth-0 roots beside the entry, the same "
+                             "seeds as tools/ctr016/reach_closure.py --roots "
+                             "(e.g. the ITCM's six ARM9 entry sites); each "
+                             "must be in-image and 4-byte aligned")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -562,7 +644,8 @@ def main(argv: list[str] | None = None) -> int:
             pc += 4
 
         trace = explore(image, base, entry, args.trace_depth, watches,
-                        follow_literals=args.follow_literals)
+                        follow_literals=args.follow_literals,
+                        roots=args.roots)
 
         result = {
             "image": {
@@ -603,6 +686,8 @@ def main(argv: list[str] | None = None) -> int:
                 "literal_edges": trace["literal_edges"],
                 "depth_limited": trace["depth_limited"],
                 "outside": trace["outside"],
+                **({"roots": [f"0x{root:08x}" for root in args.roots]}
+                   if args.roots else {}),
             },
             "watches": [
                 {
@@ -635,6 +720,9 @@ def main(argv: list[str] | None = None) -> int:
         mode = "direct+literal" if args.follow_literals else "direct"
         print(f"trace   {mode} edges, depth<={args.trace_depth}: "
               f"{len(trace['order'])} functions, {trace['insns']} instructions")
+        if args.roots:
+            print(f"roots   {len(args.roots)} extra depth-0 seed(s): "
+                  + ", ".join(f"0x{root:08x}" for root in args.roots))
         for addr in trace["order"]:
             body = trace["bodies"][addr]
             extra = ""

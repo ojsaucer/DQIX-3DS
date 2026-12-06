@@ -23,9 +23,9 @@ DEFAULT_DELINKS = ROOT / "references/dqix-decomp/config/usa/arm9/delinks.txt"
 DEFAULT_OUTPUT = ROOT / "tools/ctr016/arm9_wide_seeds.json"
 
 SOURCE = "references/dqix-decomp/config/usa/arm9/symbols.txt"
-ARM9_SHA1 = "cfd424453f10115736d2a167e41e5c440a57cd98"
+ARM9_SHA1 = "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
 LOAD_ADDRESS = 0x02000000
-ARM9_SIZE = 0x000F4618
+ARM9_SIZE = 0x000f2e60
 WINDOW_START = 0x0208C000
 WINDOW_END = 0x0208E800
 KNOWN_SEEDS = {

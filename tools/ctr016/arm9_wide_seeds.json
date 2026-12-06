@@ -1,8 +1,8 @@
 {
   "source": "references/dqix-decomp/config/usa/arm9/symbols.txt",
-  "arm9_sha1": "cfd424453f10115736d2a167e41e5c440a57cd98",
+  "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
   "load_address": 33554432,
-  "size": 1000984,
+  "size": 994912,
   "functions": [
     {
       "name": "func_0208cf98",

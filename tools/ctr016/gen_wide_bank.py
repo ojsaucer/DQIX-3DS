@@ -8,6 +8,13 @@ code enter this repository.
 Usage:
     python tools/ctr016/gen_wide_bank.py
     python tools/ctr016/gen_wide_bank.py --seeds PATH --out PATH
+    python tools/ctr016/gen_wide_bank.py --bank-name overlay_30
+
+--bank-name names the runtime bank this config emits. It is the id a
+`dq_generated_bank` registers under (M2-102), so an overlay bank can sit
+beside the ARM9 bank in one binary; it is not the recompiler's C symbol,
+which stays `g_dispatch_arm9_block` until the recompiler can name one per
+bank.
 """
 
 from __future__ import annotations
@@ -41,6 +48,27 @@ TAIL_RE = re.compile(
 
 class ManifestError(ValueError):
     """The supplied symbol manifest cannot produce a safe bank."""
+
+
+def c_identifier(name: str) -> tuple[str, bool]:
+    """Map a decomp symbol to a stable C identifier.
+
+    Returns the identifier and whether the original had to change. An overlay's
+    init symbol is e.g. ``__sinit_Ov33BackgroundLoader.cpp``, which the config
+    and the emitted C cannot use; characters outside ``[A-Za-z0-9_]`` become
+    ``_`` and a leading digit gets a ``_`` prefix. The manifest keeps the
+    original name, and two different originals must never share one C name:
+    the caller refuses that instead of renaming either of them.
+    """
+
+    if NAME_RE.fullmatch(name):
+        return name, False
+    mapped = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if not mapped or mapped[0].isdigit():
+        mapped = "_" + mapped
+    if not NAME_RE.fullmatch(mapped):
+        raise ManifestError(f"cannot map symbol {name!r} to a C identifier")
+    return mapped, True
 
 
 def _integer(value: Any, field: str) -> int:
@@ -109,13 +137,19 @@ def decode_escapes(image: bytes,
     A target inside another selected function is a real inter-function branch,
     not an escape. Calls (BL/BLX), indirect transfers (BX, LDR pc, table
     dispatch) and conditional fall-through cannot be resolved as escapes here.
+    Only the code part is scanned: a declared ``unsupported`` tail is data,
+    and a literal pool there can itself decode as branches (overlay 31's
+    SHA-1 constants), so scanning it would demand escapes for data.
     """
 
     functions = manifest["functions"]
     decoded: list[dict[str, Any]] = []
     for function in functions:
+        if function["mode"] != "arm":
+            # A thumb body is not decoded here: no escape rule claims it.
+            continue
         start = function["addr"]
-        end = start + function["size"]
+        end = start + function.get("code_size", function["size"])
         for pc in range(start, end, 4):
             offset = source_offset(image, manifest, pc)
             if offset is None:
@@ -267,22 +301,28 @@ def validate_manifest(payload: dict[str, Any],
 
     normalized: list[dict[str, Any]] = []
     names: set[str] = set()
+    origins: dict[str, str] = {}
     addresses: set[int] = set()
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             raise ManifestError(f"functions[{index}] must be an object")
-        name = _string(row.get("name"), f"functions[{index}].name")
-        if not NAME_RE.fullmatch(name):
-            raise ManifestError(f"functions[{index}].name is not a C identifier: {name!r}")
+        original_name = _string(row.get("name"), f"functions[{index}].name")
+        name, renamed = c_identifier(original_name)
         addr = _integer(row.get("addr"), f"functions[{index}].addr")
         func_size = _integer(row.get("size"), f"functions[{index}].size")
         mode = row.get("mode")
-        if mode != "arm":
-            raise ManifestError(f"functions[{index}] ({name}) must have mode 'arm'")
+        if mode not in ("arm", "thumb"):
+            raise ManifestError(
+                f"functions[{index}] ({original_name}) must have mode "
+                "'arm' or 'thumb'")
+        width = 4 if mode == "arm" else 2
         if func_size <= 0:
-            raise ManifestError(f"functions[{index}] ({name}) has zero or negative size")
-        if addr % 4 != 0 or func_size % 4 != 0:
-            raise ManifestError(f"functions[{index}] ({name}) is not 4-byte aligned")
+            raise ManifestError(
+                f"functions[{index}] ({original_name}) has zero or negative size")
+        if addr % width != 0 or func_size % width != 0:
+            raise ManifestError(
+                f"functions[{index}] ({original_name}) is not {width}-byte "
+                f"aligned for mode '{mode}'")
         if addr < load_address or addr + func_size > load_address + size:
             covered = any(
                 cc["runtime_start"] <= addr
@@ -298,19 +338,26 @@ def validate_manifest(payload: dict[str, Any],
                     "code copy"
                 )
         if name in names:
+            other = origins[name]
+            if other != original_name:
+                raise ManifestError(
+                    f"symbols {other!r} and {original_name!r} both map to "
+                    f"the C identifier {name!r}")
             raise ManifestError(f"duplicate function name: {name}")
         if addr in addresses:
             raise ManifestError(f"duplicate function address: {addr:#010x}")
         names.add(name)
+        origins[name] = original_name
         addresses.add(addr)
-        normalized.append(
-            {
-                "name": name,
-                "addr": addr,
-                "size": func_size,
-                "mode": "arm",
-            }
-        )
+        entry_row: dict[str, Any] = {
+            "name": name,
+            "addr": addr,
+            "size": func_size,
+            "mode": mode,
+        }
+        if renamed:
+            entry_row["original_name"] = original_name
+        normalized.append(entry_row)
 
     normalized.sort(key=lambda item: (item["addr"], item["name"]))
     for previous, current in zip(normalized, normalized[1:]):
@@ -340,6 +387,10 @@ def validate_manifest(payload: dict[str, Any],
             raise ManifestError(
                 f"escapes[{index}] names an unknown function: {name}"
             )
+        if function["mode"] != "arm":
+            raise ManifestError(
+                f"escapes[{index}] ({name}) is a thumb function; in-body "
+                "branch escapes are an ARM decoding rule")
         start = function["addr"]
         end = start + function["size"]
         if pc % 4 != 0 or not start <= pc < end:
@@ -383,6 +434,10 @@ def validate_manifest(payload: dict[str, Any],
         declared = _integer(row.get("size"), f"unsupported[{index}].size")
         reason = _string(row.get("reason"), f"unsupported[{index}].reason")
         function = starts.get(addr)
+        if function is not None and function["mode"] != "arm":
+            raise ManifestError(
+                f"unsupported[{index}] ({name}) is a thumb function; a "
+                "data-in-code literal pool is an ARM rule")
         if function is not None and (
                 function["name"] != name or function["size"] != declared):
             raise ManifestError(
@@ -447,13 +502,15 @@ def _quote(value: str) -> str:
     return json.dumps(value, ensure_ascii=True)
 
 
-def render_config(manifest: dict[str, Any],
-                  entry: int = HARNESS_START) -> str:
+def render_config(manifest: dict[str, Any], entry: int = HARNESS_START,
+                  bank_name: str = BANK_NAME) -> str:
     functions = manifest["functions"]
     lines = [
         "# Generated by tools/ctr016/gen_wide_bank.py; do not edit by hand.",
         "# The generated bank keeps the name arm9_block because the host harness",
         "# resolves g_dispatch_arm9_block.",
+        f"# runtime bank name: {bank_name} (the id dq_generated_bank registers;",
+        "# not the recompiler's C symbol, which is still g_dispatch_arm9_block).",
     ]
     source = manifest.get("source")
     if source:
@@ -506,18 +563,27 @@ def render_config(manifest: dict[str, Any],
                 "",
                 "[[entry_point]]",
                 f"addr = 0x{row['addr']:08x}",
-                'mode = "arm"',
+                f'mode = "{row["mode"]}"',
                 f"size = 0x{size:x}",
                 f"name = {_quote(row['name'])}",
             ]
         )
+        if row.get("original_name"):
+            lines.append(
+                f"note = {_quote('decomp symbol ' + row['original_name'])}"
+            )
     return "\n".join(lines) + "\n"
 
 
 def generate(seeds_path: Path = DEFAULT_SEEDS, out_path: Path = DEFAULT_OUT,
              entry: int = HARNESS_START,
-             arm9_path: Path | None = None) -> dict[str, Any]:
+             arm9_path: Path | None = None,
+             bank_name: str = BANK_NAME) -> dict[str, Any]:
+    if not isinstance(bank_name, str) or not NAME_RE.fullmatch(bank_name):
+        raise ManifestError(
+            f"bank name {bank_name!r} is not a C identifier")
     manifest = validate_manifest(load_manifest(seeds_path), entry)
+    manifest["bank_name"] = bank_name
     if arm9_path is None:
         if manifest["escapes"]:
             raise ManifestError(
@@ -532,7 +598,7 @@ def generate(seeds_path: Path = DEFAULT_SEEDS, out_path: Path = DEFAULT_OUT,
                 f"cannot read ARM9 image {arm9_path}: {exc}"
             ) from exc
         verify_escapes(image, manifest)
-    text = render_config(manifest, entry)
+    text = render_config(manifest, entry, bank_name)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # Write bytes so the generated config has LF endings on Windows too; the
     # checked-in file must be byte-stable across hosts.
@@ -556,15 +622,22 @@ def main(argv: list[str] | None = None) -> int:
         help="decompressed ARM9 image; required to verify in-body branch "
         "escapes (a seed whose branch leaves its function must be declared)",
     )
+    parser.add_argument(
+        "--bank-name",
+        default=BANK_NAME,
+        help="runtime bank id this config registers under (a C identifier; "
+        "default arm9_block)",
+    )
     args = parser.parse_args(argv)
     try:
-        manifest = generate(args.seeds, args.out, args.entry, args.arm9)
+        manifest = generate(args.seeds, args.out, args.entry, args.arm9,
+                            args.bank_name)
     except ManifestError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(
         f"wrote {args.out}: {len(manifest['functions'])} functions, "
-        f"ARM9 size 0x{manifest['size']:x}"
+        f"ARM9 size 0x{manifest['size']:x}, bank {manifest['bank_name']}"
     )
     for escape in manifest["escapes"]:
         print(

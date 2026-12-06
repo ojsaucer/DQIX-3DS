@@ -113,6 +113,15 @@ if [ "$STATUS" -eq 0 ]; then
 fi
 STOP=$(sed -n 's/.*dispatch miss: pc=0x\([0-9A-Fa-f][0-9A-Fa-f]*\).*/0x\1/p' \
     "$LOG" | head -n 1)
+if [ -z "$STOP" ]; then
+    # With both banks linked, the path can stay inside them until it touches
+    # a device the documented I/O model does not map (VCOUNT and IME only,
+    # docs/re/ARM9_ENTRY.md section 4). That access is where the run ends,
+    # so its PC is the stop instead of a dispatch miss.
+    STOP=$(sed -n \
+        's/^unmapped io: addr=0x[0-9A-Fa-f]* pc=0x\([0-9A-Fa-f][0-9A-Fa-f]*\).*/0x\1/p' \
+        "$LOG" | head -n 1)
+fi
 # The same run resolves the bank's runtime dispatch entries; the comparing
 # run must resolve the same count, so it is derived rather than asserted.
 ENTRIES=$(sed -n 's/.*dispatch:.*entries=\([0-9][0-9]*\).*/\1/p' \

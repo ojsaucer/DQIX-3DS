@@ -1,0 +1,11 @@
+# A small scripted sequence for the CTR-016 wide bank: the recorded start
+# with its synthetic two-list fixture, then the same call with a zero seed.
+# This is a script template, not a recorded session: it selects calls only.
+limit 4000
+entry 0x0208D9E8
+r0 0x02100000
+r1 3
+mem32 0x02100000 0x02100100
+mem16 0x02100004 0x0004
+step
+step r0=0x00000000 r1=0x00000000

@@ -1,0 +1,10 @@
+# Steps whose two sides both stop at the same instruction (a zero seed makes
+# the first read leave the 4 MiB window on both), so this script must PASS on
+# any bank whose functions exist at these entries. It exercises the comparison
+# and the digest; it does not claim that the start path agrees.
+limit 4000
+entry 0x0208E000
+r0 0x00000000
+r1 0x00000000
+step
+step entry=0x0208E024

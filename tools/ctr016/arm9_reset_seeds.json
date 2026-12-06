@@ -1,8 +1,8 @@
 {
   "source": "references/dqix-decomp/config/usa/arm9/symbols.txt (reset path: docs/re/ARM9_ENTRY.md section 1)",
-  "arm9_sha1": "cfd424453f10115736d2a167e41e5c440a57cd98",
+  "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
   "load_address": 33554432,
-  "size": 1000984,
+  "size": 994912,
   "functions": [
     {
       "name": "Entry",
@@ -1735,14 +1735,6 @@
       "addr": 34498804,
       "size": 56,
       "reason": "post-return literal pool 0x020e6920-0x020e692b (3 PC-relative load targets; no branch target)"
-    }
-  ],
-  "code_copies": [
-    {
-      "name": "itcm",
-      "runtime_start": 33521664,
-      "source_start": 34549344,
-      "size": 5952
     }
   ]
 }
