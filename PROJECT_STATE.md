@@ -195,8 +195,20 @@ CTR-120): the report (928 B, `98ba9c4a…7b581`) and trace (359 B,
 `bf2c9025…e0781f`) say launch `cia` and carry no `entry`, so the older
 installed title ran while the 200,552 B `.3dsx` stayed unused. The gate
 finds that pair consistent (exit 0) and calls the same trace against the
-1,167 B report `inconsistent (1 field)` on the launch field. The rebuilt
-app's first run must come from the Homebrew Launcher (M2-132).
+1,167 B report `inconsistent (1 field)` on the launch field; the rebuilt CIA ran next (CTR-122).
+
+The interpreted entry stops as predicted (2026-12-05, CTR-122): the owner
+installed the rebuilt CIA from `sdmc:/cias/` with FBI, launched the Home-Menu
+icon and sent a report (1,189 B, `32a1c2af…`) and trace (508 B, `304c9cea…`).
+`entry` is `pc=0x02000800 executed=6 fault=unimplemented detail=coprocessor
+fault_pc=0x02000AB0 ime=0` — the stop CTR-119 predicted — and the gate
+prints `digests: 3 compared, all equal` / `verdict: consistent`, exit 0,
+600/600 frames, 0 missed, 100.00% on time, mean 16.706 ms (16.678–16.736),
+0 audio underruns, `ticks_per_ms 268211`, 124MB / 804MHz. The `entry` and
+the cpu/memory digests also identify the fixed build, which CTR-120's old
+CIA could not write, so CTR-119 is **verified-hardware** and M2-132 is done.
+Next: the runtime's own execution past the stop, NDSP under sustained load,
+and the Old/2DS gates.
 
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and

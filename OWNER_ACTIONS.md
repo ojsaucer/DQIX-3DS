@@ -664,13 +664,17 @@ Marked resolved only when evidence exists in the repository.
   interpreter subset, the gate, the oracle capture path and the CTR boot wiring
   do not depend on this.
 
-## OA-020 — The game image on the SD card, so the entry stop appears (open; blocks M2-130)
+## OA-020 — The game image on the SD card, so the entry stop appears (done 2026-12-05, closed by CTR-122)
 
 - **ID / status:** OA-020 / **open** — **set up on 2026-12-05**: the image
   and the app were copied to the card over your FTP and verified by
   round-trip hash (`boot/arm9.bin` 994,912 B, SHA-1 `c7bd3a50…`;
   `/3ds/dqix3ds.3dsx` 200,488 B, sha256 `aa0e3857…`), so only the run and
-  the report remain. **First run (2026-12-05, CTR-118):** the image loaded
+  the report remain.
+- **Result (2026-12-05, CTR-122):** done. The rebuilt CIA installed from
+  `sdmc:/cias/` with FBI and launched from the Home Menu printed the
+  predicted `entry` (`unimplemented` / `coprocessor` / 6 at
+  `0x02000AB0`). Nothing further is needed from you for the entry's stop. **First run (2026-12-05, CTR-118):** the image loaded
   and the report carried `entry`, but it was empty
   (`executed=0 fault=none`). The cause was a guard that required a generated
   bank;   fixed in CTR-119 and rebuilt (`07b80790…`), so run it once more —

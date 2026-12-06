@@ -772,13 +772,15 @@ gates PASS.
 - Original why: on the console the entry returned before interpreting and
   recorded no fault, so the packet read as "nothing happened".
 
+## M2-132 — The interpreted entry's stop on hardware (done)
+- Result (2026-12-05, CTR-122): the owner installed the rebuilt CIA from
+  `sdmc:/cias/` with FBI and launched the Home-Menu icon; the report
+  (1,189 B, `32a1c2af…`) printed `entry: pc=0x02000800 executed=6
+  fault=unimplemented detail=coprocessor fault_pc=0x02000AB0 ime=0`, the
+  predicted stop, and the gate finds 3 digests equal (`verdict:
+  consistent`). CTR-119 is `verified-hardware`.
+
 ## Needs the owner or hardware (not dispatchable)
-- **M2-132 — the entry's stop on hardware**: run the rebuilt app (CTR-119)
-  and send the report; the expected `entry` is `unimplemented` /
-  `coprocessor` / 6 at `0x02000AB0`, or the difference is a named
-  mismatch. It must start from the Homebrew Launcher, not the Home Menu
-  icon: on 2026-12-05 the icon ran the old CIA (`launch: cia`, no
-  `entry`, CTR-120).
 - **OA-020 (open): the game image on the SD card** — CTR-117's report had
   no `entry` because `sdmc:/3ds/dqix3ds/boot/arm9.bin` is absent. The app
   prints `entry   no-image`, so the interpreted entry cannot run on a

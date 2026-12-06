@@ -3133,7 +3133,7 @@ exercised
   `test_runtime_interpreted_without_bank`), Python **543 OK**, build gate
   `ctr-build: PASS` (elf 1,544,664 B, 3dsx 200,552 B); the new app is on
   the card, verified by round-trip hash (`07b80790…f4581396`). The stop on
-  hardware is   `implemented-unverified`: the next packet should print
+  hardware is   `verified-hardware` (CTR-122): the fixed CIA printed exactly
   `unimplemented` / `coprocessor` / 6 at `0x02000AB0`.
 - The Home-Menu CIA ran instead of the rebuilt `.3dsx` (2026-12-05,
   CTR-120): the next run produced a report (928 B, `98ba9c4a…7b581`) and
@@ -3143,9 +3143,8 @@ exercised
   `digests: 1 compared, all equal` / `verdict: consistent`, exit 0 (the
   pair agrees with itself); against the 1,167 B report it is
   `device-launch: trace 'cia' report '3dsx'` / `inconsistent (1 field)`,
-  exit 1. So CTR-119's stop is still `implemented-unverified`: M2-132
-  needs a run started from the Homebrew Launcher, because the Home-Menu
-  icon still launches the old CIA.
+  exit 1. So CTR-119's stop was still `implemented-unverified` after that
+  packet; installing the rebuilt CIA closed it (CTR-122).
 - The CIA carries the fix (2026-12-05, CTR-121): `scripts/build_cia.sh` now
   finds `makerom` without an override — the devkitPro shell drops
   `USERPROFILE`/`USERNAME` and sets `$HOME` to `/home/johnn`, so it probes
@@ -3156,8 +3155,24 @@ exercised
   and the `site/public` copies follow it. The makerom warning ("Common Key
   could not be loaded") is unchanged and matches the package that installed
   before. The package was copied to `sdmc:/cias/dqix3ds.cia` over FTP and
-  hash-verified on 2026-12-05 (168,384 B, same sha256). Not verified:
-  installation and the entry's stop.
+  hash-verified on 2026-12-05 (168,384 B, same sha256), then installed
+  with FBI and launched from the Home Menu (CTR-122).
+- The interpreted entry stops as predicted (2026-12-05, CTR-122): the owner
+  installed the rebuilt CIA from `sdmc:/cias/` with FBI and launched the
+  Home-Menu icon; the report (1,189 B, sha256 `32a1c2af…57df21`) and trace
+  (508 B, sha256 `304c9cea…d4acf3`) give `entry` `pc=0x02000800`
+  (33,556,480), `executed=6`, `fault=unimplemented`,
+  `detail=coprocessor`, `fault_pc=0x02000AB0` (33,557,168), `ime=0` —
+  exactly CTR-119's predicted stop. `scripts/check_m2_gate.sh` prints
+  `digests: 3 compared, all equal` / `verdict: consistent`, exit 0
+  (`37511621…`, `79d41f75…`, `7804042c…`); 600/600 frames, 0 missed,
+  100.00% on time, mean 16.706 ms (16.678–16.736), 16,750 µs budget,
+  0 audio underruns, `ticks_per_ms 268211`, 124MB / 804MHz. The `entry`
+  and cpu/memory digests also identify the fixed build, which CTR-120's
+  old CIA could not write, so CTR-119 is `verified-hardware` and M2-132 is
+  done. Negative controls: this trace against CTR-120's report prints
+  `entry: not in the report`; CTR-120's trace against this report prints
+  the entry line but `not compared: the trace has no entry field`.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
