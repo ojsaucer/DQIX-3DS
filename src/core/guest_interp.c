@@ -104,8 +104,9 @@ bool dq_interp_init(dq_interp *it, dq_guest_cpu *cpu, dq_bus *bus) {
 /* --- shifter -------------------------------------------------------------- */
 
 /* Immediate shifter: `type` is bits 6-5 (0 LSL, 1 LSR, 2 ASR, 3 ROR), `amount`
- * is bits 11-7. For LSR/ASR #0 and ROR #0 the ARM encodes shifts by 32 and
- * RRX; RRX is not implemented here and is refused. */
+ * is bits 11-7. LSR #0 and ASR #0 encode shifts by 32 and ROR #0 encodes
+ * RRX; RRX rotates right through the incoming carry, which `carry` holds on
+ * entry and replaces with the shifted-out bit. */
 static bool shift_immediate(uint32_t value, unsigned type, unsigned amount,
                             uint32_t *out, bool *carry) {
     unsigned shift = amount;
@@ -138,13 +139,75 @@ static bool shift_immediate(uint32_t value, unsigned type, unsigned amount,
             *carry = ((value >> (shift - 1u)) & 1u) != 0u;
         }
         return true;
-    case 3: /* ROR; #0 is RRX (carry through), refused rather than guessed */
+    case 3: /* ROR; #0 is RRX, a rotate right through the carry */
         if (shift == 0) {
-            return false;
+            *out = (*carry ? 0x80000000u : 0u) | (value >> 1);
+            *carry = (value & 1u) != 0u;
+            return true;
         }
         *carry = ((value >> (shift - 1u)) & 1u) != 0u;
         *out = (value >> shift) | (value << (32u - shift));
         return true;
+    }
+    return false;
+}
+
+/* Register-specified shifter: bits 11-8 name Rs and Rm is the value. ARMv5:
+ * an amount of 0 leaves the value and C unchanged; LSL by 32 gives 0 with C
+ * from bit 0 and by more than 32 gives 0 with C = 0; LSR by 32 gives 0 with
+ * C from bit 31 and by more gives 0 with C = 0; ASR by 32 or more fills
+ * with the sign and takes C from bit 31; ROR by a multiple of 32 keeps the
+ * value and takes C from bit 31. RRX exists only as an immediate ROR #0,
+ * never from a register amount; Rs = R15 and bit 7 set (a multiply or an
+ * extra load/store shares those bits) are refused rather than guessed. */
+static bool shift_register(uint32_t value, unsigned type, unsigned amount,
+                           uint32_t *out, bool *carry) {
+    if (amount == 0u) {
+        *out = value;
+        return true;
+    }
+    switch (type) {
+    case 0: /* LSL */
+        if (amount < 32u) {
+            *carry = ((value >> (32u - amount)) & 1u) != 0u;
+            *out = value << amount;
+        } else if (amount == 32u) {
+            *carry = (value & 1u) != 0u;
+            *out = 0u;
+        } else {
+            *carry = false;
+            *out = 0u;
+        }
+        return true;
+    case 1: /* LSR */
+        if (amount < 32u) {
+            *carry = ((value >> (amount - 1u)) & 1u) != 0u;
+            *out = value >> amount;
+        } else {
+            *carry = amount == 32u && (value & 0x80000000u) != 0u;
+            *out = 0u;
+        }
+        return true;
+    case 2: /* ASR */
+        if (amount < 32u) {
+            *carry = ((value >> (amount - 1u)) & 1u) != 0u;
+            *out = (uint32_t)((int32_t)value >> amount);
+        } else {
+            *carry = (value & 0x80000000u) != 0u;
+            *out = (value & 0x80000000u) != 0u ? 0xFFFFFFFFu : 0u;
+        }
+        return true;
+    case 3: { /* ROR */
+        const unsigned rotate = amount & 31u;
+        if (rotate == 0u) {
+            *out = value;
+            *carry = (value & 0x80000000u) != 0u;
+            return true;
+        }
+        *out = (value >> rotate) | (value << (32u - rotate));
+        *carry = ((value >> (rotate - 1u)) & 1u) != 0u;
+        return true;
+    }
     }
     return false;
 }
@@ -248,16 +311,24 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
         if (rotate != 0u) {
             carry = (operand2 & 0x80000000u) != 0u;
         }
-    } else {
-        if (((insn >> 4) & 1u) != 0u) {
-            return refuse(it, pc, dq_interp_unsupported_name(
-                                      DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
-                          DQ_INTERP_FAULT_UNIMPLEMENTED);
-        }
+    } else if (((insn >> 4) & 1u) == 0u) {
         const unsigned type = (insn >> 5) & 3u;
         const unsigned amount = (insn >> 7) & 0x1Fu;
         if (!shift_immediate(reg(cpu, insn & 0xFu), type, amount, &operand2,
                              &carry)) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+    } else {
+        const unsigned rs = (insn >> 8) & 0xFu;
+        if (((insn >> 7) & 1u) != 0u || rs == 15u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        if (!shift_register(reg(cpu, insn & 0xFu), (insn >> 5) & 3u,
+                             reg(cpu, rs) & 0xFFu, &operand2, &carry)) {
             return refuse(it, pc, dq_interp_unsupported_name(
                                       DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
                           DQ_INTERP_FAULT_UNIMPLEMENTED);

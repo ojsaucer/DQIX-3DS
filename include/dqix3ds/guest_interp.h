@@ -23,7 +23,14 @@
  *     RSC, TST, TEQ, CMP, CMN, ORR, MOV, BIC, MVN, with immediate
  *     operand 2 and its rotate;
  *   - the same opcodes in register-form with an **immediate** shift
- *     (LSL/LSR/ASR/ROR, and RRX for ROR #0). S writes NZCV as the
+ *     (LSL/LSR/ASR/ROR, and RRX for ROR #0);
+ *   - the same opcodes with a **register-specified** shift (LSL/LSR/ASR/ROR
+ *     by another register's low byte): an amount of 0 leaves the value and C
+ *     unchanged, LSR by 32 or more gives 0, ASR by 32 or more fills with
+ *     the sign, ROR by a multiple of 32 keeps the value and takes C from
+ *     bit 31, and RRX is only the immediate ROR #0. Rs = R15 and the
+ *     encodings whose bit 7 is set (a multiply or an extra load/store
+ *     shares those bits) are `register-shift` refusals. S writes NZCV as the
  *     opcode defines: the logical forms set C from the shifter and leave V,
  *     the arithmetic forms compute C and V from the operation, and
  *     ADC/SBC/RSC read the incoming C. TST/TEQ/CMP/CMN write no register

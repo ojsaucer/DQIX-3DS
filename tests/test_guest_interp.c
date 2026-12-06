@@ -270,6 +270,69 @@ TEST_CASE(test_interp_shifts_and_flags) {
     CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
 }
 
+TEST_CASE(test_interp_register_shift) {
+    /* MOV r0,#1; MOV r1,#32; MOVS r2,r0,LSL r1: 1 << 32 is 0 and C comes
+     * from bit 0 of the value. */
+    setup();
+    emit(0, 0xE3A00001u);
+    emit(4, 0xE3A01020u);
+    emit(8, 0xE1B02110u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[2], 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) != 0u);
+
+    /* MOV r0,#0; SUBS r0,r0,#8; MOV r1,#33; MOVS r3,r0,ASR r1: -8 ASR 33
+     * fills with the sign and takes C from bit 31. */
+    setup();
+    emit(0, 0xE3A00000u);
+    emit(4, 0xE2500008u);
+    emit(8, 0xE3A01021u);
+    emit(12, 0xE1B03150u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[3], 0xFFFFFFFFu);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+
+    /* MOV r0,#1; MOV r1,#32; MOVS r2,r0,ROR r1: a multiple of 32 keeps the
+     * value and takes C from bit 31 (here 0). */
+    setup();
+    emit(0, 0xE3A00001u);
+    emit(4, 0xE3A01020u);
+    emit(8, 0xE1B02170u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[2], 1u);
+    /* C comes from bit 31 of the unchanged value (here 0). */
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u);
+
+    /* RRX: rotate right through the incoming carry. CMP r0,#1 leaves C set,
+     * so r0 = 0x80000000 | (2 >> 1) and the shifted-out bit clears C. */
+    setup();
+    emit(0, 0xE3A00002u); /* MOV r0,#2 */
+    emit(4, 0xE3500001u); /* CMP r0,#1 -> C=1 */
+    emit(8, 0xE1B00060u); /* MOVS r0,r0,RRX */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) != 0u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 0x80000001u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_C_BIT) == 0u);
+
+    /* Rs = R15 is UNPREDICTABLE: refused before anything executes. */
+    setup();
+    emit(0, 0xE1A00F10u); /* MOV r0,r0,LSL r15 */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_INT(s_interp.executed, 0);
+    CHECK_EQ_INT(s_cpu.r[0], 0);
+}
+
 TEST_CASE(test_interp_branch_and_condition) {
     setup();
     /* 0: MOV r0,#5; 4: CMP r0,#5; 8: BNE +1 (not taken);
@@ -572,7 +635,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xE1031092u, "swap"},
         {0xEE000000u, "coprocessor"},
         {0xE7F000F0u, "media"},
-        {0xE1A05110u, "register-shift"},
+        {0xE1A05F10u, "register-shift"}, /* MOV r5,r0,LSL r15 */
         {0xE7912004u, "load-store-register-offset"},
         {0xE4B15004u, "load-store-unprivileged"},
         {0xE5A12004u, "load-store-writeback"},
@@ -984,6 +1047,7 @@ void test_guest_interp_all(void) {
     test_interp_data_processing_arithmetic();
     test_interp_data_processing_bitwise();
     test_interp_shifts_and_flags();
+    test_interp_register_shift();
     test_interp_branch_and_condition();
     test_interp_load_store();
     test_interp_extra_load_store();

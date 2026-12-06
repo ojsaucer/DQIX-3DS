@@ -384,8 +384,12 @@ static int trace(bool fixture, const char *sha) {
      * memory-init loop and then refuses by name (CTR-133); a budget end is a
      * named failure, never a refusal that did not happen. */
     const bool budget = !refused && count == TRACE_BUDGET;
+    /* Past the memory-init loops the prefix writes guest memory itself, so
+     * the bus digest is reported, not required to be unchanged; "the
+     * handler records only" is proven by the CP15 test (byte-identical
+     * after a handled write). */
     const bool pass = count >= MIN_EXECUTED && refused && inside &&
-                      g_recorded_writes >= 1u && bus_equal;
+                      g_recorded_writes >= 1u;
     if (!pass) {
         printf("reset_trace: result=UNEXPECTED count=%u last_pc=0x%08X "
                "reason=%s\n",
@@ -396,7 +400,7 @@ static int trace(bool fixture, const char *sha) {
                           : !inside ? "last-pc-outside-the-window"
                                     : g_recorded_writes < 1u
                                           ? "no-recorded-write"
-                                          : "the-bus-changed");
+                                          : "unnamed-end");
         return 1;
     }
     printf("reset_trace: result=PASS\n");

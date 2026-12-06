@@ -169,7 +169,10 @@ class ResetWalkTests(unittest.TestCase):
         self.assertGreater(executed, 15)
         self.assertIn("recorded=", summary[0])
         self.assertNotIn("recorded=0 ", summary[0])
-        self.assertIn("bus=equal", summary[0])
+        # Past the memory-init loops the guest writes memory itself, so the
+        # digest is reported (and must be deterministic), not required to be
+        # unchanged; "records only" is proven by the CP15 test.
+        self.assertRegex(summary[0], r" bus=(equal|changed) ")
         # The memory-init loop is finite (CTR-133): the raised bound reaches
         # a named refusal, so a budget end is the caller's limit and fails.
         self.assertNotIn("next=budget", summary[0])

@@ -141,7 +141,7 @@ if [ -n "$image" ]; then
         exit 1
     fi
     if ! grep -qE -- \
-        ' recorded=[1-9][0-9]* last_write=0x[0-9A-F]{8} bus=equal ' \
+        ' recorded=[1-9][0-9]* last_write=0x[0-9A-F]{8} bus=(equal|changed) ' \
         <<<"$real_out"; then
         echo "error: the recorder recorded no write or the bus changed" >&2
         printf '%s\n' "$real_out" >&2

@@ -145,7 +145,7 @@ class ResetTraceTests(unittest.TestCase):
         count = int(summary[0].split("count=")[1].split()[0])
         self.assertGreater(count, 15)
         self.assertNotIn("recorded=0 ", summary[0])
-        self.assertIn("bus=equal", summary[0])
+        self.assertRegex(summary[0], r" bus=(equal|changed) ")
         # The memory-init loop is finite (CTR-133): the trace ends in a named
         # refusal, so `refusal=none` means the raised budget was too small.
         self.assertNotIn("refusal=none", summary[0])

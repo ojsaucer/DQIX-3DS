@@ -154,7 +154,7 @@ if [ -n "$image" ]; then
         echo "error: the trace executed only $count instructions" >&2
         exit 1
     fi
-    if ! grep -qE -- ' recorded=[1-9][0-9]* last_write=0x[0-9A-F]{8} bus=equal ' \
+    if ! grep -qE -- ' recorded=[1-9][0-9]* last_write=0x[0-9A-F]{8} bus=(equal|changed) ' \
         <<<"$summary"; then
         echo "error: the trace recorded no write or the bus changed" >&2
         printf '%s\n' "$summary" >&2
