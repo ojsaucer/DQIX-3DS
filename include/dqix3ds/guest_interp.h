@@ -1,0 +1,147 @@
+/* Interpreter fallback for a guest PC outside a generated bank (default off).
+ *
+ * Why this exists: a generated bank ends at its edge, and overlay 30 cannot
+ * continue past it honestly unless something executes the instructions the bank
+ * does not contain. This module is the smallest honest subset: one ARM
+ * instruction at a time on `dq_guest_cpu` and `dq_bus`, with exact register,
+ * flag and memory effects.
+ *
+ * It is NOT a DS timing model, NOT cycle-accurate, and it never pretends an
+ * instruction it does not implement was executed: every class outside the
+ * subset is a named refusal that leaves the CPU and memory untouched. The
+ * status is `implemented-unverified` (CTR-089): host tests only, no console,
+ * no emulator, no hardware.
+ *
+ * Default off: nothing in the application calls it, there is no global switch,
+ * and `dq_interp_default_enabled()` is false so a caller has to opt in
+ * explicitly for one bounded run.
+ *
+ * Covered instruction classes (ARM state, bits 27-25 = 000/001/101 forms):
+ *
+ *   - data-processing immediate-form MOV/MOVW-less forms: AND, EOR, SUB,
+ *     ADD, ORR, MOV, CMP (also TST via AND with S and Rd=0 not supported:
+ *     only the listed mnemonics), with immediate operand 2 and its rotate;
+ *   - data-processing register-form with an **immediate** shift
+ *     (LSL/LSR/ASR/ROR, and RRX for ROR #0);
+ *   - B, BL, BX (BX LR returning to the stop PC ends the run);
+ *   - single word/byte load/store with an immediate offset: LDR, STR,
+ *     LDRB, STRB, including PC-relative LDR (literal pool);
+ *   - extra load/store with an immediate offset: LDRH, STRH, LDRSB, LDRSH,
+ *     including a PC-relative base. A halfword access to an odd address is
+ *     UNPREDICTABLE on ARMv5, so it is refused as `unaligned` rather than
+ *     rotated; a byte access is always aligned.
+ *
+ * Everything else is `DQ_INTERP_FAULT_UNIMPLEMENTED` with the class name as
+ * the detail: multiply, block transfer, PSR transfer, swap, coprocessor,
+ * undefined instruction, Thumb, media/DSP, register-specified shift,
+ * load/store register offset, an extra load/store register offset, extra
+ * load/store forms other than LDRH/STRH/LDRSB/LDRSH (dual transfers),
+ * unaligned halfword access, unaligned PC.
+ *
+ * A memory access the bus refuses is `DQ_INTERP_FAULT_BUS` and names the
+ * access (`fault_addr`, `fault_width` and `fault_write`); a refused
+ * instruction fetch names its own PC as a 4-byte read. No value is guessed
+ * for a refused access.
+ */
+#ifndef DQIX3DS_GUEST_INTERP_H
+#define DQIX3DS_GUEST_INTERP_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dqix3ds/guest_cpu.h"
+#include "dqix3ds/memory.h"
+
+/* The three instruction classes this subset implements. */
+typedef enum dq_interp_class {
+    DQ_INTERP_CLASS_DATA_PROCESSING = 0,
+    DQ_INTERP_CLASS_BRANCH,
+    DQ_INTERP_CLASS_LOAD_STORE,
+    DQ_INTERP_CLASS_COUNT
+} dq_interp_class;
+
+/* Instruction classes it refuses by name. */
+typedef enum dq_interp_unsupported {
+    DQ_INTERP_UNSUPPORTED_MULTIPLY = 0,
+    DQ_INTERP_UNSUPPORTED_BLOCK_TRANSFER,
+    DQ_INTERP_UNSUPPORTED_PSR,
+    DQ_INTERP_UNSUPPORTED_SWAP,
+    DQ_INTERP_UNSUPPORTED_COPROCESSOR,
+    DQ_INTERP_UNSUPPORTED_UNDEFINED,
+    DQ_INTERP_UNSUPPORTED_THUMB,
+    DQ_INTERP_UNSUPPORTED_MEDIA,
+    DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT,
+    DQ_INTERP_UNSUPPORTED_LOAD_STORE_REGISTER_OFFSET,
+    DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX,
+    DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK,
+    DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE,
+    DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET,
+    DQ_INTERP_UNSUPPORTED_UNALIGNED,
+    DQ_INTERP_UNSUPPORTED_DATA_PROCESSING_OPCODE,
+    DQ_INTERP_UNSUPPORTED_PC,
+    DQ_INTERP_UNSUPPORTED_COUNT
+} dq_interp_unsupported;
+
+typedef enum dq_interp_result {
+    /* One instruction executed; PC, flags and memory updated. */
+    DQ_INTERP_OK = 0,
+    /* The next PC is the stop PC (the bank edge): nothing was executed. */
+    DQ_INTERP_STOP,
+    /* The run's instruction budget ran out before the stop PC. */
+    DQ_INTERP_BUDGET,
+    /* An instruction class outside the subset: nothing was executed. */
+    DQ_INTERP_FAULT_UNIMPLEMENTED,
+    /* A memory access was refused by the bus: nothing was executed. */
+    DQ_INTERP_FAULT_BUS,
+} dq_interp_result;
+
+typedef struct dq_interp {
+    dq_guest_cpu *cpu;
+    dq_bus *bus;
+    /* Where the generated bank resumes: reaching it ends the run. */
+    uint32_t stop_pc;
+    /* Instructions actually executed by this interpreter. */
+    uint32_t executed;
+    /* Address of the instruction a refusal names (0 when none). */
+    uint32_t fault_pc;
+    /* Static name of the refusal ("multiply", "bus", …), or NULL. */
+    const char *detail;
+    /* The access a bus refusal names: guest address, width in bytes (1, 2
+     * or 4) and direction. All zero for any other result, and for the
+     * instruction a successful step executed. A refused fetch names the PC
+     * with width 4 and a read. */
+    uint32_t fault_addr;
+    unsigned fault_width;
+    bool fault_write;
+} dq_interp;
+
+/* Stable names: "ok", "stop", "budget", "unimplemented", "bus". */
+const char *dq_interp_result_name(dq_interp_result result);
+
+/* Names of the covered classes: "data-processing", "branch", "load-store". */
+const char *dq_interp_class_name(dq_interp_class cls);
+
+/* The refused class names, for coverage reporting and logs. */
+const char *dq_interp_unsupported_name(dq_interp_unsupported which);
+
+/* False: there is no global enable switch and the application does not call
+ * the interpreter at all. A caller opts in per bounded run. */
+bool dq_interp_default_enabled(void);
+
+/* Binds an already initialized CPU and bus. Returns false (and leaves `it`
+ * zeroed) for a NULL argument, a CPU whose mode is illegal, or a bus without
+ * RAM attached. Nothing else is touched. */
+bool dq_interp_init(dq_interp *it, dq_guest_cpu *cpu, dq_bus *bus);
+
+/* Runs until the next PC is `stop_pc`, the budget is exhausted, or a refusal.
+ * Budget 0 is a named refusal (`DQ_INTERP_BUDGET`), not a silent no-op. */
+dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget);
+
+/* Executes exactly one instruction. On a refusal the CPU, memory and
+ * `executed` are unchanged and `fault_pc`/`detail` name the reason; a
+ * condition that fails is not a refusal: the instruction is skipped as an
+ * executed instruction, as the architecture does. */
+dq_interp_result dq_interp_step(dq_interp *it);
+
+#endif /* DQIX3DS_GUEST_INTERP_H */

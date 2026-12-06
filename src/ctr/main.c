@@ -2,10 +2,13 @@
  *
  * Boots the platform layer, probes the device, runs a scripted presentation
  * benchmark on the native bottom-screen path and writes dqix3ds-report.json.
- * The game runtime (ROM loading, recompiled code, PICA renderer) is M2+.
+ * Once the owner's decoded ARM9 image is on the SD card, the boot also runs
+ * its reset entry through the interpreted fallback. Recompiled code and the
+ * PICA renderer are M2+.
  */
 #include <3ds.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "dqix3ds/assetpack.h"
@@ -13,12 +16,18 @@
 #include "dqix3ds/ctr/display.h"
 #include "dqix3ds/ctr/input.h"
 #include "dqix3ds/ctr/sys.h"
+#include "dqix3ds/ctr/update.h"
 #include "dqix3ds/diag.h"
 #include "dqix3ds/frame_clock.h"
+#include "dqix3ds/game_runtime.h"
+#include "dqix3ds/generated_runtime.h"
+#include "dqix3ds/guest_interp.h"
 #include "dqix3ds/input_map.h"
 #include "dqix3ds/report.h"
+#include "dqix3ds/report_digest.h"
 #include "dqix3ds/smoke.h"
 #include "dqix3ds/timing.h"
+#include "dqix3ds/trace.h"
 #include "dqix3ds/version.h"
 
 #define DQ_BENCH_FRAMES 600u
@@ -102,6 +111,97 @@ static void draw_overlay(dq_surface *surface, uint32_t frame,
     }
 }
 
+/* M2 boot step (M2-114): runs the reset entry at `DQ_BOOT_ENTRY_PC` through
+ * the interpreted fallback on the owner-supplied decoded ARM9 image. The image
+ * is read from the SD card, never from this repository, and a missing file is
+ * reported without stopping the boot. The interpreter subset has no halfword
+ * transfer, so on the real crt0 the expected result is a named refusal at the
+ * VCOUNT poll after two instructions: this exercises the entry, it does not
+ * complete a boot. */
+#define DQ_BOOT_ARM9_PATH "/3ds/dqix3ds/boot/arm9.bin"
+#define DQ_BOOT_ENTRY_PC 0x02000800u
+#define DQ_BOOT_INSN_BUDGET 1000u
+
+/* Fills `out` and returns true only when the entry actually ran, so the report
+ * carries the stop only for a run that attempted it. Every other path is a named
+ * refusal on the console and leaves `out` untouched. */
+static bool run_reset_entry(dq_report_entry *out) {
+    if (out == NULL) {
+        return false;
+    }
+    FILE *fp = fopen(DQ_BOOT_ARM9_PATH, "rb");
+    if (!fp) {
+        printf("entry   no-image (%s)\n", DQ_BOOT_ARM9_PATH);
+        return false;
+    }
+    long size = -1;
+    if (fseek(fp, 0, SEEK_END) == 0) {
+        size = ftell(fp);
+    }
+    rewind(fp);
+    if (size <= 0 || (unsigned long)size > DQ_GAME_RAM_SIZE) {
+        printf("entry   refused (size %ld, window %u)\n", size,
+               (unsigned)DQ_GAME_RAM_SIZE);
+        fclose(fp);
+        return false;
+    }
+
+    uint8_t *bytes = (uint8_t *)malloc((size_t)size);
+    const size_t read = bytes != NULL ? fread(bytes, 1, (size_t)size, fp) : 0;
+    fclose(fp);
+    const bool loaded = bytes != NULL && read == (size_t)size &&
+                        dq_game_runtime_init() &&
+                        dq_game_runtime_load_image(bytes, (size_t)size);
+    free(bytes);
+    if (!loaded || !dq_game_runtime_reset()) {
+        printf("entry   refused (runtime)\n");
+        return false;
+    }
+
+    const bool entered = dq_game_runtime_enter_interpreted(DQ_BOOT_ENTRY_PC,
+                                                          DQ_BOOT_INSN_BUDGET);
+    const dq_runtime *rt = dq_game_runtime_state();
+    const dq_interp *interp = dq_game_runtime_interp();
+    const dq_ds_io *io = dq_game_runtime_io();
+    if (rt == NULL || interp == NULL || io == NULL) {
+        printf("entry   refused (state)\n");
+        return false;
+    }
+    printf("entry   %s 0x%08X insns=%u fault=%s pc=0x%08X ime=%u\n",
+           entered ? "handoff" : "stop", (unsigned)DQ_BOOT_ENTRY_PC,
+           (unsigned)interp->executed, dq_runtime_fault_str(rt->fault),
+           (unsigned)rt->fault_pc, (unsigned)io->ime);
+
+    /* The report carries this measured stop, not a placeholder: the same
+     * values the line above printed, so the document and the console agree. */
+    out->pc = DQ_BOOT_ENTRY_PC;
+    out->executed = interp->executed;
+    out->fault = dq_runtime_fault_str(rt->fault);
+    out->detail = rt->fault_detail;
+    out->fault_pc = rt->fault_pc;
+    out->ime = io->ime;
+    return true;
+}
+
+/* Writes the gate's same-run trace, replacing the previous file only after
+ * the new document is complete on disk. */
+static const char *write_trace(const char *json) {
+    FILE *fp = fopen(DQ_TRACE_PATH, "wb");
+    if (!fp) {
+        return NULL;
+    }
+    const size_t length = strlen(json);
+    const bool wrote = fwrite(json, 1, length, fp) == length;
+    if (fflush(fp) != 0) {
+        fclose(fp);
+        return NULL;
+    }
+    if (fclose(fp) != 0) {
+        return NULL;
+    }
+    return wrote ? DQ_TRACE_PATH : NULL;
+}
+
 static uint32_t read_asset_pack(dq_diag *diag, uint64_t now_us) {
     FILE *fp = fopen(DQ_ASSET_PATH, "rb");
     if (!fp) {
@@ -172,13 +272,20 @@ int main(int argc, char **argv) {
     dq_smoke_result smoke;
     const bool smoke_ran = dq_smoke_run(&smoke);
     if (smoke_ran) {
-        printf("smoke   %s entry=0x%08X insns=%u disp=%u hash=0x%08X\n",
+        printf("smoke   %s entry=0x%08X insns=%u disp=%u fault=%s "
+               "pc=0x%08X hash=0x%08X\n",
                smoke.state ? smoke.state : "unknown", (unsigned)smoke.entry,
                (unsigned)smoke.insns, (unsigned)smoke.dispatches,
-               (unsigned)smoke.mem_hash);
+               dq_runtime_fault_str((dq_runtime_fault)smoke.fault),
+               (unsigned)smoke.fault_pc, (unsigned)smoke.mem_hash);
     } else {
         printf("smoke   %s\n", smoke.state ? smoke.state : "unavailable");
     }
+    /* M2 boot step: before the presentation loop, so it cannot disturb frame
+     * timing; a refusal is printed, never substituted for a boot. */
+    dq_report_entry entry;
+    memset(&entry, 0, sizeof entry);
+    const bool entry_ran = run_reset_entry(&entry);
     dq_diag_event(&diag, DQ_DIAG_DISPLAY_READY, 0, dq_sys_now_us());
 
     /* The console has been printing since consoleInit; flush once so the
@@ -287,7 +394,43 @@ int main(int argc, char **argv) {
     report.arena_high_water = 0;
     report.asset_entries = asset_entries;
     report.smoke = smoke_ran ? &smoke : NULL;
+    report.entry = entry_ran ? &entry : NULL;
     report.diag = &diag;
+
+    /* M2 differential-gate state digests. They are computed after every
+     * timing measurement and after the last presented frame, so they cannot
+     * change frame timing. A digest whose state is not reachable in this build
+     * is left out (its key is absent), never filled with a placeholder: the
+     * guest CPU and RAM exist only when a generated bank ran, while the render
+     * digest is the bottom surface this run presented. A digest is state
+     * equality, not correctness evidence. */
+    char cpu_digest[DQ_SHA256_HEX + 1];
+    char memory_digest[DQ_SHA256_HEX + 1];
+    char render_digest[DQ_SHA256_HEX + 1];
+    dq_report_digests digests;
+    digests.cpu = NULL;
+    digests.memory = NULL;
+    digests.render = NULL;
+
+    dq_guest_cpu *runtime_cpu = dq_game_runtime_cpu();
+    if (runtime_cpu != NULL &&
+        dq_report_digest_cpu(runtime_cpu, cpu_digest) == DQ_DIGEST_OK) {
+        digests.cpu = cpu_digest;
+    }
+    dq_bus *runtime_bus = dq_game_runtime_bus();
+    if (runtime_bus != NULL && runtime_bus->ram != NULL &&
+        dq_report_digest_memory(runtime_bus->ram, runtime_bus->ram_size,
+                                memory_digest) == DQ_DIGEST_OK) {
+        digests.memory = memory_digest;
+    }
+    /* Only a frame that was actually presented: an aborted run before the
+     * first present would otherwise hash a never-shown buffer. */
+    if (frames > 0u &&
+        dq_report_digest_rgb565(s_bottom_pixels, 320u * 240u, render_digest) ==
+            DQ_DIGEST_OK) {
+        digests.render = render_digest;
+    }
+    report.digests = &digests;
 
     const bool complete = !aborted && frames >= DQ_BENCH_FRAMES;
     const uint32_t on_time_bp = dq_timing_on_time_ratio_bp(&timing);
@@ -299,6 +442,40 @@ int main(int argc, char **argv) {
                            ? dq_sys_write_report(s_report_json,
                                                  strlen(s_report_json))
                            : NULL;
+
+    /* The gate's same-run trace (CTR-095): the report above and this
+     * document describe one run, so the harness can compare them field by
+     * field. It is written only for a completed run; a refusal is named on
+     * the console and leaves the previous trace untouched. */
+    char trace_json[DQ_TRACE_MAX];
+    dq_trace_input trace_in;
+    memset(&trace_in, 0, sizeof trace_in);
+    trace_in.build_id = DQIX3DS_BUILD_ID;
+    trace_in.workload = report.workload;
+    trace_in.frames = frames;
+    trace_in.model = report.device.model;
+    trace_in.launch = report.device.launch;
+    trace_in.display_mode = report.device.display_mode;
+    trace_in.is_new3ds = report.device.is_new3ds;
+    trace_in.speedup_enabled = report.device.speedup_enabled;
+    trace_in.app_mem_kb = report.device.app_mem_kb;
+    trace_in.cpu_digest = digests.cpu;
+    trace_in.memory_digest = digests.memory;
+    trace_in.render_digest = digests.render;
+    dq_trace_result trace_result =
+        dq_trace_write(trace_json, sizeof trace_json, &trace_in);
+    const char *trace_path = NULL;
+    if (trace_result == DQ_TRACE_OK) {
+        if (!complete) {
+            /* A run that stopped early has no trace to compare. */
+            trace_result = DQ_TRACE_INCOMPLETE_RUN;
+        } else {
+            trace_path = write_trace(trace_json);
+            if (trace_path == NULL) {
+                trace_result = DQ_TRACE_WRITE_FAILED;
+            }
+        }
+    }
 
     dq_diag_event(&diag, DQ_DIAG_SHUTDOWN, 0, dq_sys_now_us());
 
@@ -317,6 +494,58 @@ int main(int argc, char **argv) {
     } else {
         printf("report  NOT WRITTEN\n");
     }
+    if (trace_path) {
+        printf("trace   %s\n", trace_path);
+    } else {
+        printf("trace   NOT WRITTEN (%s)\n",
+               dq_trace_result_str(trace_result));
+    }
+    /* In-app update check for the OA-004 test loop: it runs after the report
+     * is written and after every timing measurement, so it cannot change frame
+     * timing or any report field. A failed check prints and changes nothing;
+     * holding SELECT downloads the published package, verifies the manifest's
+     * SHA-256 and writes it beside the old one. The app never installs or
+     * replaces its running binary. */
+    dq_update_manifest update_manifest;
+    char update_detail[48];
+    const dq_update_status update_status =
+        dq_update_check(&update_manifest, update_detail, sizeof update_detail);
+    const char *wanted = strcmp(env.launch, "3dsx") == 0 ? "dqix3ds.3dsx"
+                                                         : "dqix3ds.cia";
+    const dq_update_file *offered = dq_update_find(&update_manifest, wanted);
+    if (offered == NULL) {
+        offered = dq_update_find(&update_manifest, "dqix3ds.3dsx");
+    }
+    if (offered == NULL) {
+        offered = dq_update_find(&update_manifest, "dqix3ds.cia");
+    }
+    const char *offered_dest = offered ? dq_update_destination(offered->name)
+                                       : NULL;
+    if (update_status == DQ_UPDATE_AVAILABLE && offered && offered_dest) {
+        printf("update  v%s available (%s)\n", update_manifest.version,
+               offered_dest);
+        if ((hidKeysHeld() & KEY_SELECT) != 0) {
+            printf("update  fetching %s...\n", offered->name);
+            gfxFlushBuffers();
+            if (dq_update_download(offered, offered_dest, update_detail,
+                                   sizeof update_detail)) {
+                printf("update  verified sha256, written %s\n", offered_dest);
+                printf("update  quit, swap it for the old file and relaunch\n");
+            } else {
+                printf("update  failed (%s); nothing written\n",
+                       update_detail);
+            }
+        }
+    } else if (update_status == DQ_UPDATE_UP_TO_DATE) {
+        printf("update  up-to-date\n");
+    } else if (update_status == DQ_UPDATE_OLDER) {
+        printf("update  local build is newer than v%s\n",
+               update_manifest.version);
+    } else {
+        printf("update  unavailable (%s)\n", update_detail);
+    }
+    gfxFlushBuffers();
+
     printf("\nSTART to exit; exits automatically in 20 s.\n");
     gfxFlushBuffers();
 

@@ -1,5 +1,6 @@
 #include "dqix3ds/report.h"
 
+#include "dqix3ds/generated_runtime.h"
 #include "dqix3ds/json.h"
 #include "dqix3ds/version.h"
 
@@ -53,6 +54,25 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
     dq_json_str(&json, "display_mode", report->device.display_mode);
     dq_json_obj_end(&json);
 
+    /* Optional M2 differential-gate digests (M2-111): only a digest that was
+     * actually computed is written, so a run without one keeps the previous
+     * document's exact bytes. */
+    if (report->digests != NULL &&
+        (report->digests->cpu != NULL || report->digests->memory != NULL ||
+         report->digests->render != NULL)) {
+        dq_json_obj_begin(&json, "digests");
+        if (report->digests->cpu != NULL) {
+            dq_json_str(&json, "cpu", report->digests->cpu);
+        }
+        if (report->digests->memory != NULL) {
+            dq_json_str(&json, "memory", report->digests->memory);
+        }
+        if (report->digests->render != NULL) {
+            dq_json_str(&json, "render", report->digests->render);
+        }
+        dq_json_obj_end(&json);
+    }
+
     dq_json_obj_begin(&json, "audio");
     dq_json_bool(&json, "available", report->audio.available);
     dq_json_u32(&json, "channels", report->audio.channels);
@@ -80,6 +100,10 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "returns", smoke->returns);
         dq_json_u32(&json, "misses", smoke->misses);
         dq_json_u32(&json, "fault", smoke->fault);
+        /* The same value as a stable name, so a pasted report says which
+         * gap stopped the run without a number lookup. */
+        dq_json_str(&json, "fault_str",
+                    dq_runtime_fault_str((dq_runtime_fault)smoke->fault));
         dq_json_u32(&json, "fault_pc", smoke->fault_pc);
         dq_json_u32(&json, "fault_addr", smoke->fault_addr);
         dq_json_u32(&json, "r0", smoke->r0);
@@ -91,6 +115,25 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "r15", smoke->r15);
         dq_json_u32(&json, "cpsr", smoke->cpsr);
         dq_json_u32(&json, "mem_hash", smoke->mem_hash);
+        dq_json_obj_end(&json);
+    }
+
+    /* Optional interpreted reset entry (M2-128): written only when the boot
+     * step actually ran the entry, so a run without an image keeps the
+     * previous document's exact bytes. A stop is a result, never a boot. */
+    if (report->entry != NULL) {
+        const dq_report_entry *entry = report->entry;
+        dq_json_obj_begin(&json, "entry");
+        dq_json_u32(&json, "pc", entry->pc);
+        dq_json_u32(&json, "executed", entry->executed);
+        dq_json_str(&json, "fault", entry->fault ? entry->fault : "unknown");
+        /* The gate requires `detail` to be a string, so a stop with no
+         * refusal class names that absence as "none" rather than omitting
+         * the key (an absent key would refuse as `report-entry`). */
+        dq_json_str(&json, "detail",
+                    entry->detail ? entry->detail : "none");
+        dq_json_u32(&json, "fault_pc", entry->fault_pc);
+        dq_json_u32(&json, "ime", entry->ime);
         dq_json_obj_end(&json);
     }
 

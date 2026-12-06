@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "dqix3ds/diag.h"
+#include "dqix3ds/report_digest.h"
 #include "dqix3ds/smoke.h"
 #include "dqix3ds/timing.h"
 
@@ -37,6 +38,22 @@ typedef struct dq_audio_stats {
     uint32_t sample_rate;
 } dq_audio_stats;
 
+/* Optional: the interpreted reset entry's first stop (M2-128). It is filled
+ * only when the boot step actually ran the entry on the owner's decoded ARM9
+ * image; NULL otherwise, so a run that did not attempt it keeps the previous
+ * document's exact bytes. It is a stop, not a boot, and never hardware
+ * evidence. */
+typedef struct dq_report_entry {
+    uint32_t pc;         /* the entry PC that was attempted */
+    uint32_t executed;   /* guest instructions executed before the stop */
+    const char *fault;   /* dq_runtime_fault_str of the stop, e.g. "unimplemented" */
+    const char *detail;  /* refusal class (e.g. "coprocessor"), or NULL;
+                          * a NULL is written as "none", because the gate
+                          * requires the key to be a string */
+    uint32_t fault_pc;   /* PC of the stop */
+    uint32_t ime;        /* DS IME bit after the run (0 or 1) */
+} dq_report_entry;
+
 typedef struct dq_report {
     const char *test_id;
     const char *workload;
@@ -54,6 +71,12 @@ typedef struct dq_report {
      * normal build's document is byte-identical to the M1 schema. */
     const dq_smoke_result *smoke;
     const dq_diag *diag;
+    /* Optional state digests for the first-town differential gate. NULL, or a
+     * struct with every member NULL, keeps the document byte-identical to a run
+     * that computed no digest; a computed digest is emitted as its own key. */
+    const dq_report_digests *digests;
+    /* Optional: only when `run_reset_entry()` actually ran the entry. */
+    const dq_report_entry *entry;
 } dq_report;
 
 /* Writes a complete JSON document. Returns false when the buffer was too small
