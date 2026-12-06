@@ -3146,6 +3146,17 @@ exercised
   exit 1. So CTR-119's stop is still `implemented-unverified`: M2-132
   needs a run started from the Homebrew Launcher, because the Home-Menu
   icon still launches the old CIA.
+- The CIA carries the fix (2026-12-05, CTR-121): `scripts/build_cia.sh` now
+  finds `makerom` without an override — the devkitPro shell drops
+  `USERPROFILE`/`USERNAME` and sets `$HOME` to `/home/johnn`, so it probes
+  `/c/Users/*/tools/makerom` — and `dist/dqix3ds.cia` was rebuilt from the
+  CTR-119 link: 168,384 B, sha256 `5332ed40…75af76e`, title
+  `0x000400000F093300`. The script's own two-build gate passes and a third
+  run gives the same hash, so the package is reproducible; `dist/SHA256SUMS`
+  and the `site/public` copies follow it. The makerom warning ("Common Key
+  could not be loaded") is unchanged and matches the package that installed
+  before. Not verified: installation on a console (the FTP server was down
+  when this was written) and the entry's stop.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
