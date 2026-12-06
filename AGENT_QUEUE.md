@@ -776,7 +776,9 @@ gates PASS.
 - **M2-132 — the entry's stop on hardware**: run the rebuilt app (CTR-119)
   and send the report; the expected `entry` is `unimplemented` /
   `coprocessor` / 6 at `0x02000AB0`, or the difference is a named
-  mismatch.
+  mismatch. It must start from the Homebrew Launcher, not the Home Menu
+  icon: on 2026-12-05 the icon ran the old CIA (`launch: cia`, no
+  `entry`, CTR-120).
 - **OA-020 (open): the game image on the SD card** — CTR-117's report had
   no `entry` because `sdmc:/3ds/dqix3ds/boot/arm9.bin` is absent. The app
   prints `entry   no-image`, so the interpreted entry cannot run on a

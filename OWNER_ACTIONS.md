@@ -673,9 +673,13 @@ Marked resolved only when evidence exists in the repository.
   the report remain. **First run (2026-12-05, CTR-118):** the image loaded
   and the report carried `entry`, but it was empty
   (`executed=0 fault=none`). The cause was a guard that required a generated
-  bank; fixed in CTR-119 and rebuilt (`07b80790…`), so run it once more —
+  bank;   fixed in CTR-119 and rebuilt (`07b80790…`), so run it once more —
   the expected `entry` is `unimplemented` / `coprocessor` / 6 at
-  `0x02000AB0`.
+  `0x02000AB0`. **Launch it from the Homebrew Launcher** (`3ds` →
+  `dqix3ds`, the 200,552 B file), **not** the Home Menu icon: on
+  2026-12-05 the icon launched the old installed CIA and its report said
+  `launch: cia` with no `entry` (CTR-120). If you want the icon gone, FBI →
+  Titles → delete title `0x000400000F093300`; that is your call.
 - **Why it needs you:** the new build runs the interpreted reset entry only
   when it finds the decoded ARM9 image at
   `sdmc:/3ds/dqix3ds/boot/arm9.bin` (the path `src/ctr/main.c` reads).

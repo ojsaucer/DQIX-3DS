@@ -190,6 +190,14 @@ removes that precondition. The 2026-12-05 rebuild (elf 1,544,664 B,
 3dsx 200,552 B, sha256 `07b80790…f4581396`) is on the card for the next
 run.
 
+The run after the fix used the Home-Menu CIA, not the rebuild (2026-12-05,
+CTR-120): the report (928 B, `98ba9c4a…7b581`) and trace (359 B,
+`bf2c9025…e0781f`) say launch `cia` and carry no `entry`, so the older
+installed title ran while the 200,552 B `.3dsx` stayed unused. The gate
+finds that pair consistent (exit 0) and calls the same trace against the
+1,167 B report `inconsistent (1 field)` on the launch field. The rebuilt
+app's first run must come from the Homebrew Launcher (M2-132).
+
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and
 any game reproduction (M2). Old/2DS device gates are deferred until after the

@@ -3133,8 +3133,19 @@ exercised
   `test_runtime_interpreted_without_bank`), Python **543 OK**, build gate
   `ctr-build: PASS` (elf 1,544,664 B, 3dsx 200,552 B); the new app is on
   the card, verified by round-trip hash (`07b80790…f4581396`). The stop on
-  hardware is `implemented-unverified`: the next packet should print
+  hardware is   `implemented-unverified`: the next packet should print
   `unimplemented` / `coprocessor` / 6 at `0x02000AB0`.
+- The Home-Menu CIA ran instead of the rebuilt `.3dsx` (2026-12-05,
+  CTR-120): the next run produced a report (928 B, `98ba9c4a…7b581`) and
+  trace (359 B, `bf2c9025…e0781f`) that say launch `cia`, carry only the
+  render digest and **no `entry`** — the older installed title, not the
+  200,552 B `.3dsx` (sha256 `07b80790…`) sitting on the card. Gate:
+  `digests: 1 compared, all equal` / `verdict: consistent`, exit 0 (the
+  pair agrees with itself); against the 1,167 B report it is
+  `device-launch: trace 'cia' report '3dsx'` / `inconsistent (1 field)`,
+  exit 1. So CTR-119's stop is still `implemented-unverified`: M2-132
+  needs a run started from the Homebrew Launcher, because the Home-Menu
+  icon still launches the old CIA.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
