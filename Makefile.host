@@ -45,7 +45,7 @@ PROBE   := build/host/reset_probe
 BUDGET  := build/host/budget_probe
 
 .PHONY: all test clean fixtures python-test check reset-probe budget-probe \
-       freshness
+       interp-coverage freshness
 
 all: test
 
@@ -97,6 +97,18 @@ $(BUDGET): $(CORE) tools/m2/budget_probe.c
 budget-probe: $(BUDGET)
 	$(call identity,$(BUDGET))
 	./$(BUDGET)
+
+# Interpreter class coverage (M2-136): synthetic instruction words, host-only.
+# The tool opens no file, so it cannot read a ROM or print a game address.
+COVERAGE := build/host/interp_coverage
+
+$(COVERAGE): $(CORE) tools/m2/interp_coverage.c
+	$(call link,$@,,$(CORE) tools/m2/interp_coverage.c)
+	$(call identity,$@) >&2
+
+interp-coverage: $(COVERAGE)
+	$(call identity,$(COVERAGE))
+	./$(COVERAGE)
 
 fixtures: $(FIXDIR)
 
