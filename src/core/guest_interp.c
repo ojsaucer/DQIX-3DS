@@ -628,10 +628,107 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc,
 
 /* --- extra load/store ----------------------------------------------------- */
 
+/* ARMv5TE's dual transfers share bits 7-4 with LDRSB/LDRSH: 1101 loads a
+ * pair and 1111 stores one, and L (bit 20) clear is the only thing that
+ * tells them from the signed halfword forms. They are decoded here by that
+ * bit, because the halfword path below would have read an LDRD as a byte
+ * store (op 10 with L clear). The offset is imm4H:imm4L, the base is
+ * written back after both transfers, and an unaligned address, an odd
+ * first register, a writeback into the transferred pair and the P=0/W=1
+ * form are UNPREDICTABLE on ARMv5, so each is a named refusal rather
+ * than a guess. A pair whose second register would be R15 and a PC base
+ * with a writeback are `pc` refusals. There is no register-offset dual
+ * form on ARMv5, so I=0 keeps its named refusal. */
+static dq_interp_result dual_load_store(dq_interp *it, uint32_t insn,
+                                        uint32_t pc) {
+    dq_guest_cpu *cpu = it->cpu;
+    const bool pre = ((insn >> 24) & 1u) != 0u;
+    const bool up = ((insn >> 23) & 1u) != 0u;
+    const bool immediate = ((insn >> 22) & 1u) != 0u;
+    const bool writeback = ((insn >> 21) & 1u) != 0u;
+    const unsigned rn = (insn >> 16) & 0xFu;
+    const unsigned rd = (insn >> 12) & 0xFu;
+    const uint32_t offset = ((insn >> 4) & 0xF0u) | (insn & 0xFu);
+    /* 1101 is LDRD and 1111 is STRD: bit 5 is the store bit. */
+    const bool load = ((insn >> 5) & 1u) == 0u;
+    const bool writes_back = !pre || writeback;
+
+    if (!immediate) {
+        /* There is no register-offset dual form on ARMv5. */
+        return refuse(it, pc, dq_interp_unsupported_name(
+                      DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (rd == 15u || rd == 14u) {
+        /* Rd+1 is written too, so R14 would write the PC. */
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if ((rd & 1u) != 0u || (!pre && writeback)) {
+        /* An odd pair and P=0 with W=1 have no defined dual form. */
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (rn == 15u && writes_back) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (writes_back && (rn == rd || rn == rd + 1u)) {
+        /* The writeback would land in a register the transfer writes. */
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    const uint32_t base = rn == 15u ? pc + 8u : reg(cpu, rn);
+    const uint32_t address = pre ? (up ? base + offset : base - offset) : base;
+    if ((address & 3u) != 0u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_UNALIGNED),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (load) {
+        uint32_t low = 0;
+        uint32_t high = 0;
+        if (!dq_bus_read32(it->bus, address, &low)) {
+            return refuse_bus(it, pc, address, 4u, false);
+        }
+        if (!dq_bus_read32(it->bus, address + 4u, &high)) {
+            /* The first word already landed: the second register and the
+             * base stay unchanged, which the header names. */
+            cpu->r[rd] = low;
+            return refuse_bus(it, pc, address + 4u, 4u, false);
+        }
+        cpu->r[rd] = low;
+        cpu->r[rd + 1u] = high;
+    } else {
+        if (!dq_bus_write32(it->bus, address, reg(cpu, rd))) {
+            return refuse_bus(it, pc, address, 4u, true);
+        }
+        if (!dq_bus_write32(it->bus, address + 4u, reg(cpu, rd + 1u))) {
+            /* The first word was stored and the base stays unwritten. */
+            return refuse_bus(it, pc, address + 4u, 4u, true);
+        }
+    }
+    if (pre) {
+        if (writeback) {
+            cpu->r[rn] = address;
+        }
+    } else {
+        cpu->r[rn] = up ? base + offset : base - offset;
+    }
+    cpu->r[15] = pc + 4u;
+    it->executed++;
+    return DQ_INTERP_OK;
+}
+
 /* Decodes and executes the immediate-offset extra load/store forms. `op` is
  * bits 6-5: 01 LDRH/STRH, 10 LDRSB, 11 LDRSH; 00 is every other form in
- * this space (the ARMv5TE dual transfers among them) and is refused by
- * name rather than decoded as one. A halfword access to an odd address is
+ * this space (the unallocated encodings around the dual transfers among
+ * them) and is refused by name rather than decoded as one. A halfword
+ * access to an odd address is
  * UNPREDICTABLE on ARMv5, so it is refused as `unaligned` instead of a
  * guessed rotate; a byte access is always aligned. */
 static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
@@ -650,6 +747,14 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
      * W set. */
     const bool writes_back = !pre || writeback;
 
+    /* Dual transfers: bits 7-4 is 1101 (LDRD) or 1111 (STRD) and L (bit
+     * 20) is clear. The signed halfword forms share those bits with L set,
+     * so testing L here avoids the byte-store misdecode the halfword path
+     * below would have made. */
+    const unsigned form = (insn >> 4) & 0xFu;
+    if (!load && (form == 0xDu || form == 0xFu)) {
+        return dual_load_store(it, insn, pc);
+    }
     if (op == 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),

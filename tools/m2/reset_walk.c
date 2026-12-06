@@ -8,6 +8,8 @@
  *
  *   build/host/reset_walk --arm9 PATH    the local USA image (pinned SHA-1)
  *   build/host/reset_walk --fixture      a built-in synthetic program
+ *   ... plus --fixture-window: the same idea with an attached RAM window,
+ *       writing 0x5A into it so a window-only write is reported (M2-163).
  *   ... plus --max-steps N: the caller's bound (M2-154). The default is the
  *       compiled constant, and a budget end is always the caller's limit: it
  *       fails by name instead of reporting a stop or a refusal.
@@ -70,6 +72,7 @@
 #include "dqix3ds/cp15.h"
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/guest_interp.h"
+#include "dqix3ds/itcm_bank.h"
 #include "dqix3ds/memory.h"
 #include "dqix3ds/report_digest.h"
 #include "dqix3ds/sha1.h"
@@ -231,15 +234,81 @@ typedef struct bus_change {
     uint32_t last;
 } bus_change;
 
+/* The guest's memory is main RAM plus every attached RAM window (M2-163), so
+ * the copy taken before the prefix, the write report and the dump cover all of
+ * them. With no window attached the bytes and the printed lines are exactly
+ * what they were: this widens coverage, it does not change the shape. */
+static unsigned bus_region_count(const dq_bus *bus) {
+    return 1u + (bus != NULL ? bus->window_count : 0u);
+}
+
+static const uint8_t *bus_region_bytes(const dq_bus *bus, unsigned region,
+                                       uint32_t *base, uint32_t *size) {
+    if (region == 0u) {
+        *base = bus->ram_base;
+        *size = bus->ram_size;
+        return bus->ram;
+    }
+    const dq_bus_ram_window *window = &bus->window[region - 1u];
+    *base = window->base;
+    *size = window->size;
+    return window->ram;
+}
+
+static size_t bus_region_offset(const dq_bus *bus, unsigned region) {
+    size_t at = 0u;
+    for (unsigned i = 0; i < region; ++i) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        (void)bus_region_bytes(bus, i, &base, &size);
+        at += (size_t)size;
+    }
+    return at;
+}
+
+static size_t bus_image_size(const dq_bus *bus) {
+    return bus == NULL ? 0u : bus_region_offset(bus, bus_region_count(bus));
+}
+
 static uint8_t *copy_bus(const dq_bus *bus) {
     if (bus == NULL || bus->ram == NULL || bus->ram_size == 0u) {
         return NULL;
     }
-    uint8_t *copy = malloc((size_t)bus->ram_size);
-    if (copy != NULL) {
-        memcpy(copy, bus->ram, (size_t)bus->ram_size);
+    const size_t total = bus_image_size(bus);
+    uint8_t *copy = malloc(total);
+    if (copy == NULL) {
+        return NULL;
+    }
+    for (unsigned region = 0; region < bus_region_count(bus); ++region) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        const uint8_t *bytes = bus_region_bytes(bus, region, &base, &size);
+        if (bytes == NULL || size == 0u) {
+            continue;
+        }
+        memcpy(copy + bus_region_offset(bus, region), bytes, (size_t)size);
     }
     return copy;
+}
+
+/* The digest covers the same bytes the report does: with no window attached
+ * it is the one call over main RAM, byte-identical to before. */
+static bool digest_bus(const dq_bus *bus, char out[DQ_SHA256_HEX + 1]) {
+    if (bus == NULL) {
+        return false;
+    }
+    if (bus->window_count == 0u) {
+        return dq_report_digest_memory(bus->ram, (size_t)bus->ram_size,
+                                       out) == DQ_DIGEST_OK;
+    }
+    uint8_t *image = copy_bus(bus);
+    if (image == NULL) {
+        return false;
+    }
+    const bool ok = dq_report_digest_memory(image, bus_image_size(bus), out) ==
+                    DQ_DIGEST_OK;
+    free(image);
+    return ok;
 }
 
 static bool parse_cap(const char *text, uint32_t *out) {
@@ -254,12 +323,27 @@ static bus_change compare_bus(const dq_bus *bus, const uint8_t *before) {
     if (bus == NULL || before == NULL) {
         return change;
     }
-    for (uint32_t i = 0; i < bus->ram_size; ++i) {
-        if (before[i] != bus->ram[i]) {
-            if (change.changed == 0u) {
-                change.first = bus->ram_base + i;
+    for (unsigned region = 0; region < bus_region_count(bus); ++region) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        const uint8_t *bytes = bus_region_bytes(bus, region, &base, &size);
+        const size_t at = bus_region_offset(bus, region);
+        if (bytes == NULL) {
+            continue;
+        }
+        for (uint32_t i = 0; i < size; ++i) {
+            if (before[at + i] == bytes[i]) {
+                continue;
             }
-            change.last = bus->ram_base + i;
+            const uint32_t address = base + i;
+            if (change.changed == 0u) {
+                change.first = address;
+                change.last = address;
+            } else if (address < change.first) {
+                change.first = address;
+            } else if (address > change.last) {
+                change.last = address;
+            }
             change.changed++;
         }
     }
@@ -284,37 +368,56 @@ static void print_write_dump(const dq_bus *bus, const uint8_t *before,
     static uint8_t shown[DUMP_MAX_CAP];
     size_t shown_bytes = 0u;
     bool truncated = false;
-    for (uint32_t word = 0u; word < bus->ram_size && !truncated; word += 4u) {
-        uint8_t mask = 0u;
-        unsigned width = 0u;
-        for (unsigned b = 0u; b < 4u && word + b < bus->ram_size; ++b) {
-            if (before[word + b] != bus->ram[word + b]) {
-                mask |= (uint8_t)(1u << b);
-            }
-            width++;
-        }
-        if (mask == 0u) {
+    for (unsigned region = 0; region < bus_region_count(bus) && !truncated;
+         ++region) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        const uint8_t *bytes = bus_region_bytes(bus, region, &base, &size);
+        const size_t at = bus_region_offset(bus, region);
+        if (bytes == NULL) {
             continue;
         }
-        unsigned bits = 0u;
-        for (unsigned b = 0u; b < width; ++b) {
-            if (((mask >> b) & 1u) != 0u) {
-                bits++;
+        for (uint32_t word = 0u; word < size && !truncated; word += 4u) {
+            uint8_t mask = 0u;
+            unsigned width = 0u;
+            for (unsigned b = 0u; b < 4u && word + b < size; ++b) {
+                if (before[at + word + b] != bytes[word + b]) {
+                    mask |= (uint8_t)(1u << b);
+                }
+                width++;
             }
-        }
-        if (shown_bytes + bits > (size_t)g_dump_cap) {
-            truncated = true;
-            break;
-        }
-        printf("%s: dump word=0x%08X after=%02X%02X%02X%02X mask=0x%X "
-               "host-only\n",
-               tool, (unsigned)(bus->ram_base + word), bus->ram[word],
-               width > 1u ? bus->ram[word + 1u] : 0u,
-               width > 2u ? bus->ram[word + 2u] : 0u,
-               width > 3u ? bus->ram[word + 3u] : 0u, mask);
-        for (unsigned b = 0u; b < width; ++b) {
-            if (((mask >> b) & 1u) != 0u) {
-                shown[shown_bytes++] = bus->ram[word + b];
+            if (mask == 0u) {
+                continue;
+            }
+            unsigned bits = 0u;
+            for (unsigned b = 0u; b < width; ++b) {
+                if (((mask >> b) & 1u) != 0u) {
+                    bits++;
+                }
+            }
+            if (shown_bytes + bits > (size_t)g_dump_cap) {
+                truncated = true;
+                break;
+            }
+            if (region == 0u) {
+                printf("%s: dump word=0x%08X after=%02X%02X%02X%02X "
+                       "mask=0x%X host-only\n",
+                       tool, (unsigned)(base + word), bytes[word],
+                       width > 1u ? bytes[word + 1u] : 0u,
+                       width > 2u ? bytes[word + 2u] : 0u,
+                       width > 3u ? bytes[word + 3u] : 0u, mask);
+            } else {
+                printf("%s: dump window=0x%08X word=0x%08X "
+                       "after=%02X%02X%02X%02X mask=0x%X host-only\n",
+                       tool, (unsigned)base, (unsigned)(base + word),
+                       bytes[word], width > 1u ? bytes[word + 1u] : 0u,
+                       width > 2u ? bytes[word + 2u] : 0u,
+                       width > 3u ? bytes[word + 3u] : 0u, mask);
+            }
+            for (unsigned b = 0u; b < width; ++b) {
+                if (((mask >> b) & 1u) != 0u) {
+                    shown[shown_bytes++] = bytes[word + b];
+                }
             }
         }
     }
@@ -325,9 +428,16 @@ static void print_write_dump(const dq_bus *bus, const uint8_t *before,
     }
     char digest[DQ_SHA256_HEX + 1];
     if (dq_report_digest_memory(shown, shown_bytes, digest) != DQ_DIGEST_OK) {
-        printf("%s: dump digest=unavailable bytes=%zu host-only\n", tool,
-               shown_bytes);
-        return;
+        /* The report digest refuses a very short buffer, so a one-byte
+         * window write is digested directly instead of going unmentioned. */
+        uint8_t sha[20];
+        dq_sha1(shown, shown_bytes, sha);
+        static const char digits[] = "0123456789abcdef";
+        for (unsigned i = 0; i < 20u; i++) {
+            digest[i * 2u] = digits[sha[i] >> 4];
+            digest[i * 2u + 1u] = digits[sha[i] & 0x0Fu];
+        }
+        digest[40] = '\0';
     }
     printf("%s: dump digest=%s bytes=%zu host-only\n", tool, digest,
            shown_bytes);
@@ -466,6 +576,26 @@ static void build_fixture(uint8_t *image, size_t size) {
     }
 }
 
+/* `--fixture-window` is the same synthetic idea for an attached RAM window
+ * (M2-163): five instructions that store 0x5A through a base computed from
+ * 0x02000000 - 0x8000 = 0x01FF8000, so the only changed byte is in the
+ * window and main RAM must stay byte-identical. `mov r1,#0x02000000`
+ * (`0xE3A01402`), `sub r1,r1,#0x8000` (`0xE2411A08`), `mov r2,#0x5A`
+ * (`0xE3A0205A`), `str r2,[r1]` (`0xE5812000`), `bx lr` (`0xE12FFF1E`). */
+static void build_fixture_window(uint8_t *image, size_t size) {
+    static const uint32_t words[] = {0xE3A01402u, 0xE2411A08u, 0xE3A0205Au,
+                                     0xE5812000u, 0xE12FFF1Eu};
+    memset(image, 0, size);
+    for (unsigned i = 0; i < (unsigned)(sizeof words / sizeof words[0]); i++) {
+        const size_t at =
+            (size_t)(ENTRY_PC - DQ_GAME_RAM_BASE) + (size_t)i * 4u;
+        image[at] = (uint8_t)(words[i] & 0xFFu);
+        image[at + 1u] = (uint8_t)((words[i] >> 8) & 0xFFu);
+        image[at + 2u] = (uint8_t)((words[i] >> 16) & 0xFFu);
+        image[at + 3u] = (uint8_t)((words[i] >> 24) & 0xFFu);
+    }
+}
+
 /* The runtime must exist before an image can be loaded into it. With
  * --no-resolver nothing is registered, so the walk runs the app's own path
  * and must reproduce the console's stop. */
@@ -488,16 +618,16 @@ static int prepare(bool no_resolver) {
     return 1;
 }
 
-static int walk(bool fixture, const char *sha, bool no_resolver) {
+/* mode 0 is the real image, 1 the plain fixture, 2 the fixture with an
+ * attached RAM window. */
+static int walk(int mode, const char *sha, bool no_resolver) {
 
     /* "The handler records the write and changes nothing" is measured, not
      * asserted: the guest RAM window is digested before and after the prefix. */
     dq_bus *bus = dq_game_runtime_bus();
     char bus_before[DQ_SHA256_HEX + 1];
     char bus_after[DQ_SHA256_HEX + 1];
-    if (bus == NULL ||
-        dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_before) !=
-            DQ_DIGEST_OK) {
+    if (bus == NULL || !digest_bus(bus, bus_before)) {
         fprintf(stderr, "error: could not digest the bus before the walk\n");
         return 1;
     }
@@ -513,13 +643,14 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
     (void)dq_game_runtime_enter_interpreted(ENTRY_PC, g_max_steps);
     const double elapsed_ms =
         1000.0 * (double)(clock() - started) / (double)CLOCKS_PER_SEC;
-    if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_after) !=
-        DQ_DIGEST_OK) {
+    if (!digest_bus(bus, bus_after)) {
         fprintf(stderr, "error: could not digest the bus after the walk\n");
         return 1;
     }
     const bool bus_equal = strcmp(bus_before, bus_after) == 0;
     const bus_change change = compare_bus(bus, bus_copy);
+    const bool main_equal =
+        memcmp(bus_copy, bus->ram, (size_t)bus->ram_size) == 0;
     print_write_dump(bus, bus_copy, &change, "reset_walk");
     free(bus_copy);
     dq_interp *interp = dq_game_runtime_interp();
@@ -572,6 +703,15 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
            g_cp15_writes, g_cp15_refusals, g_recorded_writes,
            (unsigned)g_last_written, bus_equal ? "equal" : "changed",
            no_resolver ? "none" : "test-configured", sha);
+    /* A bus end names the access the bus refused, printed only for that
+     * class so every other run's lines stay byte-identical (M2-163). */
+    if (strcmp(next, "bus") == 0) {
+        printf("reset_walk: bus-refused addr=0x%08X width=%u write=%u "
+               "host-only\n",
+               (unsigned)interp->fault_addr, (unsigned)interp->fault_width,
+               interp->fault_write ? 1u : 0u);
+    }
+
     /* The elapsed time is host timing, not guest state: it goes to stderr so
      * the deterministic text (the summary the scripts compare) never carries
      * a number that changes between two runs of the same image. */
@@ -581,7 +721,26 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         print_snapshot(runtime->cpu, bus_after, &change);
     }
 
-    if (fixture) {
+    if (mode == 2) {
+        const bool pass = interp->executed == 5u &&
+                          runtime->fault == DQ_RUNTIME_FAULT_BUS &&
+                          strcmp(next, "bus") == 0 && change.changed == 1u &&
+                          change.first == 0x01FF8000u &&
+                          change.last == 0x01FF8000u && main_equal &&
+                          !bus_equal;
+        if (!pass) {
+            printf("reset_walk: fixture-window result=UNEXPECTED "
+                   "executed=%u changed=%u first=0x%08X main=%s bus=%s\n",
+                   (unsigned)interp->executed, change.changed,
+                   (unsigned)change.first, main_equal ? "equal" : "changed",
+                   bus_equal ? "equal" : "changed");
+            return 1;
+        }
+        printf("reset_walk: fixture-window result=PASS executed=5 "
+               "changed=1 first=0x01FF8000 main=equal\n");
+        return 0;
+    }
+    if (mode == 1) {
         const bool pass = interp->executed == 3u &&
                           runtime->fault == DQ_RUNTIME_FAULT_BUS &&
                           strcmp(next, "bus") == 0 && bus_equal;
@@ -617,7 +776,7 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         return 0;
     }
 
-        const bool inside = inside_guest_memory(bus, runtime->fault_pc);
+    const bool inside = inside_guest_memory(bus, runtime->fault_pc);
     /* Past the DTCM configuration write the prefix runs a finite
      * memory-init loop and then refuses by name (CTR-133). A budget end means
      * the raised bound was too small for this image: it is named as the
@@ -645,6 +804,44 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         return 1;
     }
     printf("reset_walk: result=PASS\n");
+    return 0;
+}
+
+/* The ITCM bank is not part of the ARM9 body (M2-162): the loader's
+ * autoload record copies 5,952 bytes to 0x01FF8000 and zeroes the BSS after
+ * them. Without it the walk stops on a fetch inside that zeroed BSS, so
+ * `--itcm PATH` places the slice (verified against the recorded SHA-1)
+ * before the entry. Nothing is placed without the flag. */
+static const char *g_itcm_path;
+
+static int place_itcm_bank(void) {
+    if (g_itcm_path == NULL) {
+        return 0;
+    }
+    static uint8_t bank[DQ_ITCM_BANK_CODE_SIZE];
+    FILE *file = fopen(g_itcm_path, "rb");
+    if (!file) {
+        printf("reset_walk: refused=itcm-open path=%s\n", g_itcm_path);
+        return 2;
+    }
+    const size_t size = fread(bank, 1, sizeof bank, file);
+    const int failed = ferror(file);
+    const int extra = fgetc(file);
+    fclose(file);
+    if (failed || extra != EOF || size != DQ_ITCM_BANK_CODE_SIZE) {
+        printf("reset_walk: refused=itcm-size path=%s bytes=%zu expected=%u\n",
+               g_itcm_path, size, (unsigned)DQ_ITCM_BANK_CODE_SIZE);
+        return 2;
+    }
+    const dq_itcm_bank_status status = dq_itcm_bank_place_verified(
+        dq_game_runtime_bus(), bank, size);
+    if (status != DQ_ITCM_BANK_OK) {
+        printf("reset_walk: refused=itcm-%s path=%s\n",
+               dq_itcm_bank_status_name(status), g_itcm_path);
+        return 2;
+    }
+    printf("reset_walk: itcm placed=0x01FF8000 bytes=%zu sha1=%s host-only\n",
+           size, DQ_ITCM_BANK_SHA1);
     return 0;
 }
 
@@ -685,7 +882,11 @@ static int run_image(const char *path, bool no_resolver) {
         printf("reset_walk: refused=image-load bytes=%zu\n", size);
         return 2;
     }
-    return walk(false, sha, no_resolver);
+    const int itcm = place_itcm_bank();
+    if (itcm != 0) {
+        return itcm;
+    }
+    return walk(0, sha, no_resolver);
 }
 
 static int run_fixture(bool no_resolver) {
@@ -698,18 +899,54 @@ static int run_fixture(bool no_resolver) {
         printf("reset_walk: refused=fixture-load\n");
         return 2;
     }
-    return walk(true, "fixture", no_resolver);
+    return walk(1, "fixture", no_resolver);
+}
+
+static int run_fixture_window(bool no_resolver) {
+    static uint8_t image[0x1000u];
+    dq_bus *bus = NULL;
+    if (!prepare(no_resolver)) {
+        return 1;
+    }
+    /* The runtime attaches its own ITCM window on init (M2-161), so the
+     * fixture uses that window instead of attaching a second one. */
+    bus = dq_game_runtime_bus();
+    bool found = false;
+    if (bus != NULL) {
+        for (uint32_t i = 0; i < bus->window_count; ++i) {
+            if (bus->window[i].base == 0x01FF8000u &&
+                bus->window[i].size == 0x8000u && bus->window[i].ram != NULL) {
+                memset(bus->window[i].ram, 0, (size_t)bus->window[i].size);
+                found = true;
+            }
+        }
+    }
+    if (!found) {
+        printf("reset_walk: refused=fixture-window-missing\n");
+        return 2;
+    }
+    build_fixture_window(image, sizeof image);
+    if (!dq_game_runtime_load_image(image, sizeof image)) {
+        printf("reset_walk: refused=fixture-window-load\n");
+        return 2;
+    }
+    return walk(2, "fixture-window", no_resolver);
 }
 
 int main(int argc, char **argv) {
     const char *arm9 = NULL;
     bool fixture = false;
+    bool fixture_window = false;
     bool no_resolver = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
             arm9 = argv[++i];
+        } else if (strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
+            g_itcm_path = argv[++i];
         } else if (strcmp(argv[i], "--fixture") == 0) {
             fixture = true;
+        } else if (strcmp(argv[i], "--fixture-window") == 0) {
+            fixture_window = true;
         } else if (strcmp(argv[i], "--no-resolver") == 0) {
             no_resolver = true;
         } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
@@ -729,18 +966,21 @@ int main(int argc, char **argv) {
             }
         } else {
             fprintf(stderr,
-                    "usage: reset_walk --arm9 PATH | --fixture "
-                    "[--no-resolver] [--max-steps N] "
-                    "[--dump-writes [--dump-cap N]]\n");
+                    "usage: reset_walk --arm9 PATH [--itcm PATH] | "
+                    "--fixture | --fixture-window [--no-resolver] "
+                    "[--max-steps N] [--dump-writes [--dump-cap N]]\n");
             return 2;
         }
     }
-    if ((arm9 == NULL) == !fixture) {
-        fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture "
-                        "[--no-resolver] [--max-steps N] "
+    if ((arm9 == NULL) == !(fixture || fixture_window)) {
+        fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture | "
+                        "--fixture-window [--no-resolver] [--max-steps N] "
                         "[--dump-writes [--dump-cap N]]\n");
         return 2;
     }
-    return arm9 != NULL ? run_image(arm9, no_resolver)
-                        : run_fixture(no_resolver);
+    if (arm9 != NULL) {
+        return run_image(arm9, no_resolver);
+    }
+    return fixture_window ? run_fixture_window(no_resolver)
+                          : run_fixture(no_resolver);
 }

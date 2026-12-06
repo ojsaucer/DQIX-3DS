@@ -210,15 +210,78 @@ typedef struct bus_change {
     uint32_t last;
 } bus_change;
 
+/* The guest's memory is main RAM plus every attached RAM window (M2-163), so
+ * the copy taken before the trace, the write report and the dump cover all of
+ * them; with no window attached the bytes and lines are exactly as before. */
+static unsigned bus_region_count(const dq_bus *bus) {
+    return 1u + (bus != NULL ? bus->window_count : 0u);
+}
+
+static const uint8_t *bus_region_bytes(const dq_bus *bus, unsigned region,
+                                       uint32_t *base, uint32_t *size) {
+    if (region == 0u) {
+        *base = bus->ram_base;
+        *size = bus->ram_size;
+        return bus->ram;
+    }
+    const dq_bus_ram_window *window = &bus->window[region - 1u];
+    *base = window->base;
+    *size = window->size;
+    return window->ram;
+}
+
+static size_t bus_region_offset(const dq_bus *bus, unsigned region) {
+    size_t at = 0u;
+    for (unsigned i = 0; i < region; ++i) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        (void)bus_region_bytes(bus, i, &base, &size);
+        at += (size_t)size;
+    }
+    return at;
+}
+
+static size_t bus_image_size(const dq_bus *bus) {
+    return bus == NULL ? 0u : bus_region_offset(bus, bus_region_count(bus));
+}
+
 static uint8_t *copy_bus(const dq_bus *bus) {
     if (bus == NULL || bus->ram == NULL || bus->ram_size == 0u) {
         return NULL;
     }
-    uint8_t *copy = malloc((size_t)bus->ram_size);
-    if (copy != NULL) {
-        memcpy(copy, bus->ram, (size_t)bus->ram_size);
+    const size_t total = bus_image_size(bus);
+    uint8_t *copy = malloc(total);
+    if (copy == NULL) {
+        return NULL;
+    }
+    for (unsigned region = 0; region < bus_region_count(bus); ++region) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        const uint8_t *bytes = bus_region_bytes(bus, region, &base, &size);
+        if (bytes == NULL || size == 0u) {
+            continue;
+        }
+        memcpy(copy + bus_region_offset(bus, region), bytes, (size_t)size);
     }
     return copy;
+}
+
+static bool digest_bus(const dq_bus *bus, char out[DQ_SHA256_HEX + 1]) {
+    if (bus == NULL) {
+        return false;
+    }
+    if (bus->window_count == 0u) {
+        return dq_report_digest_memory(bus->ram, (size_t)bus->ram_size,
+                                       out) == DQ_DIGEST_OK;
+    }
+    uint8_t *image = copy_bus(bus);
+    if (image == NULL) {
+        return false;
+    }
+    const bool ok = dq_report_digest_memory(image, bus_image_size(bus), out) ==
+                    DQ_DIGEST_OK;
+    free(image);
+    return ok;
 }
 
 static bool parse_cap(const char *text, uint32_t *out) {
@@ -233,12 +296,27 @@ static bus_change compare_bus(const dq_bus *bus, const uint8_t *before) {
     if (bus == NULL || before == NULL) {
         return change;
     }
-    for (uint32_t i = 0; i < bus->ram_size; ++i) {
-        if (before[i] != bus->ram[i]) {
-            if (change.changed == 0u) {
-                change.first = bus->ram_base + i;
+    for (unsigned region = 0; region < bus_region_count(bus); ++region) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        const uint8_t *bytes = bus_region_bytes(bus, region, &base, &size);
+        const size_t at = bus_region_offset(bus, region);
+        if (bytes == NULL) {
+            continue;
+        }
+        for (uint32_t i = 0; i < size; ++i) {
+            if (before[at + i] == bytes[i]) {
+                continue;
             }
-            change.last = bus->ram_base + i;
+            const uint32_t address = base + i;
+            if (change.changed == 0u) {
+                change.first = address;
+                change.last = address;
+            } else if (address < change.first) {
+                change.first = address;
+            } else if (address > change.last) {
+                change.last = address;
+            }
             change.changed++;
         }
     }
@@ -263,37 +341,56 @@ static void print_write_dump(const dq_bus *bus, const uint8_t *before,
     static uint8_t shown[DUMP_MAX_CAP];
     size_t shown_bytes = 0u;
     bool truncated = false;
-    for (uint32_t word = 0u; word < bus->ram_size && !truncated; word += 4u) {
-        uint8_t mask = 0u;
-        unsigned width = 0u;
-        for (unsigned b = 0u; b < 4u && word + b < bus->ram_size; ++b) {
-            if (before[word + b] != bus->ram[word + b]) {
-                mask |= (uint8_t)(1u << b);
-            }
-            width++;
-        }
-        if (mask == 0u) {
+    for (unsigned region = 0; region < bus_region_count(bus) && !truncated;
+         ++region) {
+        uint32_t base = 0u;
+        uint32_t size = 0u;
+        const uint8_t *bytes = bus_region_bytes(bus, region, &base, &size);
+        const size_t at = bus_region_offset(bus, region);
+        if (bytes == NULL) {
             continue;
         }
-        unsigned bits = 0u;
-        for (unsigned b = 0u; b < width; ++b) {
-            if (((mask >> b) & 1u) != 0u) {
-                bits++;
+        for (uint32_t word = 0u; word < size && !truncated; word += 4u) {
+            uint8_t mask = 0u;
+            unsigned width = 0u;
+            for (unsigned b = 0u; b < 4u && word + b < size; ++b) {
+                if (before[at + word + b] != bytes[word + b]) {
+                    mask |= (uint8_t)(1u << b);
+                }
+                width++;
             }
-        }
-        if (shown_bytes + bits > (size_t)g_dump_cap) {
-            truncated = true;
-            break;
-        }
-        printf("%s: dump word=0x%08X after=%02X%02X%02X%02X mask=0x%X "
-               "host-only\n",
-               tool, (unsigned)(bus->ram_base + word), bus->ram[word],
-               width > 1u ? bus->ram[word + 1u] : 0u,
-               width > 2u ? bus->ram[word + 2u] : 0u,
-               width > 3u ? bus->ram[word + 3u] : 0u, mask);
-        for (unsigned b = 0u; b < width; ++b) {
-            if (((mask >> b) & 1u) != 0u) {
-                shown[shown_bytes++] = bus->ram[word + b];
+            if (mask == 0u) {
+                continue;
+            }
+            unsigned bits = 0u;
+            for (unsigned b = 0u; b < width; ++b) {
+                if (((mask >> b) & 1u) != 0u) {
+                    bits++;
+                }
+            }
+            if (shown_bytes + bits > (size_t)g_dump_cap) {
+                truncated = true;
+                break;
+            }
+            if (region == 0u) {
+                printf("%s: dump word=0x%08X after=%02X%02X%02X%02X "
+                       "mask=0x%X host-only\n",
+                       tool, (unsigned)(base + word), bytes[word],
+                       width > 1u ? bytes[word + 1u] : 0u,
+                       width > 2u ? bytes[word + 2u] : 0u,
+                       width > 3u ? bytes[word + 3u] : 0u, mask);
+            } else {
+                printf("%s: dump window=0x%08X word=0x%08X "
+                       "after=%02X%02X%02X%02X mask=0x%X host-only\n",
+                       tool, (unsigned)base, (unsigned)(base + word),
+                       bytes[word], width > 1u ? bytes[word + 1u] : 0u,
+                       width > 2u ? bytes[word + 2u] : 0u,
+                       width > 3u ? bytes[word + 3u] : 0u, mask);
+            }
+            for (unsigned b = 0u; b < width; ++b) {
+                if (((mask >> b) & 1u) != 0u) {
+                    shown[shown_bytes++] = bytes[word + b];
+                }
             }
         }
     }
@@ -492,8 +589,7 @@ static int trace(bool fixture, const char *sha) {
      * window is digested before and after the trace. */
     char bus_before[DQ_SHA256_HEX + 1];
     char bus_after[DQ_SHA256_HEX + 1];
-    if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_before) !=
-        DQ_DIGEST_OK) {
+    if (!digest_bus(bus, bus_before)) {
         fprintf(stderr, "error: could not digest the bus before the trace\n");
         return 1;
     }
@@ -540,8 +636,7 @@ static int trace(bool fixture, const char *sha) {
         break;
     }
 
-    if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_after) !=
-        DQ_DIGEST_OK) {
+    if (!digest_bus(bus, bus_after)) {
         fprintf(stderr, "error: could not digest the bus after the trace\n");
         return 1;
     }

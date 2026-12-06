@@ -87,8 +87,22 @@
  *     rotated; a byte access is always aligned. A register offset of R15,
  *     a writeback whose offset register is the base, and a writeback into
  *     the transferred base register are UNPREDICTABLE and stay named
- *     refusals; the post-indexed and unprivileged forms and the dual
- *     transfers (LDRD/STRD, op 00) are not implemented;
+ *     refusals; the unprivileged forms stay refusals.
+ *   - dual transfers (LDRD/STRD, ARMv5TE): two words with an immediate
+ *     offset, pre-indexed with or without writeback and post-indexed (the
+ *     base is written back after both transfers), including a PC-relative
+ *     base (`ldrd r2,[pc,#4]`). LDRD is `1101` and STRD `1111` in bits
+ *     7-4, and L (bit 20) clear is the only thing that tells them from
+ *     LDRSB/LDRSH, so they are decoded by that bit rather than the
+ *     halfword path, which would have read an LDRD as a byte store. An
+ *     odd first register, a writeback into the transferred pair, an
+ *     unaligned address and the P=0/W=1 form are UNPREDICTABLE on
+ *     ARMv5 and are refused; a pair whose second register would be R15
+ *     (`pc`) and a PC base with writeback are `pc` refusals; I=0 keeps
+ *     the `extra-load-store-register-offset` refusal (there is no
+ *     register-offset dual form). A bus refusal after the first word
+ *     keeps that word, leaves the second register and the base
+ *     unchanged, and names the failing access;
  *   - block transfer: LDMIA/LDMIB/LDMDA/LDMDB and STMIA/STMIB/STMDA/STMDB
  *     in the active bank, lowest-numbered register at the lowest address,
  *     with writeback. An **LDM whose list holds the PC is a function
@@ -118,9 +132,9 @@
  * amount, a pre-indexed writeback in the immediate form, the unprivileged
  * LDRT/STRT form (P=0 with W=1, forced
  * user-mode access this CPU/bus cannot model), an extra
- * load/store register offset, extra load/store forms other than
- * LDRH/STRH/LDRSB/LDRSH (dual transfers), unaligned halfword access, and
- * unaligned PC. A
+ * load/store register offset, an extra load/store form other than
+ * LDRH/STRH/LDRSB/LDRSH and the dual transfers, unaligned halfword
+ * access, and unaligned PC. A
  * comparison or test with S = 0 or a nonzero Rd field, and MOV/MVN with a
  * nonzero Rn, are `data-processing-opcode`: each is UNPREDICTABLE on
  * ARMv5 and is refused rather than executed with a guessed behaviour.

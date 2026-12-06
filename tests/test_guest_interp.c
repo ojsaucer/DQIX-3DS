@@ -661,6 +661,107 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_interp.executed, 0);
 }
 
+/* The dual transfers (LDRD/STRD) live in the extra load/store space and
+ * share bits 7-4 with LDRSB/LDRSH: 1101 is a load and 1111 a store, and L
+ * (bit 20) clear is the only difference, so the halfword path would have
+ * read an LDRD as a byte store. Each encoding below was disassembled with
+ * the project toolchain before it was used here. */
+TEST_CASE(test_interp_dual_load_store) {
+    setup();
+    /* LDRD r2,[r1,#4] (0xE1C120D4) loads the pair at BASE+0x104/+0x108
+     * and leaves the base alone; STRD r4,[r1] (0xE1C140F0) stores the
+     * pair at BASE+0x100; LDRD r2,[r1,#-8]! (0xE16120D8) loads and
+     * writes the base back. */
+    const uint32_t data = BASE + 0x100u;
+    CHECK(dq_bus_write32(&s_bus, data + 4u, 0x11111111u));
+    CHECK(dq_bus_write32(&s_bus, data + 8u, 0x22222222u));
+    CHECK(dq_bus_write32(&s_bus, data - 8u, 0x33333333u));
+    CHECK(dq_bus_write32(&s_bus, data - 4u, 0x44444444u));
+    s_cpu.r[1] = data;
+    emit(0x800u, 0xE1C120D4u); /* LDRD r2,[r1,#4] */
+    s_cpu.r[15] = BASE + 0x800u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[2], 0x11111111u);
+    CHECK_EQ_INT(s_cpu.r[3], 0x22222222u);
+    CHECK_EQ_INT(s_cpu.r[1], data); /* no writeback */
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x804u);
+
+    emit(0x804u, 0xE1C140F0u); /* STRD r4,[r1] */
+    s_cpu.r[4] = 0xCAFEBABEu;
+    s_cpu.r[5] = 0x0BADC0DEu;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    uint32_t word = 0;
+    CHECK(dq_bus_read32(&s_bus, data, &word));
+    CHECK_EQ_INT(word, 0xCAFEBABEu);
+    CHECK(dq_bus_read32(&s_bus, data + 4u, &word));
+    CHECK_EQ_INT(word, 0x0BADC0DEu);
+    CHECK_EQ_INT(s_cpu.r[1], data);
+
+    emit(0x808u, 0xE16120D8u); /* LDRD r2,[r1,#-8]! */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[2], 0x33333333u);
+    CHECK_EQ_INT(s_cpu.r[3], 0x44444444u);
+    CHECK_EQ_INT(s_cpu.r[1], data - 8u);
+    CHECK_EQ_INT(s_interp.executed, 3);
+
+    /* A PC base loads from pc + 8 + 4 without a writeback. */
+    setup();
+    emit(0x800u, 0xE1CF20D4u); /* LDRD r2,[pc,#4] -> at BASE+0x80C */
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x80Cu, 0x5A5A5A5Au));
+    CHECK(dq_bus_write32(&s_bus, BASE + 0x810u, 0xA5A5A5A5u));
+    s_cpu.r[15] = BASE + 0x800u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[2], 0x5A5A5A5Au);
+    CHECK_EQ_INT(s_cpu.r[3], 0xA5A5A5A5u);
+
+    /* A bus refusal on the first word changes nothing, so the pair is not
+     * half-loaded and the base is not written. */
+    setup();
+    s_cpu.r[1] = BASE;
+    s_cpu.r[2] = 0xDEADBEEFu;
+    s_cpu.r[3] = 0xFEEDFACEu;
+    emit(0x800u, 0xE14120D8u); /* LDRD r2,[r1,#-8] -> below this RAM */
+    s_cpu.r[15] = BASE + 0x800u;
+    dq_guest_cpu before;
+    copy_cpu(&before);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_BUS);
+    CHECK_EQ_INT(s_interp.fault_addr, BASE - 8u);
+    CHECK_EQ_INT(s_interp.fault_width, 4u);
+    CHECK(!s_interp.fault_write);
+    CHECK_EQ_INT(s_interp.executed, 0);
+    CHECK(same_cpu(&before, &s_cpu));
+
+    /* The forms this class cannot take are refused by name with no state
+     * change: an odd pair, an unaligned address, a writeback into the
+     * pair, P=0 with W=1, the register-offset form, a pair ending in the
+     * PC and a PC base with a writeback. */
+    const struct {
+        uint32_t insn;
+        const char *detail;
+    } refused[] = {
+        {0xE1C110D4u, "extra-load-store"}, /* LDRD r1,[r1,#4] (odd Rd) */
+        {0xE1C120D2u, "unaligned"},         /* LDRD r2,[r1,#2] */
+        {0xE1E220D4u, "extra-load-store"},  /* LDRD r2,[r2,#4]! */
+        {0xE0E120D4u, "extra-load-store"},  /* LDRD r2,[r1],#4 (P=0,W=1) */
+        {0xE18120D4u, "extra-load-store-register-offset"},
+        {0xE1C1F0D4u, "pc"},                /* LDRD pc,[r1,#4] */
+        {0xE1C1E0D4u, "pc"},                /* LDRD lr,[r1,#4] */
+        {0xE1EF20D4u, "pc"},                /* LDRD r2,[pc,#4]! */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0x800u, refused[i].insn);
+        s_cpu.r[1] = BASE + 0x100u;
+        s_cpu.r[15] = BASE + 0x800u;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp),
+                     DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
 /* LDM with the PC in its list is the game's function return (CTR-143): the
  * PC is loaded last, the base is written back before the branch, and an odd
  * loaded value (which would switch state) is UNPREDICTABLE and refused. */
@@ -1280,6 +1381,7 @@ void test_guest_interp_all(void) {
     test_interp_branch_and_condition();
     test_interp_load_store();
     test_interp_extra_load_store();
+    test_interp_dual_load_store();
     test_interp_multiply();
     test_interp_psr_transfer();
     test_interp_block_transfer();

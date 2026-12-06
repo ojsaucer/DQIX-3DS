@@ -18,6 +18,7 @@ void test_guest_cpu_all(void);
 void test_cpu_abi_all(void);
 void test_generated_runtime_all(void);
 void test_game_runtime_all(void);
+void test_itcm_bank_all(void);
 void test_update_all(void);
 void test_research_log_all(void);
 void test_report_digest_all(void);
@@ -39,6 +40,7 @@ int main(void) {
     test_cpu_abi_all();
     test_generated_runtime_all();
     test_game_runtime_all();
+    test_itcm_bank_all();
     test_update_all();
     test_research_log_all();
     test_report_digest_all();
