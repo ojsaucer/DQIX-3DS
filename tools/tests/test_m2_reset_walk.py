@@ -421,6 +421,82 @@ class ResetWalkTests(unittest.TestCase):
         self.assertIn("next=bus", summary[0])
         self.assertIn("recorded=15 ", summary[0])
 
+    def test_the_post_ipc_boundary_is_labelled_and_executes(self) -> None:
+        # CTR-160: continue from the instruction after the refused store with
+        # the state the run itself reached. It is a *sub-boundary*: the FIFO
+        # store never happened, so no line may claim the handshake was crossed.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        itcm = self.itcm_slice()
+        if not image or not itcm.exists():
+            self.skipTest("DQIX_ARM9_BIN or the ITCM slice is unavailable")
+        first = self.run_tool(
+            "--arm9", image, "--itcm", str(itcm), "--resume-ipc"
+        )
+        second = self.run_tool(
+            "--arm9", image, "--itcm", str(itcm), "--resume-ipc"
+        )
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertIn(
+            "reset_walk: boundary=post-ipc premise=0x020CAD78 "
+            "resume=0x020CAD7C reached=598325 handshake=not-crossed "
+            "ipc-store=not-performed",
+            first.stdout,
+        )
+        # The premise is the run's own end, and the register state printed is
+        # the state at the store (pc still 0x020CAD78), not a hand-written set.
+        self.assertIn(
+            "r12=0x020CAD24 r13=0x027E3B18 r14=0x020CAD2C r15=0x020CAD78 "
+            "cpsr=0x6000009F host-only",
+            first.stdout,
+        )
+        summary = [
+            line
+            for line in first.stdout.splitlines()
+            if line.startswith("reset_walk: boundary executed=")
+        ]
+        self.assertEqual(len(summary), 1, first.stdout)
+        self.assertIn("next=bus", summary[0])
+        self.assertIn("fault_pc=0x020CADA4", summary[0])
+        self.assertIn("addr=0x04000180", summary[0])
+        self.assertIn("width=2 write=0", summary[0])
+        self.assertIn("device=IPCSYNC", summary[0])
+        self.assertIn("handshake=not-crossed", summary[0])
+        executed = int(summary[0].split("executed=")[1].split()[0])
+        self.assertGreater(executed, 0, summary[0])
+        self.assertIn("reset_walk: boundary result=PASS end=ipc device=IPCSYNC",
+                      first.stdout)
+        # Nothing may describe the boundary as the handshake having happened.
+        self.assertNotIn("handshake=crossed", first.stdout)
+        self.assertNotIn("ipc-store=performed", first.stdout)
+
+    def test_the_post_ipc_boundary_refuses_a_wrong_premise(self) -> None:
+        # Without the bank the prefix ends in zeroed ITCM memory, so the
+        # premise (the refused FIFO store) is not met: refuse, never resume.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        run = self.run_tool("--arm9", image, "--resume-ipc")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("reset_walk: boundary=post-ipc refused=premise", run.stdout)
+        self.assertIn("expected_pc=0x020CAD78 expected_addr=0x04000184",
+                      run.stdout)
+        self.assertNotIn("resume=0x020CAD7C", run.stdout)
+        self.assertNotIn("boundary result=PASS", run.stdout)
+
+    def test_the_post_ipc_boundary_needs_a_named_image(self) -> None:
+        run = self.run_tool("--resume-ipc")
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("usage: reset_walk", run.stderr)
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        conflict = self.run_tool(
+            "--arm9", image, "--resume-ipc", "--no-resolver"
+        )
+        self.assertEqual(conflict.returncode, 2, conflict.stdout + conflict.stderr)
+        self.assertIn("--resume-ipc needs the test resolver", conflict.stderr)
+
     def test_a_non_ipc_io_end_is_still_unexpected(self) -> None:
         # The negative control: a store to TIMER1, which the map does not
         # name, ends the run just as surely but must NOT become a named stop.

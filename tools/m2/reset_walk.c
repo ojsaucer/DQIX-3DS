@@ -93,6 +93,15 @@
 #include "dqix3ds/sha1.h"
 
 #define ENTRY_PC 0x02000800u
+
+/* The post-IPC sub-boundary (CTR-160). The refused store is the 2-byte write to
+ * IPCFIFOCNT at 0x020CAD78; the instruction after it is 0x020CAD7C. A run that
+ * starts there is a *sub-boundary*: it uses the state the run itself reached,
+ * and the one effect it omits is that store. It is not the handshake being
+ * crossed, and no line it prints says so. */
+#define IPC_STOP_PC 0x020CAD78u
+#define IPC_STOP_ADDR 0x04000184u
+#define IPC_RESUME_PC 0x020CAD7Cu
 /* The reset prefix runs its memory-init loops to 488,159 instructions before
  * the next refusal (CTR-135), so the caller's bound leaves room above it;
  * hitting the bound is still a strict failure, never a stop. */
@@ -657,6 +666,26 @@ static int prepare(bool no_resolver) {
     return 1;
 }
 
+/* What ended a run, named by the runtime's own fault and detail. */
+static const char *end_name(const dq_runtime *runtime) {
+    switch (runtime->fault) {
+    case DQ_RUNTIME_FAULT_UNIMPLEMENTED:
+        return runtime->fault_detail != NULL ? runtime->fault_detail
+                                            : "unimplemented";
+    case DQ_RUNTIME_FAULT_BUS:
+        return "bus";
+    case DQ_RUNTIME_FAULT_STOP:
+        return runtime->fault_detail != NULL ? runtime->fault_detail : "stop";
+    case DQ_RUNTIME_FAULT_DISPATCH:
+        return "dispatch";
+    case DQ_RUNTIME_FAULT_RETURN_STACK:
+        return "return-stack";
+    case DQ_RUNTIME_FAULT_NONE:
+    default:
+        return "returned";
+    }
+}
+
 /* mode 0 is the real image, 1 the plain fixture, 2 the fixture with an
  * attached RAM window. */
 static int walk(int mode, const char *sha, bool no_resolver) {
@@ -702,28 +731,7 @@ static int walk(int mode, const char *sha, bool no_resolver) {
     /* `next` names what ended the walk: the refusal class (the interpreter's
      * own detail), `budget`/`stop` for the stop contract, or `returned` when
      * the entry handed control back to a bank. */
-    const char *next = "returned";
-    switch (runtime->fault) {
-    case DQ_RUNTIME_FAULT_UNIMPLEMENTED:
-        next = runtime->fault_detail != NULL ? runtime->fault_detail
-                                            : "unimplemented";
-        break;
-    case DQ_RUNTIME_FAULT_BUS:
-        next = "bus";
-        break;
-    case DQ_RUNTIME_FAULT_STOP:
-        next = runtime->fault_detail != NULL ? runtime->fault_detail : "stop";
-        break;
-    case DQ_RUNTIME_FAULT_DISPATCH:
-        next = "dispatch";
-        break;
-    case DQ_RUNTIME_FAULT_RETURN_STACK:
-        next = "return-stack";
-        break;
-    case DQ_RUNTIME_FAULT_NONE:
-    default:
-        break;
-    }
+    const char *next = end_name(runtime);
 
     /* The caller's budget is named as itself: the runtime's stop contract is
      * the caller's limit, never a stop of the guest. */
@@ -926,11 +934,11 @@ static int place_itcm_bank(void) {
     return 0;
 }
 
-static int run_image(const char *path, bool no_resolver) {
+/* Loads the caller's file, verifies the pinned identity, copies it into guest
+ * RAM and places the ITCM bank when one was named. Returns 0 on success or the
+ * tool's refusal status; `sha` receives the identity actually loaded. */
+static int load_pinned_image(const char *path, char sha[41]) {
     static uint8_t image[DQ_GAME_RAM_SIZE];
-    if (!prepare(no_resolver)) {
-        return 1;
-    }
     FILE *file = fopen(path, "rb");
     if (!file) {
         printf("reset_walk: refused=image-open path=%s\n", path);
@@ -951,7 +959,6 @@ static int run_image(const char *path, bool no_resolver) {
     }
 
     uint8_t digest[20];
-    char sha[41];
     dq_sha1(image, size, digest);
     hex(digest, sha);
     if (strcmp(sha, EXPECTED_IMAGE_SHA1) != 0) {
@@ -963,11 +970,141 @@ static int run_image(const char *path, bool no_resolver) {
         printf("reset_walk: refused=image-load bytes=%zu\n", size);
         return 2;
     }
-    const int itcm = place_itcm_bank();
-    if (itcm != 0) {
-        return itcm;
+    return place_itcm_bank();
+}
+
+static int run_image(const char *path, bool no_resolver) {
+    if (!prepare(no_resolver)) {
+        return 1;
+    }
+    char sha[41];
+    const int loaded = load_pinned_image(path, sha);
+    if (loaded != 0) {
+        return loaded;
     }
     return walk(0, sha, no_resolver);
+}
+
+/* `--resume-ipc`: the post-IPC **sub-boundary** (CTR-160).
+ *
+ * It runs the entry to the refused store, keeps the state that run reached,
+ * and continues at the next instruction. Nothing is reset between the two
+ * runs, so r0-r14, cpsr and every byte the prefix wrote are the boundary's own
+ * state; the single omitted effect is the store the bus refused (IPCFIFOCNT is
+ * deliberately unmodeled).
+ *
+ * This is not the handshake being crossed and no line it prints says it was:
+ * the peer is absent, so what is measured is the code *after* the store, with
+ * the boundary named. The premise is checked, never assumed - if the entry does
+ * not first reach exactly that store, the boundary refuses. */
+static int run_boundary_ipc(const char *path) {
+    if (!prepare(false)) {
+        return 1;
+    }
+    char sha[41];
+    const int loaded = load_pinned_image(path, sha);
+    if (loaded != 0) {
+        return loaded;
+    }
+    dq_runtime *runtime = dq_game_runtime_state();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    if (!runtime || !cpu) {
+        fprintf(stderr, "error: the runtime is not ready for the boundary\n");
+        return 1;
+    }
+
+    const clock_t first_began = clock();
+    (void)dq_game_runtime_enter_interpreted(ENTRY_PC, g_max_steps);
+    const double first_ms =
+        1000.0 * (double)(clock() - first_began) / (double)CLOCKS_PER_SEC;
+    /* The interpreter is bound by the first entry, not before it. */
+    dq_interp *interp = dq_game_runtime_interp();
+    if (interp == NULL) {
+        fprintf(stderr, "error: the interpreter was not bound by the entry\n");
+        return 1;
+    }
+    if (runtime->fault != DQ_RUNTIME_FAULT_BUS ||
+        runtime->fault_pc != IPC_STOP_PC ||
+        interp->fault_addr != IPC_STOP_ADDR || interp->fault_width != 2u ||
+        !interp->fault_write) {
+        printf("reset_walk: boundary=post-ipc refused=premise reached=%u "
+               "next=%s fault_pc=0x%08X addr=0x%08X width=%u write=%u "
+               "expected_pc=0x%08X expected_addr=0x%08X host-only\n",
+               (unsigned)interp->executed, end_name(runtime),
+               (unsigned)runtime->fault_pc, (unsigned)interp->fault_addr,
+               (unsigned)interp->fault_width, interp->fault_write ? 1u : 0u,
+               (unsigned)IPC_STOP_PC, (unsigned)IPC_STOP_ADDR);
+        return 1;
+    }
+    const uint32_t reached = interp->executed;
+    printf("reset_walk: boundary=post-ipc premise=0x%08X resume=0x%08X "
+           "reached=%u handshake=not-crossed ipc-store=not-performed "
+           "image=%s host-only\n",
+           (unsigned)IPC_STOP_PC, (unsigned)IPC_RESUME_PC, (unsigned)reached,
+           sha);
+    /* Printed because it is what the second run continues from: a reader can
+     * check that the boundary used the run's own registers, not a table. */
+    printf("reset_walk: boundary-registers r0=0x%08X r1=0x%08X r2=0x%08X "
+           "r3=0x%08X r4=0x%08X r5=0x%08X r6=0x%08X r7=0x%08X host-only\n",
+           (unsigned)cpu->r[0], (unsigned)cpu->r[1], (unsigned)cpu->r[2],
+           (unsigned)cpu->r[3], (unsigned)cpu->r[4], (unsigned)cpu->r[5],
+           (unsigned)cpu->r[6], (unsigned)cpu->r[7]);
+    printf("reset_walk: boundary-registers r8=0x%08X r9=0x%08X r10=0x%08X "
+           "r11=0x%08X r12=0x%08X r13=0x%08X r14=0x%08X r15=0x%08X "
+           "cpsr=0x%08X host-only\n",
+           (unsigned)cpu->r[8], (unsigned)cpu->r[9], (unsigned)cpu->r[10],
+           (unsigned)cpu->r[11], (unsigned)cpu->r[12], (unsigned)cpu->r[13],
+           (unsigned)cpu->r[14], (unsigned)cpu->r[15], (unsigned)cpu->cpsr);
+
+    /* The second run. enter_interpreted() resets the interpreter's counters and
+     * sets the PC; it does not touch r0-r14, cpsr or a guest byte, which is
+     * what makes this the same machine continuing rather than a new one. */
+    const clock_t second_began = clock();
+    (void)dq_game_runtime_enter_interpreted(IPC_RESUME_PC, g_max_steps);
+    const double second_ms =
+        1000.0 * (double)(clock() - second_began) / (double)CLOCKS_PER_SEC;
+    const char *next = end_name(runtime);
+    const bool budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
+                        interp->executed == g_max_steps;
+    const uint32_t addr = (uint32_t)interp->fault_addr;
+    const char *device = NULL;
+    if (runtime->fault == DQ_RUNTIME_FAULT_BUS) {
+        device = dq_ds_io_refused_name(addr);
+        if (device == NULL) {
+            device = dq_ds_io_register_name(addr);
+        }
+        if (device == NULL) {
+            device = "unmodeled";
+        }
+    }
+    printf("reset_walk: boundary executed=%u next=%s fault_pc=0x%08X "
+           "addr=0x%08X width=%u write=%u device=%s handshake=not-crossed "
+           "host-only\n",
+           (unsigned)interp->executed, next, (unsigned)runtime->fault_pc,
+           (unsigned)addr, (unsigned)interp->fault_width,
+           interp->fault_write ? 1u : 0u, device != NULL ? device : "none");
+
+    /* A pass here means the continuation ran and stopped at a device the model
+     * can name - not that the handshake worked and not that the closure was
+     * executed. A budget end is the caller's limit and fails. */
+    const bool named_bus = runtime->fault == DQ_RUNTIME_FAULT_BUS &&
+                           device != NULL;
+    if (budget || interp->executed == 0u || !named_bus) {
+        printf("reset_walk: boundary result=UNEXPECTED executed=%u reason=%s\n",
+               (unsigned)interp->executed,
+               budget ? "budget-before-a-device"
+                      : interp->executed == 0u ? "no-instruction-executed"
+                                              : "end-not-a-named-device");
+        return 1;
+    }
+    printf("reset_walk: boundary result=PASS end=ipc device=%s addr=0x%08X "
+           "handshake=not-crossed host-only\n",
+           device, (unsigned)addr);
+    fprintf(stderr,
+            "reset_walk: timing boundary_premise_ms=%.2f boundary_ms=%.2f "
+            "host-only\n",
+            first_ms, second_ms);
+    return 0;
 }
 
 static int run_fixture(bool no_resolver) {
@@ -1032,6 +1169,7 @@ int main(int argc, char **argv) {
     bool fixture = false;
     bool fixture_window = false;
     bool fixture_io = false;
+    bool resume_ipc = false;
     bool no_resolver = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
@@ -1044,6 +1182,8 @@ int main(int argc, char **argv) {
             fixture_window = true;
         } else if (strcmp(argv[i], "--fixture-io") == 0) {
             fixture_io = true;
+        } else if (strcmp(argv[i], "--resume-ipc") == 0) {
+            resume_ipc = true;
         } else if (strcmp(argv[i], "--no-resolver") == 0) {
             no_resolver = true;
         } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
@@ -1063,7 +1203,8 @@ int main(int argc, char **argv) {
             }
         } else {
             fprintf(stderr,
-                    "usage: reset_walk --arm9 PATH [--itcm PATH] | "
+                    "usage: reset_walk --arm9 PATH [--itcm PATH] "
+                    "[--resume-ipc] | "
                     "--fixture | --fixture-window | --fixture-io "
                     "[--no-resolver] "
                     "[--max-steps N] [--dump-writes [--dump-cap N]]\n");
@@ -1072,13 +1213,20 @@ int main(int argc, char **argv) {
     }
     const bool synthetic = fixture || fixture_window || fixture_io;
     if ((arm9 == NULL) == !synthetic) {
-        fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture | "
-                        "--fixture-window | --fixture-io [--no-resolver] "
-                        "[--max-steps N] "
+        fprintf(stderr, "usage: reset_walk --arm9 PATH [--resume-ipc] | "
+                        "--fixture | --fixture-window | --fixture-io "
+                        "[--no-resolver] [--max-steps N] "
                         "[--dump-writes [--dump-cap N]]\n");
         return 2;
     }
     if (arm9 != NULL) {
+        if (resume_ipc) {
+            if (no_resolver) {
+                fprintf(stderr, "usage: --resume-ipc needs the test resolver\n");
+                return 2;
+            }
+            return run_boundary_ipc(arm9);
+        }
         return run_image(arm9, no_resolver);
     }
     if (fixture_io) {

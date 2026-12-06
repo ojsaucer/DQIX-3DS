@@ -116,6 +116,42 @@ reset_walk: io refused addr=0x04000184 register=IPCFIFOCNT modeled=DISPCNT,VCOUN
 - `modeled=` lists what the bus actually answers, so a named refusal is never
   read as a modeled device.
 
+## The post-IPC sub-boundary (CTR-160)
+
+`reset_walk --arm9 IMAGE --itcm SLICE --resume-ipc` runs the entry to the
+refused store, keeps the state that run reached, and continues at the next
+instruction. It is a **sub-boundary**, and it says so on every line:
+`handshake=not-crossed ipc-store=not-performed`. Nothing is reset between the
+two runs, so `r0-r14`, `cpsr` and every byte the prefix wrote are the run's own
+state; the single omitted effect is the FIFO-control store the bus refused. The
+premise is checked, not assumed: a run that does not first reach exactly
+`0x020CAD78` refuses with `boundary=post-ipc refused=premise` (without the ITCM
+bank it reports the real end, `0x01FFD364`).
+
+What it reaches, measured on the pinned image:
+
+```
+boundary=post-ipc premise=0x020CAD78 resume=0x020CAD7C reached=598325
+boundary executed=189 next=bus fault_pc=0x020CADA4 addr=0x04000180 width=2 write=0 device=IPCSYNC
+boundary result=PASS end=ipc device=IPCSYNC
+```
+
+**189 instructions**, ending on a 2-byte **read** of IPCSYNC — the poll at
+`0x020CADA4`. In between it calls `AcknowledgeSpecificInterrupts`
+(`0x020C6D1C`), `0x020C6AEC` and `EnableSpecificInterrupts` (`0x020C6CBC`),
+which the modeled IME/IE/IF already serve. Two consequences follow, and both
+are recorded rather than assumed:
+
+- Modelling IPCFIFOCNT alone would buy exactly those 189 instructions and stop
+  at the same place, so the FIFO register is not the next useful device.
+- The 491-function static closure rooted at `0x020CAD7C` is **not reachable by
+execution** as things stand: only its prologue runs. Reaching the rest needs
+the IPCSYNC read answered, which is the peer decision M2-166 refused to fake.
+
+`boundary result=PASS` means "the continuation ran and stopped at a device the
+map names". It is not evidence that the handshake happened, that the closure
+ran, or that anything was measured on a console.
+
 ## Related
 
 `docs/re/CTR050_IO_FIXTURE.md` (the reset-path device boundary) and

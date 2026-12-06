@@ -1461,6 +1461,22 @@ gates PASS.
 - Record: CTR-136.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
+## M2-169 — The post-IPC closure as an executed sub-boundary (done)
+- Status: **done, verified-host (CTR-160)**. Result: `reset_walk
+  --resume-ipc` continues at `0x020CAD7C` with the state the run itself
+  reached (registers printed, nothing reset, the refused store omitted and
+  named), and executes **189 instructions** before ending on a 2-byte
+  **read** of IPCSYNC at `0x020CADA4`.
+- What that means: the code between the store and the poll is interrupt
+  plumbing served by the modeled IME/IE/IF, so modelling IPCFIFOCNT alone
+  buys 189 instructions and no more; the 491-function static closure is not
+  reachable by execution, only its prologue runs.
+- Labelling: every line carries `handshake=not-crossed ipc-store=not-
+  performed`, the premise is checked (no ITCM bank → refuse with the real
+  end), and the gate fails if the wording ever flips.
+- Files: `tools/m2/reset_walk.c`, `tools/tests/test_m2_reset_walk.py`,
+  `scripts/check_m2_reset_walk.sh`, `docs/re/NDS_IO_MODEL.md`.
+
 ## M2-167 — The walk gate must cover the named end (done)
 - Status: **done, verified-host (CTR-158)**. Why: `check_m2_reset_walk.sh`
   never ran `--itcm`, so M2-166's named end was covered only by a Python

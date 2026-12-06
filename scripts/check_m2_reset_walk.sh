@@ -484,6 +484,55 @@ if [ -n "$image" ]; then
             exit 1
         fi
         echo "reset-walk: ipc-end=named (executed=$itcm_executed non-itcm=$executed)"
+
+        # The post-IPC sub-boundary (CTR-160): continue from the instruction
+        # after the refused FIFO store with the state the run itself reached.
+        # It is a sub-boundary, so the gate also checks that nothing claims the
+        # handshake was crossed and that the FIFO store was performed.
+        boundary_out="$(./build/host/reset_walk --arm9 "$image" \
+            --itcm "$itcm_slice" --resume-ipc 2>/dev/null)"
+        boundary_status=$?
+        boundary_out="${boundary_out//$'\r'/}"
+        if [ "$boundary_status" -ne 0 ]; then
+            echo "error: the post-ipc boundary did not pass (status $boundary_status)" >&2
+            printf '%s\n' "$boundary_out" >&2
+            exit 1
+        fi
+        if ! grep -qE -- \
+            '^reset_walk: boundary=post-ipc premise=0x020CAD78 resume=0x020CAD7C reached=[0-9]+ handshake=not-crossed ipc-store=not-performed image=[0-9a-f]{40} host-only$' \
+            <<<"$boundary_out"; then
+            echo "error: the boundary did not name its premise and resume point" >&2
+            printf '%s\n' "$boundary_out" >&2
+            exit 1
+        fi
+        if ! grep -qE -- \
+            '^reset_walk: boundary executed=[0-9]+ next=bus fault_pc=0x020CADA4 addr=0x04000180 width=2 write=0 device=IPCSYNC handshake=not-crossed host-only$' \
+            <<<"$boundary_out"; then
+            echo "error: the boundary did not reach the IPCSYNC read" >&2
+            printf '%s\n' "$boundary_out" >&2
+            exit 1
+        fi
+        if ! grep -qxF -- \
+            "reset_walk: boundary result=PASS end=ipc device=IPCSYNC addr=0x04000180 handshake=not-crossed host-only" \
+            <<<"$boundary_out"; then
+            echo "error: the boundary verdict is not the named one" >&2
+            printf '%s\n' "$boundary_out" >&2
+            exit 1
+        fi
+        boundary_second="$(./build/host/reset_walk --arm9 "$image" \
+            --itcm "$itcm_slice" --resume-ipc 2>/dev/null)"
+        boundary_second="${boundary_second//$'\r'/}"
+        if [ "$boundary_out" != "$boundary_second" ]; then
+            echo "error: two boundary runs printed different text" >&2
+            exit 1
+        fi
+        # The boundary must never describe itself as the handshake happening.
+        if grep -qE -- 'handshake=crossed|ipc-store=performed' <<<"$boundary_out"; then
+            echo "error: the boundary claimed the handshake was crossed" >&2
+            exit 1
+        fi
+        boundary_executed="$(grep -oE 'boundary executed=[0-9]+' <<<"$boundary_out" | head -n 1)"
+        echo "reset-walk: boundary=post-ipc (${boundary_executed#boundary })"
     fi
 
     # The negative control that keeps the line above from being vacuous: the

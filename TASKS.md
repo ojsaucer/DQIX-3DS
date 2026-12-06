@@ -3680,6 +3680,26 @@ exercised
   reachable from the stop's continuation `0x020CAD7C` is 491 functions /
   12,115 instructions at depth 12 — a map of what lies beyond, not an
   execution.
+- The 491-function post-IPC closure is now an **executed sub-boundary**
+  (2026-12-06, CTR-160): `reset_walk --resume-ipc` runs the entry to the
+  refused FIFO store, keeps the state that run reached, and continues at
+  `0x020CAD7C`. Nothing is reset between the runs, so `r0-r14`, `cpsr` and
+  every written byte are the run's own — the one omitted effect is the store
+  the bus refused. The premise is checked: without the ITCM bank the walk
+  refuses with the real end (`0x01FFD364`) instead of resuming. Every line
+  carries `handshake=not-crossed ipc-store=not-performed`, and the gate fails
+  if either is ever printed otherwise. Measured: **189 instructions**, ending
+  on a 2-byte **read** of IPCSYNC at `0x020CADA4` (`0x04000180`), after
+  `AcknowledgeSpecificInterrupts` (`0x020C6D1C`), `0x020C6AEC` and
+  `EnableSpecificInterrupts` (`0x020C6CBC`) — all served by the modeled
+  IME/IE/IF. So modelling IPCFIFOCNT alone would buy those 189 instructions
+  and no more, and the 491-function static closure is **not reachable by
+  execution** as things stand: only its prologue runs. Reaching the rest
+  needs the IPCSYNC read answered, which is the peer claim M2-166 refused to
+  fake. `boundary result=PASS` means "the continuation ran and stopped at a
+  named device", nothing more. Three new tests (labelled run, wrong premise,
+  usage); `test_m2_reset_walk` 20 tests OK, gate exit 0 with
+  `boundary=post-ipc (executed=189)`.
 - Two platform constraints recorded from a survey (2026-12-06): VRAM is one
   shared 6 MiB pool, so a texture budget is not additive with a render-target
   budget (`docs/architecture/MEMORY_BUDGET.md`); and "buildable" is not

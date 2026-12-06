@@ -368,6 +368,21 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-160): the post-IPC closure is now an **executed
+sub-boundary**. `reset_walk --resume-ipc` runs the entry to the refused FIFO
+store, keeps the state that run reached (`r14=0x020CAD2C`, `cpsr=0x6000009F`),
+and continues at `0x020CAD7C` with nothing reset — the one omitted effect is
+the store the bus refused, and every line says `handshake=not-crossed
+ipc-store=not-performed`. The premise is checked: without the ITCM bank it
+refuses with the real end (`0x01FFD364`). Measured: **189 instructions**,
+ending on a 2-byte **read** of IPCSYNC at `0x020CADA4`, after
+`AcknowledgeSpecificInterrupts`, `0x020C6AEC` and `EnableSpecificInterrupts`
+— all served by the modeled IME/IE/IF. So modelling IPCFIFOCNT alone buys 189
+instructions and no more, and the 491-function static closure is **not
+reachable by execution**: only its prologue runs, because the next access is
+the IPCSYNC read that M2-166 refused to fake. Gate exit 0 with
+`boundary=post-ipc (executed=189)`; `test_m2_reset_walk` 20 tests OK.
+
 Newest (2026-12-06, CTR-158/CTR-159): the reset-walk gate now covers the IPC
 named end, and its `--arm9 PATH` never worked — the script read `$1`, which is
 the flag, so the real-image branch failed on an identity refusal while an
