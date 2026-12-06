@@ -25,10 +25,10 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-157 (post-indexed extra load/store) and M2-158
-(artifact-table gate) are dispatchable together**: the reset prefix
-executes 496,558 instructions and refuses on `LDRSB r3,[r1],#0xD1`, and the
-artifact table has drifted from the files it describes at least twice.
+CTR-124, CTR-126), so **M2-159 (PC-destination switch jump) and M2-160
+(write-report mode) are dispatchable together**: the reset prefix
+executes 511,603 instructions and refuses on `addls pc,pc,r0,lsl #2`, and
+the write report can only be audited with a temporary diagnostic today.
 None of this waits on hardware: OA-019 now carries a concrete request
 (CR1 read/write, CR2, CR3, CR5, CR6 c0-c7, CR9 c1) built from the tools'
 own CP15 list, with a console trace as the preferred source — a data
@@ -1230,29 +1230,27 @@ gates PASS.
 - Record: CTR-146.
 - Depends on: M2-145 (**done**). May run beside M2-154 (own files).
 
-## M2-157 — Post-indexed extra load/store (halfword/signed)
-- Status: **queued**. Why: the prefix executes 496,558 instructions and
+## M2-157 — Post-indexed extra load/store (halfword/signed) (done)
+- Status: **done, verified-host (CTR-147)**. Result: post-indexed
+  halfword/signed loads and stores execute with the base written back
+  after the transfer; the prefix reaches **511,603** instructions and
+  refuses at `0x02001F68` as `pc` (a switch-table jump). Host **195,948
+  / 0**, Python **580 OK (7 skipped)**.
+- Why: the prefix executes 496,558 instructions and
   refuses at `0x02001A4C` on `0xE0D130D1` (`LDRSB r3,[r1],#0xD1`) as
   `load-store-post-index` — the extra (halfword/signed-byte) form with a
   post-index, which the extra path does not yet take.
-- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
-  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
-- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
-  scripts and tests (M2-158 owns them), `src/core/cp15.c`, records, `docs/`.
-- Acceptance: LDRH/STRH/LDRSB/LDRSH with a post-indexed immediate offset
-  (positive and negative) execute with the base written back after the
-  transfer and the ARMv5 alignment rules; a load into the base keeps the
-  loaded value; dual transfers (LDRD/STRD) and the unprivileged forms
-  keep their names; the walk then executes more and names a real next
-  refusal.
-- Record: CTR-147.
-- Depends on: M2-151 (**done**). May run beside M2-158 (own files).
 
-## M2-158 — Gate the artifact table against `dist/SHA256SUMS`
-- Status: **queued**. Why: PROJECT_STATE's artifact table has carried a
-  stale size/hash row at least twice (the current `dqix3ds.cia` row still
-  says it is on the card, which the FTP failures contradict), and nothing
-  checks the table against the files it describes.
+## M2-158 — Gate the artifact table against `dist/SHA256SUMS` (done)
+- Status: **done, verified-host (CTR-148)**. Result:
+  `scripts/check_records_artifacts.sh` is a real gate (it flagged the
+  stale elf row and a missing row), the rows were corrected and it now
+  reports `issues=0 result=PASS`. Run by hand before a handoff, not in
+  `make check` (a fresh clone has no `dist/`).
+- Why: PROJECT_STATE's artifact table has carried a stale size/hash row
+  at least twice (the `dqix3ds.cia` row once said it was on the card,
+  which the FTP failures contradict), and nothing checked the table
+  against the files it describes.
 - Files: new `scripts/check_records_artifacts.sh`, new
   `tools/tests/test_records_artifacts.py`.
 - Do not touch: the tools and their scripts/tests, `src/core/*`,
@@ -1266,6 +1264,39 @@ gates PASS.
   when the last upload failed, never `on the card`.
 - Record: CTR-148.
 - Depends on: CTR-145 (**done**). May run beside M2-157 (own files).
+
+## M2-159 — Data-processing with the PC as destination (switch jump)
+- Status: **queued**. Why: the prefix executes 511,603 instructions and
+  refuses at `0x02001F68` on `0x908FF100` (`addls pc,pc,r0,lsl #2`) as
+  `pc` — a PC-relative switch-table jump (data-processing with
+  `Rd=R15`), the idiom the game's compiled jump tables use.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-160 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: ADD/SUB/MOV/MVN/CMP-style data-processing where the
+  destination is the PC (conditionally, when the condition passes) branches
+  with an interworking-correct state change, while an unwritten or
+  unreadable destination, register-specified shifts of the PC and the
+  UNPREDICTABLE forms keep their named refusals.
+- Record: CTR-149.
+- Depends on: M2-157 (**done**). May run beside M2-160 (own files).
+
+## M2-160 — A permanent write-report mode for the tools
+- Status: **queued**. Why: the write report (`changed=N first last`) was
+  verified by a temporary diagnostic that had to be reverted, and nobody
+  can repeat that check. A capped `--dump-writes` that prints the changed
+  bytes (aligned word runs, capped and hashed)   makes the report routine auditable, with temp files under the ignored
+  build/tmp.
+- Files: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`,
+  `tools/tests/test_m2_reset_walk.py`, `tools/tests/test_m2_reset_trace.py`.
+- Do not touch: `src/core/*`, `include/dqix3ds/*`, `tests/*`,
+  `tools/m2/interp_coverage.c` (M2-159 owns them), records, `docs/`.
+- Acceptance: `--dump-writes` prints at most a named cap of changed bytes
+  with their addresses and a digest, and with no flag the output is
+  byte-identical to today; the scripts keep the default.
+- Record: CTR-150.
+- Depends on: M2-154 (**done**). May run beside M2-159 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic

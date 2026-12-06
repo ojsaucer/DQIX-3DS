@@ -3468,6 +3468,31 @@ exercised
   a value above `0xFFFFFFFF` is a usage error rather than a wrap. The
   scripts keep the default by construction. Host **195,918 / 0**, Python
   **571 OK (7 skipped)**.
+- Post-indexed extra load/store (2026-12-06, CTR-147): LDRH/STRH/LDRSB/
+  LDRSH with a post-indexed immediate offset (positive and negative)
+  execute, the base writes back after the transfer and a load into the base
+  keeps the loaded value; odd halfword addresses stay `unaligned`; the
+  unprivileged `LDRHT/STRHT` and `LDRD/STRD` keep their names (and the
+  `load-store-post-index` class stays alive through the genuinely
+  UNPREDICTABLE case of a base used as its own offset register). The
+  prefix now executes **511,603** instructions and refuses at
+  `0x02001F68` on `0x908FF100` (`addls pc,pc,r0,lsl #2`) as `pc` — a
+  computed switch-table jump, which is the next class. Host **195,948
+  checks / 0 failures**, Python **580 OK (7 skipped)**, `fixtures=43`;
+  stdout hashes identically (`ee85948d…`). `bus-write changed=6327`, still
+  up to the stack top `0x023E3FFF`.
+- An artifact-table gate (2026-12-06, CTR-148):
+  `scripts/check_records_artifacts.sh` compares every `dist/` package's
+  size and sha256 with its table row and with `dist/SHA256SUMS`,
+  requires a table row for every `SHA256SUMS` entry unless the row is
+  labelled superseded/unknown, and refuses a card claim without a recorded
+  upload. It is **demonstrably real**: its first run flagged the stale
+  `dqix3ds.elf` row (1,544,664 vs 1,583,036 B) and the missing
+  `dqix3ds-smoke.3dsx` row, naming the differing fields. The rows were
+  corrected (never the gate), the smoke 3DSX row added as *not* the
+  current link, and it now reports `issues=0 result=PASS`. It is run by
+  hand before a handoff, not wired into `make check` (a fresh clone has
+  no `dist/`).
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
