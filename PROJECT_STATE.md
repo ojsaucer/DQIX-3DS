@@ -368,6 +368,18 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-163): the `image="${1:-…}"` bug had three more
+instances. `check_m2_reset.sh` documented `--arm9` but used it for half its
+work, and — the real find — the gate was wired into nothing and had been
+failing on `io=7` since DISPCNT modelling took the probe to `io=9`; it is
+fixed and now runs in `make check`. `check_m2_state_consistency.sh` and
+`check_interp_coverage.sh` treated a missing flag value as "no image" and
+skipped silently; both now exit 2. The census's unused `--itcm` and
+`--no-constructors` knobs and the duplicate `device-census` make target were
+cut, but not before measuring what they showed: 498 functions / 20 touching
+with ITCM and 317 / 18 without constructors, so neither changes the device
+answer.
+
 Newest (2026-12-06, CTR-161/CTR-162): the sub-boundary is now readable two
 ways. `device_census.py` decodes the 491 post-IPC functions: **20 name a
 candidate device address** (17 distinct: 5 modeled, 2 named-refused, **10

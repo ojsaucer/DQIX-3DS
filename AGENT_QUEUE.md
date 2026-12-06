@@ -1461,6 +1461,12 @@ gates PASS.
 - Record: CTR-136.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
+## M2-172 — Gate hygiene: the `$1`-as-the-flag class (done)
+- Status: **done, verified-host (CTR-163)**. Three more instances swept and
+  fixed; `check_m2_reset.sh` was also unwired and had drifted (`io=7` vs the
+  probe's `io=9`), so it is now in `tool-gates`. Census `--itcm`,
+  `--no-constructors` and the duplicate make target cut.
+
 ## M2-171 — Trace the sub-boundary address by address (done)
 - Status: **done, verified-host (CTR-162)**. Result: `reset_trace --itcm
   --resume-ipc` traces the continuation from `0x020CAD7C`: the 189

@@ -76,7 +76,6 @@ DEFAULT_ENTRY = 0x02000800
 DEFAULT_ROOT = 0x020CAD7C
 DEFAULT_DEPTH = 12
 DEFAULT_CONSTRUCTOR_TABLE = 0x020EEB18
-ITCM_LOAD_ADDRESS = 0x01FF8000
 
 
 def classify(addr: int) -> tuple[str, str | None]:
@@ -140,26 +139,22 @@ def sha1_hex(image: bytes) -> str:
     return hashlib.sha1(image).hexdigest()
 
 
-def build_closure(image: bytes, root: int, depth: int, itcm: bytes | None,
-                  constructors: bool) -> dict:
+def build_closure(image: bytes, root: int, depth: int) -> dict:
     sys.path.insert(0, str(HERE))
     import reach_closure  # noqa: E402  (local sibling module)
 
-    extra = ()
-    if itcm is not None:
-        extra = ({"name": "itcm", "load_address": ITCM_LOAD_ADDRESS,
-                  "image": itcm},)
     # The entry stays the reset entry: `--roots` adds the post-IPC root *beside*
     # it, which is what makes this the same 491-function closure CTR-160 mapped.
     # Rooting the walk at the boundary instead gives a smaller, different set.
+    # An ITCM view (498 functions) or a constructor-free one (317) is reachable
+    # through `reach_closure` plus `--closure`; measured, neither adds a device.
     return reach_closure.build_manifest(
         image,
         load_address=DEFAULT_LOAD_ADDRESS,
         entry=DEFAULT_ENTRY,
         depth_limit=depth,
-        constructor_table=DEFAULT_CONSTRUCTOR_TABLE if constructors else None,
+        constructor_table=DEFAULT_CONSTRUCTOR_TABLE,
         roots=(root,),
-        extra_images=extra,
     )
 
 
@@ -270,15 +265,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--arm9", type=Path,
                         help="the ARM9 image to decode (never printed)")
-    parser.add_argument("--itcm", type=Path,
-                        help="the ITCM slice, placed at 0x01FF8000 in the closure")
     parser.add_argument("--closure", type=Path,
                         help="use this closure manifest instead of walking")
     parser.add_argument("--root", type=lambda t: int(t, 0), default=DEFAULT_ROOT,
                         help="closure root (default 0x020CAD7C)")
     parser.add_argument("--depth", type=int, default=DEFAULT_DEPTH)
-    parser.add_argument("--no-constructors", dest="constructors",
-                        action="store_false", default=True)
     parser.add_argument("--fixture", action="store_true",
                         help="a synthetic three-function image, no game bytes")
     args = parser.parse_args(argv)
@@ -298,12 +289,6 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"error: cannot read {args.arm9}: {exc}", file=sys.stderr)
         return 2
-    try:
-        itcm = load_image(args.itcm) if args.itcm else None
-    except OSError as exc:
-        print(f"error: cannot read {args.itcm}: {exc}", file=sys.stderr)
-        return 2
-
     if args.closure is not None:
         try:
             closure = json.loads(args.closure.read_text(encoding="utf-8"))
@@ -317,8 +302,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     else:
         try:
-            closure = build_closure(image, args.root, args.depth, itcm,
-                                    args.constructors)
+            closure = build_closure(image, args.root, args.depth)
         except Exception as exc:  # reach_closure raises ClosureError
             print(f"error: the closure was refused: {exc}", file=sys.stderr)
             return 2

@@ -27,8 +27,17 @@ arg_image=""
 arg_itcm=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --arm9) arg_image="${2:-}"; shift 2 ;;
-        --itcm) arg_itcm="${2:-}"; shift 2 ;;
+        --arm9|--itcm)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                echo "error: $1 needs a path" >&2
+                exit 2
+            fi
+            case "$1" in
+                --arm9) arg_image="$2" ;;
+                --itcm) arg_itcm="$2" ;;
+            esac
+            shift 2
+            ;;
         *) echo "usage: $0 [--arm9 PATH] [--itcm PATH]" >&2; exit 2 ;;
     esac
 done

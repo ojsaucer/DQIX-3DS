@@ -3,6 +3,11 @@
 #
 #   bash scripts/check_m2_reset.sh [--arm9 PATH]
 #
+# `--arm9 PATH` (or DQIX_ARM9_BIN) feeds *both* halves: the probe's crt0 replay
+# and the interpreted reset entry. The flag is parsed here; it used to be
+# forwarded to reset_probe and then ignored by the entry half, so the documented
+# form silently ran only half the gate.
+#
 # Builds and runs tools/m2/reset_probe, which drives the decoded crt0's memory
 # accesses through the same bus generated code uses. This is not execution:
 # there is no instruction decoder, and the entry attempt therefore ends at the
@@ -19,6 +24,24 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+image="${DQIX_ARM9_BIN:-}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --arm9)
+        if [ $# -lt 2 ] || [ -z "$2" ]; then
+            echo "error: --arm9 needs a path" >&2
+            exit 2
+        fi
+        image="$2"
+        shift 2
+        ;;
+    *)
+        echo "error: unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+done
+
 # GCC on Windows inherits TMP/TEMP=C:\WINDOWS, which an unprivileged user
 # cannot write to, and the probe then fails with "Cannot create temporary
 # file". Point the compiler's temporaries at the OS temp folder, outside
@@ -34,7 +57,11 @@ TMP="$GCC_TMP" TEMP="$GCC_TMP" TMPDIR="$GCC_TMP" \
 # Capture the status explicitly: an assignment failure under `set -e` would
 # otherwise swallow the probe's diagnostics and exit with no explanation.
 set +e
-out="$(./build/host/reset_probe "$@" 2>&1)"
+if [ -n "$image" ]; then
+    out="$(./build/host/reset_probe --arm9 "$image" 2>&1)"
+else
+    out="$(./build/host/reset_probe 2>&1)"
+fi
 status=$?
 set -e
 printf '%s\n' "$out"
@@ -50,7 +77,7 @@ expect() {
     fi
 }
 
-expect "mirrors=1 io=7"
+expect "mirrors=1 io=9"
 expect "first_unmapped=none"
 expect "access ok=10 fault=0"
 expect "closure ok=15 fault=0"
@@ -64,10 +91,10 @@ expect "state=preflight"
 # then 0x02000AB0 as `unimplemented` / `coprocessor`). This host's make does
 # not inherit exported variables, so the image must be passed on the command
 # line; a bad path has to fail the gate, never be skipped silently.
-if [ -n "${DQIX_ARM9_BIN:-}" ]; then
+if [ -n "$image" ]; then
     set +e
     entry_out="$(make -s -f Makefile.host test \
-        DQIX_ARM9_BIN="$DQIX_ARM9_BIN" 2>&1)"
+        DQIX_ARM9_BIN="$image" 2>&1)"
     entry_status=$?
     set -e
     printf '%s\n' "$entry_out"
@@ -81,7 +108,7 @@ if [ -n "${DQIX_ARM9_BIN:-}" ]; then
     fi
     echo "interpreted-entry: result=PASS"
 else
-    echo "interpreted-entry skipped (DQIX_ARM9_BIN unset)"
+    echo "interpreted-entry skipped (no --arm9 and DQIX_ARM9_BIN unset)"
 fi
 
 echo "reset: result=PASS"

@@ -3700,6 +3700,31 @@ exercised
   named device", nothing more. Three new tests (labelled run, wrong premise,
   usage); `test_m2_reset_walk` 20 tests OK, gate exit 0 with
   `boundary=post-ipc (executed=189)`.
+- The `image="${1:-…}"` class was swept across every script (2026-12-06,
+  CTR-163), and the walk/trace bug had **three more instances**:
+  * `check_m2_reset.sh` documented `[--arm9 PATH]` and forwarded it to
+    `reset_probe` (which does understand it) while its interpreted-entry half
+    read only `DQIX_ARM9_BIN`, so the documented form ran half the gate. Worse,
+    the gate was wired into **nothing** (only `docs/` mentions it) and had
+    drifted: it demanded `mirrors=1 io=7` while the probe has printed `io=9`
+    since DISPCNT and DISPCNTSUB were modeled, so its first assertion failed on
+    the first run in months. All three fixed — the flag is parsed once and
+    feeds both halves, the count is corrected, and the gate is in
+    `tool-gates`.
+  * `check_m2_state_consistency.sh` took `--arm9` with no value as "no image"
+    (`shift 2 || shift`) and skipped quietly, and accepted an undocumented bare
+    positional as the image. Both are now `exit 2`.
+  * `check_interp_coverage.sh` had the same silent missing-value skip;
+    `--arm9`/`--itcm` now need a path. The four remaining `FLAG=$2` scripts
+    fail loudly under `set -u` and were left alone: noisy is not the same bug
+    as silent.
+- Two things were cut from the new code as not earning their keep
+  (2026-12-06, CTR-163): `device_census.py --itcm` and `--no-constructors`
+  (nothing called either; both views are still reachable through
+  `reach_closure` plus `--closure`, and they were measured first — 498
+  functions with 20 touching, 317 with 18, so neither adds a device and the
+  default 491/20 stands), and the `device-census:` make target (a second entry
+  point beside the `tool-gates` line, for a script nothing else calls).
 - The post-IPC closure is censused for device use (2026-12-06, CTR-161):
   `tools/ctr016/device_census.py` decodes each of the 491 functions and finds
   **20 that name a candidate device address** through a PC-relative literal,

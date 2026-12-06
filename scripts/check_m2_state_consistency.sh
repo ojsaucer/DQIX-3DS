@@ -35,12 +35,16 @@ image=""
 while [ $# -gt 0 ]; do
     case "$1" in
     --arm9)
-        image="${2:-}"
-        shift 2 || shift
+        if [ $# -lt 2 ] || [ -z "$2" ]; then
+            echo "error: --arm9 needs a path" >&2
+            exit 2
+        fi
+        image="$2"
+        shift 2
         ;;
     *)
-        image="$1"
-        shift
+        echo "error: unknown argument: $1" >&2
+        exit 2
         ;;
     esac
 done
