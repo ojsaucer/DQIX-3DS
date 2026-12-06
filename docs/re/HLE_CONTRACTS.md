@@ -30,7 +30,7 @@ Status: implemented-unverified | verified-emulator | verified-hardware
 | IPC | FIFO command pairs actually used | command IDs, payload layout, error codes | queued |
 | DMA | card/VRAM/main-RAM copies | completion visibility, channel priorities | queued |
 | Card/FS | NitroFS reads, overlay loads | FAT/FNT semantics, read timing, error paths | queued |
-| Touch | panel inset → DS coordinates | calibration values from firmware settings | **implemented-unverified**: raw (005,005)-(314,234) read by 3DSident (2026-12-04), host-tested, on-device crosshair check pending (CTR-061) |
+| Touch | panel inset → DS coordinates | calibration values from firmware settings | **verified-emulator** (2026-12-05): raw (005,005)-(314,234) from 3DSident, host-tested, and the crosshair lands within 1 px of three injected points in Azahar (`--scenario touch`, 0.0 px, CTR-047 digest unchanged); the on-device crosshair check is still pending (CTR-061) |
 | RTC | clock/date reads | timezone offsets, save timestamp use | queued |
 | Power | lid/backlight events | APT mapping and pause expectations | queued |
 | Sound | ARM7 sound commands, SDAT | sequence timing, channel priority | queued |

@@ -489,11 +489,10 @@ Coprocessor instructions are lowered, not refused: `mcr p15` becomes
 `runtime_coproc_write` (26 sites, three of them the cache-maintenance writes at
 `0x020008D4`/`D8`/`DC` in `Entry`), `mrc p15` becomes `runtime_coproc_read`
 (2 sites), and `msr cpsr` becomes `runtime_msr_cpsr` (3 sites, with a fast path
-inlined for a same-bank mode change). Those are ndsrecomp runtime symbols the
-CTR bridge does not define yet, so the harness link fails on them; that is the
-next work, and under the owner's directive the MSR becomes a bank switch through
-the existing state container while the cache-maintenance calls become documented
-no-ops.
+inlined for a same-bank mode change). Those were ndsrecomp runtime symbols the CTR bridge did not define; CTR-042
+and M2-105 added them, so the reset bank links: under the owner's directive
+the MSR becomes a bank switch through the existing state container while the
+cache-maintenance calls become documented no-ops.
 
 That pool is now excluded rather than decoded. The reset manifest records it
 under `unsupported` (`0x02000930-0x02000953`, eight PC-relative load targets)
@@ -503,7 +502,29 @@ real cache writes in `Entry` plus 23 in `func_02000ab0`. The helpers are
 implemented: `runtime_msr_cpsr` merges the byte mask and switches banks
 through the CTR-042 container, CP15 CRn 7 is a documented no-op and any other
 CP15 access records `DQ_RUNTIME_FAULT_UNIMPLEMENTED`, and the exception-return
-restores CPSR from SPSR. On the comparison host `tools/ctr016/runtime_shim.c`
+restores CPSR from SPSR.
+
+That CP15 rule is now settled in ADR-014, and it is deliberately narrow: CRn 7
+(cache maintenance, a no-op) is modelled and **every other CP15 access is a
+refusal on both sides** — the interpreter and the generated-bank helper refuse
+in lockstep, so the CTR-050 interpreter/bank equality cannot be broken by one
+side learning a register. The real entry therefore stops at `0x02000AB0` on
+`0xEE110F10` (`mrc p15,0,r0,c1,c0,0`, the control-register read) after 6
+executed instructions, as `DQ_RUNTIME_FAULT_UNIMPLEMENTED` / `coprocessor`
+(CTR-100, CTR-101, CTR-106).
+
+The control register is not modelled even though a public document pins its
+encoding: the ARM11 MPCore TRM (DDI 0360 r2p0, Table 3.2) lists
+`c1 | 0 | c0 | 0 | Control | R/W | 0x00054078` and §3.4.7 says every defined
+bit resets to zero except V, which follows the VINITHI input, plus the U/EE
+endian inputs. Those configuration inputs, and the TCM geometry that the same
+function configures afterwards, have no reachable 3DS-specific source, so the
+TRM settles the generic MPCore, not this device. A read alone would also not
+advance the path: `func_02000ab0` follows with CR1 writes, CRn 7 maintenance
+and CR6 DTCM setup, all refused by the same rule.
+
+**Owner action OA-019** asks for that one 3DS-specific source (VINITHI, endian,
+TCM size); until it arrives the rule stands and the stop is the result. On the comparison host `tools/ctr016/runtime_shim.c`
 supplies the same ABI. With `--start 0x02000800 --stop 0x02000970` the reset
 bank runs identically to the interpreter for 18,536 instructions up to its
 first out-of-bank `bl`, ARMv6K attributes included. `func_02000ab0` is
@@ -561,10 +582,14 @@ M2 game-boot acceptance remains separate and is not met by any step above.
    (`src/core/game_runtime.c`, exported symbol `g_cpu`); see section 2.10 and
    CTR-044. A link contains either that definition or a driver's own, never
    both.
-2. **Bank registration:** Is the generated table a single link-time symbol, or
-   should the bridge expose a registration API from the start? The first bridge
-   can be single-bank, but the API must not bake in `g_dispatch_arm9_block`
-   as the only possible name.
+2. **Bank registration — resolved.** `dq_runtime` holds a fixed table of up
+   to eight registered banks. Each registration carries its own id and lookup,
+   dispatch tries the active bank first and then every other registered bank,
+   and a duplicate id is refused by name with the conflicting id; a miss in all
+   banks stays one `DQ_RUNTIME_FAULT_DISPATCH`. `g_dispatch_arm9_block` is no
+   longer assumed to be the only block (CTR-084/M2-102). The recompiler's own
+   per-bank C symbol naming is still unproven: the emitter's `--bank-name` is
+   the runtime id only, not a renamed `g_dispatch_arm9_block`.
 3. **Validation rows:** Can the first bank use `validation == NULL` for
    immutable generated rows, or must the bridge implement content validation
    before any `validation != NULL` row is accepted? No row should be trusted

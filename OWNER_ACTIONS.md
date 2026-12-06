@@ -113,9 +113,12 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-004 — One hardware test session per milestone (open; blocks every measured gate)
 
-- **ID / status:** OA-004 / **blocked on owner** (2026-12-03). Recurring: one
-  session per gate-bearing milestone (M2 entry, memory budget, NDSP, touch,
-  save round-trip, LAN multiplayer, M3).
+- **ID / status:** OA-004 / **open, M2 presentation session received**
+  (2026-12-05). Recurring: one session per gate-bearing milestone (memory
+  budget, NDSP, touch, save round-trip, LAN multiplayer, M3). The M2
+  presentation numbers are in CTR-094: 600/600 frames on time, p50 16.75 ms,
+  audio 0 underruns, New 3DS XL, CIA launch, 804 MHz; the build installed
+  from the SD card and exited cleanly.
 - **Page status (2026-12-03):** the install page is deployed and published
   at <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site>, with the
   CIA and QR served byte-identically. A SafeBrowse filter on this network
@@ -143,7 +146,7 @@ Marked resolved only when evidence exists in the repository.
 
 ---
 
-## OA-005 — Official ARM toolchain (partially resolved 2026-12-03)
+## OA-005 — Official ARM toolchain (resolved 2026-12-04)
 
 - **Found:** devkitARM 16.1.0 + libctru + `3dsxtool`/`smdhtool` are installed
   on this PC at `C:\devkitPro` (separate from the stale `/opt/devkitpro`
@@ -151,11 +154,19 @@ Marked resolved only when evidence exists in the repository.
   `TOPDIR`, passes the toolchain to the sub-make explicitly, and points TMP at
   `build/tmp` (Windows hosts hand the sandbox a read-only `C:\WINDOWS`).
 - **Working:** configure + compile of every source and object succeeds here.
-- **Still blocked:** the link step fails with "Cannot create temporary file in
-  C:\WINDOWS: Permission denied" from the linker inside this sandbox. Your PC
-  can run it without that restriction:
-  `make DEVKITARM=C:/devkitPro/devkitARM DEVKITPRO=C:/devkitPro`.
-  Until then, artifacts stay built on your side; I verify hashes and audits.
+- **Resolved here (2026-12-04):** the link no longer fails in this
+  workspace. The `Cannot create temporary file in C:\WINDOWS: Permission
+  denied` error came from the linker's temp directory being absent (the
+  makefile keeps `TMPDIR` inside `build/ctr/`), so the tools fell back to
+  the read-only Windows temp. With that directory present, a forced relink
+  succeeds here: `make -j2` (after `touch src/ctr/main.c`) writes
+  `dqix3ds.elf` (1,367,908 B) and `dqix3ds.3dsx` (186,444 B), and
+  `scripts/check_elf_audit.sh dqix3ds.elf` reports `0 finding(s)`,
+  `verdict: PASS`. Artifacts therefore no longer have to be built on your
+  side; only the console run is still yours (OA-004). If the error ever
+  returns, recreate `build/ctr/tmp` (or run
+  `make DEVKITARM=C:/devkitPro/devkitARM DEVKITPRO=C:/devkitPro` on your
+  PC).
 
 ## OA-005 legacy record — Official ARM toolchain reachable from this workspace
 
@@ -398,3 +409,282 @@ Marked resolved only when evidence exists in the repository.
   `dist/qr-install.png` (CIA) and `dist/qr-smoke.png` (M2 smoke build). If the
   page is ever unreachable, the fallback is copying `dist/dqix3ds.3dsx` to
   `sdmc:/3ds/` — that needs no network at all.
+
+---
+
+## OA-016 — Supply the reset-path ARM9 image (needed to replay CTR-050 here)
+
+- **2026-12-05 re-supply not needed:** the real decompressed USA ARM9 is
+  still here at `build/tmp/extract-usa/arm9/arm9.bin` (994,912 B, SHA-1
+  `c7bd3a50…`) and reproduced CTR-077 exactly (`tails=2482
+  assumed_data=0`, known 20/20, both gates PASS). `build/tmp/arm9/arm9.bin`
+  is the ROM's stored ARM9 region (638,196 B), a different file — the
+  earlier note that the image was gone was wrong. Nothing is needed from
+  you for M2-110.
+- **ID / status:** OA-016 / **resolved** (2026-12-04) — the image is
+  reproducible here with `dsd` and needs no BIOS. You have also supplied
+  the ARM7 BIOS (`roms/bios7.bin`, 16,384 B, SHA-1 `24f67bde…`), which is
+  exactly the file the decomp's CI pins.
+- **Reason:** the CTR-050 reset-path gate pinned its input by SHA-1
+  (`cfd424453f10…`, 1,000,984 B). That pin was not an extraction of any
+  of these dumps: 1,000,984 B is 0x17B8 inside BSS (`data_020f4618` is a
+  BSS symbol in the USA map), so the size had been inferred from a symbol
+  address. The real extracted image is 994,912 B, SHA-1 `c7bd3a50…`.
+- **Route A — the earlier image still exists:** not needed (Route B worked).
+  If the ARM9 image the earlier gate run used were on the old session
+  (`/tmp/ctr016/arm9.bin`) or in a backup, a copy in the ignored `build/`
+  folder would let you run
+  `DQIX_ARM9_BIN=build/arm9.bin tools/ctr016/check_reset_path.sh` (expect
+  1,000,984 B, SHA-1 `cfd42445…`).
+- **Route B — done, and it needed no BIOS:** `dsd` v0.10.2/v0.12.1
+  (`AetiasHax/ds-decomp` releases, in ignored `build/tmp/dsd/`) run
+  `dsd rom extract --rom <dump> --output-path <dir>` with no
+  `--arm7-bios` argument, because these dumps report `encrypted: false,
+  compressed: true` (`arm9/arm9.yaml`). The extracted USA `arm9.bin` is
+  994,912 B with SHA-1 `c7bd3a50…`. The ARM7 BIOS the decomp pins is now
+  available here (`roms/bios7.bin`), but extraction does not use it.
+- Do not attach the dump, the image or the BIOS to chat, commit or upload
+  them; only sizes and SHA-1s go into the records.
+- **If neither route were available:** the reset path would stay banked as
+  CTR-050 `verified-host`; both routes turned out to work.
+- **Estimated burden:** route A is one file copy; route B is one BIOS dump
+  plus one tool download.
+- **Parallel work meanwhile:** done — the item table (CTR-060), the
+  bookshelf decode (CTR-063), the differential harness (CTR-064), the
+  memory probe (CTR-065) and the closure/audit/coverage tools
+  (CTR-066–CTR-068) needed no ARM9 image. **Coverage growth (CTR-069) waited on
+  this same image until the extraction:** the stored region decodes as ARM code only in
+  its first `0x4000` bytes, so the closure could not be derived there; the
+  decompressed image now gives it (586 / 12,896), and new seeds are audited
+  against that code.
+- **Resolved (2026-12-04) — Route B works with no BIOS and no action
+  from you.** `dsd` v0.10.2 and v0.12.1 (GitHub releases, into ignored
+  `build/tmp/dsd/`) extract all three dumps here:
+  `dsd rom extract --rom <dump> --output-path <dir>`. No `--arm7-bios` is
+  needed because these dumps report `encrypted: false, compressed: true`
+  (`arm9/arm9.yaml`). Each region gives `arm9/arm9.bin` 994,912 B — USA
+  `c7bd3a50…`, EUR `6ffb5099…`, JPN `ec468271…` — plus `itcm.bin`
+  5,952 B (`d76b5a10…`, the recorded ITCM hash) and `dtcm.bin` 96 B.
+  On the real image the tail audit matches the hand table 20/20 and the
+  gate PASSes. (The closure figures quoted here when it was resolved are
+  superseded by the 2026-12-04 return fix, the decomp symbol-end clamp
+  and the pointer model; the current set — 586 / 12,896, `banked=236
+  reachable=586 ratio=40.3% banked-not-reachable=0` — is in
+  `docs/architecture/M2_COVERAGE.md`.) **The old pin
+  `cfd42445…`/1,000,984 B was not any of them** — OA-017 re-pinned it
+  (`c7bd3a50…`, 994,912 B).
+
+---
+
+## OA-017 — Confirm the re-pinned ARM9 identity
+
+- **ID / status:** OA-017 / **resolved** (2026-12-04) — you said "re-pin to
+  c7bd3a50", the gate was re-pinned, and it PASSes on the real image.
+- **Reason:** the gate hard-checks its input by SHA-1 and size, and the old
+  pin (`cfd42445…`, 1,000,984 B) was not an extraction of any of your three
+  dumps (OA-016): the real USA image is 994,912 B, SHA-1 `c7bd3a50…`. Gate
+  pins are never weakened silently, which is why changing the identity was
+  your decision rather than a code edit.
+- **Why it changed:** the real image matches the structural records —
+  the data-tail audit matches the 20 hand-recorded extents with
+  0 differences inside the window they were measured in
+  (`0x0208C000-0x0208E800`) and the gate PASSes. (The closure figures quoted here
+  are superseded by the 2026-12-04 return fix, the decomp symbol-end
+  clamp and the pointer model; the current set is in
+  `docs/architecture/M2_COVERAGE.md`.) The old size
+  1,000,984 is 0x17B8 inside BSS, because it was read from
+  `data_020f4618`, a BSS symbol.
+- **Decision taken:** "re-pin to c7bd3a50".
+- **Done:** CTR-062's pin, the seed manifests' `arm9_sha1`, the checked-in
+  probe configs and the test fixtures are updated to `c7bd3a50…`/994,912 B;
+  the gate PASSes (236 ARM9 + 38 ITCM functions, stop `0x020C8D74`, 30
+  dispatch entries, 523,055 instructions). The gate's `code_copies` entry
+  for the ITCM was wrong — the ARM9 image does not embed the ITCM — and has
+  been removed from the seed manifests. CTR-064's differential harness on
+  the real image is a separate task and is not done here; CTR-069's ARM9
+  coverage growth is now verified-host (586 / 12,896).
+- **Not claimed:** the recorded 561,027-instruction count is not reproduced
+  by the re-pinned run (523,055 here) and stays unexplained.
+
+---
+
+## OA-018 — Install the repackaged CIA and confirm it still installs (resolved)
+
+- **2026-12-05 report + trace received and gated (CTR-099) — resolved:**
+  you sent `dqix3ds-report.json` (928 B, `result: pass`, 600 frames) and
+  `dqix3ds-trace.json` (359 B, 600 frames) from one run of the published
+  build (`0.1.0-m2`, build id `m2-2026-12-05.1`). The gate prints
+  `digests: 1 compared, all equal` / `verdict: consistent`, exit 0 (with
+  its own caveat that this is metadata, not gameplay). Nothing is
+  outstanding in this task any more.
+- **2026-12-05 packaging resolved (CTR-098) — no installs needed:** the
+  normalized two-step build (fixed content ID `0` and a fixed test title key)
+  **installed**; the published `dist/dqix3ds.cia`
+  (`5e95f7f2…b615fa`) is that exact file and two builds normalize
+  identically, so reproducibility and installability hold together. The
+  "mutually exclusive" conclusion below is superseded; the raw policy is
+  history only. The only outstanding item in this task is the fresh
+  report/trace from one successful run (see below).
+- **2026-12-05 bisect result (CTR-096):** `a-ticket-only` installed,
+  `b-tmd-meta-only` refused, `d-tmd-records-only` refused — so AM checks
+  the two TMD records, which makerom randomizes every build. Installable and
+  byte-reproducible are mutually exclusive here; the raw package stays the
+  published artifact, permanently. That closes this bisect; no more installs
+  are needed for the packaging question.
+- **ID / status:** OA-018 / **resolved** (2026-12-05): the normalized
+  package is refused by AM and the raw package installs, so the artifact
+  policy changed (CTR-093). Nothing is blocked by this any more.
+- **2026-12-05 stale report:** the `dqix3ds-report.json` sent with the
+  successful run is from the old smoke build (`version 0.1.0-m1`,
+  `build_id 5fc3bf5-dirty`, `test_id m1-presentation`, with a `smoke`
+  object), so it predates this install and is not evidence for the M2 build.
+  The report for the build that just ran should say `version 0.1.0-m2`,
+  `build_id m2-2026-12-05.1`, carry a `digests` object with `render`, and
+  have no `smoke` object. That file is the outstanding item.
+- **2026-12-05 bisect variants are ready (three installs at most):**
+  `scripts/make_install_variants.sh` built seven diagnostic packages (not
+  published) in `build/tmp/variants/`: `a-ticket-only`,
+  `b-tmd-meta-only`, `c-ticket-id-only`, `d-tmd-records-only`,
+  `e-tmd-sig-only`, `f-meta-only`, and `g-raw` (the control that is known
+  to install). Copy all seven to the SD card, then:
+  1. Install **a**. Refused → install **c** (a refusal names `ticket-id`, an
+     install names `ticket-sig`, so you are done). Installed → install **b**.
+  2. If **b** is refused → install **d** (refusal names `tmd-records`).
+     If **d** installs, install **e** and then **f** (that pins `tmd-sig`
+     vs `meta`). If **b** installs, the bisect found nothing single and a
+     combination is involved; tell me and I will split further.
+  Stop at the first refusal and send the letter plus the AM message.
+- **2026-12-05 raw package installed:** installing the raw build
+  (`build/tmp/dqix3ds-raw.cia`, 160,192 B, `cfc27e42…`) from the SD card
+  **succeeded** and the app ran. The normalized build had failed the same way
+  from the SD card, so the network path was never the problem: the
+  normalizer is what AM refuses. The published artifact is now raw
+  (CTR-093); its hash changes per build by design.
+- **2026-12-05 exit crash (fixed, awaiting your retest):** pressing START
+  to exit gave a data abort (write, translation - section) at PC
+  `0x00105C98` / LR `0x00105C6C`, which addr2line maps to `watchdog_main`
+  in `src/ctr/update.c`. That thread was detached and pointed at the
+  caller's stack frame; it now signals `exited` and the caller waits before
+  the frame goes away (CTR-092). New package: `dist/dqix3ds.cia` 160,192 B
+  sha256 `711a29de…` — copy it to the SD card, install, run, and press
+  START to exit.
+- **2026-12-05 AM install report and the fix:** the report-digest package
+  installed through the console's NSA page (`http://10.0.0.194`, plain-HTTP
+  transfer from this PC; the download itself is fine, so the TLS problem is
+  only about the hosted URL). AM then refused it: *failed to install CIA
+  file* — level permanent (27), summary invalid argument (7), module AM
+  (32), desc *cert signature or hash check failed* (106). Diffing that file
+  against the 2026-12-05 package that installed showed exactly one
+  metadata byte: ticket `+0x1F6` was `0x00` (the normalizer had zeroed it)
+  where the installing package had `0x1B`; the TMD was byte-identical. The
+  normalizer now pins `+0x1F6` to `0x1B` (and still zeroes `+0x1F7`), two
+  builds normalize identically, and the republished package is
+  `5717d008…` (160,192 B). It was delivered to the console the same way;
+  installing it is the open check. If AM still refuses, the next test is
+  the same file from the SD card (transit), not another repack.
+- **2026-12-05 QR/TLS report:** the FBI QR install failed on the console
+  with `0xD8A0A03C` — level permanent (27), summary invalid state (5),
+  module `http` (40), *failed to verify TLS certificate* (60). That is the
+  console refusing the certificate, not a bad package: this workspace sees
+  the same interception (`curl` fails TLS to `*.freebuff.site`). The QR
+  itself was re-verified byte-identical to one generated from the URL and
+  the hosted bytes were re-hashed. Fall back to the SD-card install above
+  (no network), or retry on a network without the filter (mobile hotspot).
+  A local `http://` server is not an option: FBI fetches remote installs
+  over HTTPS only, and a self-signed certificate would fail the same check.
+- **What changed:** `scripts/normalize_cia.py` now also zeroes ticket `+0x1F6`,
+  the fifth byte of the counter at `+0x1F2`, so every package was rebuilt
+  through it on 2026-12-05:
+  - `dist/dqix3ds.cia` — 159,680 B, sha256
+    `dda01820bb8af89330c0539452c7f4147f78a8a222da2c1a8605efb151e72fef`
+    (was `1e3c0a13…`; M1 package, its report carries no `smoke` object)
+  - `dist/dqix3ds.3dsx` — 186,660 B, sha256
+    `a2de907bc9f25cd02db620b23370ce238d544ea6ee704c5e7de824276469ca20`
+    (rebuilt 2026-12-05 for version `0.1.0-m2`, build id
+    `m2-2026-12-05.1`; CTR-083)
+  - `dist/dqix3ds-smoke.cia` — 177,088 B, sha256
+    `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`
+  - `dist/dqix3ds-smoke.3dsx` — 216,912 B, sha256
+    `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`
+
+  `dist/SHA256SUMS` lists all four and `sha256sum -c` passes on them. Both
+  `.cia` files come from the same makerom + `normalize_cia.py` + two-build
+  gate.
+- **Download path first (CTR-083, 2026-12-05):** the preview site
+  publishes `version` `0.1.0-m2` / `build_id` `m2-2026-12-05.1`, and the
+  live `update.json` was read back identical to `dist/update.json`. Launch
+  the **installed** build and hold **SELECT** while its update check runs
+  (the check is after the report, so hold it from before launch): expect
+  `update  v0.1.0-m2 available (/3ds/dqix3ds-new.cia)`, then
+  `update  verified sha256, written /3ds/dqix3ds-new.cia`. Install that
+  downloaded file instead of the copied one below; do **not** install
+  `dist/dqix3ds.cia` first, or this build reports `up-to-date` and the
+  download path is not exercised.
+- **Exact steps:**
+  1. Copy `dist/dqix3ds.cia` to the SD card, in a folder FBI can browse.
+  2. FBI → **SD** → `dqix3ds.cia` → **Install**. It reuses title
+     `0x000400000F093300`, so it replaces the current Home Menu entry.
+  3. Launch it, let the M1 benchmark run to its own exit, then send back the
+     **text** of `sdmc:/3ds/dqix3ds/dqix3ds-report.json` (no ROM, no game
+     screenshots). Expected: `build_id` `m2-2026-12-05.1`, 600/600 frames, and
+     **no** `smoke` object — that absence is what proves the M1 package ran
+     and not the smoke one.
+  4. Please also answer in words: "installed cia: yes".
+- **Why it needs you:** the wider zeroing is proven here only by reproducible
+  builds and `sha256sum -c`; installation and boot need a console. The last
+  install (OA-013, 2026-12-04) was the smoke package built before the fix.
+- **If it fails:** keep the previous package on the card and say so — the
+  normalizer change is the only difference from the package that installed on
+  2026-12-04, so it would be reverted and the wider zeroing reconsidered.
+
+## OA-019 — 3DS-specific CP15 configuration inputs (open; blocks extending ADR-014)
+
+- **ID / status:** OA-019 / **open**.
+- **Why it needs you:** ADR-014 models CP15 CRn 7 only and refuses every
+  other CP15 access, which is why the reset entry stops at `0x02000AB0` on the
+  control-register read `mrc p15,0,r0,c1,c0,0`. The ARM11 MPCore TRM
+  (ARM DDI 0360 r2p0) pins the *generic* reset value `0x00054078` (Table 3.2)
+  and says its V bit follows the VINITHI input with U/EE from the endian
+  inputs (§3.4.7) — but the 3DS's VINITHI level, endian configuration and
+  TCM geometry (CR6 `cfg`, sizes) are not documented in anything in this
+  repository, and no public source we can reach states them. The TRM settles
+  the generic MPCore, not this device, and a read alone would not advance
+  `func_02000ab0` (CR1 writes, CRn 7 maintenance and CR6 DTCM follow).
+- **Exact minimum steps:** provide one source that names those configuration
+  inputs for the 3DS's ARM11 MPCore — the VINITHI level (are the high vectors
+  selected?), the endian configuration, and the TCM sizes and geometry. A
+  public document page, a quote, or your own notes from a console you own are
+  all enough. The file can stay in ignored `testdata/`; it is not game data and
+  must not be committed if it quotes a paid document.
+- **Estimated burden:** one reference or a short note.
+- **Expected output:** either the citation, so the CP15 rule is extended to the
+  registers it documents under a new decision, or a statement that those inputs
+  are not documented and the refusal stands.
+- **Parallel work meanwhile:** everything in M2 continues around the stop — the
+  interpreter subset, the gate, the oracle capture path and the CTR boot wiring
+  do not depend on this.
+
+## OA-020 — The game image on the SD card, so the entry stop appears (open; blocks M2-130)
+
+- **ID / status:** OA-020 / **open**.
+- **Why it needs you:** the new build runs the interpreted reset entry only
+  when it finds the decoded ARM9 image at
+  `sdmc:/3ds/dqix3ds/boot/arm9.bin` (the path `src/ctr/main.c` reads).
+  Without it the app prints `entry   no-image` and the report has no `entry`,
+  exactly what your 2026-12-05 `.3dsx` packet shows (CTR-117). Only the
+  console can read its own card.
+- **Exact minimum steps:**
+  1. Copy your extracted `arm9.bin` (994,912 B, SHA-1 `c7bd3a50…`) to
+     `sdmc:/3ds/dqix3ds/boot/arm9.bin` (create the `boot` folder). The app
+     refuses a file larger than its 4 MiB window and names the size.
+  2. Launch the app and let it finish, then send back the text of
+     `sdmc:/3ds/dqix3ds/dqix3ds-report.json`.
+  3. Expected: an `entry` object with `pc=0x02000800`, `executed=6`,
+     `fault=unimplemented`, `detail=coprocessor`, `fault_pc=0x02000AB0`,
+     `ime=0` — the same stop the host twin prints — or a named refusal
+     line if the console differs.
+- **If it fails:** say which line the console printed (`entry   no-image`,
+  `entry   refused (size …)`, `entry   refused (runtime)`) and remove the
+  file again so the next packet is unchanged.
+- **Never:** upload, commit or copy the image into the repository or into
+  tracked docs; the SD copy stays local, and game bytes never enter git.

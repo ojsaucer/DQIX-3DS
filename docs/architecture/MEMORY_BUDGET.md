@@ -97,22 +97,48 @@ Rules:
 7. A failed allocation is a visible diagnostic and a failed gate, never a
    silent NULL dereference or a hidden fallback.
 
+## Measured M2 probe (host, 2026-12-04)
+
+`tools/m2/budget_probe.c` + `scripts/check_m2_budget.sh` drive the real host
+runtime through labelled phases; two runs are byte-identical (digest
+`0xA1157F2A`). These are **host counts and models**, not 3DS measurements
+and not the game's workload:
+
+| Phase | Kind | Result |
+|---|---|---|
+| declared | compiled sizes | guest window 4,194,304; CPU 180; palette/OAM 1,024 each; `dq_bus` 344; `dq_ds_io` 16; `dq_ds_vram` 2,064; `dq_runtime` 65,632 |
+| guest | bus-counted | 4,096 B written (one word per 4 KiB page), 1,026 reads, high-water 4,194,304 (the declared window), 0 faults |
+| mmio | bus-counted | 6 B, 2 reads, 2 writes; the VCOUNT write is ignored and IME reads back 1 |
+| vram | bus-counted | 2,048 B, 256 palette + 256 OAM word writes, 256 palette reads |
+| bounds | bus-counted | one read at `0x03000000` faults (deliberate), 0 B |
+| asset | model | cap 25,165,824; high-water 19,922,944 over 6 host heap chunks |
+| arena | model | cap 8,388,608; high-water 6,291,456 over 4 host heap chunks |
+
+Still unknown: GPU staging (no PICA path exists yet), audio growth, the real
+game workload's high-water and the Old/2DS region. The M2 entry condition
+"measured, not estimated" is therefore **partly** met: declared and
+bus-counted usage is measured, the asset/arena figures are models, and no
+game workload has run.
+
 ## Measurements required before M2 acceptance
 
 1. **`.3dsx` launch region** (CTR-040): exact application bytes on New 3DS XL;
    repeat on Old if hardware becomes available.
 2. **Guest/system peak:** guest main RAM, shared/ARM7 WRAM, VRAM windows,
-   recompiled code and overlays resident at once.
+   recompiled code and overlays resident at once. The host probe counts guest
+   window traffic only (4,096 B written, high-water = the declared window).
 3. **Arena high-water:** scene/frame arenas, report buffer, diagnostics ring and
    any transient upload buffers. The M1 report’s zero arena fields are a gap,
-   not a zero measurement.
+   not a zero measurement. The host probe models 6,291,456 B of the 8,388,608
+   cap with 4 heap chunks — a model, not the game.
 4. **Asset cache peak:** bytes resident, evictions, SD read latency and the
-   largest single package entry.
+   largest single package entry. The host probe models 19,922,944 B of the
+   25,165,824 cap with 6 heap chunks; the M6 cache does not exist yet.
 5. **GPU/linear peak:** framebuffer allocation, texture/render-target staging,
    command/vertex buffers and `linearSpaceFree()` behavior. Current 1.03 MiB is
    derived, not measured under load.
 6. **VRAM peak:** textures plus render targets against the separate 6 MiB
-   budget.
+   budget. The host probe counts 2,048 B of palette/OAM traffic only.
 7. **Stack/OS high-water:** main-thread stack guard/high-water and libctru/OS
    overhead for the actual M2 workload.
 8. **Old-tier region and headroom:** only when Old hardware is available; do

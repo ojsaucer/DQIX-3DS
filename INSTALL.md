@@ -70,7 +70,9 @@ You can press **START** to stop early; a report is still written.
 1. Power off, put the SD card back in your computer.
 2. Open `3ds/dqix3ds/dqix3ds-report.json` in Notepad (Windows) or TextEdit
    (Mac) and paste the text here, **or** attach the file to the chat.
-3. Optional but useful: a photo of the top screen.
+3. Send `3ds/dqix3ds/dqix3ds-trace.json` too: the current build writes it,
+   and the two files together are what the differential gate compares.
+4. Optional but useful: a photo of the top screen.
 
 That file is the whole point of this build. It tells us the console's real
 clock rate, memory, model and whether the screen and audio paths behaved.
@@ -153,16 +155,17 @@ FBI can install an app from a QR code. That package now exists:
   `dqix3ds.cia` link on that page
 - Direct M1 file: <https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia>
 
-### Current packages (2026-12-04)
+### Current packages (2026-12-05)
 
 Both files were linked and packaged on this PC from the current source, which
 now maps the stylus through the measured panel inset (raw 005..314 x
-005..234 onto the DS grid).
+005..234 onto the DS grid) and writes a trace document beside the report.
+The CIA is the exact package the console installed on 2026-12-05.
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `dist/dqix3ds.cia` | 149,440 B | `e247930e1e89409c054fc81e714e96d61807e945a6a40cccbc6c1d040508670b` |
-| `dist/dqix3ds.3dsx` | 170,672 B | `87638d63e0d366308ea1aff6709ebb7da224f5272cb171e89e9054656e00676d` |
+| `dist/dqix3ds.cia` | 161,216 B | `5e95f7f2617fcdc510a6721330e8b243dc529c89e9c0a06724ed36d460b615fa` |
+| `dist/dqix3ds.3dsx` | 189,400 B | `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334` |
 
 `dist/qr-install.png` is a QR v5/ECC-M image of
 `https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia`
@@ -183,12 +186,14 @@ writes `dist/dqix3ds.cia`, refreshes `dist/SHA256SUMS`, regenerates
 Both plain `make` and the script work from a plain Git Bash window: when
 `DEVKITARM` is not exported they find devkitPro the same way (its own
 `3ds_rules`, then `C:/devkitPro`), and the tools' temporaries stay inside
-`build/ctr/tmp`. Both packages are byte-identical from run to run: makerom
-signs the ticket and the TMD with a freshly generated key every time, so
-`scripts/normalize_cia.py` zeroes those volatile signature fields, and the
-script builds twice a second apart and refuses to publish unless both
-normalize to the same bytes. A rebuild therefore reproduces both SHA-256
-values above.
+`build/ctr/tmp`. Both packages are byte-identical from run to run: makerom picks a random
+content ID and title key unless told otherwise, so the script builds an NCCH
+then a CIA with a fixed content ID (`0`) and a fixed **test** title key,
+zeroes only the volatile signature/identity fields with
+`scripts/normalize_cia.py`, and refuses to publish unless two builds a second
+apart normalize to the same bytes. A rebuild therefore reproduces the CIA
+SHA-256 above; the test key means the contents are unencrypted, which the
+console installs.
 
 Steps (reinstalling over an older build is fine; the title ID is unchanged):
 

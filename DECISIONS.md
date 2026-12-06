@@ -173,6 +173,41 @@ double build makes a layout change fail the build instead of shipping a
 package whose digest changes. If makerom gains a fixed signing key, the
 normalizer can be retired.
 
+## ADR-013 — melonDS 1.1 (pinned) is the differential oracle
+
+**Status:** accepted 2026-12-05 (owner decision: "pinned melonDS build").
+
+**Context.** Differential evidence needs the *original* game's behaviour; the
+port cannot provide it (it does not boot the game yet, CTR-099 compares only
+the port's own documents). `REUSE_MATRIX.md` names melonDS as oracle-only with
+no code reuse, `CTR-020` was blocked on a lawful ROM and a pinned build, and
+`TEST_MATRIX.md` tier 5 is "not started".
+
+**Decision.** Reference behaviour for the differential is captured with
+**melonDS 1.1** (release 2025-11-18), pinned as the Windows x86_64 asset
+(`melonDS-1.1-windows-x86_64.zip`, 19,484,283 B, SHA-256
+`9f3f8a244103be20b5b657af5b0ed1b2a66bb20a7181476a6d294c9a53d4f8c8`),
+kept in the ignored `build/tmp/melonds/` and run only with the owner's ROM.
+
+Rules: it is GPL-3.0, **never linked into our binary** and never a build
+dependency; its results are **emulator-oracle evidence**, labelled as such,
+never hardware performance or a console measurement; no game data is
+committed or uploaded; no emulator stays running; and the ROM used is the
+owner's lawful dump.
+
+**Findings (binary inspected, not run).** Savestates are `*.mln` and a GDB
+stub is present, so deterministic *state* capture exists; there is **no
+movie or scripted-input support** and no Lua scripting, so CTR-020's
+"scripted input" half is not available in the released build. It needs one
+of: a local, unshipped input-injection patch to a from-source melonDS
+build (GPL allows it; still never linked into ours), driving input through
+the GDB stub, or a different oracle (deSmuME's Lua/movie support) for
+input transcripts while melonDS provides states.
+
+**Consequences.** CTR-020 is unblocked as a real task with that gap named;
+the M2 differential compares the port against the original game, and
+CTR-099's self-consistency stays explicitly that.
+
 ## ADR-012 — DLC and multiplayer preservation scope
 
 **Status:** accepted 2026-12-03 (owner decision on OA-010).
@@ -202,3 +237,41 @@ verified on our own dump yet.
 depend on the save's quest/story flags and the M2 game loop. Neither may
 change single-player simulation semantics, and no Wi-Fi restoration is
 promised.
+
+## ADR-014 — CP15 register transfers: the documented subset only
+
+**Status:** accepted (M2). **Date:** 2026-12-05.
+
+**Context.** The real reset entry stops at `0x02000AB0` on `0xEE110F10`
+(`mrc p15,0,r0,c1,c0,0`, the control-register read) after 6 executed
+instructions, as `DQ_RUNTIME_FAULT_UNIMPLEMENTED` / `coprocessor`. The ARM11
+MPCore TRM (ARM DDI 0360 r2p0) documents the encoding and a *generic* reset
+value — Table 3.2 lists `c1 | 0 | c0 | 0 | Control | R/W | 0x00054078` — and
+§3.4.7 states that every defined bit resets to zero except V, which follows
+the VINITHI input, plus the U/EE endian inputs. Nothing reachable here
+records the 3DS's VINITHI level, endian configuration or TCM geometry, and
+`references/libctru` exposes no CP15 API. A read alone would not advance the
+path either: `func_02000ab0` follows with CR1 writes, CRn 7 cache maintenance
+and CR6 DTCM setup.
+
+**Decision.**
+
+1. CP15 CRn 7 cache-maintenance accesses are modelled as documented no-ops
+   (drain-write-buffer, invalidate-all), which is the only CP15 behaviour a
+   reachable document pins for this use.
+2. Every other CP15 access — read or write, any encoding — records
+   `DQ_RUNTIME_FAULT_UNIMPLEMENTED` with detail `coprocessor`, on **both**
+   sides: the interpreter (`src/core/guest_interp.c`) and the generated-bank
+   helper (`runtime_coproc_read` / `runtime_coproc_write`).
+3. No value is fabricated for a refused access: not a zero, not the generic
+   MPCore reset value, and no register is modelled from inference about the
+   3DS's wiring (e.g. from the high-vector `lr` the entry itself uses).
+4. Extending the modelled set requires a source that documents the specific
+   register and the device's configuration inputs; that is a new decision,
+   not a patch. OA-019 requests that source.
+
+**Consequences.** The reset path stops at the CP15 read until OA-019 supplies
+that source; the stop is the result, not a failure, and nothing is claimed
+about boot. The two sides stay in lockstep, so the CTR-050 interpreter/bank
+equality cannot be broken by one side learning a register. The rule is
+recorded as one place: `docs/architecture/M2_RUNTIME.md` §2.14.

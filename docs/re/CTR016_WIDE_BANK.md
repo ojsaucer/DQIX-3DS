@@ -8,7 +8,7 @@ This is a scale probe, not general whole-ARM9 acceptance.
 
 - Source: `references/dqix-decomp/config/usa/arm9/symbols.txt`, the read-only
   USA symbol map. ARM9 SHA-1 remains
-  `cfd424453f10115736d2a167e41e5c440a57cd98`.
+  `c7bd3a50bb95fcd0f4b8469d509718c549ffabc1`.
 - Window: `0x0208C000`-`0x0208E800`, containing 47 ARM function symbols.
 - Selected: **27 functions**, **1,232 bytes** of exact-size entry extents,
   range `0x0208CF98`-`0x0208E824`.

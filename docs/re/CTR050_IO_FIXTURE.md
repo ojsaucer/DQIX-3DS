@@ -28,17 +28,19 @@ honours `--stop`). It needs no device model beyond VCOUNT/IME.
 
 ## Sub-boundary B: through the poll to the first undocumented device
 
-With the poll body seeded, the IPC init exits its poll and the path reaches
-`0x020C8D74`, the instruction right after the first unmapped I/O access
-(`0x04000100`). Both sides stop there and compare exactly:
+With both banks linked the path is fully covered without seeding the poll
+body: the miss run ends at the first unmapped I/O access (`0x04000100`),
+reaching `0x020C8D74`, and both sides stop there and compare exactly:
 
 ```
 unmapped io: addr=0x04000100 pc=0x020C8D74
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (561027/561027)
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (523055/523055)
 ```
 
-That is 561,027 exactly matching instructions (same memory hash, same
-registers, same cycles), ending on a recorded device, not a fabricated one.
+That is 523,055 exactly matching instructions (same memory hash, same
+registers), ending on a recorded device, not a fabricated one. The earlier
+561,027 on the old pin is not reproduced and stays unexplained. The gate
+script now derives that PC as the stop and the entry count from the run.
 
 ## Why the whole bank is not seeded
 

@@ -19,8 +19,8 @@ instruction quoted below.
 | Item | Value |
 |---|---|
 | Image | local ARM9 binary extracted by the CTR-016 gate (not committed) |
-| Size | 1,000,984 B = `0xF4618` |
-| Recorded decompressed ARM9 size | `0x000F4618` (matches) |
+| Size | 994,912 B = `0xF4618` |
+| Recorded decompressed ARM9 size | `0x000f2e60` (matches) |
 | Assumed load address | `0x02000000` |
 | Entry supplied | `0x02000800` (the recorded lead) |
 | Image window | `0x02000000`-`0x020F4617` |
@@ -174,15 +174,38 @@ bound, de-duplicating bodies already decoded.
 | Mode | Depth | Functions | Instructions | Bank window |
 |---|---|---|---|---|
 | direct only | 0 | 1 | 76 | not reached |
-| direct only | 3 | 20 | 1,512 | not reached |
-| direct only | **6+ (saturated)** | **28** | **1,865** | not reached at any depth |
-| direct + literal edges | 6 | 1,022 | 133,528 | reached (`0x0208E0A8`) |
-| direct + literal edges | 12 | 1,421 | 193,482 | same single hit |
+| direct only | 3 | 8 | 220 | not reached |
+| direct only | **3+ (saturated)** | **8** | **220** | not reached at any depth |
+| direct + literal edges | 6 | 296 | 6,809 | not reached |
+| direct + literal edges | 12 | 316 | 8,119 | not reached |
 
-Direct-only saturates at 28 functions: adding depth changes nothing, so the
+Direct-only saturates at 8 functions: adding depth changes nothing, so the
 result is not an artifact of the bound. The reason is structural — the only
 transfer out of the startup body is the indirect `bx r1` at `0x0200092C`, so
 every function below it is outside a direct-branch closure.
+
+With the decomp's symbol map (`reach_closure.py --symbols`) a body is also
+clamped at its own symbol end, so a cold path past the symbol no longer
+inflates it: the same direct walk from `0x02000800` is **321 functions /
+8,087 instructions** at depth 12 (300 / 6,867 at depth 6), and with the
+initializer table **493 / 11,895** (475 / 10,988 at depth 6). The rows above
+are the shared decoder without that clamp; the difference is one cold path:
+`_fadd`'s `bmi 0x0200CAB0` made it 0x804 B before the clamp and it is the
+symbol's own 0x21C B after it.
+
+Following a named function pointer passed in `r0`-`r3` at a `bl`/`blx` (the
+`__cxa_vec_ctor` constructor argument and the runtime-installed callback
+table) adds **351 / 8,420** for the direct roots and **586 / 12,896** with
+the table (`--no-pointers` turns it off). Only a *decomp-named* target is
+followed, because without the symbol map an in-image word in `r0`-`r3` can
+be data.
+
+These are the 2026-12-04 re-derivation **after** the shared decoder was taught
+that `pop {...,pc}` and `ldm ...,{...,pc}` end a body and that `blx rN` is a
+call. Before that, a body decoded straight through a function's return into the
+next function, so the figures this section used to quote were inflated that
+way. The insn counts in the first-hop trace below are from the pre-fix
+`explore` run, so only the addresses and stop reasons are re-verified here.
 
 Ordered trace of the first hops in direct-only mode:
 
@@ -195,7 +218,7 @@ d1 02000970  return     43 insns   module/block load
 d1 02000a1c  return     36 insns   region init
 d1 0200d890  return      1 insn    bx lr stub
 d1 02000b98  return      2 insns   bx lr stubs
-d1 0200edc8  return      4 insns   constructor walk (its calls are indirect)
+d1 0200edc8  return      4 insns   constructor walk (its `__cxa_vec_ctor` pointers are literal arguments, now followed)
 ```
 
 Indirect targets are reported, not invented: the `bx r1` terminator records
@@ -207,11 +230,11 @@ address `0x020EEB18` as the only way further.
 Bank window: `0x0208CF98`-`0x0208E824` (27 emitted functions, 20 excluded
 data-tail extents).
 
-**By direct branches: no, at any depth.** The direct closure saturates at 28
-functions / 1,865 instructions and never enters the window.
+**By direct branches: no, at any depth.** The direct closure saturates at 8
+functions / 220 instructions and never enters the window.
 
-**By direct branches plus the literal-loaded tail transfer: yes, at depth 6.**
-The specific path is:
+**By direct branches plus the literal edges: no longer at any depth
+(2026-12-04).** The recorded path was
 
 ```text
 0x02000800  entry
@@ -223,25 +246,29 @@ The specific path is:
 0x0208E0A8  first address inside the window
 ```
 
-**But that address is not in the bank.** `0x0208E0A8` is one of the 20 extents
-the CTR-016 gate excluded (`func_0208e0a8`, 12 B, recorded reason: post-return
-literal pool `0x0208E0B0`-`0x0208E0B3`). The generated dispatch table has no
-row for it, so a bridge that followed this path would record a dispatch fault
-at that address rather than execute it.
+and it breaks at `0x020ABB64` -> `0x020A9A50`: its 0x4C-byte body has no such
+edge. That hop only decoded because the old `0x020ABB64` body ran past its
+return into the next function, so the path is withdrawn with the return fix.
+The target `0x0208E0A8` is also one of the 20 extents the CTR-016 gate
+excluded (`func_0208e0a8`, 12 B, recorded reason: post-return literal pool
+`0x0208E0B0`-`0x0208E0B3`), so it never had a dispatch row either.
 
-Checking the emitted set directly (depth 12, 1,421 functions, 193,482
-instructions):
+Checking the emitted set directly (depth 12, 586 functions, 12,896
+instructions with the initializer table and the pointer model; 321 / 8,087
+with the direct roots only):
 
 | Set | Reached |
 |---|---|
-| 27 emitted bank functions | **0 / 27** |
-| 20 excluded extents | 1 / 20 (`func_0208e0a8`, depth 6) |
+| 27 emitted bank functions | **1 / 27** (`func_0208E4BC`, `0x0208E4BC`) |
+| 20 excluded extents | **0 / 20** |
 | literal-pool values inside the window | 0 |
 
-So: the window is on the boot path only through a function the bank does not
-contain, and no emitted bank entry is reached by the reset path within this
-bound. The missing link is not a branch the tool cannot follow — it is that
-the CTR-016 bank was selected from a code region this startup does not call.
+So: the window is not on the static reset path within this bound, and
+exactly one emitted bank entry is reached by it (`func_0208E4BC`); the other
+26 are not. The missing link is not a branch the
+tool cannot follow — it is that the CTR-016 bank was selected from the
+gate's replay of a code region this startup does not call directly, and the
+one recorded path into it depended on a body decoding through its return.
 
 ## 4. Initial stack pointer and register contract
 
@@ -320,14 +347,31 @@ instruction decoder, and the entry attempt itself stops at the dispatch layer.
 
 No access in the entry body is unmapped any more: the clears land in real
 stores, and the stack block is the same bytes as main RAM. What still stops the
-startup is not an address but the absence of a generated body for `0x02000800`
-(CTR-050). Beyond this body, LCDC VRAM at `0x06000000` and the rest of the I/O
-page remain unmapped on purpose.
-
-Entering `0x02000800` records `DQ_RUNTIME_FAULT_DISPATCH` at that PC: the
+startup is not an address but the code the runtime can execute. By default
+entering `0x02000800` records `DQ_RUNTIME_FAULT_DISPATCH` at that PC: the
 runtime reaches its dispatch layer and finds no generated body for the reset
-path. That is the accurate state — the CTR-016 bank was not selected from this
-call tree (§3) — and not a bus failure.
+path — the CTR-016 bank was not selected from this call tree (§3) — and that is
+not a bus failure.
+
+With the opt-in interpreted entry (CTR-100, M2-114) the runtime runs the reset
+entry instead. Since CTR-101 (M2-115) the interpreter also covers the extra
+load/store forms (LDRH/STRH/LDRSB/LDRSH, immediate offset), so on the real image
+the entry now runs six instructions and stops at a coprocessor transfer:
+
+| pc | instruction | result |
+|---|---|---|
+| `0x02000800` | `mov ip,#0x04000000` | ok |
+| `0x02000804` | `str ip,[ip,#0x208]` (IME store) | ok |
+| `0x02000808` | `ldrh r0,[ip,#6]` (VCOUNT, reads 0) | ok |
+| `0x0200080C` | `cmp r0,#0` | ok, Z set |
+| `0x02000810` | `bne` back to the poll | ok, not taken |
+| `0x02000814` | `bl` to `0x02000AB0` | ok |
+| `0x02000AB0` | `0xEE110F10` `mrc p15,…` (CP15 control read) | **refused: coprocessor** |
+
+So the first stop is `0x02000AB0`, `DQ_RUNTIME_FAULT_UNIMPLEMENTED` with
+`fault_detail=coprocessor` after 6 executed instructions. CP15 is not modelled:
+implementing it needs the register semantics documented, not guessed. What stops
+a run after the control-register read is not measured.
 
 Observed preflight output (host, no image):
 
@@ -348,12 +392,14 @@ over-specifying how the assembler spelled it.
 
 ## 6. What this does not prove
 
-- No instruction was executed. Every statement above is a static decode of
-  one image; runtime behaviour is not observed.
+- The preflight executes nothing. Every statement above §5.1's opt-in paragraph
+  is a static decode of one image plus a replay of its access sequence; the
+  two-instruction interpreted entry (M2-114) only establishes the first stop,
+  not startup behaviour.
 - The BIOS/loader handoff is not modeled: nothing here says how the image got
   to `0x02000000` or what `0x04000006` returns at reset.
 - One dump only (USA `YDQE`, ARM9 SHA-1
-  `cfd424453f10115736d2a167e41e5c440a57cd98`). Europe/Japan are not checked.
+  `c7bd3a50bb95fcd0f4b8469d509718c549ffabc1`). Europe/Japan are not checked.
 - Reachability is bounded, not exhaustive. "Not reached at depth 12" is not
   "never called"; the closure still has 17 unfollowed targets at depth 12.
 - Indirect transfers are followed only when the target came from an in-image

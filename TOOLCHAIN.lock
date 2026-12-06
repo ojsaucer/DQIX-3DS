@@ -40,6 +40,12 @@ Known gaps, deliberately recorded:
 | Picasso | commit `d522455ea59c` (2023-10-11) | https://github.com/devkitPro/picasso | pinned source, not built |
 | tex3ds | part of devkitPro `3ds-dev` | devkitPro packages | not installed |
 
+## Differential oracle (not a build dependency)
+
+| Component | Version | Integrity | Purpose |
+|---|---|---|---|
+| melonDS | 1.1 (2025-11-18) | Windows x86_64 asset, 19,484,283 B, sha256 `9f3f8a244103be20b5b657af5b0ed1b2a66bb20a7181476a6d294c9a53d4f8c8` | Oracle-only reference captures for the differential (ADR-013): GPL-3.0, never linked, emulator-oracle evidence only. Savestates `*.mln`, GDB stub present, no movie/scripted input (CTR-020). |
+
 ## Verification (compile/audit only)
 
 | Component | Version | Integrity | Purpose |

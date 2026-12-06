@@ -1,0 +1,796 @@
+# Agent queue
+
+This is the dispatch backlog for the coding agents. The coordinator (the main
+agent) reads it at the start of every `orchestrate` turn, picks the lowest open
+`M2-###`, spawns one subagent per task with the task's brief, verifies the
+evidence it returns, writes the record in `TASKS.md`, and updates the status
+here. The owner does not need to name tasks.
+
+Rules that bind every dispatch (see `AGENTS.md`):
+
+- Subagents never edit `TASKS.md`, `PROJECT_STATE.md`, `OWNER_ACTIONS.md` or
+  `docs/`. Records are coordinator-owned.
+- Every task is **host/compile evidence** unless its brief says otherwise.
+  Nothing here is a hardware or game-boot claim.
+- No game bytes in tracked files; synthetic fixtures only. Never load, commit
+  or upload a ROM, extracted assets, saves or generated game-derived code.
+- Never weaken a gate, skip a test or relax an assertion to make a check pass.
+  A refusal or a named gap is a result and must be recorded, not worked around.
+- Statuses: queued, in progress, blocked, implemented-unverified,
+  verified-host, accepted.
+- Two tasks that list the same file must not run in the same dispatch.
+
+Backlog state (2026-12-05, after CTR-099): M2-101…M2-112 are done, M2-110
+is blocked on the real ARM9 image (OA-016), and **no dispatchable M2 task is
+left**; the items below need the owner or hardware.
+
+## M2-112 — App writes the same-run trace document
+- Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
+  the console ran this build and wrote its own trace, and the gate accepted
+  the real same-run pair (`verdict: consistent`, exit 0). Why it was
+  needed: the harness validated a trace document but nothing captured one,
+  so with only a real report (CTR-094) the gate could never return
+  `consistent`.
+- Files: `src/ctr/main.c`, `include/dqix3ds/report_digest.h` (read-only),
+  new `include/dqix3ds/trace.h`, new `src/core/trace.c`,
+  new `tests/test_trace.c`.
+- Do not touch: `scripts/check_m2_gate.sh`, `docs/`, records, `tools/azahar`.
+- Acceptance: at the end of a run the app writes
+  `sdmc:/3ds/dqix3ds/dqix3ds-trace.json` in the gate's `dqix3ds-tracedump`
+  schema (schema 1, kind, tool, build_id, workload, device{model, launch,
+  memory_mode, clock_mode, display_mode}, frames > 0, digests{cpu,memory,
+  render} where present), refusing (by name) to write a trace whose clock
+  mode cannot be derived or whose digests are absent; the file is
+  deterministic for identical state; a synthetic fixture test covers the
+  writer, and the gate then compares the two same-run documents.
+- Record: CTR-095.
+- Depends on: CTR-091, CTR-094.
+
+Baseline figures to keep green (verified 2026-12-05): `make -f Makefile.host
+check` 194,780 checks, 0 failures; `python -m unittest discover -s tools/tests`
+527 tests (1 skip); ARM9 replay `cases=64 functions=27
+full=23 partial=4 skipped=8 failed=0 result=PASS`, CTR-016 boundary and wide
+gates PASS.
+
+## M2-101 — Bridge runtime symbols (unblocks linking a real bank)
+- Status: **verified-host, done (CTR-079)**. Why: CTR-077 proved a real overlay bank needs 54 runtime
+  symbols that only the test shim `src/m2/smoke_bank.c` supplies, so no bank can
+  link into the application. This blocks `docs/architecture/M2_RUNTIME.md` §3
+  step 5 and every replay of real code.
+- Files: `include/dqix3ds/generated_runtime.h`, `src/core/generated_runtime.c`,
+  new `src/core/runtime_abi.c`, `tests/test_generated_runtime.c`, and extend
+  `tools/ctr016/check_bridge_link.sh` with a `--bank` mode.
+- Do not touch: `src/m2/smoke_bank.c` (the shim stays the test oracle),
+  `tools/ctr016/gen_wide_bank.py`, records.
+- Acceptance: the extended check reports `bridge_undefined=0` for a real
+  overlay bank with no shim; the existing synthetic ABI check and
+  `scripts/check_m2_smoke.sh` still pass; the host gate stays green. Helpers
+  that cannot be honestly implemented must raise
+  `DQ_RUNTIME_FAULT_UNIMPLEMENTED`, never return a made-up cycle count, and
+  each implemented helper must be documented as a deterministic counter, not a
+  DS timing model.
+- Record: CTR-079 "bridge runtime ABI" with resolved/undefined counts and the
+  helpers still stubbed as faults.
+- Depends on: none. Runs alone (shares `generated_runtime.c` with M2-102).
+- Result: a real ov030 bank links with `bridge_undefined=0 abi_layout=pass`, the
+  shim still drives the smoke link, `bus_read_u8_slow` was corrected to return
+  `uint8_t`, and the gate stands at 193,407 checks / 470 tests.
+
+## M2-102 — Bank registration API
+- Status: **verified-host, done (CTR-084)**. Why: `docs/architecture/M2_RUNTIME.md` §5 question 2 — a
+  single link-time `g_dispatch_arm9_block` cannot hold an overlay bank beside
+  the ARM9 bank.
+- Files: `include/dqix3ds/generated_runtime.h`, `src/core/generated_runtime.c`,
+  `tools/ctr016/gen_wide_bank.py` (emit a bank name), plus tests.
+- Do not touch: `tools/ctr016/check_bridge_link.sh` (M2-101 owns it), records.
+- Acceptance: two banks link into one binary with distinct names, each resolves
+  through dispatch, and a duplicate name is refused by name; ARM9 replay
+  unchanged (`cases=64 functions=27 result=PASS`).
+- Record: CTR-084.
+- Depends on: M2-101 (**done**, CTR-079). Done, alone (same file).
+
+## M2-103 — Overlay class model (no id guessing)
+- Status: **verified-host, done (CTR-085)**. Why: overlay 30's replay needs the class mapping that
+  `func_020a1940` performs; `0x0218B5A0` stays unresolved because ids 15–21
+  share a class-4 base.
+- Files: new `include/dqix3ds/overlay.h`, `src/core/overlay.c`,
+  `tests/test_overlay.c`.
+- Do not touch: `tools/m2/replay.cpp`, records.
+- Acceptance: a synthetic table fixture reproduces the six load bases and the
+  slot mapping (ids 22–30 → slot 3) and answers "which id occupies this class"
+  only from recorded loads; an unknown class is a named refusal. No code may
+  assume which id the game loads.
+- Record: CTR-085, stating the model's limits (static table, not a trace).
+- Depends on: M2-101. May run alongside M2-102/M2-105 (different files).
+
+## M2-104 — Overlay table parse, LZ decompression, DS-Protect
+- Status: **verified-host, done (CTR-086)**; premise corrected — the stored
+  overlays are not LZ10, so the decoder is LZ10-only and BLZ is a named gap.
+  Verified premise (CTR-081): stored FAT extents are
+  60.8% of `ram_size` for 35/35 overlays and 35/35 are flagged compressed;
+  overlay 29 additionally needs DS-Protect decryption, which the flags do not
+  reveal. Why: `docs/architecture/M2_RUNTIME.md` §4 "overlay
+  loading/switching" — cartridge overlays are compressed and must be parsed,
+  decompressed and, for protected ones, decrypted at runtime.
+- Files: new `include/dqix3ds/lz.h`, `src/core/lz.c`, new
+  `include/dqix3ds/overlay_table.h`, `src/core/overlay_table.c`,
+  `tests/test_lz.c`, `tests/test_overlay_table.c`.
+- Do not touch: `tools/l5compress.py` (reference behaviour, read-only),
+  records, or any fixture containing game bytes.
+- Acceptance: synthetic fixtures for LZ10 and the 35 × 32-byte table
+  (`overlay_id`, `ram_address`, `ram_size`, `bss_size`, `sinit_start`,
+  `sinit_end`, `file_id`, `flags`); malformed input refused with a named
+  error; sizes bounded the way `tools/l5compress.py` documents; a fixture
+  reproduces dsd's decompressed `ov030.bin` from its stored bytes, and a
+  protected overlay without its key path is a named refusal, not garbage.
+  Write from dsd's observed behaviour, never copy the reference checkout's
+  code.
+- Record: CTR-086. No overlay bytes were available for the dsd comparison,
+  so that comparison is recorded as not run and BLZ/DS-Protect stay refusals.
+- Depends on: M2-103.
+
+## M2-105 — Cross-image closure (static, honest)
+- Status: **verified-host, done (CTR-087)**. Why: the boot path
+  crosses ARM9 → overlay bases and back; the
+  static call graph across images is needed to know what to bank next.
+- Files: `tools/ctr016/reach_closure.py` (repeatable `--load ADDR:PATH`), new
+  `tools/tests/test_reach_closure_multi.py`.
+- Do not touch: `tools/m2/replay.cpp` (separate owner), records.
+- Acceptance: closure from `main` with ARM9 plus a loaded overlay reports
+  cross-image edges and names every target with no loaded bytes (including
+  `0x0218B5A0`); the single-image default output is byte-identical;
+  unresolved targets are counted, never guessed.
+- Record: CTR-087.
+- Depends on: M2-103 (**done**, CTR-085). Done; ran alongside M2-108
+  (Python tools only, so no shared file).
+
+## M2-106 — Reset-path MMIO devices
+- Status: **verified-host, done (CTR-080)**. Why: `docs/architecture/M2_RUNTIME.md` §4 "full MMIO/device
+  models"; the reset path stops at the first undocumented device `0x04000100`.
+- Files: `include/dqix3ds/ds_mmio.h`, `src/core/ds_mmio.c`,
+  `tests/test_ds_mmio.c`, `tools/m2/reset_probe.c` (probe listing).
+- Do not touch: `src/core/ds_vram.c`, records.
+- Acceptance: each newly attached register has alignment, direction and
+  side-effect tests; every other address still faults as unmapped;
+  `scripts/check_m2_reset.sh` reports its new counts explicitly (currently
+  `ok=10 fault=0`).
+- Record: CTR-080.
+- Depends on: none. May run alongside M2-101/M2-105.
+- Result: TIMER0 counter/control, IE (`0x04000210`) and IF (`0x04000214`) are
+  modelled (5 regions, 7 mapped with palette/OAM), `closure ok=15 fault=0`,
+  `closure_first_unmapped=none`, and `0x04000104` is now the next unmapped
+  address. Interrupt delivery stays an honest gap.
+
+## M2-107 — Save-state serialization of guest state
+- Status: **verified-host, done (CTR-088)**. Why: `docs/architecture/M2_RUNTIME.md` §4 "save-state
+  serialization of the guest CPU, call-return stack, bank state and pending
+  events".
+- Files: new `include/dqix3ds/savestate.h`, `src/core/savestate.c`,
+  `tests/test_savestate.c`.
+- Do not touch: `tools/dqixsave.py` (game saves, a different format), records.
+- Acceptance: deterministic round-trip of `ArmCpuState`, the return stack and
+  the bank identity; a versioned header; a wrong version or truncated input is
+  refused by name.
+- Record: CTR-088.
+- Depends on: M2-102.
+
+## M2-108 — Interpreter fallback design (host module, default off)
+- Status: **implemented-unverified, done (CTR-089)**; the module is default
+  off and nothing in the app calls it. Why: §4 "interpreter fallback for PCs outside the generated
+  bank" is the only honest way overlay 30 can progress past its bank edge.
+- Files: new `include/dqix3ds/guest_interp.h`, `src/core/guest_interp.c`,
+  `tests/test_guest_interp.c`.
+- Do not touch: `references/` (read-only; no GPL code copied),
+  `tools/m2/replay.cpp`, records.
+- Acceptance: a small documented ARM subset executes on synthetic bytes with
+  exact state comparison; anything outside the subset raises a named
+  unimplemented fault; coverage is stated per instruction class.
+- Record: CTR-089, labelled `implemented-unverified` and explicitly not a DS
+  timing model.
+- Depends on: M2-101.
+
+## M2-109 — First-town differential harness scaffolding
+- Status: **verified-host, done (CTR-090)**; `docs/architecture/M2_GATE.md`
+  documents the verdicts, the trace schema and the refusal names. Why: the M2
+  gate needs whole-game differential evidence; the
+  harness can be built and tested without the game.
+- Files: new `scripts/check_m2_gate.sh`, `docs/architecture/M2_GATE.md`,
+  `tools/tests/test_m2_gate.py`.
+- Do not touch: records.
+- Acceptance: the harness accepts a captured trace and report JSON, validates
+  their schema and refuses a missing device, build ID or clock mode; a synthetic
+  trace produces a deterministic verdict; no hardware numbers are invented.
+- Record: CTR-090.
+- Depends on: M2-107.
+
+## M2-111 — App report state digests (CPU / memory / render)
+- Status: **verified-host, done (CTR-091)**; package republished and the
+  live preview verified. Why: `docs/architecture/M2_GATE.md` — the report carries no state
+  digests, so a real run can only ever come out `incomplete`.
+- Files: `include/dqix3ds/report.h`, `src/core/report.c`, new
+  `include/dqix3ds/report_digest.h`, `src/core/report_digest.c`,
+  `src/ctr/main.c`, new `tests/test_report_digest.c`.
+- Do not touch: `docs/`, records, `scripts/check_m2_gate.sh` (the gate
+  already accepts an optional `digests` object), `tools/azahar`.
+- Acceptance: three optional digests, each exactly 64 lowercase hex via the
+  existing `dq_sha256_hex`; CPU after canonicalising the 45 CPU words field
+  by field, memory over the sampled guest-RAM window, render over the
+  framebuffer; emitted only when computed, so a run without them keeps the
+  document byte-identical; deterministic (same state twice → same hex).
+  No claim that equal digests mean correct gameplay.
+- Record: CTR-091.
+- Depends on: M2-107, M2-109.
+
+## M2-110 — Promote `referenced` tails (coordinator only)
+- Status: **measured, promotion open** (2026-12-05). The earlier "blocked"
+  reading was wrong: `build/tmp/arm9/arm9.bin` is the stored region (a
+  different file), but OA-016's real image is still on this PC at
+  `build/tmp/extract-usa/arm9/arm9.bin` (994,912 B, SHA-1 `c7bd3a50…`).
+  Measured there: `extents=6178 tails=2482 escapes=0 indirect=3503
+  contradictions=0 assumed_data=0`, `known: recorded=20 matched=20
+  differences=0` (window `0x02000000-0x020F2E60`), and both gates PASS
+  (`check_exact_size_boundary.sh` PASS; wide config `--expected-functions
+  27 --switch-check --function-check --tail-audit` PASS, `tail audit:
+  extents=20 passed=20 failures=0`). The acceptance's measurement half is
+  met; the recorded-figures half is not yet done: `audit_extents.py`
+  still defaults to `last` and the seed exclusions are still the hand
+  table, so deciding whether the recorded mode becomes `referenced` (and
+  how the 8 widened tails enter the seeds) is the open part, not a
+  measurement gap.
+- Why it was queued: CTR-077 measured the gain
+  (`assumed_data` 5→0, 128 B correctly declared data, no narrowing) but
+  promoting it rewrites a recorded CTR-067 figure.
+- Files: `tools/ctr016/collect_arm9_symbols.py`,
+  `tools/ctr016/arm9_wide_seeds.json` exclusions,
+  `docs/architecture/M2_COVERAGE.md`, `TASKS.md` CTR-067.
+- Acceptance: re-measure `tails=2482 assumed_data=0`, `--validate-known`
+  20/20, boundary and wide gates PASS, then update CTR-067's figures and the
+  coverage doc.
+- Record: CTR-067 amendment, not a new entry.
+- Depends on: none. The coordinator does this itself; a subagent must not.
+
+## M2-113 — Pinned melonDS oracle capture path (done, CTR-020 amendment)
+- Status: **in progress, frontend and all nine counters done** (2026-12-05).
+  Done: pin
+  `verify` passes (`9f3f8a24…`); protocol + comparison implemented and
+  host-tested (20 cases; suite 524 OK, 1 skip; gate 194,780 / 0 failures);
+  melonDS 1.1 cloned (`b86390e`), core built
+  (`build/tmp/melonds-build/src/libcore.a`); `tools/m2/nds_oracle.cpp`
+  implements the `Platform::*` hooks, IRQ/VBlank counters and the line
+  protocol; `oracle_server.py --backend melonds` spawns it and owns the
+  loopback JSON server. Boots the owner's USA ROM to `vblank9:1`: main RAM
+  SHA-256 `ad59c175…41aa4`, engine A framebuffer SHA-256
+  `1bffa7ef…916b0`, two runs byte-identical. All nine counters are
+  hooked (`ipcsync_w`, `fifo9to7`, `fifo7to9`, `spi_w`, `soundbias_w`
+  added; at vblank9:30000: `ipcsync_w=7819 fifo9to7=693 fifo7to9=29397
+  spi_w=144805 irq9=1458440 irq7=288766 soundbias_w=0`); `soundbias_w`
+  is wired but unobserved on this ROM (0 at 10 s/60 s/500 s, no dropped
+  8-bit write logged). Seeded target is now `vblank9:60000`
+  (`SEEDED_EVENT`, the `--event` default): at 60000 `ipcsync_w=7819`
+  (flat since boot), `fifo9to7=1383`, `fifo7to9=58791`, `spi_w=288775`,
+  `irq9=3024908`, `irq7=577760`, `soundbias_w=0`, main RAM
+  `9c72be77…e406`. Rates are not constant, so a future run compares exact
+  counts. Trap fixed: the build helper linked a stale `libcore.a`, which
+  showed the newer counters as 0; it now always rebuilds the core. The
+  server now reports `identity` (backend +
+  SHA-256 of the executable) and the compare refuses two runs of one
+  real binary (`identity-not-a-differential`, exit 2), so an identity
+  result can no longer read as a differential. Remaining: the native side
+  of the differential (our runtime is the 3DS app, no host build), so
+  native-vs-oracle cannot run yet. Successor: M2-114.
+- Superseded note: an earlier version of this entry said the build was a
+  named gap because no host C++ compiler existed; that was true for the
+  default PATH but the UCRT64 toolchain was present all along.
+- Original brief: why: the owner chose melonDS as the differential
+  oracle (ADR-013), so CTR-020 now needs a capture path the repository can
+  use: state snapshots plus a scripted input transcript.
+- Files: `scripts/m2_oracle.sh`, `docs/architecture/M2_ORACLE.md`,
+  `tools/tests/test_m2_oracle.py`, `tools/m2/nds_oracle.cpp`; local
+  unshipped patch to the pinned checkout (`src/oracle_counters.h`,
+  `NDS.cpp`, `GPU.cpp`).
+- Do not touch: `scripts/check_m2_gate.sh` (M2-109 owns it), `DECISIONS.md`,
+  records, `build/tmp/melonds/` contents beyond verifying the pinned
+  SHA-256, or any game data.
+- Acceptance: the script verifies the pinned zip's SHA-256 before use and
+  refuses on mismatch; it documents how a state snapshot and an input
+  transcript are produced and how the guest state hash is computed; it
+  names the scripted-input gap (melonDS 1.1 has no movies or Lua) and the
+  chosen workaround; a synthetic state fixture produces a deterministic
+  hash; nothing claims hardware evidence and no emulator is left running.
+- Research (2026-12-05) changed the best option: `ndsrecomp`'s `oracle/`
+  (documentation only, NOASSERTION license) already proves the shape — a
+  separate `nds_oracle` binary embedding melonDS, serving a JSON command
+  set (`run_to_event`, `event_counts`, `read_mem`, `framebuffer`, `touch`,
+  `keys`) on loopback, with `diff_mem`/`diff_frame`/`find_first_diverge`
+  synced on hardware events. So the task is: verify the pin, then
+  implement that shape ourselves (never copying that repo's code), with
+  `BizHawk-nds-mcp` (MIT) or `agent-desmume` (GPL-3.0) named as the
+  fallbacks if we do not patch melonDS.
+- Record: CTR-020 amendment.
+
+## M2-114 — Reset entry runs in the runtime (done)
+- Result (2026-12-05, CTR-100): the opt-in interpreted entry runs the real
+  crt0 and stops at `0x02000808` (`unimplemented`/`extra-load-store`, 2
+  instructions executed, IME masked); host gate **194,892 checks, 0 failures**
+  with the real image, Python suite **528 OK**, reset gate `PASS`. The CTR
+  boot path now calls it (`run_reset_entry()` in `src/ctr/main.c`, reading
+  `/3ds/dqix3ds/boot/arm9.bin`), and the host gate passes with the default
+  `cc` (GCC) after the TMP fixes in `Makefile.host` and `scripts/
+  check_arm.sh`; `src/ctr` itself stays uncompiled here (`references/
+  libctru` absent). Next: halfword load/store in the interpreter to pass the
+  VCOUNT poll, then whatever stops after the `bl` at `0x02000814` (not
+  measured).
+- Original why: the M2 gate needs the recompiled ARM9 to boot to the first town. Today
+  the runtime reaches its dispatch layer at `0x02000800` and records
+  `DQ_RUNTIME_FAULT_DISPATCH` because no generated body covers the reset
+  entry (`docs/re/ARM9_ENTRY.md` §5.1, CTR-050) — while the bus preflight is
+  green (`reset: result=PASS`, `first_unmapped=none`).
+- Task: make the runtime **execute** the reset entry instead of faulting: from
+  `0x02000800`, decode the ARM-mode crt0 on the `dq_bus` and record the first
+  stop (pc + reason: dispatch fault, stop request, or an unmapped access). A
+  stop on an unmapped access is the result — do not guess a device for it.
+- Files: `src/core/guest_interp.c`, `src/core/guest_cpu.c`,
+  `src/core/generated_runtime.c`, `src/core/game_runtime.c`,
+  `src/core/ds_mmio.c`, `src/core/memory.c`, `src/core/arena.c`,
+  `tests/test_guest_interp.c`, `tests/test_game_runtime.c`,
+  `tests/test_generated_runtime.c`, `src/core/*.h` they need.
+- Do not touch: `TASKS.md`, `AGENT_QUEUE.md`, `PROJECT_STATE.md`,
+  `DECISIONS.md`, `docs/**` (report observations instead),
+  `scripts/check_m2_gate.sh`, or any game data.
+- Acceptance: a host test runs a synthetic crt0 image that starts with the
+  entry's decoded words (`mov ip, #0x04000000`, the IME store, the VCOUNT
+  poll, the stack block) from `0x02000800` on the modelled bus and asserts
+  the observed first stop and the executed-instruction count; with
+  `DQIX_ARM9_BIN` set (e.g. `build/tmp/extract-usa/arm9/arm9.bin`) it runs
+  the same path on the real image and reports the real stop and count; no
+  fixture or game bytes are committed; nothing claims hardware evidence and
+  no emulator is left running.
+- Record: CTR-100, coordinator-written after verifying the report.
+- Note (2026-12-05): `scripts/check_m2_reset.sh` linked `cc` on this host
+  with the inherited `TMP=C:\WINDOWS` and failed with "Cannot create
+  temporary file"; it now exports an in-tree `build/tmp/gcc-tmp` for
+  TMP/TEMP/TMPDIR. The gate then printed `reset: result=PASS`.
+
+## M2-115 — Extra load/store in the interpreter (done)
+- Result (2026-12-05, CTR-101): LDRH/STRH/LDRSB/LDRSH with an immediate
+  offset are implemented; an odd halfword address is refused as `unaligned`,
+  LDRD/STRD and register offsets are named refusals. The real entry now runs
+  **6 instructions** and stops at `0x02000AB0` with `unimplemented`/
+  `coprocessor` (`mrc p15,…`). Host gate 194,905 checks / 0 failures with
+  the image (194,892 without); Python 528 OK.
+- Next: CP15 control-register read, which needs its semantics documented
+  before implementation — not guessed.
+
+- Original why: with the interpreted reset entry (M2-114) the real crt0 executes two
+  instructions and stops at `0x02000808` with
+  `DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE` — the `ldrh r0,[ip,#6]` VCOUNT
+  poll. That class is the halfword / signed-byte / signed-halfword family
+  with an immediate offset; it is the next gap between the entry and a boot.
+- Task: implement the extra load/store immediate-offset forms (LDRH, STRH,
+  LDRSB, LDRSH, and the LDRD/STRD refuse explicitly) in the interpreter's
+  exact-register/flag/memory style, so the real entry passes the VCOUNT poll
+  and the run records the next stop (pc + reason). Do not change what a
+  refused class means: anything newly unsupported is still a named refusal.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tests/test_game_runtime.c` (the real-image
+  stop assertions move to the new stop).
+- Do not touch: `TASKS.md`, `AGENT_QUEUE.md`, `PROJECT_STATE.md`,
+  `DECISIONS.md`, `docs/**` (report the new stop instead),
+  `scripts/check_m2_gate.sh`, any game data.
+- Acceptance: host tests for each new form (aligned and unaligned
+  behaviour, signed extension, PC-relative halfword literal, a refused
+  LDRD/STRD) with exact before/after register, flag and memory state;
+  the real image (`DQIX_ARM9_BIN`) reports its next stop, pc and executed
+  count; host gate `make -f Makefile.host check` (default `cc`) and the
+  Python suite stay green; no fixture or game bytes committed; nothing
+  claims hardware evidence.
+- Record: CTR-101, coordinator-written after verifying the report.
+
+## M2-116 — Bootstrap the pinned libctru reference (done)
+- Result (2026-12-05, CTR-102): `scripts/bootstrap_references.sh` pins
+  `references/libctru` at `0347d0da689131a650edee476022ebc64c6cebba`
+  (`--check` re-verifies, exit 0). `scripts/check_arm.sh` now compiles the
+  CTR sources against the pinned headers (`8 objects`, not linked without
+  devkitARM) instead of `skipped`, and the ARMv6K audit passes. Only libctru
+  is pinned; citro3d/citro2d/picasso are not fetched yet.
+- Original why: `scripts/check_arm.sh` compiles the CTR platform sources against
+  `references/libctru/libctru/include`, but this checkout has no
+  `references/libctru`, so it prints `skipped` and the new `src/ctr` boot
+  wiring was never compiled. REFERENCES.md pins libctru `0347d0da6891`.
+- Task: add `scripts/bootstrap_references.sh` that clones the pinned
+  reference checkouts (at least `devkitPro/libctru` at `0347d0da6891`) into
+  the ignored `references/` tree, with the commit in the path it records,
+  refusing on a missing git or a mismatched commit. `check_arm.sh` itself is
+  not modified.
+- Files: `scripts/bootstrap_references.sh` (new).
+- Do not touch: `REFERENCES.md`, records/docs, `references/` beyond the
+  pinned clones, `scripts/check_arm.sh`, or any game data.
+- Acceptance: run the script on this host, then `sh scripts/check_arm.sh`
+  compiles the CTR sources (not `skipped`) and passes; if the network
+  refuses the clone, the script exits non-zero with a named reason and the
+  report says blocked — never a fabricated pass.
+- Record: CTR-102, coordinator-written after verifying.
+
+## M2-117 — Pin the remaining references (done)
+- Result (2026-12-05, CTR-103): four pins, each verified at its commit with a
+  present include dir — libctru `0347d0da6891` (`libctru/libctru/include`),
+  citro3d `9f21cf7b380c` (`citro3d/include`), citro2d `147b02aae021`
+  (`citro2d/include`), picasso `d522455ea59c` (`picasso/source`). `--check`
+  exits 0 with all four `ok`; `check_arm.sh` still passes (504K). Measured
+  correction: picasso has no `include/` — its headers are in `source/` (the
+  first pin was refused as `include-missing`). citro3d/citro2d/picasso are
+  pinned for M3; no audit compiles against them yet.
+- Original why: `scripts/bootstrap_references.sh` pins only `libctru`, so any audit
+  needing `citro3d`, `citro2d` or `picasso` still skips, and M3 shaders
+  need `picasso` (REFERENCES.md pins them).
+- Task: extend the pin table with `devkitPro/citro3d` at `9f21cf7b380c`,
+  `devkitPro/citro2d` at `147b02aae021` and `devkitPro/picasso` at
+  `d522455ea59c`, each at the path REFERENCES.md names, with the same
+  `--check` verification and named refusals.
+- Files: `scripts/bootstrap_references.sh`.
+- Do not touch: `REFERENCES.md`, records/docs, `scripts/check_arm.sh`, or
+  anything under `references/` other than the pinned clones.
+- Acceptance: `bash scripts/bootstrap_references.sh` fetches all four pins
+  and re-verifies each commit; `--check` exits 0 printing every pin; a
+  wrong commit or missing include directory is a named refusal; nothing is
+  committed and no background process is left.
+- Record: CTR-103.
+
+## M2-118 — Real-image run must be visible, not silent (done)
+- Result (2026-12-05, CTR-104): the test prints `real-image skipped
+  (DQIX_ARM9_BIN unset)` / `real-image ran (<path>)` / `real-image FAILED
+  (cannot open <path>)` and a bad image fails the gate (measured: `nope.bin`
+  → 195,013 checks, **1 failure**). This host's make does not inherit
+  exported variables, so the working form is `make … DQIX_ARM9_BIN=<path>`
+  or `env … make …`. Measured now: unset **195,012 checks, 0 failures**,
+  528 Python OK; relative path runs and gives **195,024 checks, 0
+  failures**. Three stale tests fixed on the way (pointer vs int compare in
+  `test_overlay.c`, a `LDRH r5,[pc,#0]` fixture spelled Rn=0 in
+  `test_guest_interp.c`, and a pre-M2-115 stop in `test_generated_runtime.c`).
+  Hazard found and not fixed: `build/host/dqix3ds_tests` can stay stale
+  while make and gcc both exit 0 (same md5/mtime), so past gate numbers
+  from this host are suspect unless the binary changed; a stale-binary guard
+  is a follow-up.
+- Original why: with a relative or unpropagated `DQIX_ARM9_BIN` the host gate still
+  reports 194,892 checks and **silently skips** the real-image block (194,905
+  when it runs), so a broken real-image run could read as green.
+- Task: make the test say, on stderr, whether the real-image block ran or was
+  skipped and why, and prove whether `make -f Makefile.host check` passes the
+  variable through to the test binary; if it does not, fix the harness (not the
+  test's assertions) so a set `DQIX_ARM9_BIN` is always used or refused.
+- Files: `tests/test_game_runtime.c`, `Makefile.host` (only if the variable
+  is dropped).
+- Do not touch: records/docs, `scripts/check_m2_gate.sh`, any game data.
+- Acceptance: with an absolute `DQIX_ARM9_BIN` the gate reports that the
+  real-image block ran and the measured checks; with a relative path or a
+  missing file it must fail loudly (a named refusal), never skip silently;
+  without the variable it prints `real-image skipped (DQIX_ARM9_BIN unset)`
+  and still passes with **194,892 checks, 0 failures**; Python suite stays
+  green.
+- Record: CTR-104.
+
+## M2-119 — Gate binary freshness (done)
+- Result (2026-12-05, CTR-105): all gate binaries link via `<target>.tmp` +
+  `mv -f` with `error: link-produced-nothing`, and a `freshness` target
+  fails on `error: binary-missing` / `error: stale-binary … older than
+  <source>`; `test` prints `binary <path> md5 <hash>`. Verified: gate
+  **195,012 checks, 0 failures** + 528 Python OK; a binary touched to 2020
+  makes freshness exit 1; the real-image run prints md5 `e511c779…` and
+  **195,024, 0 failures**. Limit: timestamp-based, a same-second tie passes
+  safely; the probes print no md5.
+- Original why: `build/host/dqix3ds_tests` was seen **stale while make and gcc both
+  exited 0** (same md5 and mtime), so a gate run can execute old code and
+  read as green. Every number from that host is suspect until this is fixed.
+- Task: link the gate binaries to a temporary name and move them into place
+  atomically (a failed move is loud), and have the test print the binary's
+  md5/mtime so a run names the code it exercised; if make still decides not
+  to relink after a source change, make that a named failure rather than a
+  silent stale pass.
+- Files: `Makefile.host`.
+- Do not touch: tests, records/docs, `scripts/check_m2_gate.sh`, game data.
+- Acceptance: after touching a source, the gate relinks (binary md5/mtime
+  change) and prints them; a forced-stale binary is detected, never pass;
+  without changes the gate stays green: **195,012 checks, 0 failures**
+  (195,024 with `DQIX_ARM9_BIN`) and **528 Python OK**.
+- Record: CTR-105.
+
+## M2-120 — CP15 register-transfer read, documented only (done: not implemented)
+- Result (2026-12-05, CTR-106): nothing was implemented; the entry still
+  stops at `0x02000AB0` as `coprocessor` after 6 instructions. The ARM11
+  MPCore TRM (DDI 0360 r2p0, Table 3.2, §3.4.7) pins the generic reset
+  value `0x00054078`, but the V/U/EE bits are configuration inputs
+  (VINITHI, endian) with no reachable 3DS-specific source; and a read
+  alone would not advance `func_02000ab0` (CR1 writes, CRn 7 no-op, CR6
+  DTCM follow), while changing only the interpreter would desynchronise it
+  from `runtime_coproc_read` in the generated-bank side. Extending the
+  documented rule is a DECISIONS.md change that needs that missing source.
+- Settled (2026-12-05): the rule is ADR-014 (CP15 CRn 7 no-op only; every
+  other access refused on both sides; no fabricated value), `docs/
+  architecture/M2_RUNTIME.md` §2.14 states it, and OA-019 (open) requests the
+  3DS-specific VINITHI/endian/TCM source. `scripts/check_arm.sh` also parses
+  the three pinned reference headers now: citro3d `citro3d.h`, citro2d
+  `citro2d.h` (needs citro3d's include dir and `-D__3DS__`, since citro3d's
+  non-3DS fallback omits `u16`), and picasso `picasso.h` as C++.
+- Original why: the real reset entry now stops at `0x02000AB0` with
+  `unimplemented`/`coprocessor` — the CP15 control-register read
+  `0xEE110F10` (`mrc p15,0,r0,c1,c0,0`). The design note says CRn 7 is a
+  documented no-op and any other CP15 access records
+  `DQ_RUNTIME_FAULT_UNIMPLEMENTED`, so extending it needs documented
+  semantics, not a guess.
+- Task: gather and cite public documented semantics for the ARM11 CP15
+  register-transfer read at that encoding (register, fields, reset behaviour)
+  from public architecture/3dbrew documentation that is *available in this
+  checkout or reachable*; implement only what those documents establish,
+  and keep any undocumented register a named refusal. Report the exact
+  citation and what it does and does not establish.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tests/test_generated_runtime.c`,
+  `tests/test_game_runtime.c`.
+- Do not touch: `Makefile.host`, records/docs, `scripts/check_m2_gate.sh`,
+  any reference checkout, or game data.
+- Acceptance: with documented semantics the real entry passes the CP15 read
+  and reports the next stop (pc + reason + executed count); with semantics
+  that no reachable document establishes, nothing is implemented and the
+  run still stops at `0x02000AB0` as `coprocessor`, with the missing
+  document named in the report; host gate and Python suite stay green.
+- Record: CTR-106.
+
+## M2-121 — One shared pin table (done)
+- Result (2026-12-05, CTR-107): `scripts/references.pins.tsv` is the only
+  place the four pins are written (name, language, url, commit, checkout path,
+  include dir, header); `bootstrap_references.sh` and `check_arm.sh` both read
+  it, and the audit's hardcoded include/header lists are gone. Drift proven:
+  a broken citro3d include dir made `--check` refuse `include-missing` and the
+  audit skip citro3d then fail on citro2d's `#include <citro3d.h>`; restored,
+  the audit exits 0 with three headers parsing (504K). The first table layout
+  was wrong and running it said so: libctru's `checkout path` is `libctru`
+  (where `.git` is), while its include dir stays `libctru/libctru/include`.
+
+## M2-122 — Gate the shared pin table (done)
+- Result (2026-12-05, CTR-108): `tools/tests/test_references_pins.py` (6
+  tests) parses `scripts/references.pins.tsv`, enforces seven columns and
+  well-formed fields, requires each include dir to be inside its own clone,
+  compares every pin to REFERENCES.md, and requires both scripts to name the
+  table with no pin literal of their own. Proven failures, then reverted: a
+  wrong citro3d commit, a literal appended to `check_arm.sh`, and a
+  five-column row each fail the gate with the named assertion. Restored:
+  suite **534 OK**, host gate **195,012 checks, 0 failures**, audit exit 0.
+
+## M2-123 — The reset gate covers the interpreted entry (done)
+- Result (2026-12-05, CTR-109): with `DQIX_ARM9_BIN` the gate builds and
+  runs the host test and requires `real-image ran (…)`; measured
+  `interpreted-entry: result=PASS`, `195,024 checks, 0 failures`,
+  `reset: result=PASS`, exit 0. Unset prints `interpreted-entry skipped
+  (DQIX_ARM9_BIN unset)` and passes; `nope.bin` exits 1 with
+  `error: interpreted-entry failed (make exited 2)`. Harness property found
+  on the way: a parent shell's exported variables do not reach child
+  processes here, so gates must be invoked as `env VAR=… sh script`.
+- Original why: `scripts/check_m2_reset.sh` only replays the crt0's *access sequence*
+  (a preflight) and passes with `first_unmapped=none`, while the interpreted
+  entry itself stops at `0x02000AB0` (`coprocessor`) after 6 instructions.
+  A regression in that stop is only caught by the host gate, not by the
+  reset gate.
+- Task: when `DQIX_ARM9_BIN` is set, the gate also builds and runs
+  `build/host/dqix3ds_tests` with that image (via `make -f Makefile.host`,
+  the `DQIX_ARM9_BIN=<path>` form this host requires) and requires exit 0
+  plus the test's `real-image ran (<path>)` line — which asserts the
+  recorded stop (`0x02000AB0`, `coprocessor`, 6 executed). When the image
+  is unset it prints that the interpreted-entry check was skipped (the
+  preflight still runs). No real-image run may silently pass.
+- Files: `scripts/check_m2_reset.sh`.
+- Do not touch: tests, `Makefile.host`, records/docs, or game data.
+- Acceptance: with the image, the gate runs both checks and exits 0 only
+  if both pass (and fails loudly on a bad image path); without it, the
+  preflight still prints `reset: result=PASS` and the skip is named.
+- Record: CTR-109.
+
+## M2-124 — Functional pin-table test (done)
+- Result (2026-12-05, CTR-110): six new tests run `bootstrap_references.sh`
+  in a temporary root with local `git init`/`commit` clones and assert the
+  refusals come from that fixture table (`ok … (good/include)`,
+  `wrong-commit`, `include-missing`, `not-cloned (fake-pin…)`,
+  `pins-table-columns`, `pins-table-missing`). Proven to fail when the
+  script stops reading the table (hardcoded list → `not-cloned (olde-pin…)`).
+  Suite **540 OK**, gate **195,012 checks, 0 failures**, audit exit 0.
+  Limits: `--check` only, skips without bash/git, `check_arm.sh` is not run
+  functionally.
+- Original why: `tools/tests/test_references_pins.py` reads the scripts as text, so
+  a script that names the table in a comment while dropping the parse
+  still passes; the drift was proven by hand (M2-121) and is not gated.
+- Task: add a functional test that runs `scripts/bootstrap_references.sh`
+  in a temporary root (copy the script and a table) with a made-up pin
+  row and asserts the refusal names that row, plus a row whose include dir
+  is missing and asserts `include-missing` — so the failure proves the
+  script read this table and not a hardcoded list. Skip cleanly when git
+  is unavailable; it never fetches.
+- Files: `tools/tests/test_references_pins.py`.
+- Do not touch: the scripts, `REFERENCES.md`, records/docs, or game data.
+- Acceptance: the new test fails if the script stops reading the table
+  (make it read a broken copy and check the named refusal) and passes on
+  the current scripts; the full suite and host gate stay green
+  (534 tests now; 195,012 checks, 0 failures).
+- Record: CTR-110.
+
+## M2-125 — Every gate run names its code (done)
+- Result (2026-12-05, CTR-111): `reset-probe` and `budget-probe` print
+  `binary <path> md5 <hash> mtime <time>` before running; `reset_probe` md5
+  `3cfae224…` still gives `reset state=preflight` / `first_unmapped=none`,
+  `budget_probe` md5 `370798aa…` still gives `verdict: PASS`. The subagent
+  died without a report; its edit had landed and I verified it.
+- Original why: only the test binary prints its md5; `reset_probe` and `budget_probe`
+  print no identity, so a stale probe is known only by reading the
+  freshness target. The stale-binary hazard from M2-119 is closed for the
+  test only.
+- Task: have the `reset-probe` and `budget-probe` targets print each
+  probe's path, md5 and mtime before running it (md5sum when available, a
+  named fallback when not), so every gate run names the binary it
+  exercised; a missing/empty probe still fails loudly.
+- Files: `Makefile.host`.
+- Do not touch: the probes' C sources, the scripts that call the targets,
+  tests, records/docs or game data.
+- Acceptance: `make -f Makefile.host reset-probe` and `budget-probe` each
+  print `binary <path> md5 <hash>` and still give their current results
+  (`reset state=preflight`, `first_unmapped=none`; budget `verdict: PASS`,
+  `both model high-water marks inside their caps`); `bash
+  scripts/check_m2_budget.sh` and `sh scripts/check_m2_reset.sh` still
+  pass; host gate stays **195,012 checks, 0 failures**.
+- Record: CTR-111.
+
+## M2-126 — The forbidden-instruction scan covers src/ctr (done)
+- Result (2026-12-05, CTR-112): `scan_forbidden <name> <dir>` now runs for
+  `core` and `ctr`, with `ctr: skipped (no CTR objects…)` when libctru is
+  absent. The agent's first injection (`vpmax.s8`, `0xF2000A00`) **passed**
+  the mnemonic list, so the scan also matches the NEON encoding space
+  (`0xF2`/`0xF3`/`0xF4`; VFPv2 is `0xEE`/`0xED`). Verified: both sets
+  clean, `504K`, passed; an injected raw NEON word fails with its line;
+  refs absent → named skip. Also reported: `/c/devkitPro/devkitARM` is
+  installed — see A6 and CTR-113.
+- Original why: `scripts/check_arm.sh` disassembles and scans only `$OUT/core/*.o`,
+  while the CTR platform sources are compiled and never scanned, so a
+  NEON/Thumb-2-only instruction emitted there would pass the audit.
+- Task: extend the scan to the CTR objects too, with the same forbidden
+  list; report per object set (`core`, `ctr`) and keep the CTR part a named
+  skip when libctru is absent (nothing to scan then).
+- Files: `scripts/check_arm.sh`.
+- Do not touch: sources, tests, records/docs, `Makefile.host` or game data.
+- Acceptance: with the refs pinned the audit scans both sets and still
+  passes (`ARMv6K verification passed`); a deliberately injected NEON or
+  Thumb-2 mnemonic in a CTR object fails the audit loudly (prove it, then
+  revert); with libctru absent the CTR scan is a named skip.
+- Record: CTR-112.
+
+## M2-127 — A build gate for the CTR app (done)
+- Result (2026-12-05, CTR-114): `scripts/check_ctr_build.sh` is a named
+  skip without devkitARM and otherwise asserts fresh, non-empty artifacts,
+  ARMv6K/VFPv2/hard-float attributes, weak-only undefined symbols, the
+  linked boot wiring and that both artifacts are git-ignored (never
+  `dist/`). Verified `ctr-build: PASS` (elf 1,543,104 B, 3dsx 200,148 B,
+  `4 weak, 0 strong`, `dq_game_runtime_enter_interpreted linked`); proven
+  loud with a temporary syntax error (exit 2), then reverted. Limit: the
+  no-toolchain skip branch is unexercised here, and this is build
+  evidence only.
+- Original why: `make` now links with the installed devkitARM (A6: `dqix3ds.elf`
+  1,543,104 B, `dqix3ds.3dsx` 200,148 B), but no gate checks the build:
+  nothing asserts the artifacts are fresh, that the ELF attributes are
+  ARMv6K/VFPv2/hard-float, that only weak symbols stay undefined, that
+  the boot wiring is linked, or that the artifacts are git-ignored.
+- Task: add `scripts/check_ctr_build.sh` that builds with the official
+  toolchain (named skip when `DEVKITARM` is absent), then asserts: exit 0;
+  `dqix3ds.3dsx` and `dqix3ds.elf` exist, are non-empty and newer than
+  the build's start; the ELF is ARM with `Tag_CPU_arch v6K`,
+  `Tag_FP_arch VFPv2`, `Tag_ABI_VFP_args VFP registers`; `nm -u` lists
+  no strong undefined symbol; `dq_game_runtime_enter_interpreted` is in the
+  binary; and the artifacts are ignored (`git check-ignore`), never
+  committable.
+- Files: `scripts/check_ctr_build.sh` (new).
+- Do not touch: `Makefile`, sources, tests, records/docs, or game data;
+  do not commit any build artifact.
+- Acceptance: on this host the gate exits 0 printing the artifact sizes,
+  the three attributes, the undefined-symbol verdict and the ignore check;
+  without `DEVKITARM` it is a named skip; a deliberately broken source
+  fails it loudly (prove it, then revert).
+- Record: CTR-114.
+
+## M2-128 — The report carries the reset-entry stop (done)
+- Result (2026-12-05, CTR-115): the report's optional `entry` object
+  (`pc`, `executed`, `fault`, `detail`, `fault_pc`, `ime`) is filled from
+  the same measured values `run_reset_entry()` prints, omitted when nothing
+  ran, and its writer always emits `detail` (as `"none"` without a refusal
+  class) to match the gate's check. Host gate **195,025 checks, 0
+  failures**, Python **543 OK**, build gate `PASS` (elf 1,544,504 B, 3dsx
+  200,488 B). `pc` is the entry start; `fault_pc` is where it stopped.
+- Original why: the app prints the interpreted entry's stop (`entry stop 0x02000800
+  insns=6 fault=unimplemented pc=0x02000AB0 ime=0`) to the console only,
+  so the owner would have to scrape the console for it. The report is the
+  device evidence path.
+- Task: add an optional `entry` object to `dqix3ds-report.json` (pc, fault
+  string, detail, executed instructions, ime) filled only when the boot
+  step actually ran the entry; omit the key entirely when no image is
+  present or the run was refused. Never write a placeholder value.
+- Files: `include/dqix3ds/report.h`, `src/core/report.c`,
+  `src/ctr/main.c`, `tests/test_report.c`, plus a host header only if
+  `run_reset_entry()` needs one.
+- Do not touch: `Makefile.host`, `scripts/check_m2_gate.sh`, records/docs
+  or game data.
+- Acceptance: host tests cover the object's presence with the measured
+  values and its absence when nothing ran; the report stays valid for the
+  M2 gate (it ignores unknown keys); host gate **195,012 checks, 0
+  failures** and Python suite stay green; the built app still links.
+- Record: CTR-115.
+
+## M2-129 — The gate validates the report's entry stop (done)
+- Result (2026-12-05, CTR-116): the gate validates `entry` structurally
+  (pc unsigned, fault non-empty, detail a string, executed >= 0, ime 0/1),
+  prints it with `(not compared: the trace has no entry field)`, and refuses
+  a malformed one as `gate: refused (report-entry)` with exit 2; absent,
+  `entry: not in the report` leaves the verdict unchanged. Verified
+  end-to-end by me with a synthetic report: exit 0, `entry: pc=0x02000800
+  fault=unimplemented detail=coprocessor executed=6 ime=0`, `verdict:
+  consistent`. Its own tests: 15 OK.
+- Original why: the M2 gate compares only shared fields and would ignore a new
+  `entry` object, so a malformed or bogus stop could sit in the report
+  unchecked.
+- Task: when the report carries `entry`, validate it structurally (pc,
+  fault, detail, executed >= 0, ime 0..1), print it in the gate's output
+  line, and refuse a malformed one with a named reason (e.g.
+  `report-entry`); when it is absent, keep the current behaviour with no
+  verdict change (it is not a trace field, so it is not compared).
+- Files: `scripts/check_m2_gate.sh`.
+- Do not touch: sources, `Makefile.host`, tests, records/docs or game
+  data.
+- Acceptance: a synthetic fixture with a well-formed `entry` prints it;
+  a malformed one is refused with the named reason and a non-zero exit;
+  a report without `entry` still yields its current verdict; `bash
+  scripts/check_m2_gate.sh` still passes its existing cases.
+- Record: CTR-116.
+
+## M2-130 — The report carries the entry stop on hardware (blocked: OA-020)
+- Why: CTR-117's real packet had no `entry` because the SD card has no
+  image; the code (CTR-115) and the gate check (CTR-116) are already in
+  place, so only the owner's SD copy is missing. Not dispatchable: no
+  console here.
+- Task when OA-020 arrives: the owner sends the report, and I run `bash
+  scripts/check_m2_gate.sh` on it, record the stop it prints and compare it
+  with the host twin or name the difference.
+- Files: none (evidence only; no source changes expected).
+- Do not touch: sources, tests, records/docs or game data.
+- Acceptance: the report's `entry` is printed (`pc=0x02000800`,
+  `executed=6`, `fault=unimplemented`, `detail=coprocessor`,
+  `fault_pc=0x02000AB0`, `ime=0`) or the run is a named refusal.
+- Record: written when the packet arrives.
+
+## Needs the owner or hardware (not dispatchable)
+- **OA-020 (open): the game image on the SD card** — CTR-117's report had
+  no `entry` because `sdmc:/3ds/dqix3ds/boot/arm9.bin` is absent. The app
+  prints `entry   no-image`, so the interpreted entry cannot run on a
+  console until the owner copies that one file.
+- OA-004 console session: touch crosshair and any measured platform gate.
+  **Not** a first-town trace: the port cannot reach the first town yet, so a
+  capture of the port there is impossible until the runtime boots it (the
+  real blocker, and it is code, not evidence).
+- **A decision on the reference oracle (owner):** differential evidence
+  needs the *original* game's behaviour, not the port's. The repo names a
+  pinned melonDS build as oracle-only (REUSE_MATRIX, no code reuse) and
+  CTR-020 is queued/blocked on a lawful ROM plus a pinned emulator build;
+  TEST_MATRIX tier 5 differential is "not started". Real-DS capture
+  hardware is the other option. Until one is chosen, no differential
+  verdict can be more than self-consistency.
+- Whole-game differential evidence and M2 gate acceptance.
+- First overlay **code** entry: a runtime trace is required (static evidence
+  only bounds it to "request 29, code entry unsettled").
+- **OA-019 (open): the 3DS-specific CP15 configuration inputs** — the
+  VINITHI level, endian configuration and TCM geometry. Until it arrives
+  ADR-014 keeps every CP15 access but CRn 7 a refusal, and the reset entry
+  stops at `0x02000AB0`.
+- OA-003 CI (deferred), Old/2DS hardware (deferred), DLC/quest-guest items
+  (CTR-058/059/060).
+
+## Do not do
+- Never edit records or docs from a subagent.
+- Never fabricate timings, coverage or a "PASS" label, and never quote a
+  fixture-stamped run as evidence.
+- Never load, commit or upload game bytes, saves or ROMs; synthetic fixtures
+  only.
+- Never weaken a gate, skip a test or relax an assertion to make a check pass.
+- Never resolve the overlay class question by loading an arbitrary overlay at a
+  shared base.

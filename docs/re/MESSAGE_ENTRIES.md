@@ -11,9 +11,9 @@ files, and what is the `htana` container? Answer, with the earlier "no name"
 bounded result now resolved:
 
 **There is no dedicated `htana` loader in the ARM9, and no `htana` string in
-the ARM9 image at all.** A scan of every printable run in the pinned
-decompressed USA image (`0x02000000`, 1,000,984 bytes) for `htana` and
-`hatena` finds **0 matches**. The bookshelf's real name is **`hondana`**
+the ARM9 image at all.** A scan of every printable run in the extracted
+USA image (`build/tmp/extract-usa/arm9/arm9.bin`, 994,912 bytes, SHA-1
+`c7bd3a50…`) for `htana` and `hatena` finds **0 matches**. The bookshelf's real name is **`hondana`**
 (本棚, "bookshelf"): the ARM9 holds the directory name `bin/hondana/` at
 `0x020EF896`, and the shelf files live in `data/scenario/htana<L>.gp2` (the
 wiki's `htana` is an abbreviation of *hondana*).
@@ -206,7 +206,8 @@ in 40 of them (485 set).
 The caller that queues the shelf task is **in no pinned source and in no
 scanned code image as a literal**. What was searched, and where:
 
-- the decompressed USA ARM9 image (`/tmp/ctr016/arm9.bin`, 1,000,984 B):
+- the extracted USA ARM9 image (`build/tmp/extract-usa/arm9/arm9.bin`,
+  994,912 B):
   `htana` 0, `hondana` 1 (the `bin/hondana/` category string at file offset
   `0xEF896`), `scenario/` 11 (the directory names of the category table),
   `%c.gp2` 0, `%s.gp2` 0, `scenario/%s` 0, `htan`/`hona`/`tana` 0;

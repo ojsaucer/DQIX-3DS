@@ -659,19 +659,20 @@ one batch:
   (`0x020C8548`), `func_020c862c` (`0x020C862C`), `func_020c86d4`,
   `func_020c86e8` and `ZeroInitializeIPCCommandHandling` (`0x020CAD24`).
 
-**The poll body cannot be seeded:** with `ZeroInitializeIPCCommandHandling`
-seeded, the miss run never returns a dispatch miss (the loop spins on
-interrupt/VBlank status), so the gate could not derive a stop; the run was
-killed after ~5 minutes with no output. It is therefore left as the stop.
+**The poll body stays unseeded:** with `ZeroInitializeIPCCommandHandling`
+seeded, the miss run spins on interrupt/VBlank status and never returns, so
+the gate leaves it unseeded. With both banks linked the path is fully
+covered, so the miss run ends at the first unmapped device and the script
+derives that PC as the stop (2026-12-04, on the real USA image).
 
 Gateway result with the closure (236 ARM9 + 38 ITCM functions):
 
 ```
-reset-path gate: derived stop 0x020CAD24 and 578 dispatch entries
+reset-path gate: derived stop 0x020C8D74 and 30 dispatch entries
 [finder] functions=236 (arm=236 thumb=0) indirect=323 undefined=2
-dispatch: table=7203 entries=578 bad=0 misses=0
+dispatch: table=7203 entries=30 bad=0 misses=0
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-  completion=PASS insns=PASS (636147/636147)
+  completion=PASS insns=PASS (523055/523055)
 CTR-016 exact-size boundary: PASS
 ```
 
@@ -696,10 +697,29 @@ first undocumented device:
 
 ```
 unmapped io: addr=0x04000100 pc=0x020C8D74
-compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (561027/561027)
+compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS insns=PASS (523055/523055)
 ```
 
-That is 561,027 exactly matching instructions with the same memory hash.
+That is 523,055 exactly matching instructions with the same memory hash.
+The earlier 561,027 is not reproduced and stays unexplained.
 The reset path now reaches and executes the IPC init, and its next boundary
 is the IPC/interrupt device itself, recorded as queued in
 `HLE_CONTRACTS.md` rather than modelled.
+
+## Address identity and the re-run (2026-12-04)
+
+`0x020E5920` is the first `.init` constructor (`delinks.txt`,
+`symbols.txt` and the table's `load` reloc agree), while `0x020CADE0` is
+the IPC poll body (`0x020CAD24 + 0xBC` inside
+`ZeroInitializeIPCCommandHandling`), not a constructor. `Entry` calls the
+walk at `0x02000910` before its `bx r1` tail transfer, so a
+"generated side at `0x020E5920`, interpreter at `0x020CADE0`" pair is a
+desynchronised stop, not a target bug; the identity table is in
+`docs/re/CTR050_CTOR_TABLE.md`.
+
+The gate itself now re-runs on this machine: OA-017 re-pinned it to the
+`dsd` extraction of this dump (`c7bd3a50…`, 994,912 B) and it PASSes. The
+old pin's 1,000,984 B was the USA symbol `data_020f4618`, a BSS address,
+and the ITCM manifest's BSS `source_start` was wrong as well (the image
+does not embed the ITCM). That is
+CTR-062 / OA-016 (decomp `dsd` plus the owner's ARM7 BIOS).

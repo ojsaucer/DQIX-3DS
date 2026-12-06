@@ -1,6 +1,6 @@
 # Project state
 
-Updated: 2026-12-03. Branch `main`, fresh local history starting at `593f9cb`;
+Updated: 2026-12-05. Branch `main`, fresh local history starting at `593f9cb`;
 the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
 deliberately not recreated. A private GitHub remote exists, but every CI job is
 blocked before it starts by an account billing lock (OA-003); further work
@@ -30,11 +30,11 @@ suite were executed on this machine. The host suite now runs under Git Bash
 through MSYS2 Python and LLVM clang.
 
 ```
-$ make -f Makefile.host test
-193011 checks, 0 failures
+$ make -f Makefile.host check
+195025 checks, 0 failures
 
 $ python3 -m unittest discover -s tools/tests
-Ran 197 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank, boot, SB2 models
+Ran 543 tests ... OK  # + overlay, opcode, ELF-attribute, block-bank, boot, SB2 models
 
 $ python3 tools/dqixscript.py --dir <extracted data/scenario>
 scripts      43395 (0 failed)
@@ -63,19 +63,19 @@ linking dqix3ds.elf
 built ... dqix3ds.3dsx
 
 $ DQIX_ARM9_BIN=<arm9.bin> DQIX_ITCM_BIN=<itcm.bin> tools/ctr016/check_reset_path.sh
-# I/O model per docs/re/ARM9_ENTRY.md §4: VCOUNT + IME only, every other
-# address recorded as unmapped. The IPC init is compared exactly (561,027
-# instructions, all checks PASS) through its poll to the first undocumented
-# device 0x04000100 at 0x020C8D74; the IRQ delivery/IPCSYNC fixtures are
-# removed and the poll stays unseeded (docs/re/CTR050_IO_FIXTURE.md).
-reset-path gate: derived stop 0x020C8D74 (first unmapped device)
-[finder] functions=213 (arm=213 thumb=0) indirect=272 undefined=0
+# Run on the real USA image (994,912 B, SHA-1 c7bd3a50…). I/O model per
+# docs/re/ARM9_ENTRY.md §4: VCOUNT + IME only, every other address
+# recorded as unmapped. Both banks cover the path, so the miss run ends at
+# the first unmapped device and the script derives that PC as the stop. The
+# IPC init is compared exactly (523,055 instructions, all checks PASS)
+# through its poll to 0x04000100 at 0x020C8D74.
+reset-path gate: derived stop 0x020C8D74 and 30 dispatch entries from the miss run
+[finder] functions=236 (arm=236 thumb=0) indirect=323 undefined=2
 [finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0
 unmapped io: addr=0x04000100 pc=0x020C8D74
 compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
-completion=PASS insns=PASS (561027/561027)
+completion=PASS insns=PASS (523055/523055)
 CTR-016 exact-size boundary: PASS
-tail audit: extents=51 passed=51 failures=0
 # reset path through the unlabelled 0x0208660C (extent 0x16c from the
 # matching symbols), entry 1's constructor func_0201c014 (0xd4), all 42
 # constructor-table initializers 0x020E5920...0x020E68F4, the constructor
@@ -98,18 +98,19 @@ tail audit: extents=51 passed=51 failures=0
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dist/dqix3ds.3dsx` | 170,672 B | linked 2026-12-04 (source `a6e4457` plus the calibrated touch mapping; build id `a6e4457-dirty`); sha256 `87638d63e0d366308ea1aff6709ebb7da224f5272cb171e89e9054656e00676d` |
-| `dist/dqix3ds.cia` | 149,440 B | packaged by `scripts/build_cia.sh` on 2026-12-04, makerom 0.19.0, title `0x000400000F093300`; sha256 `e247930e1e89409c054fc81e714e96d61807e945a6a40cccbc6c1d040508670b`; `scripts/normalize_cia.py` zeroes makerom's volatile signature fields and the script builds twice to prove the package is byte-identical (CTR-056) |
-| `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-04; the URL did not move, so it still points at the same file name |
+| `dqix3ds.3dsx` | 200,488 B | current link, built 2026-12-05; the `.3dsx` the owner ran from the Homebrew Launcher (CTR-117); sha256 `aa0e3857e22482b60291e8d4d5667bc85491b355429d824b24c9e8af74de913d`; `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 161,216 B | **stale**: not rebuilt since M2-128 (this host has no `makerom`/`bannertool`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `5e95f7f2617fcdc510a6721330e8b243dc529c89e9c0a06724ed36d460b615fa`; this is the exact file the console installed, and two builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
+| `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,227,004 B | linked 2026-12-04 (build id `a6e4457-dirty`), sha256 `231d7da2…f635ad6`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
-| `.text` / `.data` / `.bss` | 147,468 / 7,600 / 862,400 B | |
-| `dist/dqix3ds-smoke.cia` | 268,736 B | M2 smoke build, title `0x000400000F093300`; sha256 `6b214e6d20867fb2…c552989`; installed on New 3DS XL, digest matched host |
+| `dqix3ds.elf` | 1,544,504 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `d3bd39be56b8f42de9ce82bfdc6775f312be7ae860ff5f0b17c686a7d4e40be3`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
+| `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four packages and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
 
-The **current-source link** (2026-12-04, plain `make` from Git Bash, with the
-calibrated touch mapping) is `dqix3ds.elf` 1,227,004 B with sha256
+The 2026-12-04 current-source link (plain `make` from Git Bash, with the
+calibrated touch mapping) was `dqix3ds.elf` 1,227,004 B with sha256
 `231d7da2…f635ad6`; `.text`/`.data`/`.bss` are 147,468/7,600/862,400 B and
-the 3DSX is 170,672 B. It contains the local ARMv6K CP15 DMB barrier, merges
+the 3DSX was 170,672 B (superseded by the 2026-12-05 rebuild in the table
+above). It contains the local ARMv6K CP15 DMB barrier, merges
 to `Tag_CPU_arch: v6K` / `Thumb-1` / VFPv2 (`VFP registers`), has no
 `_sync_dmb.o` map member, and `scripts/check_elf_audit.sh` reports 0
 instruction findings and `verdict: PASS` (`linked ELF passed`). Earlier local
@@ -152,7 +153,31 @@ itself and the bottom-screen pattern was upright. M1's presentation gate is
 closed on New 3DS XL. Old/2DS device gates are deferred until after the first
 public release.
 
-Not verified here: an emulator run, NDSP playback under sustained load, SD card
+First real M2 differential pair (2026-12-05): the owner ran the published
+build (`0.1.0-m2`, build id `m2-2026-12-05.1`) on the New 3DS XL and sent a
+report (928 B) and a trace (359 B) from one run, both at 600 frames.
+`scripts/check_m2_gate.sh` prints `digests: 1 compared, all equal` /
+`verdict: consistent`, exit 0 (the `render` digest `7804042c…` matches the
+report and CTR-094's install session). The gate's own caveat — metadata and
+digests, not gameplay — is part of the record (CTR-099). This is **not** M2
+acceptance: CPU/memory digests need the guest runtime, and whole-game
+differential evidence is still missing.
+
+The first `.3dsx` hardware packet (2026-12-05, CTR-117): the owner installed
+the fresh `dqix3ds.3dsx` (200,488 B, sha256 `aa0e3857…4de913d`, build id
+`m2-2026-12-05.1`) and ran it from the Homebrew Launcher on the same New 3DS
+XL, returning a report (929 B, sha256 `78db6d49…0f4b52`) and trace (360 B,
+sha256 `103b0996…853cce`). `scripts/check_m2_gate.sh` prints `digests: 1
+compared, all equal` / `verdict: consistent`, exit 0: 600/600 frames, 0
+missed, 100.00% on time, mean 16.704 ms, 16,750 µs budget, 0 audio
+underruns. The report carries **no `entry`** because no image was on the SD
+card (`entry   no-image`), so the gate prints `entry: not in the report` —
+the correct omission path, now hardware-verified (M2-128), while the stop
+itself (CTR-115) stays unverified until OA-020. The same trace against the
+previous `.cia` report is a negative control: `device-launch: trace '3dsx'
+report 'cia'`, `verdict: inconsistent (1 field)`, exit 1.
+
+Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and
 any game reproduction (M2). Old/2DS device gates are deferred until after the
 first public release; the third packet did confirm upright orientation and the
@@ -163,7 +188,10 @@ fixed build's pacing on New 3DS XL.
 normalized package installs (OA-013 closed, CTR-056 accepted). The owner also
 supplied the panel's raw touch range from 3DSident, (005,005)-(314,234):
 CTR-061 now maps only that usable area onto the DS 256x192 grid, host-tested
-(193,244 checks, 0 failures). The on-device stylus/crosshair check is still
+(193,244 checks, 0 failures). Tier 3 now exercises the crosshair: `sh scripts/check_azahar_smoke.sh
+--scenario touch` injects three panel points and requires the centre within
+1 px of this mapping (0.0 px at all three, build `6f96167-dirty`; TEST_MATRIX
+tier 3, `checks=19 failed=0`). The on-device stylus/crosshair check is still
 pending (OA-009 closed; TEST_MATRIX tier 4, "Touch").
 
 ## What exists
@@ -190,7 +218,7 @@ pending (OA-009 closed; TEST_MATRIX tier 4, "Touch").
   clean-tree exact-boundary gate, reset-path gate and tail audit for the
   bounded recompiler probes; generated
   code stays in `/tmp`, never in the repository.
-- `tests/` — 192k assertions, synthetic fixtures only.
+- `tests/` — 195k assertions, synthetic fixtures only.
 - `dist/` — prebuilt `.3dsx` and `.cia` plus the FBI QR code, for the owner.
 - `site/` — the preview install page and its static assets
   (`site/public/*.cia`/`*.3dsx` are copied from `dist/` at package time and
@@ -403,10 +431,12 @@ an excluded extent; and the SB2 record boundary is now enumerated by a
 14-word-prefix fingerprint with 173/173 coverage, 0 false matches and 0
 unexplained gaps, while the body encoding stays unknown.
 
-2026-12-02 target smoke build (CTR-047): `make SMOKE_BANK=<gen>` links one
-generated bank into the app and produces `dqix3ds-smoke.3dsx` (407,040 B;
-`.text` 381,332 B, `.data` 7,800 B, `.bss` 5,253,960 B) with a single `g_cpu`
-and the emitted dispatch table. The host twin (`scripts/check_m2_smoke.sh`)
+Target smoke build (CTR-047; rebuilt from HEAD 2026-12-05, build
+`6f96167-dirty`): `make SMOKE_BANK=<gen>` links one generated bank into the app
+and produces `dqix3ds-smoke.3dsx` (216,912 B; `.text` 193,316 B, `.data`
+7,608 B, `.bss` 5,274,584 B, elf 1,641,720 B) with a single `g_cpu` and the
+emitted dispatch table. The 2026-12-02 build was 407,040 B (`.text` 381,332 B,
+`.data` 7,800 B, `.bss` 5,253,960 B). The host twin (`scripts/check_m2_smoke.sh`)
 prints the digest the device must reproduce: `state=returned
 entry=0x0208D9E8 insns=46 dispatches=1 pushes=1 returns=1 cpsr=0x200000D3
 mem_hash=0xB2B50AD4`, and the 46 instructions match the recorded CTR-016 start
@@ -466,9 +496,178 @@ null LZ union input at `0x02000BB4` so the BIOS decompressor takes its null
 guard (both sides run the same 2M-step-bounded path instead of decompressing
 an arbitrary image word). The run covers the whole crt0 body — clears, CP15
 writes, module/region init, stubs — and reaches the constructor walk at
-`0x02000EDC8`. It still needs a closure for the constructor table at
-`0x020EEB18`: the generated side dispatches to `0x020E5920`, the interpreter
-runs `0x020CADE0`, and the first memory difference is at `0x02000181`, so the
-two do not yet agree on the iteration and no shared `--stop` passes yet. The
-constructor closure is game module init, not startup code, so CTR-050 stays in
-progress rather than complete.
+`0x02000EDC8`. The constructor-table question is now settled statically
+(2026-12-04): `0x020E5920` **is** the first constructor (decomp `delinks.txt`
+`.init start:0x020e5920`, `symbols.txt` `__sinit_020e5920`, `relocs.txt`
+`from:0x020eeb18 kind:load to:0x020e5920`), while `0x020CADE0` is
+`0x020CAD24 + 0xBC` inside `ZeroInitializeIPCCommandHandling` — the IPC poll
+body, not a constructor. So the earlier "generated vs interpreter" note was a
+desynchronised stop, not a code disagreement. The gate now re-runs here:
+OA-017 re-pinned it to the real image (`c7bd3a50…`, 994,912 B) and this dump
+PASSes (236 ARM9 + 38 ITCM functions, stop `0x020C8D74`, 30 dispatch
+entries, 523,055 instructions). The recorded 561,027 is not reproduced by
+the run and stays unexplained.
+
+CTR-062 (reset-path replay on this machine, 2026-12-04) is **verified-host**
+again: `dsd` v0.12.1 extracted the real USA image with no BIOS (CTR-070),
+OA-017 re-pinned the gate to it, and the gate PASSes here (236 ARM9 + 38
+ITCM functions, stop `0x020C8D74`, 30 dispatch entries, 523,055
+instructions). The old "image identity" blocker is withdrawn: the previous
+pin's 1,000,984 B is 0x17B8 inside BSS because the size came from
+`data_020f4618`, a BSS symbol in the USA map, and the ITCM manifest's BSS
+`source_start` was wrong too — the ARM9 image does not embed the ITCM;
+`dsd` extracts it separately. The gate script now derives its stop from the
+unmapped-IO access when the two banks cover the whole path (no dispatch
+miss occurs). The recorded 561,027-instruction count is not reproduced
+(523,055 here) and remains unexplained. `tools/dqixarm9.py` is unchanged.
+
+CTR-060 (item table, 2026-12-04) is **verified-host**. `tools/dqixgpc.py`
+extracted 163 entries of `data/prm` locally (3,763,971 B, ignored). The USA
+`itemname_en.nat` (56,756 B, SHA-1 `edf6ae4d…`) has 1,178 16-byte records
+(off, off, grammar word, id) and 1,069 singular / 1,111 plural names; the
+66 records with a plural offset below their singular share a plural. There
+is no item-id base: a save's slot at data-block `+0x1D68` holds `0xFFFF` or
+the id itself, and all 731 live slots of the 91 saves name. Ten category
+tables hold 2,601 entries (combined 1,423; tools 234; weapons 268; helms
+132; body 183; gloves 78; footwear 101; legwear 85; accessories 52;
+shields 45). `tools/dqixitem.py` parses both tables and names a save's bag
+(14 tests; suite 308 tests); `docs/re/ITEM_TABLE.md` records the layout.
+
+CTR-064 (scripted differential harness, 2026-12-04) is **verified-host** for
+the harness paths, re-run on the real USA image after the re-pin: both scripts
+PASS (`agreement.dqs` `faultparity=2 mismatched=0 digest=0x82039C75`;
+`basic.dqs` `executed=1 faultparity=1 mismatched=0 digest=0x8E102E63`), and
+self-check, skip and malformed-script paths all behave. `basic.dqs`'s old
+`FAIL` (`0xC07728C7`) was the byte mismatch against the stored region and is
+not reproduced. The M2 gate comparison is still not met: two scripted PASSes
+are not whole-game differential evidence, and CTR-050's closure lacks the
+constructor-table walk.
+
+CTR-065 (memory workload probe, 2026-12-04) is **verified-host** for the
+counts and models: guest high-water 4,194,304 B, MMIO 6 B, VRAM 2,048 B,
+one deliberate bounds fault, asset model 19,922,944 B and arena model
+6,291,456 B of their caps, two runs byte-identical (digest `0xA1157F2A`).
+The numbers are in `docs/architecture/MEMORY_BUDGET.md`; GPU staging,
+audio and the real game workload stay unmeasured, so the M2 entry
+condition "measured, not estimated" remains partly met.
+
+CTR-063 (bookshelf, 2026-12-04) is **verified-host**: a `htana<L>_<lang>`
+file is an ordinary `Script` container (two metadata instructions and one
+`0x66` record per shelf entry). 7 archives, 35 entries, 312,656 B; 163
+entries per language (525 plain + 290 recipe books) with 100% invariants and
+identical ints across the five languages. `tools/dqixshelf.py` (9 tests);
+`docs/re/MESSAGE_SHELF.md` records the layout.
+
+CTR-066 (entry-reachable closure, 2026-12-04) is **verified-host** for the
+derivation: `tools/ctr016/reach_closure.py` reuses `dqixboot`'s decoder and
+matches `dqixboot.explore(..., follow_literals=True)` byte-for-byte at depths
+3, 6 and 12 (the stored region's figures 32 / 718; 43 tests) -- with
+`clamp_extents=None, pointers=False`, because explore decodes a body whole
+where the closure tool clamps it at its decomp symbol end; both tools now
+take the same `roots`, and the boot CLI still has no `--roots` flag. It
+also
+it now follows the initializer table at `0x020EEB18` by default (CTR-069's
+extension: 493 / 11,895 at depth 12, max depth 9, `--no-constructors` for
+the direct set, 321 / 8,087), clamps each body at its decomp symbol end
+(`--symbols`), which resolved `_fadd` (0x21C, the symbol's own size), and
+follows a named function pointer passed as a call argument (`--no-pointers`
+turns it off), which models `__cxa_vec_ctor`'s constructor and the
+runtime-installed callback table: 586 / 12,896. These supersede the
+figures this paragraph
+first quoted because the decoder used to treat `pop {...,pc}` /
+`ldm ...,{...,pc}` as ordinary instructions, so a body decoded through
+every function's return into the next one (`blx rN` was also decoded as
+unrelated; all fixes are in the same 2026-12-04 change). The cross-checks
+before keeping them: 254 of the 586 bodies are exact decomp ARM
+symbol+size matches, and all 236 of the gate's executed functions are
+inside the closure. `docs/re/ARM9_ENTRY.md` §2 now carries the current rows
+(321 / 8,087 direct, 493 / 11,895 with the table, 351 / 8,420 and
+586 / 12,896 with the pointer model), which reproduce on the decompressed
+image (994,912 B, ending `0x020F2E60`); they do not reproduce on
+`build/tmp/arm9/arm9.bin`, the ROM's stored ARM9 region (638,196 B,
+`62bf5719…`, ARM code only in its first `0x4000` bytes, ending
+`0x0209BCF4`).
+
+CTR-067 (data-in-code audit, 2026-12-04) is **verified-host**:
+`tools/ctr016/audit_extents.py` re-derives the reset bank's two exclusions
+in `0x02000800-0x02004000` from the image (48 extents, 21 tails, 0 escapes,
+90 indirect, 0 contradictions; the 91 earlier recorded is the stored
+region's figure) and renders reasons through `gen_wide_bank.TAIL_RE`; it now
+matches the 20-extent hand table (`known: recorded=20 matched=20
+differences=0`) on OA-016's real image, where it could not be compared
+before -- only inside the window the hand rows were measured in
+(`0x0208C000-0x0208E800`); with the reset window it reports `matched=0
+differences=20`, and `--validate-known` now names its window.
+
+CTR-068 (coverage report, 2026-12-04) is **verified-host**, and the re-run
+on the real image withdraws the count-only ratio. The direct closure is
+351 functions / 8,420 instructions; following the initializer table
+at `0x020EEB18` (CTR-069) and the named pointer arguments makes it 586 /
+12,896 at depth 12 (max depth 9), and **all 236** of CTR-050's reset-bank
+functions are inside it — `banked=236 reachable=586 ratio=40.3%
+banked-not-reachable=0 coverage=100.0%` (with the wide bank: 26 outside). The two sets are
+not nested (3 direct-only, 238 table-only, 348 shared). The 19.3% assumed
+every banked function is reachable, which is false.
+The max depth falls from 10 to 9 because the 42 table targets are roots at
+depth 0: 36 of the 348 shared direct bodies change depth (none rises) and
+the two direct depth-10 bodies sit at depth 7 in the table set. Depth is
+discovery distance, not a code property.
+There is **no autoload pointer table**: no 4-byte word in the image equals
+any function pointer the closure needed, and the ARM9 build info at
+`0x00000BA0` holds the ITCM/DTCM addresses (`0x020F4600`, `0x020F4618`,
+`0x020F2E60`, `0x021536E0`). The 10 that were outside are now bodies:
+`func_02003C3C`, `func_0201C0E8`, `func_02028CCC`, `func_0203BE64`,
+`Model3D::Model3D` and `func_020A1FFC` are `__cxa_vec_ctor`
+constructor/destructor pointers loaded from PC-relative literals, and that
+edge brings in `SPRSprite::Names::Reset` (`0x02048080`) through
+`func_0201C0E8` and `StringList::StringList` (`0x020DFC2C`),
+`StringList::Reset` (`0x020DFC40`) and `StringList::StopLoad`
+(`0x020DFE88`) through the runtime-installed table; 6 of the 10 are
+constructor/destructor pointers loaded into `r3`/`ip` from PC-relative
+literals passed to `__cxa_vec_ctor` (`0x0200EE94`), not branch targets.
+So 236 of the 236 are in the closure. (Earlier records wrote the three StringList addresses
+with one extra hex zero, `0x0200DFC*`; the decomp's real addresses are
+`0x020DFC*`.)
+The ITCM manifest pins
+its own image (`d76b5a10…`) and the tool correctly refuses to validate it
+against an ARM9 closure.
+`docs/architecture/M2_COVERAGE.md` records all of this. The Python suite
+passes and `make -f Makefile.host check` exits 0. CTR-069 (coverage growth)
+is **verified-host** for the ARM9 image; the ITCM's static closure is 9 of 38
+(CTR-069b), and the remaining gap is its runtime-dispatched methods. The ARM9 closure's one register-indirect transfer is
+not unresolved: `bx ip` at `0x020DC1F4` takes pool `0x020DC1F8 = 0x01FF8F00`,
+inside the ITCM at `0x01FF8000`, so the closure reports it as a cross-image
+transfer (`transfers`). The six ARM9 sites that enter the ITCM
+(`0x01FF85B8`, `0x01FF860C`, `0x01FF8810`, `0x01FF8F00`, `0x01FF96FC`,
+`0x01FF9718`) seed its closure (`--roots`, now a CLI option) and reach 8 of
+its 38 bank functions (70 instructions) at depth 1; with the program's own
+first function as the entry the same run reaches 9 / 94, and the other 29 are
+`VRAMStagingManager` methods dispatched through runtime vtables. The report
+now prints `coverage=23.7%` for the ITCM (reachable/banked) beside
+`ratio=100.0%` (banked/reachable = 9/9); on the ARM9 closure
+`coverage=100.0%` because every emitted function there is reached. A
+report-only table scan (`tools/ctr016/callback_tables.py`) finds the
+initializer table at `0x020EEB18` (42 entries) among 52 ARM9 word runs, but
+**no run that holds an ITCM address** and none in the ITCM image at all, so
+the 29 methods' vtables are runtime data, not a static table.
+
+CTR-070 (dsd extraction, 2026-12-04) is **verified-host** and changes that
+blocker: `dsd` v0.10.2/v0.12.1 extract all three dumps here with **no ARM7
+BIOS** (`arm9.yaml`: `encrypted: false, compressed: true`), giving
+`arm9.bin` 994,912 B (0xF2E60) — USA `c7bd3a50…`, EUR `6ffb5099…`, JPN
+`ec468271…` — `itcm.bin` 5,952 B (`d76b5a10…`, the recorded ITCM hash),
+`dtcm.bin` 96 B and all 34 overlays. On that image the closure reproduces
+351 ARM functions / 8,420 instructions at depth 12 (the table set: 586 /
+12,896). Those figures are the `pop {...,pc}` return fix plus the
+symbol-end clamp and the pointer model (the earlier ones were inflated by
+bodies decoding through returns or past their symbol, or missed the
+`__cxa_vec_ctor`/callback arguments), and the tail audit still matches the
+hand table 20/20 with 0 differences inside the hand window
+`0x0208C000-0x0208E800` (the reset window is a different comparison). The
+gate's old pin `cfd42445…`/1,000,984 B was none of these (1,000,984 is
+0x17B8 inside BSS, because the size was inferred from `data_020f4618`, a BSS
+symbol). OA-017 replaced it with `c7bd3a50…`/994,912 B and the gate PASSed.
+CTR-069 (coverage growth) is **verified-host** for the ARM9 image (586 /
+12,896, `banked-not-reachable=0`); the ITCM's static closure is 9 of 38 from
+the six ARM9 entries (CTR-069b), and the remaining work is its
+runtime-dispatched methods.

@@ -12,7 +12,7 @@ function boundaries and wider testing.
 | Item | Value |
 |---|---|
 | ROM | USA `YDQE`, SHA-1 `c7c3014c237900c8281289b8bc76a781969b6278` |
-| ARM9 | decompressed size `0x000f4618`, load `0x02000000`, SHA-1 `cfd424453f10115736d2a167e41e5c440a57cd98` |
+| ARM9 | decompressed size `0x000f2e60`, load `0x02000000`, SHA-1 `c7bd3a50bb95fcd0f4b8469d509718c549ffabc1` |
 | ndsrecomp | `mstan/ndsrecomp` at `60f6652e815a` |
 | arm-recomp-core | `90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57` |
 | Recompiler build | Visual Studio 2022 + Clang 23.1.4 (`clang++`, Ninja), Release |
@@ -43,12 +43,12 @@ id = "dq9_ydqe_ctr016_arm9_setter"
 cpu = "arm9"
 isa = "armv5te"
 load_address = 0x02000000
-size = 0x000f4618
+size = 0x000f2e60
 entry_pc = 0x02010228
 authoritative_entry_points = true
 
 [identity]
-sha1 = "cfd424453f10115736d2a167e41e5c440a57cd98"
+sha1 = "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
 
 [[entry_point]]
 addr = 0x02010228

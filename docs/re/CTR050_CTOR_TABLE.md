@@ -1,7 +1,41 @@
 # CTR-050 — the constructor table at `0x020EEB18`
 
-Status: **static survey, read-only** (2026-12-03). Depends: CTR-050. Names,
-addresses and sizes only; no game bytes, no bank changes.
+Status: **static survey, read-only** (2026-12-03), plus the address identity
+and the re-run blocker (2026-12-04). Depends: CTR-050. Names, addresses and
+sizes only; no game bytes, no bank changes.
+
+## Address identity (2026-12-04)
+
+The pinned manifests settle what each address is, so the earlier note ("the
+generated side dispatches to `0x020E5920`, the interpreter runs
+`0x020CADE0`") is not a constructor disagreement:
+
+| address | manifest evidence | what it is |
+|---|---|---|
+| `0x020E5920` | `delinks.txt` `.init start:0x020e5920`; `symbols.txt` `__sinit_020e5920 kind:function(arm,size=0xa8)`; `relocs.txt` `from:0x020eeb18 kind:load to:0x020e5920` | the **first constructor**, and exactly what the table's first word resolves to |
+| `0x020EEB18` | `symbols.txt` `.p__sinit_020e5920 kind:data(word)` | the pointer at the head of the table `Entry` walks |
+| `0x020CADE0` | `symbols.txt` `_Z37InitializeInterProcessorCommunicationv` at `0x020cad18` size `0xc`; `relocs.txt` `from:0x020cad20 kind:load to:0x020cad24` | **not a constructor**: `0x020CAD24 + 0xBC`, i.e. inside `ZeroInitializeIPCCommandHandling`, the IPC poll |
+
+`Entry` reaches the walk at `0x02000910` (`bl 0x0200EDC8`) and only then
+transfers by `bx r1` to `0x02000C9C` at `0x0200092C`, while the IPC init
+sits later in the SDK chain (the gate's own stop once advanced from `main`
+into `0x020C8548`). A run that places the generated side at the first
+constructor and the interpreter at the poll is therefore describing two
+different points of the same path, not two different constructors; the
+note is stale relative to the 2026-12-03 stop at `0x020CAD24`
+(636,147/636,147 with 578 dispatch entries).
+
+## The gate re-runs on this machine (2026-12-04)
+
+The gate was re-pinned to the real USA image (OA-017, `c7bd3a50…`,
+994,912 B) and PASSes here: 236 ARM9 + 38 ITCM banked functions, derived
+stop `0x020C8D74`, 30 dispatch entries from the 7,203-word table, and
+523,055 instructions compared with all checks PASS. The image comes from
+`dsd` v0.12.1 with no BIOS (CTR-070), so the earlier "needs the owner's
+ARM7 BIOS" route is withdrawn. The stored ARM9 region (`62bf5719…`) is
+still not the gate's input — the gate uses the extracted image — and the
+old pin's 1,000,984 B was 0x17B8 inside BSS (`data_020f4618`). The
+recorded 561,027 instructions are not reproduced and stay unexplained.
 
 ## Method
 

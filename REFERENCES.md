@@ -41,13 +41,27 @@ returns 404 on GitHub. Official toolchain acquisition is OA-002.
 |---|---|---|---|
 | `SebastienBreton/sm64ds-3ds` | `88725627c529` (2026-10-12) | MIT | DS→CTR with citro3d. CIA RSF documents memory modes (Old 96 MiB / New 124 MiB), `osSetSpeedupEnable` at launch, `APT_SetAppCpuTimeLimit(80)` for one extra core, `sdmc:/3ds/dspfirm.cdc` requirement, title-ID collision care. Reports ~30 FPS on New 3DS under load; useful as a warning, not a benchmark. |
 
+## P0 — differential oracle (owner decision, ADR-013)
+
+| Reference | Version | License | Findings / limitations |
+|---|---|---|---|
+| `RetroPortingToolKit/ndsrecomp` `oracle/` | `main` (2026-12-05) | **NOASSERTION** | Documentation for the oracle design only (no code copied): melonDS as a SEPARATE `nds_oracle` binary serving a JSON command set (`regs`, `read_mem`, `framebuffer`, `touch`, `keys`, `run_to_event`, `event_counts`) on `127.0.0.1:19843`, with `diff_mem`/`diff_frame`/`find_first_diverge` and event-based (not frame-based) sync. This is the same lineage as our baseline and the strongest precedent for CTR-020. |
+| `it-was-katsumata/BizHawk-nds-mcp` | `main` (2026-06-01) | **MIT** (bridge); BizHawk itself is GPL | Lua bridge for the BizHawk NDS core (melonDS): batched input sequences, touchscreen, screenshots, ARM9/ARM7 memory domains, .bk2 movies. Candidate for the scripted-input half if we do not patch melonDS. Never linked. |
+| `pakoito/agent-desmume` | `main` (2026-05-16) | **GPL-3.0** | Headless DeSmuME daemon/CLI over a Unix socket: boot, step frames, buttons, touch, save/load state, RAM read/poke. A DeSmuME oracle, not melonDS; useful as a second behavioural cross-check. Never linked. |
+| `py-desmume` / `py_melonds` Python bindings | — | GPL/varies | The blogged `py_melonds` (headless melonDS with `button()`, `tick()`, savestates, screenshots) builds on macOS/Linux; Windows untested. Reference only. |
+| melonDS (oracle only) | **1.1**, release 2025-11-18, Windows x86_64 asset `melonDS-1.1-windows-x86_64.zip` 19,484,283 B sha256 `9f3f8a24…53d4f8c8`, in ignored `build/tmp/melonds/` | **GPL-3.0** | Reference behaviour for the differential only: never linked, never a build dependency, results labelled emulator-oracle, never hardware performance. Binary inspected (not run): savestates are `*.mln`, a GDB stub exists, and there is **no movie/scripted-input support** (no `.dsm`, no Lua). So state capture is ready; scripted input needs an input-injection path or a different oracle (CTR-020). Needs the owner's lawful ROM only. |
+
 ## Not yet acquired
 
 - Primary Arm architecture manuals for ARM11 MPCore / ARMv6K / VFPv2 (needed
   for CTR-027; do not cite Cortex-A57 docs).
-- `melonDS` pinned build for the oracle (needs lawful ROM).
-- `azahar` build for tier-3 smoke tests.
 - NDSP/SDAT format references for M8.
+
+## Tools installed (not reference checkouts)
+
+| Tool | Version / path | Use |
+|---|---|---|
+| Azahar | 2127.1 (2026-11-29), portable at `%LOCALAPPDATA%\Programs\Azahar\azahar-windows-msvc-2127.1`, RPC server enabled in its own `user/` profile | Tier-3 emulator smoke (`scripts/check_azahar_smoke.sh`). GPLv2+ desktop tool: drives a `.3dsx`, never linked into the build. What it cannot establish is listed under TEST_MATRIX tier 3. |
 
 ## P2 / unverified
 

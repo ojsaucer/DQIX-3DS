@@ -5,11 +5,11 @@ hardware success.
 
 | Tier | Meaning | Current status |
 |---|---|---|
-| 1. Host | native build, deterministic fixtures | **passing** (193,244 assertions) |
+| 1. Host | native build, deterministic fixtures | **passing** (194,780 checks, 0 failures; 527 Python tests, 1 skip) |
 | 2. ARM compile/link | ARMv6K objects, ABI tags, instruction audit, linked ELF | **passing** (16 core + 5 platform objects + linked `.3dsx`) |
-| 3. Emulator | Azahar smoke/behaviour (no timing claims) | not run (no emulator build; the ROM is local only) |
+| 3. Emulator | Azahar smoke/behaviour (no timing claims) | **pass on Azahar 2127.1** (Windows, portable profile): CTR-047 digest from build `6f96167-dirty` reproduced exactly, `checks=15 failed=0`, plus the CTR-061 touch run (`checks=22 failed=0`, 0.0 px at four corners, centre and two interior points); timings refused by the harness, not merely unused. Limits: no headless mode, one RPC instance per machine, composited screenshots, `launch` reads `cia`, memory/audio probes unusable; the CTR-083 update run boots the previous build and reaches the network, but its check is refused `http-status` (`checks=18 failed=1`) and writes nothing, so the download path is not emulator-verifiable here |
 | 4. Hardware | real Old/New 3DS | **pass on New 3DS XL**: 600/600 frames, 0 missed, 100% on time (build `e3626a3`); CTR-047 smoke digest matches the host bit-for-bit (build `5fc3bf5-dirty`). Old/2DS gates deferred until after the first public release |
-| 5. Differential | guest state/save/render vs oracle | not started |
+| 5. Differential | guest state/save/render vs oracle | **not started** (no native side); the oracle exists: all nine counters, boots the USA ROM to `vblank9:1`, and `oracle_compare.py` refuses two runs of one binary (`identity-not-a-differential`) |
 
 ## Suites
 
@@ -63,17 +63,27 @@ hardware success.
   reproduce, so a host pass is a precondition for flashing, not a substitute.
 - Observed: `entry=0x0208D9E8 budget=200000 insns=46 dispatches=1 pushes=1
   returns=1 misses=0 fault_pc=0xFFFF0000 cpsr=0x200000D3 mem_hash=0xB2B50AD4`.
-- Tier 2: `make SMOKE_BANK=...` links `dqix3ds-smoke.3dsx` (407,040 B;
-  `.text` 381,332 B, `.data` 7,800 B, `.bss` 5,253,960 B) and the linked ELF
+- Tier 2: `make SMOKE_BANK=...` links `dqix3ds-smoke.3dsx` (216,912 B;
+  `.text` 193,316 B, `.data` 7,608 B, `.bss` 5,274,584 B, elf 1,641,720 B;
+  rebuilt from HEAD on 2026-12-05, build `6f96167-dirty`; the 2026-12-02 build
+  was 407,040 B) and the linked ELF
   passes `scripts/check_elf_audit.sh` (0 findings).
   `scripts/build_cia.sh dqix3ds-smoke` packages it as
-  `dist/dqix3ds-smoke.cia` (268,736 B) with the SMDH description
+  `dist/dqix3ds-smoke.cia` (177,088 B; 268,736 B before the 2026-12-05 rebuild)
+  with the SMDH description
   "M2 target smoke"; install paths are FBI-over-QR (public preview URL), FBI
   from the SD card, or the Homebrew Launcher.
+  `dist/SHA256SUMS` lists every package in `dist/` — the M1 `.3dsx`/`.cia` and
+  the smoke `.3dsx`/`.cia` — and `scripts/build_cia.sh` refreshes it for
+  whichever target it packaged; `sha256sum -c` passes on all four.
 - Hosted preview (`site/`): the page and `qr-smoke.png` were fetched back over
-  HTTPS. The served package is byte-identical to `dist/dqix3ds-smoke.cia`
-  (sha256 `6b214e6d…c552989`), the QR PNG to `dist/qr-smoke.png`, and the M1
-  package to the recorded `d0a26e8d…3139`. This verifies delivery, not
+  HTTPS. The served package was byte-identical to the then-current
+  `dist/dqix3ds-smoke.cia` (sha256 `6b214e6d…c552989`, the 2026-12-02 build), the
+  QR PNG to `dist/qr-smoke.png`, and the M1 package to the recorded
+  `d0a26e8d…3139`. The 2026-12-05 rebuild moved `dist/` to `d509fb1c…4f4572`
+  (smoke) and `c39aa729…ac2072` (M1); the M1 packaging run refreshed
+  `site/public/`, but the preview has not been redeployed, so the published page
+  still serves the earlier packages. This verifies delivery, not
   installation. The glue itself compiles
   under `-Wall -Wextra -Werror` for ARMv6K; the generated bank does not, so it
   is compiled with warnings off and that exception is scoped to it.
@@ -82,6 +92,101 @@ hardware success.
   `insns=46`, `cpsr=536871123` (0x200000D3), `mem_hash=2998209236`
   (0xB2B50AD4) and `state=returned`. The same run passed the M1 gate:
   600/600 frames, 0 missed, 100.00% on time, 0 audio underruns.
+
+### Emulator smoke (tier 3) — `scripts/check_azahar_smoke.sh`
+
+- `sh scripts/check_azahar_smoke.sh` boots `dist/dqix3ds-smoke.3dsx` in Azahar,
+  waits for the app's own `sdmc:/3ds/dqix3ds/dqix3ds-report.json`, and asserts the
+  CTR-047 digest that `scripts/check_m2_smoke.sh` prints on the host. It crops
+  the DS bottom screen out of the composited frame into
+  `build/azahar/<artifact>/bottom-400x240.png` and archives the report with the
+  `frame` block replaced by `"suppressed: emulator-paced, not a gate"`.
+  `--timings` exits 2 instead of printing a number: emulator frame timing is not
+  a performance gate (PERFORMANCE.md).
+- Observed 2026-12-05, Azahar 2127.1 on Windows, portable profile at
+  `%LOCALAPPDATA%\Programs\Azahar\azahar-windows-msvc-2127.1`, RPC server on:
+  `checks=15 failed=0 result=PASS`, exit 0. The report came from
+  `.3dsx` sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`
+  (build `6f96167-dirty`)
+  and reproduced `state=returned`, `entry=0x0208D9E8`, `insns=46`,
+  `dispatches/pushes/returns=1`, `misses=0`, `cpsr=0x200000D3`,
+  `mem_hash=0xB2B50AD4`, `fault_pc=0xFFFF0000` — the host twin, field for field.
+- Negative control: `--artifact dist/dqix3ds.3dsx` (M1 build, stub smoke) gives
+  `FAIL smoke absent` plus ten digest mismatches, `checks=15 failed=11`, exit 1.
+  The PASS above is therefore not vacuous.
+- START abort (`--scenario start-abort`): the harness injects START through the
+  RPC `SetInput` command at 5 s into the loop, then releases it. Observed
+  2026-12-05: `checks=18 failed=0 result=PASS`, exit 0, with `result="incomplete"`,
+  `frames=71 of 600` (so the loop was running when START arrived) and the CTR-047
+  digest still exact (the bank executes before the loop). The frame *count* is
+  read here as progress evidence; durations are still never read, and
+  `--timings` still exits 2.
+  The earlier run asserted a wall-clock bound between the press and the report's
+  mtime; that was removed in the 2026-12-05 review. It measured the desktop's
+  clock rather than the app, and `result="incomplete"` with `frames < 600`
+  already proves the abort came from the press rather than the 20 s self-exit.
+- Touch crosshair (`--scenario touch`, CTR-061): injects three panel points
+  through the same `SetInput` command (`touch=(x,y)`), captures the bottom screen
+  after each, and reads two things out of the pixels — the native image's box
+  from the pattern's white border and the crosshair's centre from its red pixels
+  (the only near-white and only red elements on that screen). It injects seven
+  points — the four DS corners, the centre and two interior points — and
+  requires every edge of the drawn crosshair within 1 px of what
+  `draw_crosshair` must produce for that DS pixel: the calibrated inset
+  (`(raw-5)*256/309` x, `(raw-5)*192/229` y — `src/core/input_map.c`), then
+  `ds*320/256` / `ds*240/192`, then the 9 px arms as `fill_rect` clips or
+  shifts them at the surface edge. No frame timing or report field is involved. Observed 2026-12-05 against the
+  default `dist/dqix3ds-smoke.3dsx` (216,912 B, sha256
+  `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`, build
+  `6f96167-dirty`): `checks=22 failed=0 result=PASS`, exit 0, 0.0 px on every
+  edge at all seven points — raw (0,0)/(319,0)/(0,239)/(319,239) clamp to DS
+  (0,0)/(255,0)/(0,191)/(255,191), raw (160,120) is DS (128,96), and raw
+  (80,60)/(240,180) are DS (62,46)/(194,146). The corners are the clamp
+  evidence: the drawn crosshair is 9x9 at the centre, 9x6 or 6x9 on an edge and
+  6x6 in the far corner, exactly as clipping and shifting the arms predicts.
+- The pre-CTR-061 artifact (build `5fc3bf5-dirty`, sha256 `35282118…8ca6f48`)
+  still maps the whole panel: the same scenario lands at DS
+  (64,48)/(128,96)/(192,144), i.e. `raw*256/320`, and fails `touch-left`
+  (3.0 px) and `touch-right` (2.0 px) — `checks=22 failed=2`, exit 1 — while
+  its digest and all five corner/centre points pass, because both mappings
+  agree exactly at the panel edges. That is this
+  row's negative control — the 1 px bound can tell the calibrated mapping from
+  the uniform one — and it is why `dist/dqix3ds-smoke.3dsx` was rebuilt from HEAD
+  on 2026-12-05: the default `--scenario touch` run now passes, with the three
+  points at 0.0 px and the CTR-047 digest unchanged. To rebuild it, clear
+  `build/ctr-smoke/*.o` first, because stale objects there were compiled without
+  `-DDQ_SMOKE_BANK` and the link then fails on duplicate generated-code globals,
+  and delete a stale `dqix3ds-smoke.elf` for the same reason (make otherwise
+  packages the old link).
+- Limits: the input is synthesised by Azahar's RPC server, so this is
+  `verified-emulator` evidence for the mapping and crosshair path, not proof
+  that a real panel reports at those raw values. The tier-4 stylus row (four
+  corners and the centre on a console) stays pending.
+- Host tests `tools/tests/test_azahar_smoke.py` (11 tests, no emulator or ROM,
+  so it runs in public CI): PNG filters 0-4 on RGB and RGBA, indexed (colour
+  type 3) expansion, refusal of unsupported/corrupt input, the bottom-screen
+  crop, the touch geometry (calibration corners pinned to `tests/test_assets.c`,
+  the border/crosshair read-out over a synthetic frame, and DS -> native ->
+  screen placement), and the screenshot fallback branch driven by a client whose
+  `screenshot_raw` fails on purpose. That last one matters: Azahar's `screenshot()` emits an
+  **indexed** PNG, which the first version of the decoder rejected — the real
+  capture is cross-checked against .NET `System.Drawing` (10 sampled pixels
+  identical, coloured pattern included), not only against synthetic fixtures.
+- Status: **verified-emulator**. Never `verified-hardware`; no frame number from
+  this path may be cited as a result, and the report's own M1 `result:"pass"`
+  under Azahar is an emulator artifact, not the OA-004 gate.
+
+**Windows limits measured on 2127.1** (they fix what tier 3 may claim):
+
+| Limit | Consequence |
+|---|---|
+| No headless mode (`--help` lists only `-w/-f/-d/-g/-r/-i/-c/-x`) | a desktop window must be open, and the RPC server answers only while a game is loaded; no batch CI job |
+| RPC port 45987 hard-coded and bound to `0.0.0.0` (upstream issue #2829) | one instance per machine, so two-client multiplayer tests cannot run here; memory read/write is LAN-exposed while a game is loaded |
+| Screenshots are the composited 400x480 surface; `secondary_window` is a no-op under `singleWindowMode=true` | per-screen comparison needs a crop (the harness crops the lower half) |
+| `device.launch` reports `cia` for a `.3dsx` boot (`envIsHomebrew()` false) | the launch field is not evidence, and the `.3dsx`/`.cia` distinction is untestable here |
+| Memory probes are not faithful: `app_mem_kb=98304` (96 MiB) with `model=new3ds_xl`, `app_mem_free_kb=4165632` (4 GiB), `linear_free_kb=0` | CTR-040 and every memory-budget gate stay hardware-only |
+| `audio.available=false` without `dspfirm.cdc`, and HLE DSP timing is an approximation | NDSP and underrun gates stay hardware-only |
+| VBlank pacing is Azahar's own 60 Hz limiter (`p50=p95=p99=16750 us`, `emulation_speed≈0.994`) | timing columns in an emulator report measure the emulator |
 
 ### Recompiler probe (tier 1/2) — `tools/ctr016/`
 
@@ -241,8 +346,9 @@ hardware success.
   map member, and audits clean. The exact shipped `dist` ELF is still absent,
   so its tag is not proven. The instruction scan remains the execution gate.
 
-**Not covered:** runtime behavior of crt0/libctru, and anything that needs a
-console or emulator. Linking itself is now covered (CTR-012).
+**Not covered:** runtime behavior of crt0/libctru beyond the tier-3 smoke
+digest, and anything that needs a console. Linking itself is now covered
+(CTR-012).
 
 ### On-device (tier 4) — M1 packet
 
@@ -250,14 +356,18 @@ console or emulator. Linking itself is now covered (CTR-012).
 |---|---|
 | Boot | title, model, memory, clock, storage, audio lines visible on top — **confirmed** (`new3ds_xl`, 124 MB, 268204 ticks/ms, 804 MHz, audio ok, SD written) |
 | Bottom screen | upright 4:3 pattern, frame progress bar advancing — **confirmed** (owner: pattern and bar visible, upright); tearing not assessed |
-| Touch | crosshair follows the stylus and stays inside the DS coordinate range — **mapping implemented** (calibrated raw 005..314 x 005..234 -> DS 0..255 x 0..191, host-tested in CTR-061); the stylus check itself is **pending** (not exercised) |
-| START | aborts the benchmark and still writes a report — **pending** (not exercised) |
+| Touch | crosshair follows the stylus and stays inside the DS coordinate range — **mapping implemented** (calibrated raw 005..314 x 005..234 -> DS 0..255 x 0..191, host-tested in CTR-061); the crosshair path is now exercised at tier 3 (`--scenario touch`, 0.0 px error at three points); the on-device four-corner and centre check is **pending** |
+| START | aborts the benchmark and still writes a report — **pending on hardware**; exercised at tier 3 (`--scenario start-abort`, build `6f96167-dirty`): `result="incomplete"`, `frames=71 of 600`, digest intact |
 | Exit | returns to the launcher/Home Menu without a crash (20 s auto-exit) — **confirmed** (CIA returns to the Home Menu) |
 | Report | JSON on SD matches the on-screen summary; `.prev.json` preserved — **confirmed** across three builds (`b78f805`, `de3b9c3`, `e3626a3`), schema 1, no personal data |
 | Audio | "ok" when `dspfirm.cdc` exists, "unavailable" otherwise, never a crash — **confirmed** (available, 32728 Hz, 0 underruns) |
 
 ## Missing test infrastructure
 
-- No emulator build in this environment (tier 3); the lawful ROM is local only.
+- Tier 3 runs only on a desktop with a window: the smoke build is game-derived,
+  so it cannot enter public CI (PROVENANCE.md), and Azahar has no headless mode.
 - No console attached (tier 4 evidence comes from the owner's returned packets).
-- No oracle harness yet (tier 5); protocol sketched in benchmarks/PROTOCOL.md.
+- Tier 5's oracle harness exists (`tools/m2/nds_oracle.cpp` + `oracle_server.py
+  --backend melonds`, `docs/architecture/M2_ORACLE.md`), but the native side
+  does not, so no differential can run; `oracle_compare.py` refuses two runs
+  of one binary as identity.
