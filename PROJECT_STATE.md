@@ -98,11 +98,11 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 207,092 B | current link, built 2026-12-06 with CTR-123…CTR-151; **card state unknown** (every upload since CTR-131 timed out); sha256 `502af318ea7aa5ea31f1013197dabd156047b1b2311464a09ab7c2ef5b064007` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 172,992 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-151 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `ebe98287a2dde5530c7d06318e630f897614d896a9af6b3ee625ced0902c5559` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
+| `dqix3ds.3dsx` | 207,924 B | current link, built 2026-12-06 with CTR-123…CTR-156; **card state unknown** (every upload since CTR-131 timed out); sha256 `7945d4c1c1745976a3ed4d40812b287d9e86bf2f5d95edf66376d6c97eb2b99f` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 172,992 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-151 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `70463ee4d3d6b6cf901ff487062d787acd4a24d4147a7b954fcfa8b928a72af2` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,599,504 B | linked 2026-12-06 from the M2-159…M2-161 tree (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `195eb57b12e020f446361d04faf980f53eca1bbe32bf9b51e18d802055e99dbf`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `dqix3ds.elf` | 1,609,968 B | linked 2026-12-06 from the CTR-156 tree (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `a7fa198acd2e7aae70fa378b592362d431083888ef29496a45302916a4fcc017`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; it predates the CTR-061 touch mapping and M2-157, so it is **not** the current link (the smoke `.cia` beside it is the artifact that was installed once) |
 | `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four build products and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
@@ -367,6 +367,22 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `dqix3ds.elf` 1,599,504 B `195eb57b…`, `dist/dqix3ds.cia` 172,992 B
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
+
+Newest (2026-12-06, CTR-156): the DS I/O page is now a documented model, not
+just two registers — DISPCNT (`0x04000000`) and DISPCNTSUB (`0x04001000`) are
+stored and named, `docs/re/NDS_IO_MODEL.md` records each register's evidence
+and what is refused, and the walk prints `io refused addr=… register=…
+named=…` so a named register's access is never reported as an unmodeled
+device. DISPCNT starts at zero because this loader does not run the DS
+firmware — a model boundary, not a hardware claim. Two real bugs surfaced:
+the name lookup used a fixed four-byte width (so `0x04000008` named VCOUNT)
+and `DQ_BUS_MAX_IO_REGIONS` (8) was smaller than the regions the runtime
+attaches (9), which made `dq_game_runtime_init` fail. Host **273,924 checks /
+0 failures**, Python **589 OK (9 skipped)**, all scripts and the records gate
+PASS. With the ITCM bank placed the prefix executes **598,325** instructions
+and stops on the **IPCSYNC write** at `0x020CAD78` (`0x04000184`, width 2,
+value `0xC408`); that device stays unmodeled on purpose (M2-166 is the
+decision), because the IPC peer is a timing wait.
 
 Newest (2026-12-06, CTR-152…CTR-155): dual (extra) load/store transfers
 execute, and finding them uncovered a **silent misdecode in the game's own

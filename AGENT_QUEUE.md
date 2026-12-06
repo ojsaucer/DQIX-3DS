@@ -25,11 +25,10 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-165 (the NDS IO block at `0x04000000`) and a
-sibling in the interpreter are dispatchable together**: with the ITCM bank
-placed the reset prefix executes 597,959 instructions and stops on a bus
-read of width 4 at `0x04000000`, and the interpreter still refuses
-several classes.
+CTR-124, CTR-126), so **M2-166 (the IPC peer decision) and a sibling in the
+interpreter are dispatchable together**: with the ITCM bank placed the reset
+prefix executes 598,325 instructions and stops on the IPCSYNC write at
+`0x020CAD78`, and the interpreter still refuses several classes.
 None of this waits on hardware: OA-019 now carries a concrete request
 (CR1 read/write, CR2, CR3, CR5, CR6 c0-c7, CR9 c1) built from the tools'
 own CP15 list, with a console trace as the preferred source — a data
@@ -1378,24 +1377,34 @@ gates PASS.
   `changed=6327` → `10748` with the executed count unchanged. Host
   **273,887 / 0**, Python **589 OK (9 skipped)**.
 
-## M2-165 — Map the NDS IO register block at `0x04000000`
-- Status: **queued**. Why: with the ITCM bank placed (CTR-155) the reset
-  prefix executes **597,959** instructions (`+8,435`) and stops on a **bus
-  read of width 4 at `0x04000000`** - the NDS IO register block, which
-  the bus does not map at all.
-- Files: new `src/core/nds_io.c` + `include/dqix3ds/nds_io.h`, new
-  `tests/test_nds_io.c`, `src/core/game_runtime.c` + its header (only to
-  attach the region on init), `tests/test_game_runtime.c` (only if an
-  existing end changes).
-- Do not touch: `src/core/guest_interp.c` (a sibling may own it),
-  `tools/*`, `src/core/itcm_bank.c`, records, `docs/`.
-- Acceptance: a read of a register the table names returns that register's
-  documented value with its provenance (never a guessed value), an
-  unnamed register is refused by name with its address and width, writes
-  are refused by name until a register's write semantics is defined, and
-  nothing is fabricated: the table starts with only what a source names.
-- Record: CTR-156.
-- Depends on: M2-162 (**done**). May run beside M2-164 (own files).
+## M2-165 — Map the NDS IO register block at `0x04000000` (done)
+- Status: **done, verified-host (CTR-156)**. Result: DISPCNT and
+  DISPCNTSUB are stored and named (evidence in `docs/re/NDS_IO_MODEL.md`),
+  the names are printed by the walk, and the prefix now stops on IPCSYNC
+  at `0x04000184` after **598,325** instructions. Host **273,924 / 0**,
+  Python **589 OK (9 skipped)**.
+- Why: with the ITCM bank placed (CTR-155) the reset prefix executes
+  **597,959** instructions (`+8,435`) and stops on a **bus read of width 4
+  at `0x04000000`** - the NDS IO register block, which the bus did not map.
+
+## M2-166 — The IPC peer, or a named device stop
+- Status: **queued**. Why: the prefix reaches 598,325 instructions and
+  stops on a 2-byte write of `0xC408` to IPCSYNC (`0x04000184`) at
+  `0x020CAD78` in `ZeroInitializeIPCCommandHandling`. Mapping IPCSYNC alone
+  would only move the stop into a poll that never sees an answer, so this is
+  a decision, not a register: model a peer (a documented nibble sequence,
+  which is a timing claim this project may not make) **or** record the IPC
+  device as the run's named end.
+- Files: `docs/re/HLE_CONTRACTS.md` (the decision), and, if the decision is
+  "named end", `tools/m2/reset_walk.c` + its Python tests only.
+- Do not touch: `src/core/*`, `include/dqix3ds/*`, `tests/*`, records
+  outside the decision line.
+- Acceptance: the decision is recorded with its reason and its limit; if a
+  peer is modeled, every value comes from a source and the run still names
+  a real next refusal; if it is a named end, the walk prints `ipc` as its
+  stop class and the gate accepts it as an end rather than a PASS-by-luck.
+- Record: CTR-157.
+- Depends on: M2-165 (**done**).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic

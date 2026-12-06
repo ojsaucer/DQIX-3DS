@@ -3570,6 +3570,43 @@ exercised
   byte-for-byte the previous PASS. Host **273,887 / 0**, Python **589 OK
   (9 skipped)**, coverage PASS, walk/trace/state-consistency PASS,
   `records-artifacts: PASS`.
+- The NDS I/O page is named, not just mapped (2026-12-06, CTR-156): DISPCNT
+  (`0x04000000`) and DISPCNTSUB (`0x04001000`) are stored and read back,
+  each with disassembly evidence (`func_020c3898` read-modify-writes the
+  first; `main` clears bit 16 of the second). The model is documented in
+  `docs/re/NDS_IO_MODEL.md` with **why DISPCNT starts at zero**: this loader
+  does not run the DS firmware, so no earlier boot code set it — a model
+  boundary, not a hardware claim. `dq_ds_io_register_name`/
+  `dq_ds_io_named_list` let the walk print `io refused addr=… register=…
+  named=…`, so an unmodeled address is never implied to be a device that
+  exists and a named register's own access is never reported as one. Two
+  real bugs surfaced: a name lookup that answered for the wrong register
+  (`0x04000008` named VCOUNT because the lookup used a fixed four-byte
+  width instead of the region's), and `DQ_BUS_MAX_IO_REGIONS` (8) being
+  smaller than the regions the runtime now attaches (9), which made
+  `dq_game_runtime_init` fail — the table is 12 now. Host **273,924 checks /
+  0 failures**, Python **589 OK (9 skipped)**, all scripts and the records
+  gate PASS. **The walk now stops on IPCSYNC**: `executed=598,325`,
+  `bus-refused addr=0x04000184 width=2 write=1` at `0x020CAD78`
+  (`strh r2,[r1]` in `ZeroInitializeIPCCommandHandling`). That register is
+  deliberately **not** modeled: the IPC peer is a timing wait, so mapping it
+  would only move the stop into a poll that never sees an answer.
+- Two platform constraints recorded from a survey (2026-12-06): VRAM is one
+  shared 6 MiB pool, so a texture budget is not additive with a render-target
+  budget (`docs/architecture/MEMORY_BUDGET.md`); and "buildable" is not
+  "launches", an emulator run or desktop screenshot is never hardware
+  evidence, and L2/L3/L6 are separate claims (`docs/architecture/M2_GATE.md`).
+  Both cite `Alexispher/pocketport-anything` (MIT) as a comparison, not as
+  authority.
+- The packaging path could package a stale ELF (2026-12-06, CTR-156):
+  `scripts/build_cia.sh` ran `make` **only when `dqix3ds.elf` was missing**,
+  so it printed "built:" over an ELF from an earlier tree — caught because
+  `strings dqix3ds.elf | grep DISPCNTSUB` found nothing in the package the
+  script had just "built". It now always builds the main target and refuses
+  to package an ELF older than its newest source, the same rule the host
+  gate applies. The re-linked package carries the CTR-156 code
+  (`dqix3ds.elf` 1,609,968 B `a7fa198a…`, `dist/dqix3ds.cia` 172,992 B
+  `70463ee4…`, `dist/dqix3ds.3dsx` 207,924 B `7945d4c1…`).
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
