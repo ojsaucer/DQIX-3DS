@@ -228,6 +228,25 @@ if [ -n "$image" ]; then
             "reads=$reads writes=$writes" >&2
         exit 1
     fi
+    # The state where the trace stopped is printed as one deterministic
+    # block labelled host-only: the registers, CPSR and bus digest.
+    if ! grep -qE -- \
+        '^reset_trace: snapshot r0=0x[0-9A-F]{8}( r[1-7]=0x[0-9A-F]{8}){7} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the trace printed no register snapshot" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        '^reset_trace: snapshot r8=0x[0-9A-F]{8}( r(9|1[0-5])=0x[0-9A-F]{8}){7} cpsr=0x[0-9A-F]{8} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the trace printed no high-register/CPSR snapshot" >&2
+        exit 1
+    fi
+    if ! grep -qE -- '^reset_trace: snapshot bus=[0-9a-f]{64} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the trace printed no bus snapshot" >&2
+        exit 1
+    fi
     # The trace has no timing in its text, so two runs must be identical.
     "$PWD/build/host/reset_trace" --arm9 "$image" 2>/dev/null | tr -d '\r' \
         >"$real_file.second"

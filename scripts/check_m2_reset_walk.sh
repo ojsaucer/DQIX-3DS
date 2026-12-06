@@ -207,6 +207,26 @@ if [ -n "$image" ]; then
             "reads=$reads writes=$writes" >&2
         exit 1
     fi
+    # The state where the walk stopped is printed as one deterministic block
+    # labelled host-only: the registers, CPSR and bus digest of the
+    # interpreter's own CPU and bus, never presented as the console's.
+    if ! grep -qE -- \
+        '^reset_walk: snapshot r0=0x[0-9A-F]{8}( r[1-7]=0x[0-9A-F]{8}){7} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the walk printed no register snapshot" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        '^reset_walk: snapshot r8=0x[0-9A-F]{8}( r(9|1[0-5])=0x[0-9A-F]{8}){7} cpsr=0x[0-9A-F]{8} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the walk printed no high-register/CPSR snapshot" >&2
+        exit 1
+    fi
+    if ! grep -qE -- '^reset_walk: snapshot bus=[0-9a-f]{64} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the walk printed no bus snapshot" >&2
+        exit 1
+    fi
     # Two runs of the same image must print the same stdout text; the timing
     # lives on stderr and cannot decide this check.
     second_out="$(./build/host/reset_walk --arm9 "$image" 2>/dev/null)"
@@ -250,6 +270,14 @@ if [ -n "$image" ]; then
     if ! grep -qE -- " recorded=0 last_write=0x00000000 bus=equal " \
         <<<"$no_resolver_out"; then
         echo "error: the no-resolver walk recorded a write or changed the bus" >&2
+        exit 1
+    fi
+    # The console stop's own state: the program counter and CPSR the
+    # hardware report names, printed from the interpreter's own CPU.
+    if ! grep -qE -- \
+        '^reset_walk: snapshot r8=.* r15=0x02000AB0 cpsr=0x[0-9A-F]{8} host-only$' \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk printed no state snapshot" >&2
         exit 1
     fi
     if ! grep -qxF -- "reset_walk: console-stop=equal" \

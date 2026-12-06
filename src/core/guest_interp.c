@@ -65,7 +65,7 @@ const char *dq_interp_unsupported_name(dq_interp_unsupported which) {
     case DQ_INTERP_UNSUPPORTED_SWAP: return "swap";
     case DQ_INTERP_UNSUPPORTED_COPROCESSOR: return "coprocessor";
     case DQ_INTERP_UNSUPPORTED_UNDEFINED: return "undefined";
-    case DQ_INTERP_UNSUPPORTED_THUMB: return "thumb";
+    case DQ_INTERP_UNSUPPORTED_THUMB: return "thumb-mode";
     case DQ_INTERP_UNSUPPORTED_MEDIA: return "media";
     case DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT: return "register-shift";
     case DQ_INTERP_UNSUPPORTED_LOAD_STORE_REGISTER_OFFSET:
@@ -322,7 +322,16 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
 
 /* --- branch --------------------------------------------------------------- */
 
-static dq_interp_result branch_bx(dq_interp *it, uint32_t insn, uint32_t pc) {
+/* BX and BLX (register): both take the next state from bit 0 of the target
+ * (1 = Thumb, 0 = ARM), as ARMv5 defines them; BLX also writes the return
+ * address to LR first. A target that is not halfword-aligned in Thumb state,
+ * or not word-aligned in ARM state, is UNPREDICTABLE and is refused as
+ * `pc` before anything changes; Rm = R15 is refused as `pc` too. The
+ * exchange itself does not execute Thumb code: this interpreter still
+ * refuses the Thumb state by name (`thumb-mode`), which is what the reset
+ * path's target shows. */
+static dq_interp_result branch_exchange(dq_interp *it, uint32_t insn,
+                                        uint32_t pc, bool link) {
     const unsigned rm = insn & 0xFu;
     if (rm == 15u) {
         return refuse(it, pc, dq_interp_unsupported_name(
@@ -330,12 +339,21 @@ static dq_interp_result branch_bx(dq_interp *it, uint32_t insn, uint32_t pc) {
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
     const uint32_t target = reg(it->cpu, rm);
-    if ((target & 1u) != 0u) {
+    const bool thumb = (target & 1u) != 0u;
+    if ((!thumb && (target & 3u) != 0u) || (thumb && (target & 2u) != 0u)) {
         return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_THUMB),
+                                  DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    it->cpu->r[15] = target;
+    if (link) {
+        it->cpu->r[14] = pc + 4u;
+    }
+    it->cpu->r[15] = thumb ? (target & ~1u) : target;
+    if (thumb) {
+        it->cpu->cpsr |= DQ_CPSR_T_BIT;
+    } else {
+        it->cpu->cpsr &= ~DQ_CPSR_T_BIT;
+    }
     it->executed++;
     return DQ_INTERP_OK;
 }
@@ -841,18 +859,15 @@ dq_interp_result dq_interp_step(dq_interp *it) {
 
     /* BX is in the 000 space and the register-offset load/store form is in
      * the 011 space, so both are resolved before the space switch (the ARM
-     * encoding table overloads those bit patterns with the media forms). */
+     * encoding table overloads those bit patterns with the media forms).
+     * BLX (register) is `cond 0001 0010 1111 1111 1111 0011 Rm`, so it
+     * differs from BX in bits 7-4 and must be resolved before the MSR
+     * pattern, which shares bits 27-20 with it. */
     if ((insn & 0x0FFFFFF0u) == 0x012FFF10u) {
-        return branch_bx(it, insn, pc);
+        return branch_exchange(it, insn, pc, false);
     }
-    /* BLX (register) is `cond 0001 0010 1111 1111 1111 0011 Rm`, so it
-     * differs from BX in bits 7-4 and from MSR in bits 15-4. It switches to
-     * Thumb and links, which is outside the subset: refused as `thumb`,
-     * never decoded as an MSR on the strength of bits 27-20 alone. */
     if ((insn & 0x0FFFFFF0u) == 0x012FFF30u) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_THUMB),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+        return branch_exchange(it, insn, pc, true);
     }
     if ((insn & 0x0C000000u) == 0x04000000u &&
         ((insn >> 25) & 1u) != 0u && ((insn >> 4) & 1u) == 0u &&

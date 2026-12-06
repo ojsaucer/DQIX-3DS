@@ -141,6 +141,11 @@ class ResetWalkTests(unittest.TestCase):
         self.assertNotIn("elapsed_ms=", first.stdout)
         self.assertIn("reset_walk: timing elapsed_ms=", first.stderr)
         self.assertIn("reset_walk: console-stop=equal", first.stdout)
+        self.assertRegex(
+            first.stdout,
+            r"(?m)^reset_walk: snapshot r8=.* r15=0x02000AB0 "
+            r"cpsr=0x[0-9A-F]{8} host-only$",
+        )
         self.assertIn("reset_walk: result=PASS", first.stdout)
 
     def test_real_image_progress_when_it_is_available(self) -> None:
@@ -197,6 +202,22 @@ class ResetWalkTests(unittest.TestCase):
                 r"count=[1-9]\d* value=0x[0-9A-F]{8} last=0x[0-9A-F]{8} "
                 r"varied=(yes|no) host-only$",
             )
+        # The state where the walk stopped is one deterministic block
+        # labelled host-only: the interpreter's own registers, CPSR and bus.
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_walk: snapshot r0=0x[0-9A-F]{8}"
+            r"(?: r[1-7]=0x[0-9A-F]{8}){7} host-only$",
+        )
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_walk: snapshot r8=0x[0-9A-F]{8}"
+            r"(?: r(?:9|1[0-5])=0x[0-9A-F]{8}){7} "
+            r"cpsr=0x[0-9A-F]{8} host-only$",
+        )
+        self.assertRegex(
+            run.stdout, r"(?m)^reset_walk: snapshot bus=[0-9a-f]{64} host-only$"
+        )
         # The control-register read is the test-configured value, grouped
         # per register with its count and its first/last value.
         self.assertRegex(

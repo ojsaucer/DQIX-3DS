@@ -177,6 +177,22 @@ class ResetTraceTests(unittest.TestCase):
             r"^reset_trace: cp15 read crn=1 crm=0 op2=0 count=\d+ "
             r"value=0x00054078 last=0x00054078 varied=no host-only$",
         )
+        # The state where the trace stopped is one deterministic block
+        # labelled host-only: the interpreter's own registers, CPSR and bus.
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_trace: snapshot r0=0x[0-9A-F]{8}"
+            r"(?: r[1-7]=0x[0-9A-F]{8}){7} host-only$",
+        )
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_trace: snapshot r8=0x[0-9A-F]{8}"
+            r"(?: r(?:9|1[0-5])=0x[0-9A-F]{8}){7} "
+            r"cpsr=0x[0-9A-F]{8} host-only$",
+        )
+        self.assertRegex(
+            run.stdout, r"(?m)^reset_trace: snapshot bus=[0-9a-f]{64} host-only$"
+        )
 
 
 if __name__ == "__main__":

@@ -491,23 +491,53 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_interp.executed, 0);
 }
 
-TEST_CASE(test_interp_blx_register_is_thumb) {
-    /* BLX (register) shares bits 27-20 with MSR, so it must not be decoded
-     * as a PSR transfer: it exchanges to Thumb, which is outside the
-     * subset, and is refused by that name with nothing executed. */
-    const uint32_t forms[] = {0xE12FFF30u, 0xE12FFF31u, 0x112FFF33u};
-    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
-        setup();
-        emit(0, forms[i]);
-        dq_guest_cpu before;
-        copy_cpu(&before);
-        CHECK_EQ_INT(dq_interp_step(&s_interp),
-                     DQ_INTERP_FAULT_UNIMPLEMENTED);
-        CHECK_EQ_STR(s_interp.detail, "thumb");
-        CHECK_EQ_INT(s_interp.fault_pc, BASE);
-        CHECK_EQ_INT(s_interp.executed, 0);
-        CHECK(same_cpu(&before, &s_cpu));
-    }
+TEST_CASE(test_interp_bx_blx_exchange_state) {
+    /* BX and BLX (register) share bits 27-20 with MSR, so neither may be
+     * decoded as a PSR transfer. Both take the next state from bit 0 of the
+     * target, as ARMv5 defines them; the reset path's own BLX (0xE12FFF30)
+     * targets an even address, so it stays in ARM state. The exchange does
+     * not make Thumb code executable: a target with bit 0 set enters the
+     * Thumb state, which the next step refuses by name (`thumb-mode`, not
+     * `thumb`). */
+    setup();
+    emit(0, 0xE12FFF30u); /* BLX r0 */
+    s_cpu.r[0] = BASE + 0x100u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x100u);
+    CHECK_EQ_INT(s_cpu.r[14], BASE + 4u);
+    CHECK_EQ_INT(s_cpu.cpsr & DQ_CPSR_T_BIT, 0);
+
+    setup();
+    emit(0, 0xE12FFF10u); /* BX r0 */
+    s_cpu.r[0] = BASE + 0x100u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x100u);
+    CHECK_EQ_INT(s_cpu.cpsr & DQ_CPSR_T_BIT, 0);
+
+    /* Bit 0 set: the state switches and the PC clears bit 0; the next
+     * step refuses the Thumb state by name. */
+    setup();
+    emit(0, 0xE12FFF10u); /* BX r0 */
+    s_cpu.r[0] = BASE + 0x101u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x100u);
+    CHECK(s_cpu.cpsr & DQ_CPSR_T_BIT);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_STR(s_interp.detail, "thumb-mode");
+    CHECK_EQ_INT(s_interp.executed, 1);
+
+    /* An unaligned ARM target is UNPREDICTABLE: refused as `pc` before
+     * LR, the PC or the state changes. */
+    setup();
+    emit(0, 0xE12FFF30u); /* BLX r0 */
+    s_cpu.r[0] = BASE + 0x102u;
+    dq_guest_cpu before;
+    copy_cpu(&before);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_STR(s_interp.detail, "pc");
+    CHECK_EQ_INT(s_interp.fault_pc, BASE);
+    CHECK_EQ_INT(s_interp.executed, 0);
+    CHECK(same_cpu(&before, &s_cpu));
 }
 
 TEST_CASE(test_interp_coprocessor_app_path) {
@@ -567,7 +597,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
     setup();
     s_cpu.cpsr |= DQ_CPSR_T_BIT;
     CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
-    CHECK_EQ_STR(s_interp.detail, "thumb");
+    CHECK_EQ_STR(s_interp.detail, "thumb-mode");
     setup();
     s_cpu.r[15] = BASE + 2u;
     CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -960,7 +990,7 @@ void test_guest_interp_all(void) {
     test_interp_multiply();
     test_interp_psr_transfer();
     test_interp_block_transfer();
-    test_interp_blx_register_is_thumb();
+    test_interp_bx_blx_exchange_state();
     test_interp_coprocessor_app_path();
     test_interp_refusals_leave_state();
     test_interp_run_to_stop_pc();

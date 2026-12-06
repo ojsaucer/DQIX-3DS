@@ -150,6 +150,26 @@ static void print_cp15_list(void) {
     }
 }
 
+/* The state where the walk stopped: the interpreter's own CPU and bus, so the
+ * owner can compare it with the console's. These are host values, never
+ * presented as the console's, and a budget end prints no snapshot because the
+ * walk did not stop at a refusal it could describe. */
+static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha) {
+    printf("reset_walk: snapshot r0=0x%08X r1=0x%08X r2=0x%08X "
+           "r3=0x%08X r4=0x%08X r5=0x%08X r6=0x%08X r7=0x%08X "
+           "host-only\n",
+           (unsigned)cpu->r[0], (unsigned)cpu->r[1], (unsigned)cpu->r[2],
+           (unsigned)cpu->r[3], (unsigned)cpu->r[4], (unsigned)cpu->r[5],
+           (unsigned)cpu->r[6], (unsigned)cpu->r[7]);
+    printf("reset_walk: snapshot r8=0x%08X r9=0x%08X r10=0x%08X "
+           "r11=0x%08X r12=0x%08X r13=0x%08X r14=0x%08X r15=0x%08X "
+           "cpsr=0x%08X host-only\n",
+           (unsigned)cpu->r[8], (unsigned)cpu->r[9], (unsigned)cpu->r[10],
+           (unsigned)cpu->r[11], (unsigned)cpu->r[12], (unsigned)cpu->r[13],
+           (unsigned)cpu->r[14], (unsigned)cpu->r[15], (unsigned)cpu->cpsr);
+    printf("reset_walk: snapshot bus=%s host-only\n", bus_sha);
+}
+
 static dq_cp15_result test_resolver(void *context,
                                     const dq_cp15_access *access,
                                     uint32_t *value, const char **detail) {
@@ -355,6 +375,9 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
      * a number that changes between two runs of the same image. */
     fprintf(stderr, "reset_walk: timing elapsed_ms=%.2f host-only\n",
             elapsed_ms);
+    if (!hit_budget) {
+        print_snapshot(runtime->cpu, bus_after);
+    }
 
     if (fixture) {
         const bool pass = interp->executed == 3u &&

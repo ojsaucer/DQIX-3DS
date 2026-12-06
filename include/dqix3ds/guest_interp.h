@@ -35,7 +35,12 @@
  *     field mask). A mode change goes through the existing `dq_guest_cpu`
  *     bank container (`dq_cpu_set_cpsr`), and in User mode only the
  *     condition flags are writable, as the architecture specifies;
- *   - B, BL, BX (BX LR returning to the stop PC ends the run);
+ *   - B, BL, BX and BLX (register): BX/BLX take the next state from bit
+ *     0 of the target (1 = Thumb, 0 = ARM) and BLX writes LR first, as
+ *     ARMv5 defines them. The exchange does not make Thumb code
+ *     executable: a target with bit 0 set enters the Thumb state, which is
+ *     refused by name (`thumb-mode`, not `thumb`); BX LR returning to the
+ *     stop PC ends the run;
  *   - single word/byte load/store with an immediate offset: LDR, STR,
  *     LDRB, STRB, pre-indexed without writeback and post-indexed
  *     (`r,[r],#±off`, which writes the base back after the transfer),
@@ -61,7 +66,8 @@
  * SPSR access in User/System is `psr`.
  *
  * Everything else is `DQ_INTERP_FAULT_UNIMPLEMENTED` with the class name as
- * the detail: swap, coprocessor, undefined instruction, Thumb, media/DSP,
+ * the detail: swap, coprocessor, undefined instruction, the Thumb state,
+ * media/DSP,
  * register-specified shift, load/store register offset, a pre-indexed
  * writeback, the unprivileged LDRT/STRT form (P=0 with W=1, forced
  * user-mode access this CPU/bus cannot model), an extra

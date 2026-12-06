@@ -129,6 +129,26 @@ static void print_cp15_list(void) {
     }
 }
 
+/* The state where the trace stopped: the interpreter's own CPU and bus, so the
+ * owner can compare it with the console's. These are host values, never
+ * presented as the console's, and a budget end prints no snapshot because the
+ * trace did not stop at a refusal it could describe. */
+static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha) {
+    printf("reset_trace: snapshot r0=0x%08X r1=0x%08X r2=0x%08X "
+           "r3=0x%08X r4=0x%08X r5=0x%08X r6=0x%08X r7=0x%08X "
+           "host-only\n",
+           (unsigned)cpu->r[0], (unsigned)cpu->r[1], (unsigned)cpu->r[2],
+           (unsigned)cpu->r[3], (unsigned)cpu->r[4], (unsigned)cpu->r[5],
+           (unsigned)cpu->r[6], (unsigned)cpu->r[7]);
+    printf("reset_trace: snapshot r8=0x%08X r9=0x%08X r10=0x%08X "
+           "r11=0x%08X r12=0x%08X r13=0x%08X r14=0x%08X r15=0x%08X "
+           "cpsr=0x%08X host-only\n",
+           (unsigned)cpu->r[8], (unsigned)cpu->r[9], (unsigned)cpu->r[10],
+           (unsigned)cpu->r[11], (unsigned)cpu->r[12], (unsigned)cpu->r[13],
+           (unsigned)cpu->r[14], (unsigned)cpu->r[15], (unsigned)cpu->cpsr);
+    printf("reset_trace: snapshot bus=%s host-only\n", bus_sha);
+}
+
 static dq_cp15_result test_resolver(void *context,
                                     const dq_cp15_access *access,
                                     uint32_t *value, const char **detail) {
@@ -341,6 +361,13 @@ static int trace(bool fixture, const char *sha) {
            (unsigned)count, (unsigned)last_pc, refusal != NULL ? refusal : "none",
            g_cp15_reads, g_cp15_writes, g_cp15_refusals, g_recorded_writes,
            (unsigned)g_last_written, bus_equal ? "equal" : "changed", sha);
+
+    /* A budget end is the caller's limit, not an observed stop, so it prints
+     * no snapshot of a stop that did not happen. */
+    const bool hit_budget = !refused && count == TRACE_BUDGET;
+    if (!hit_budget) {
+        print_snapshot(cpu, bus_after);
+    }
 
     if (fixture) {
         /* Exactly the three fixture instructions, then the bus refusal at 0. */

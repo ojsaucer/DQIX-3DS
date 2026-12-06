@@ -73,7 +73,7 @@ for class in data-processing branch load-store; do
         exit 1
     fi
 done
-for class in multiply block-transfer psr swap coprocessor undefined thumb \
+for class in multiply block-transfer psr swap coprocessor undefined thumb-mode \
              media register-shift load-store-register-offset \
              load-store-post-index load-store-writeback \
              load-store-unprivileged extra-load-store \
