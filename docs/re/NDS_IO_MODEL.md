@@ -1,40 +1,73 @@
 # NDS I/O block model (`0x04000000…0x04000FFF`)
 
 Status: `verified-host`. This note records what the bus answers in the DS I/O
-page, why each register is there, and what is deliberately refused. It is a
-model contract, not a hardware claim: no timing, IRQ delivery, DMA, frame or
-display effect is modeled.
+page, why each register is there, which addresses are named but refused, and
+what is left unnamed. It is a model contract, not a hardware claim: no timing,
+IRQ delivery, DMA, frame or display effect is modeled.
 
 ## Where the reset prefix now stops
 
 With the ITCM bank placed (`reset_walk --itcm`), the prefix executes **598,325**
-instructions and stops on a **2-byte write to `0x04000184` (IPCSYNC)** at
+instructions and stops on a **2-byte write to `0x04000184` (IPCFIFOCNT)** at
 `0x020CAD78` (`ZeroInitializeIPCCommandHandling`, `0x020CAD24`):
 
 ```
 20cad6c: e59f20a0  ldr r2, [pc, #160]   @ 0x020CAE14 -> 0x0000C408
 20cad70: e59f10a0  ldr r1, [pc, #160]   @ 0x020CAE18 -> 0x04000184
 20cad74: e3a00701  mov r0, #0x40000
-20cad78: e1c120b0  strh r2, [r1]         @ IPCSYNC = 0xC408
+20cad78: e1c120b0  strh r2, [r1]         @ IPCFIFOCNT = 0xC408
 20cad7c: ebffefe6  bl 0x020C6D1C         @ AcknowledgeSpecificInterrupts
 ```
+
+`0xC408` is bits 3, 10, 14 and 15: send-FIFO clear, receive-FIFO-not-empty IRQ,
+error acknowledge, and FIFO enable — FIFO control, not a synchronise nibble.
+Two instructions later the same function starts polling:
+
+```
+20cad98: e59f3080  ldr r3, [pc, #128]   @ 0x020CAE20 -> 0x04000180
+20cada4: e1d300b0  ldrh r0, [r3]         @ IPCSYNC
+20cada8: e210e00f  ands lr, r0, #15      @ the peer's received nibble
+```
+
+So the path is *enable the FIFO, then wait for the peer's nibble* — the
+documented `0x04000184` = IPCFIFOCNT and `0x04000180` = IPCSYNC
+(`problemkaputt.de/gbatek-ds-inter-process-communication-ipc.htm`, read
+2026-12-06). **Earlier revisions of this note called `0x04000184` "IPCSYNC";
+that was wrong** and is corrected here. The addresses and the stop are
+unchanged; only the name was.
 
 That is the boundary the documented model already names: the IPC **peer** is a
 timing wait, so `docs/re/HLE_CONTRACTS.md` keeps the device queued rather than
 fabricating a peer's nibble sequence. Mapping the register alone would only
-move the stop into a poll loop that never sees an answer.
+move the stop into a poll loop that never sees an answer (M2-166).
 
 ## Modeled registers (seven)
 
 | Address | Name | Width | Behaviour | Evidence |
 |---|---|---|---|---|
-| `0x04000000` | DISPCNT | 32-bit | stored and read back; starts at 0 |
-| `0x04001000` | DISPCNTSUB | 32-bit | stored and read back; starts at 0; `main` clears bit 16 (`0x02000CBC`–`0x02000CC4`, literal `0x020014F8` = `0x04001000`) | SDK header `NitroSDK/HWRegisters.h` (`#define DISPCNT (*(volatile unsigned int *)0x04000000)`); `func_020c3898` at `0x020C3898` read-modify-writes it (`ldr ip,[lr]` `0x020C38A0`, `and r2,ip,#0x30000` `0x020C38A8`, `bic r0,ip,#0x30000` `0x020C38C0`, `str r0,[lr]` `0x020C38C4`) |
+| `0x04000000` | DISPCNT | 32-bit | stored and read back; starts at 0 | SDK header `NitroSDK/HWRegisters.h` (`#define DISPCNT (*(volatile unsigned int *)0x04000000)`); `func_020c3898` at `0x020C3898` read-modify-writes it (`ldr ip,[lr]` `0x020C38A0`, `and r2,ip,#0x30000` `0x020C38A8`, `bic r0,ip,#0x30000` `0x020C38C0`, `str r0,[lr]` `0x020C38C4`) |
+| `0x04001000` | DISPCNTSUB | 32-bit | stored and read back; starts at 0; `main` clears bit 16 (`0x02000CBC`–`0x02000CC4`, literal `0x020014F8` = `0x04001000`) | SDK header `NitroSDK/HWRegisters.h` |
 | `0x04000006` | VCOUNT | 16-bit | reads 0; writes counted and ignored | the crt0's wait-for-VBlank poll exits on its first read |
 | `0x04000100` | TIMER0 | 32-bit (counter + control) | reload and control stored, no divider, no ticking | `Initialize64BitTimer` `0x020C8C6C`, `GetCurrentTimestamp` `0x020C8D5C` |
 | `0x04000208` | IME | 32-bit, bit 0 | bit 0 stored, other bits dropped | the crt0 writes the literal `0x04000000`; `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000210` | IE | 32-bit | mask stored, never delivered | `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000214` | IF | 32-bit | reads 0; a write is a write-1-to-clear acknowledge of nothing | `AcknowledgeSpecificInterrupts` `0x020C6D1C` |
+
+## Named but refused (three)
+
+These addresses have a name in the map and are **deliberately not modeled**.
+`dq_ds_io_refused_name` answers for them so a refusal prints a device name
+instead of `unmodeled`; they are still absent from the bus, so every access
+faults.
+
+| Address | Name | Why it is refused |
+|---|---|---|
+| `0x04000180` | IPCSYNC | the poll at `0x020CADA4` waits for the ARM7 peer's nibble; answering it is a timing claim |
+| `0x04000184` | IPCFIFOCNT | the stop itself (`0x020CAD78`); the FIFO's status bits describe a peer queue that does not exist |
+| `0x04000188` | IPCFIFOSEND | a send-FIFO port with no receiver |
+
+`IPCFIFORECV` (`0x04100000`) is the peer's receive port and lies outside this
+page, so it is not named here.
 
 ## Why DISPCNT starts at zero
 
@@ -48,15 +81,22 @@ Nothing here interprets the bits: no engine, layer, mode or frame effect.
 
 Every other offset in both engine pages is unmapped on purpose, so the bus
 records a fault at the exact address of a device that does not exist yet —
-IPCSYNC (`0x04000184`), `TIMER1+` (`0x04000104`), DMA (`0x040000B0`), the sub
-engine's other registers (`0x04001008` and up), sound, card and the GPU
-registers — instead of handing generated code a fabricated zero that hides the
-gap. A register is added when a run needs it, not because the page has room.
+`TIMER1+` (`0x04000104`), DMA (`0x040000B0`), the sub engine's other registers
+(`0x04001008` and up), sound, card and the GPU registers — instead of handing
+generated code a fabricated zero that hides the gap. A register is added when a
+run needs it, not because the page has room.
 
-`reset_walk` names this in its output: a refusal in the page prints
-`io refused addr=… register=<name|unmodeled> named=<modeled list>`, so a named
-register's own access (an unaligned one, for example) is never reported as an
-unmodeled device, and an unmodeled address is never implied to be modeled.
+`reset_walk` prints the distinction in one line:
+
+```
+reset_walk: io refused addr=0x04000184 register=IPCFIFOCNT modeled=DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB
+```
+
+- `register=` is the modeled register whose block was hit, or the map's name
+  for a named-but-refused device, or `unmodeled` when the address has no name
+  at all;
+- `modeled=` lists what the bus actually answers, so a named refusal is never
+  read as a modeled device.
 
 ## Related
 

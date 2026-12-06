@@ -205,6 +205,36 @@ const char *dq_ds_io_named_list(void) {
     return "DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB";
 }
 
+/* The IPC registers: named by the map, refused by this model. The evidence is
+ * the reset path itself - ZeroInitializeIPCCommandHandling (0x020CAD24)
+ * writes 0xC408 to the halfword at 0x04000184 (0x020CAD78) and then polls the
+ * halfword at 0x04000180 for the peer's nibble (0x020CADA4 `ldrh r0,[r3]`,
+ * `ands lr, r0, #15`). That is FIFO control followed by a synchronise read,
+ * which is the map's IPCFIFOCNT then IPCSYNC - not IPCSYNC at 0x04000184.
+ *
+ * They stay unmodeled on purpose: the peer is a timing wait, so answering the
+ * FIFO or the nibble would only move the stop into a poll that never gets an
+ * answer. Naming them keeps the refusal honest without claiming the device.
+ * 0x04000188 is the send FIFO (a write-only port); the receive port is at
+ * 0x04100000, outside this page. */
+static const ds_register_name DS_REFUSED_REGISTERS[] = {
+    {0x04000180u, 2u, "IPCSYNC"},
+    {0x04000184u, 2u, "IPCFIFOCNT"},
+    {0x04000188u, 4u, "IPCFIFOSEND"},
+};
+
+const char *dq_ds_io_refused_name(uint32_t address) {
+    for (unsigned i = 0;
+         i < sizeof DS_REFUSED_REGISTERS / sizeof DS_REFUSED_REGISTERS[0];
+         i++) {
+        const uint32_t base = DS_REFUSED_REGISTERS[i].address;
+        if (address >= base && address < base + DS_REFUSED_REGISTERS[i].size) {
+            return DS_REFUSED_REGISTERS[i].name;
+        }
+    }
+    return NULL;
+}
+
 void dq_ds_io_init(dq_ds_io *io) {
     if (io) {
         memset(io, 0, sizeof *io);

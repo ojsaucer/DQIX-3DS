@@ -62,10 +62,19 @@
  *
  * Everything else in 0x04000000-0x04000FFF is left unmapped on purpose, so the
  * bus records a fault at the exact address of a device that does not exist yet
- * (TIMER1+ at 0x04000104, IPCSYNC, DMA at 0x040000B0, the sub engine's
- * other registers, sound, card, GPU) instead of handing generated code a
- * fabricated zero that hides the gap. A register is added here when a run
- * needs it, not because the I/O page has room.
+ * (TIMER1+ at 0x04000104, the IPC block at 0x04000180/0x04000184/0x04000188,
+ * DMA at 0x040000B0, the sub engine's other registers, sound, card, GPU)
+ * instead of handing generated code a fabricated zero that hides the gap. A
+ * register is added here when a run needs it, not because the I/O page has
+ * room.
+ *
+ * The IPC block is the one place where "not modeled" and "not a device" differ:
+ * the map names those registers (IPCSYNC at 0x04000180, IPCFIFOCNT at
+ * 0x04000184, IPCFIFOSEND at 0x04000188), and the reset path writes
+ * IPCFIFOCNT (0xC408 at 0x020CAD78) and then polls IPCSYNC's received nibble
+ * (0x020CADA4 `ldrh r0,[r3]` with r3 = 0x04000180, `ands #15`). They are
+ * named, and they are refused: `dq_ds_io_refused_name` says which, so a
+ * refusal never reads as an address nobody recognises.
  *
  * DISPCNT's stored value starts at zero because this loader does not run the
  * DS firmware: the reset path hands over from the ARM9 image directly, so no
@@ -154,6 +163,13 @@ const char *dq_ds_io_register_name(uint32_t address);
 
 /* The modeled register names in address order, comma-separated. */
 const char *dq_ds_io_named_list(void);
+
+/* The DS map's name for a register at `address` that this block deliberately
+ * does NOT model (the IPC block today), or NULL when the address has no name
+ * here at all. It never names a modeled register: those answer through
+ * `dq_ds_io_register_name`. A refusal is then reported as a named device that
+ * is refused, which is a different fact from an unnamed address. */
+const char *dq_ds_io_refused_name(uint32_t address);
 
 #ifdef __cplusplus
 }

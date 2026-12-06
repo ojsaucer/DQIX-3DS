@@ -380,8 +380,10 @@ and `DQ_BUS_MAX_IO_REGIONS` (8) was smaller than the regions the runtime
 attaches (9), which made `dq_game_runtime_init` fail. Host **273,924 checks /
 0 failures**, Python **589 OK (9 skipped)**, all scripts and the records gate
 PASS. With the ITCM bank placed the prefix executes **598,325** instructions
-and stops on the **IPCSYNC write** at `0x020CAD78` (`0x04000184`, width 2,
-value `0xC408`); that device stays unmodeled on purpose (M2-166 is the
+and stops on the **IPCFIFOCNT write** at `0x020CAD78` (`0x04000184`, width 2,
+value `0xC408`; the records earlier called this address IPCSYNC, which is
+`0x04000180` — corrected 2026-12-06); that device stays unmodeled on purpose
+(M2-166 is the
 decision), because the IPC peer is a timing wait.
 
 Newest (2026-12-06, CTR-152…CTR-155): dual (extra) load/store transfers

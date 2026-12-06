@@ -3586,11 +3586,27 @@ exercised
   smaller than the regions the runtime now attaches (9), which made
   `dq_game_runtime_init` fail — the table is 12 now. Host **273,924 checks /
   0 failures**, Python **589 OK (9 skipped)**, all scripts and the records
-  gate PASS. **The walk now stops on IPCSYNC**: `executed=598,325`,
+  gate PASS. **The walk now stops on IPCFIFOCNT**: `executed=598,325`,
   `bus-refused addr=0x04000184 width=2 write=1` at `0x020CAD78`
   (`strh r2,[r1]` in `ZeroInitializeIPCCommandHandling`). That register is
   deliberately **not** modeled: the IPC peer is a timing wait, so mapping it
   would only move the stop into a poll that never sees an answer.
+- The IPC stop was misnamed, and is now named honestly (2026-12-06, CTR-156
+  correction): the records called `0x04000184` "IPCSYNC", but the map puts
+  **IPCSYNC at `0x04000180`** and **IPCFIFOCNT at `0x04000184`** (GBATEK
+  IPC page, read 2026-12-06). The stop is a FIFO-control write — `0xC408` is
+  bits 3/10/14/15: send-FIFO clear, receive-FIFO-not-empty IRQ, error
+  acknowledge, FIFO enable — and two instructions later the same function
+  polls `0x04000180` for the peer's nibble (`0x020CADA4`). The addresses and
+  the stop are unchanged; only the name was wrong. `dq_ds_io_refused_name`
+  now names the refused IPC block (IPCSYNC, IPCFIFOCNT, IPCFIFOSEND) without
+  attaching it, so the walk prints `register=IPCFIFOCNT` instead of
+  `unmodeled` for a device the map knows, and its list is labelled
+  `modeled=` so a named refusal is never read as a modeled device. Host
+  **273,935 checks / 0 failures**, Python **589 OK (9 skipped)**. The run's
+  end is still a bus fault, so it prints `result=UNEXPECTED
+  reason=no-named-refusal`: whether that end becomes a named stop class is
+  **M2-166's decision**, not a gate to weaken here.
 - Two platform constraints recorded from a survey (2026-12-06): VRAM is one
   shared 6 MiB pool, so a texture budget is not additive with a render-target
   budget (`docs/architecture/MEMORY_BUDGET.md`); and "buildable" is not

@@ -27,7 +27,7 @@ M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
 CTR-124, CTR-126), so **M2-166 (the IPC peer decision) and a sibling in the
 interpreter are dispatchable together**: with the ITCM bank placed the reset
-prefix executes 598,325 instructions and stops on the IPCSYNC write at
+prefix executes 598,325 instructions and stops on the IPCFIFOCNT write at
 `0x020CAD78`, and the interpreter still refuses several classes.
 None of this waits on hardware: OA-019 now carries a concrete request
 (CR1 read/write, CR2, CR3, CR5, CR6 c0-c7, CR9 c1) built from the tools'
@@ -1380,8 +1380,8 @@ gates PASS.
 ## M2-165 — Map the NDS IO register block at `0x04000000` (done)
 - Status: **done, verified-host (CTR-156)**. Result: DISPCNT and
   DISPCNTSUB are stored and named (evidence in `docs/re/NDS_IO_MODEL.md`),
-  the names are printed by the walk, and the prefix now stops on IPCSYNC
-  at `0x04000184` after **598,325** instructions. Host **273,924 / 0**,
+  the names are printed by the walk, and the prefix now stops on IPCFIFOCNT
+  at `0x04000184` after **598,325** instructions. Host **273,935 / 0**,
   Python **589 OK (9 skipped)**.
 - Why: with the ITCM bank placed (CTR-155) the reset prefix executes
   **597,959** instructions (`+8,435`) and stops on a **bus read of width 4
@@ -1389,8 +1389,9 @@ gates PASS.
 
 ## M2-166 — The IPC peer, or a named device stop
 - Status: **queued**. Why: the prefix reaches 598,325 instructions and
-  stops on a 2-byte write of `0xC408` to IPCSYNC (`0x04000184`) at
-  `0x020CAD78` in `ZeroInitializeIPCCommandHandling`. Mapping IPCSYNC alone
+  stops on a 2-byte write of `0xC408` to IPCFIFOCNT (`0x04000184`) at
+  `0x020CAD78` in `ZeroInitializeIPCCommandHandling`, then polls IPCSYNC
+  (`0x04000180`) for the peer's nibble. Mapping the FIFO alone
   would only move the stop into a poll that never sees an answer, so this is
   a decision, not a register: model a peer (a documented nibble sequence,
   which is a timing claim this project may not make) **or** record the IPC
