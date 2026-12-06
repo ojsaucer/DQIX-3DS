@@ -20,9 +20,13 @@ Rules that bind every dispatch (see `AGENTS.md`):
   verified-host, accepted.
 - Two tasks that list the same file must not run in the same dispatch.
 
-Backlog state (2026-12-05, after CTR-099): M2-101…M2-112 are done, M2-110
-is blocked on the real ARM9 image (OA-016), and **no dispatchable M2 task is
-left**; the items below need the owner or hardware.
+Backlog state (2026-12-05, after CTR-122): M2-101…M2-112 are done, M2-110
+is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
+hardware (CTR-122). Off-device work is now the runtime past that stop:
+M2-133 (CP15 resolver) and M2-136 (class coverage) are done (CTR-123,
+CTR-125), so **M2-134 is the next dispatchable task** and M2-135 (host
+reset walk) is queued when the class work lands. The items at the end need
+the owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -779,6 +783,80 @@ gates PASS.
   fault=unimplemented detail=coprocessor fault_pc=0x02000AB0 ime=0`, the
   predicted stop, and the gate finds 3 digests equal (`verdict:
   consistent`). CTR-119 is `verified-hardware`.
+
+## M2-133 — CP15 resolver: the 3DS-specific reads become a registered input (done)
+- Status: **done, verified-host (CTR-123)**. Result: `dq_cp15_register` plus
+  `dq_cp15_read/write`, interpreter MRC/MCR routed there, the identical
+  refusal with no resolver, the CRn 7 no-op kept when none is registered;
+  7 new cases in `tests/test_cp15.c`; host **195,147 checks / 0 failures**,
+  Python **543 OK**, `ctr-build: PASS`. No resolver is registered in the
+  app, so the stop on hardware is unchanged.
+- Why: ADR-014 refuses every CP15 access but CRn 7, so the
+  reset path stops at `0x02000AB0` on `mrc p15,0,r0,c1,c0,0` (CTR-122's stop).
+  The register *values* (VINITHI, endian, TCM geometry) are OA-019's, but the
+  *plumbing* does not need them: a caller registers a resolver, and an
+  unregistered resolver keeps the named refusal. That is off-device design and
+  host-testable, and it turns OA-019 from a code blocker into a data input.
+- Files: new `include/dqix3ds/cp15.h`, `src/core/cp15.c`, `tests/test_cp15.c`;
+  `src/core/guest_interp.c` (the `mrc`/`mcr` refusal path only),
+  `src/core/generated_runtime.c` (`runtime_coproc_read`/`write`).
+- Do not touch: `scripts/check_m2_gate.sh`, `scripts/check_m2_reset.sh`,
+  `tests/test_generated_runtime.c` except one registration test, records,
+  `docs/`.
+- Acceptance: `dq_cp15_register(resolver)` installs one resolver with a
+  context; `dq_cp15_read/write` call it for `p15` accesses, and *without* one
+  they return the existing `coprocessor` refusal (interpreter and
+  generated-bank helper agree on fault and `fault_pc`); the resolver receives
+  `{opcode, reg, crn, crm, cp}` and returns a value or a named refusal; CRn 7
+  stays the documented no-op; a host test proves the unregistered path is
+  byte-identical to today (same result, `fault_pc`, no CPU or memory change)
+  and a registered resolver unblocks the control read with a *test-configured*
+  value labelled as such. No real 3DS value is invented.
+- Record: CTR-123.
+- Depends on: M2-108 (**done**). Owns `guest_interp.c` and
+  `generated_runtime.c` in this dispatch.
+
+## M2-134 — Interpreter: PSR transfer, multiply and block transfer
+- Status: **queued**, waits for M2-133 (same interpreter file). Why: past the
+  CP15 read the reset path's next constructs are MSR and the stack work before
+  the constructor walk (section 2.11: 3 `msr cpsr` sites in `Entry`). Without
+  these classes the interpreter can only refuse them.
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`.
+- Do not touch: `src/core/cp15.c` (M2-133 owns it), records, `docs/`.
+- Acceptance: MRS/MSR (CPSR/SPSR moves, bank switch through the existing
+  CTR-042 container), MUL/MLA/UMULL/SMULL and LDM/STM (ARMv5 writeback and
+  user-mode forms refused by name where they are UNPREDICTABLE) pass exact
+  state tests; every form outside the added subset still refuses with a named
+  class; no timing claim.
+- Record: CTR-124.
+- Depends on: M2-133. It also aligns `DQ_INTERP_STOP`'s wording with the
+  measured `bx lr` (the step executes, the stop applies to the next step),
+  which is CTR-125's named gap.
+
+## M2-136 — Interpreter class coverage on synthetic words (host) (done)
+- Status: **done, verified-host (CTR-125)**. Result: `tools/m2/interp_coverage.c`
+  plus `scripts/check_interp_coverage.sh` and its Python test print
+  `covered=3 refused=17 fixtures=33 uncovered_classes=0 result=PASS`; host
+  **195,147 / 0**, Python **546 tests OK**; named gap: per-class coverage
+  is a fixture declaration, and `DQ_INTERP_STOP`'s wording differs from a
+  measured `bx lr` (M2-134).
+- Why: the interpreter states its subset in prose; nothing
+  counts which classes a fixture exercises, so a regression can drop a class
+  without failing a test.
+- Files: new `tools/m2/interp_coverage.c`, new
+  `scripts/check_interp_coverage.sh`, new
+  `tools/tests/test_interp_coverage.py`.
+- Do not touch: `src/core/guest_interp.c` (read-only consumer of its API),
+  `tests/test_guest_interp.c` (another owner), records, `docs/`.
+- Acceptance: a fixture list of synthetic instruction words (not game bytes)
+  decodes each through `dq_interp_step` and prints per-class counts of
+  executed/refused, with every class the header claims covered and a named
+  refusal for each class it excludes; the tool never opens a ROM and never
+  prints an address from one; a refused class stays refused with no resolver
+  registered.
+- Record: CTR-125.
+- Depends on: M2-108. May run beside M2-133 (own files only).
 
 ## Needs the owner or hardware (not dispatchable)
 - **OA-020 (open): the game image on the SD card** — CTR-117's report had

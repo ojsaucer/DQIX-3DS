@@ -637,9 +637,16 @@ Marked resolved only when evidence exists in the repository.
   normalizer change is the only difference from the package that installed on
   2026-12-04, so it would be reverted and the wider zeroing reconsidered.
 
-## OA-019 — 3DS-specific CP15 configuration inputs (open; blocks extending ADR-014)
+## OA-019 — 3DS-specific CP15 configuration inputs (open; now a data input, not a code blocker)
 
 - **ID / status:** OA-019 / **open**.
+- **Update (2026-12-05, CTR-123):** the plumbing exists now. A resolver
+  registered with `dq_cp15_register()` answers CP15 reads and writes, and the
+  unregistered path still refuses exactly as before — so what is missing is
+  only the values below, and this is a data input rather than a blocker for
+  the code. No resolver is registered in the app yet, so the stop at
+  `0x02000AB0` is unchanged until one is; do not send a run expecting it
+  to move.
 - **Why it needs you:** ADR-014 models CP15 CRn 7 only and refuses every
   other CP15 access, which is why the reset entry stops at `0x02000AB0` on the
   control-register read `mrc p15,0,r0,c1,c0,0`. The ARM11 MPCore TRM

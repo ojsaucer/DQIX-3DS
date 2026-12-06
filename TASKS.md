@@ -3173,6 +3173,37 @@ exercised
   done. Negative controls: this trace against CTR-120's report prints
   `entry: not in the report`; CTR-120's trace against this report prints
   the entry line but `not compared: the trace has no entry field`.
+- The CP15 refusal became a registered input (2026-12-05, CTR-123): new
+  `include/dqix3ds/cp15.h` and `src/core/cp15.c` hold one resolver
+  registration with a context; `dq_cp15_read/write` take the decoded access
+  `{kind, cp, op1, crn, crm, op2, reg}` and return a value or a named
+  refusal. The interpreter's MRC/MCR route there (`cond 1110`, bit 4); CDP,
+  LDC/STC, every other coprocessor form and Rd = 15 keep the `coprocessor`
+  refusal, and `runtime_coproc_read/write` keep the CRn 7 no-op when no
+  resolver is registered. Host evidence: 7 cases in `tests/test_cp15.c` prove
+  the unregistered path is byte-identical (`coprocessor`, same `fault_pc`,
+  `executed = 0`, unchanged CPU/RAM) and that a registered resolver with a
+  test-configured `0x00054078` executes `mrc p15,0,r0,c1,c0,0`. Gate: host
+  **195,147 checks, 0 failures**, Python **543 OK (1 skip)**, `ctr-build:
+  PASS` (elf 1,554,004 B, 3dsx 201,256 B, 4 weak / 0 strong undefined,
+  `dq_game_runtime_enter_interpreted linked`). `src/core/cp15.c` joined the
+  two link-check source lists (`tools/ctr016/check_bridge_link.sh`,
+  `scripts/check_m2_fallback.sh`), or those checks correctly reported the
+  new undefined symbols. Not verified: no resolver is registered in the app,
+  so a console run is unchanged and still stops at `0x02000AB0`; the real 3DS
+  values remain OA-019's data.
+- Interpreter class coverage is counted (2026-12-05, CTR-125): new
+  `tools/m2/interp_coverage.c`, `scripts/check_interp_coverage.sh` and
+  `tools/tests/test_interp_coverage.py` run 33 synthetic instruction words
+  through `dq_interp_step` and print `covered=3 refused=17 fixtures=33`,
+  `uncovered_classes=0`, `unknown_fixtures=0`, `result=PASS`; the test fails
+  when a class in the header has no fixture or a case lacks its name, so the
+  header's names are now the gate. Named gaps: the tool's per-class coverage
+  is a fixture declaration, because `dq_interp_step` reports executed/refused,
+  not which class it executed; and the header says `DQ_INTERP_STOP` means
+  "nothing was executed", while a measured `bx lr` executes and then stops —
+  that wording/behaviour alignment is M2-134's. Gate: host **195,147 / 0**,
+  Python **546 tests OK**.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
