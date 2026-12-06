@@ -65,6 +65,10 @@ if ! grep -qE -- \
     echo "error: the fixture trace did not stop at the bus refusal" >&2
     exit 1
 fi
+if grep -q 'cp15 ' <<<"$fixture_out"; then
+    echo "error: the fixture listed a CP15 access it never makes" >&2
+    exit 1
+fi
 if ! grep -qF -- "resolver=test-configured image=fixture host-only" \
     <<<"$fixture_out"; then
     echo "error: the fixture trace is not labelled host-only" >&2
@@ -112,12 +116,23 @@ echo "reset-trace: non-image=refused"
 
 image="${1:-${DQIX_ARM9_BIN:-}}"
 if [ -n "$image" ]; then
+    # The trace prints one line per executed instruction (488,159 on the
+    # pinned image), which is evidence for the owner, not console noise: the
+    # full text goes to a file, the summary/CP15 lines are captured, and a
+    # bounded sample is printed.
+    # The tools are native Windows programs and do not understand MSYS paths
+    # such as /tmp, so the temp directory is converted once.
+    tmp_root="$(cygpath -m "${TMPDIR:-${TEMP:-.}}")"
+    real_file="$tmp_root/reset-trace-real.$$.out"
     set +e
-    real_out="$("$PWD/build/host/reset_trace" --arm9 "$image" 2>&1)"
+    "$PWD/build/host/reset_trace" --arm9 "$image" >"$real_file" 2>/dev/null
     real_status=$?
     set -e
-    real_out="${real_out//$'\r'/}"
-    printf '%s\n' "$real_out"
+    tr -d '\r' <"$real_file" >"$real_file.lf"
+    real_file="$real_file.lf"
+    real_out="$(grep -vE '^reset_trace: pc=' "$real_file")"
+    sed -n '1,8p' "$real_file"
+    echo "reset-trace: lines=$(wc -l <"$real_file")"
     if [ "$real_status" -ne 0 ]; then
         echo "error: the real-image trace did not pass" >&2
         exit 1
@@ -150,7 +165,7 @@ if [ -n "$image" ]; then
     fi
     # The executed lines are exactly the reported count: the trace never
     # stepped past the refusal.
-    executed="$(grep -cE '^reset_trace: pc=.* class=[a-z0-9-]+$' <<<"$real_out")"
+    executed="$(grep -cE '^reset_trace: pc=.* class=[a-z0-9-]+$' "$real_file")"
     if [ "$executed" -ne "$count" ]; then
         echo "error: $executed executed lines but count=$count" >&2
         exit 1
@@ -161,7 +176,7 @@ if [ -n "$image" ]; then
     # happen.
     last_pc="$(grep -oE 'last_pc=0x[0-9A-F]{8}' <<<"$summary")"
     last_pc="${last_pc#last_pc=}"
-    last_line="$(grep -- '^reset_trace: pc=' <<<"$real_out" | tail -n 1)"
+    last_line="$(grep -- '^reset_trace: pc=' "$real_file" | tail -n 1)"
     if ! grep -qF -- "pc=$last_pc " <<<"$last_line"; then
         echo "error: the last trace line is not the end PC $last_pc" >&2
         exit 1
@@ -174,6 +189,52 @@ if [ -n "$image" ]; then
         echo "error: the summary named no refusal class" >&2
         exit 1
     fi
+    # Every CP15 access that executed is listed, one deterministic host-only
+    # line each, and the list totals the summary's reads and writes (M2-146).
+    # These are the game's own operands through the test handler: not 3DS
+    # values and not a claim about the console.
+    listed="$(grep -cE '^reset_trace: cp15 (read|write) ' <<<"$real_out" || true)"
+    if [ "$listed" -eq 0 ]; then
+        echo "error: no executed CP15 access was listed" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        '^reset_trace: cp15 (read|write) crn=[0-9]+ crm=[0-9]+ op2=[0-9]+ count=[1-9][0-9]* value=0x[0-9A-F]{8} last=0x[0-9A-F]{8} varied=(yes|no) host-only$' \
+        <<<"$real_out"; then
+        echo "error: a listed CP15 line is malformed or unlabelled" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        '^reset_trace: cp15 read crn=1 crm=0 op2=0 count=[1-9][0-9]* value=0x00054078 ' \
+        <<<"$real_out"; then
+        echo "error: the control-register read is not listed" >&2
+        exit 1
+    fi
+    if grep -qE -- '^reset_trace: cp15 list=truncated' <<<"$real_out"; then
+        echo "error: the CP15 list is truncated, so values are hidden" >&2
+        exit 1
+    fi
+    reads="$(grep -oE ' cp15_reads=[0-9]+' <<<"$summary")"
+    writes="$(grep -oE ' cp15_writes=[0-9]+' <<<"$summary")"
+    reads="${reads# cp15_reads=}"
+    writes="${writes# cp15_writes=}"
+    listed_sum="$(grep '^reset_trace: cp15 ' <<<"$real_out" \
+        | grep -oE ' count=[0-9]+' | sed 's/ count=//' \
+        | awk '{s += $1} END {print s + 0}')"
+    if [ "$listed_sum" -ne $((reads + writes)) ]; then
+        echo "error: listed sum=$listed_sum lines=$listed does not total" \
+            "reads=$reads writes=$writes" >&2
+        exit 1
+    fi
+    # The trace has no timing in its text, so two runs must be identical.
+    "$PWD/build/host/reset_trace" --arm9 "$image" 2>/dev/null | tr -d '\r' \
+        >"$real_file.second"
+    if ! cmp -s "$real_file" "$real_file.second"; then
+        echo "error: two real-image traces printed different text" >&2
+        diff -u "$real_file" "$real_file.second" | head -n 20 >&2
+        exit 1
+    fi
+    rm -f "$real_file" "$real_file.second"
     echo "reset-trace: real-image=PASS"
 else
     echo "reset-trace: real-image skipped (DQIX_ARM9_BIN unset)"

@@ -62,6 +62,10 @@ if ! grep -qE -- "^reset_walk: entry=0x02000800 executed=3 next=bus .*" \
     echo "error: the fixture walk did not execute its three instructions" >&2
     exit 1
 fi
+if grep -q 'cp15 ' <<<"$fixture_out"; then
+    echo "error: the fixture listed a CP15 access it never makes" >&2
+    exit 1
+fi
 if ! grep -qE -- 'resolver=test-configured image=fixture host-only' \
     <<<"$fixture_out"; then
     echo "error: the fixture walk is not labelled host-only" >&2
@@ -98,7 +102,17 @@ echo "reset-walk: non-image=refused"
 
 image="${1:-${DQIX_ARM9_BIN:-}}"
 if [ -n "$image" ]; then
-    real_out="$(run ./build/host/reset_walk --arm9 "$image")"
+    # Timing goes to stderr; capturing the streams separately keeps a stderr
+    # byte from landing inside a buffered stdout line.
+    # The tool is a native Windows program and does not understand MSYS paths
+    # such as /tmp, so the temp directory is converted once.
+    tmp_root="$(cygpath -m "${TMPDIR:-${TEMP:-.}}")"
+    real_err="$tmp_root/reset-walk-timing.$$.txt"
+    set +e
+    real_out="$(./build/host/reset_walk --arm9 "$image" 2>"$real_err")"
+    real_status=$?
+    set -e
+    real_out="${real_out//$'\r'/}"
     if ! grep -qxF -- "reset_walk: result=PASS" <<<"$real_out"; then
         echo "error: the real-image walk did not pass" >&2
         exit 1
@@ -134,9 +148,13 @@ if [ -n "$image" ]; then
     fi
     # The elapsed time is host timing, so it is reported on its own stderr
     # line and must never appear in the summary the runs are compared on.
+    if [ "$real_status" -ne 0 ]; then
+        echo "error: the real-image walk did not pass" >&2
+        exit 1
+    fi
     if ! grep -qE -- '^reset_walk: timing elapsed_ms=[0-9]+\.[0-9]{2} host-only$' \
-        <<<"$real_out"; then
-        echo "error: the walk did not report its elapsed time" >&2
+        <"$real_err"; then
+        echo "error: the walk did not report its elapsed time on stderr" >&2
         exit 1
     fi
     if grep -E '^reset_walk: entry=' <<<"$real_out" | grep -q -- ' elapsed_ms='; then
@@ -149,12 +167,51 @@ if [ -n "$image" ]; then
         echo "error: the real-image walk is not labelled host-only" >&2
         exit 1
     fi
-    # Compare every line except the timing line: a number that changes
-    # between two runs of the same image must not decide this check.
-    strip_timing() { grep -v '^reset_walk: timing '; }
-    if [ "$(strip_timing <<<"$real_out")" != \
-        "$(run ./build/host/reset_walk --arm9 "$image" | strip_timing)" ]; then
-        echo "error: two resolver walks printed different deterministic text" >&2
+    # Every CP15 access that executed is listed, one deterministic host-only
+    # line each, and the list totals the summary's reads and writes (M2-146).
+    # These are the game's own operands, executed through the test handler:
+    # they are not 3DS values and not a claim about the console.
+    listed="$(grep -cE '^reset_walk: cp15 (read|write) ' <<<"$real_out" || true)"
+    if [ "$listed" -eq 0 ]; then
+        echo "error: no executed CP15 access was listed" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        '^reset_walk: cp15 (read|write) crn=[0-9]+ crm=[0-9]+ op2=[0-9]+ count=[1-9][0-9]* value=0x[0-9A-F]{8} last=0x[0-9A-F]{8} varied=(yes|no) host-only$' \
+        <<<"$real_out"; then
+        echo "error: a listed CP15 line is malformed or unlabelled" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        '^reset_walk: cp15 read crn=1 crm=0 op2=0 count=[1-9][0-9]* value=0x00054078 ' \
+        <<<"$real_out"; then
+        echo "error: the control-register read is not listed" >&2
+        exit 1
+    fi
+    if grep -qE -- '^reset_walk: cp15 list=truncated' <<<"$real_out"; then
+        echo "error: the CP15 list is truncated, so values are hidden" >&2
+        exit 1
+    fi
+    reads="$(grep -oE ' cp15_reads=[0-9]+' <<<"$real_out" | head -n 1)"
+    writes="$(grep -oE ' cp15_writes=[0-9]+' <<<"$real_out" | head -n 1)"
+    reads="${reads# cp15_reads=}"
+    writes="${writes# cp15_writes=}"
+    # Distinct lines are listed once with a count, and the counts total the
+    # summary's reads and writes (the prefix writes CP15 37,094 times).
+    listed_sum="$(grep '^reset_walk: cp15 ' <<<"$real_out" \
+        | grep -oE ' count=[0-9]+' | sed 's/ count=//' \
+        | awk '{s += $1} END {print s + 0}')"
+    if [ "$listed_sum" -ne $((reads + writes)) ]; then
+        echo "error: listed sum=$listed_sum lines=$listed does not total" \
+            "reads=$reads writes=$writes" >&2
+        exit 1
+    fi
+    # Two runs of the same image must print the same stdout text; the timing
+    # lives on stderr and cannot decide this check.
+    second_out="$(./build/host/reset_walk --arm9 "$image" 2>/dev/null)"
+    second_out="${second_out//$'\r'/}"
+    if [ "$real_out" != "$second_out" ]; then
+        echo "error: two resolver walks printed different text" >&2
         exit 1
     fi
     echo "reset-walk: real-image=PASS"
@@ -162,8 +219,10 @@ if [ -n "$image" ]; then
     # Without a registered resolver the app's own path must stop exactly
     # where the console stopped (CTR-122): 6 executed instructions and the
     # control-register read refused at 0x02000AB0 as `coprocessor`.
-    no_resolver_out="$(run ./build/host/reset_walk --arm9 "$image" \
-        --no-resolver)"
+    no_resolver_err="$tmp_root/reset-walk-no-resolver-timing.$$.txt"
+    no_resolver_out="$(./build/host/reset_walk --arm9 "$image" \
+        --no-resolver 2>"$no_resolver_err")"
+    no_resolver_out="${no_resolver_out//$'\r'/}"
     if ! grep -qE -- \
         "^reset_walk: entry=0x02000800 executed=6 next=coprocessor " \
         <<<"$no_resolver_out"; then
@@ -174,6 +233,10 @@ if [ -n "$image" ]; then
     if ! grep -qE -- " next_pc=0x02000AB0 fault_pc=0x02000AB0 " \
         <<<"$no_resolver_out"; then
         echo "error: the no-resolver walk stopped at a different address" >&2
+        exit 1
+    fi
+    if grep -q 'cp15 ' <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk listed a CP15 access" >&2
         exit 1
     fi
     if ! grep -qE -- ' resolver=none image=[0-9a-f]{40} host-only$' \
@@ -197,8 +260,10 @@ if [ -n "$image" ]; then
         echo "error: the no-resolver walk did not pass" >&2
         exit 1
     fi
-    if [ "$no_resolver_out" != \
-        "$(run ./build/host/reset_walk --arm9 "$image" --no-resolver)" ]; then
+    second_no_resolver="$(./build/host/reset_walk --arm9 "$image" \
+        --no-resolver 2>/dev/null)"
+    second_no_resolver="${second_no_resolver//$'\r'/}"
+    if [ "$no_resolver_out" != "$second_no_resolver" ]; then
         echo "error: two no-resolver walks printed different text" >&2
         exit 1
     fi

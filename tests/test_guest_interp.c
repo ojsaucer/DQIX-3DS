@@ -329,6 +329,71 @@ TEST_CASE(test_interp_load_store) {
     CHECK_EQ_INT(word, 0x5Au);
     CHECK(dq_bus_read8(&s_bus, BASE + 1u, &byte));
     CHECK_EQ_INT(byte, 0x5Au);
+
+    /* Post-indexed: 0x800: MOV r0,#0x02000000; 0x804: MOV r1,#0x5A;
+     * 0x808: STR r1,[r0],#8; 0x80C: LDR r2,[r0],#4;
+     * 0x810: STRB r1,[r0],#-4; 0x814: LDRB r3,[r0],#1;
+     * 0x818: MOV r0,#0x02000000; 0x81C: LDR r0,[r0],#4 (base = Rd). */
+    setup();
+    emit(0x800u, 0xE3A00402u);
+    emit(0x804u, 0xE3A0105Au);
+    emit(0x808u, 0xE4801008u);
+    emit(0x80Cu, 0xE4902004u);
+    emit(0x810u, 0xE4401004u);
+    emit(0x814u, 0xE4D03001u);
+    emit(0x818u, 0xE3A00402u);
+    emit(0x81Cu, 0xE4900004u);
+    CHECK(dq_bus_write32(&s_bus, BASE + 8u, 0xDEADBEEFu));
+    s_cpu.r[15] = BASE + 0x800u;
+
+    s_interp.stop_pc = BASE + 0x820u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 32), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_interp.executed, 8);
+    CHECK_EQ_INT(s_cpu.r[2], 0xDEADBEEFu);
+    /* STRB r1,[r0],#-4 stored 0x5A at BASE+12 and moved the base back to
+     * BASE+8, so the byte load below reads BASE+8's low byte. */
+    CHECK_EQ_INT(s_cpu.r[3], 0xEFu);
+    /* A load into the base register keeps the loaded value: the word at
+     * BASE (the 0x5A stored first), not the written-back base. */
+    CHECK_EQ_INT(s_cpu.r[0], 0x5Au);
+    CHECK(dq_bus_read32(&s_bus, BASE, &word));
+    CHECK_EQ_INT(word, 0x5Au);
+    CHECK(dq_bus_read8(&s_bus, BASE + 12u, &byte));
+    CHECK_EQ_INT(byte, 0x5Au);
+
+    /* Refusals: a pre-indexed writeback, the unprivileged LDRT/STRT form
+     * (forced user-mode access, which this CPU and bus cannot model) and a
+     * load into the PC (a branch, not a load). */
+    const struct {
+        uint32_t insn;
+        const char *detail;
+    } refused[] = {
+        {0xE5A12004u, "load-store-writeback"},    /* STR r2,[r1,#4]! */
+        {0xE4B15004u, "load-store-unprivileged"}, /* LDRT r5,[r1],#4 */
+        {0xE490F004u, "pc"},                      /* LDR pc,[r0],#4 */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0x800u, refused[i].insn);
+        s_cpu.r[15] = BASE + 0x800u;
+        s_cpu.r[1] = BASE;
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.fault_pc, BASE + 0x800u);
+        CHECK_EQ_INT(s_interp.executed, 0);
+    }
+
+    /* A bus refusal mid-transfer leaves the base unwritten: no transfer
+     * completed, so no writeback is guessed. */
+    setup();
+    emit(0x800u, 0xE4915004u); /* LDR r5,[r1],#4 */
+    s_cpu.r[15] = BASE + 0x800u;
+    s_cpu.r[1] = 0x03000000u; /* outside this bus's RAM */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_BUS);
+    CHECK_EQ_INT(s_interp.fault_addr, 0x03000000u);
+    CHECK_EQ_INT(s_interp.fault_width, 4u);
+    CHECK_EQ_INT(s_interp.executed, 0);
+    CHECK_EQ_INT(s_cpu.r[1], 0x03000000u);
 }
 
 TEST_CASE(test_interp_extra_load_store) {
@@ -426,6 +491,25 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_interp.executed, 0);
 }
 
+TEST_CASE(test_interp_blx_register_is_thumb) {
+    /* BLX (register) shares bits 27-20 with MSR, so it must not be decoded
+     * as a PSR transfer: it exchanges to Thumb, which is outside the
+     * subset, and is refused by that name with nothing executed. */
+    const uint32_t forms[] = {0xE12FFF30u, 0xE12FFF31u, 0x112FFF33u};
+    for (size_t i = 0; i < sizeof forms / sizeof forms[0]; i++) {
+        setup();
+        emit(0, forms[i]);
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp),
+                     DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, "thumb");
+        CHECK_EQ_INT(s_interp.fault_pc, BASE);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
 TEST_CASE(test_interp_coprocessor_app_path) {
     /* The app registers no CP15 resolver and no write handler, so both
      * coprocessor directions refuse identically: "coprocessor", the
@@ -460,7 +544,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xE7F000F0u, "media"},
         {0xE1A05110u, "register-shift"},
         {0xE7912004u, "load-store-register-offset"},
-        {0xE4912004u, "load-store-post-index"},
+        {0xE4B15004u, "load-store-unprivileged"},
         {0xE5A12004u, "load-store-writeback"},
         {0xE1C12090u, "extra-load-store"},
         {0xE3A0F000u, "pc"},
@@ -598,7 +682,7 @@ TEST_CASE(test_interp_names_are_locked) {
     CHECK_EQ_STR(dq_interp_class_name(DQ_INTERP_CLASS_BRANCH), "branch");
     CHECK_EQ_STR(dq_interp_class_name(DQ_INTERP_CLASS_LOAD_STORE),
                  "load-store");
-    CHECK_EQ_INT(DQ_INTERP_UNSUPPORTED_COUNT, 17);
+    CHECK_EQ_INT(DQ_INTERP_UNSUPPORTED_COUNT, 18);
     CHECK_EQ_STR(dq_interp_unsupported_name(
                      DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),
                  "extra-load-store");
@@ -613,6 +697,9 @@ TEST_CASE(test_interp_names_are_locked) {
     CHECK_EQ_STR(dq_interp_unsupported_name(
                      DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
                  "load-store-post-index");
+    CHECK_EQ_STR(dq_interp_unsupported_name(
+                     DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED),
+                 "load-store-unprivileged");
 }
 
 TEST_CASE(test_interp_multiply) {
@@ -873,6 +960,7 @@ void test_guest_interp_all(void) {
     test_interp_multiply();
     test_interp_psr_transfer();
     test_interp_block_transfer();
+    test_interp_blx_register_is_thumb();
     test_interp_coprocessor_app_path();
     test_interp_refusals_leave_state();
     test_interp_run_to_stop_pc();

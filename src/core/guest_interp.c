@@ -74,6 +74,8 @@ const char *dq_interp_unsupported_name(dq_interp_unsupported which) {
         return "load-store-post-index";
     case DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK:
         return "load-store-writeback";
+    case DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED:
+        return "load-store-unprivileged";
     case DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE: return "extra-load-store";
     case DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET:
         return "extra-load-store-register-offset";
@@ -354,6 +356,16 @@ static dq_interp_result branch(dq_interp *it, uint32_t insn, uint32_t pc) {
 
 /* --- load/store ----------------------------------------------------------- */
 
+/* Single word/byte load/store: `cond 010 P U B W L Rn Rd offset12`.
+ *
+ * Implemented: pre-indexed without writeback (`LDR/STR r,[r,#±off]`) and
+ * **post-indexed** with an immediate offset (`r,[r],#±off`, P=0 with W=0),
+ * which always writes the base back after the transfer. P=0 with W=1 is the
+ * unprivileged LDRT/STRT form (forced user-mode access), which this CPU and
+ * bus have no privilege model for, so it is refused by name rather than
+ * executed with a guessed privilege. A load into the base register wins over
+ * the post-indexed writeback, as ARMv5 specifies, and a bus refusal leaves
+ * the base unwritten because no transfer completed. */
 static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
     dq_guest_cpu *cpu = it->cpu;
     const bool pre = ((insn >> 24) & 1u) != 0u;
@@ -363,12 +375,12 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
     const bool load = ((insn >> 20) & 1u) != 0u;
     const unsigned rn = (insn >> 16) & 0xFu;
     const unsigned rd = (insn >> 12) & 0xFu;
-    if (!pre) {
+    if (!pre && writeback) {
         return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
+                            DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (writeback) {
+    if (pre && writeback) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -380,7 +392,7 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
     }
     const uint32_t offset = insn & 0xFFFu;
     const uint32_t base = rn == 15u ? pc + 8u : reg(cpu, rn);
-    const uint32_t address = up ? base + offset : base - offset;
+    const uint32_t address = pre ? (up ? base + offset : base - offset) : base;
 
     if (load) {
         if (byte) {
@@ -404,6 +416,11 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc) {
         if (!dq_bus_write32(it->bus, address, reg(cpu, rd))) {
             return refuse_bus(it, pc, address, 4u, true);
         }
+    }
+    /* Post-indexed writes the base back only after a successful transfer,
+     * and a load into the base itself keeps the loaded value. */
+    if (!pre && !(load && rd == rn)) {
+        cpu->r[rn] = up ? base + offset : base - offset;
     }
     cpu->r[15] = pc + 4u;
     it->executed++;
@@ -442,8 +459,13 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
     if (!pre) {
+        /* P=0 with W=1 is the unprivileged LDRHT/STRHT form; W=0 is the
+         * post-indexed form. Neither is implemented for extra load/store,
+         * so each keeps its own name. */
         return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
+                            writeback
+                                ? DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED
+                                : DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
     if (writeback) {
@@ -823,6 +845,15 @@ dq_interp_result dq_interp_step(dq_interp *it) {
     if ((insn & 0x0FFFFFF0u) == 0x012FFF10u) {
         return branch_bx(it, insn, pc);
     }
+    /* BLX (register) is `cond 0001 0010 1111 1111 1111 0011 Rm`, so it
+     * differs from BX in bits 7-4 and from MSR in bits 15-4. It switches to
+     * Thumb and links, which is outside the subset: refused as `thumb`,
+     * never decoded as an MSR on the strength of bits 27-20 alone. */
+    if ((insn & 0x0FFFFFF0u) == 0x012FFF30u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_THUMB),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
     if ((insn & 0x0C000000u) == 0x04000000u &&
         ((insn >> 25) & 1u) != 0u && ((insn >> 4) & 1u) == 0u &&
         ((insn >> 7) & 1u) == 0u) {
@@ -831,8 +862,11 @@ dq_interp_result dq_interp_step(dq_interp *it) {
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
 
+    /* MRS leaves bits 11-0 at 0 and bits 19-16 at 1111; MSR register leaves
+     * bits 15-12 at 1111 and bits 11-4 at 0. The pattern is that precise
+     * so it cannot swallow another form that shares bits 27-20 (BLX). */
     if ((insn & 0x0FBF0FFFu) == 0x010F0000u ||
-        (insn & 0x0FB00000u) == 0x01200000u ||
+        (insn & 0x0FB0FFF0u) == 0x0120F000u ||
         (insn & 0x0FB00000u) == 0x03200000u) {
         return psr_transfer(it, insn, pc);
     }

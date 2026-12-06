@@ -50,7 +50,7 @@ expect() {
     fi
 }
 
-expect "interp-coverage: image=none covered=3 refused=17 fixtures=33"
+expect "interp-coverage: image=none covered=3 refused=18 fixtures=35"
 # The CP15 write path is covered beside the read path: a *test-configured*
 # recorder executes the DTCM configuration write and leaves the bus alone,
 # and with no recorder the same write must refuse exactly as today.
@@ -66,7 +66,7 @@ expect "unknown_fixtures=0"
 expect "result=PASS"
 
 # The three covered classes are the header's own class names, and every one
-# of the seventeen refusals names its class; neither set may shrink.
+# of the eighteen refusals names its class; neither set may shrink.
 for class in data-processing branch load-store; do
     if ! grep -qE "^covered ${class} fixtures=[1-9][0-9]* failed=0$" <<<"$out"; then
         echo "error: covered class '${class}' has no passing fixture" >&2
@@ -75,7 +75,8 @@ for class in data-processing branch load-store; do
 done
 for class in multiply block-transfer psr swap coprocessor undefined thumb \
              media register-shift load-store-register-offset \
-             load-store-post-index load-store-writeback extra-load-store \
+             load-store-post-index load-store-writeback \
+             load-store-unprivileged extra-load-store \
              extra-load-store-register-offset unaligned \
              data-processing-opcode pc; do
     if ! grep -qxF "refused ${class} fixtures=1 failed=0" <<<"$out"; then

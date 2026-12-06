@@ -77,6 +77,8 @@ class ResetWalkTests(unittest.TestCase):
         # stderr so the summary the runs are compared on stays deterministic.
         self.assertNotIn("elapsed_ms=", first.stdout)
         self.assertIn("reset_walk: timing elapsed_ms=", first.stderr)
+        # The fixture makes no CP15 access, so it lists none.
+        self.assertNotIn("cp15 ", first.stdout)
 
     def test_a_non_image_is_refused_by_identity(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -171,6 +173,37 @@ class ResetWalkTests(unittest.TestCase):
         # Timing is reported on stderr and must not decide the summary text.
         self.assertNotIn("elapsed_ms=", summary[0])
         self.assertIn("reset_walk: timing elapsed_ms=", run.stderr)
+        # Every CP15 access that executed is listed (M2-146), the list totals
+        # the summary's reads and writes, and each line is labelled host-only.
+        listed = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith(("reset_walk: cp15 read", "reset_walk: cp15 write"))
+        ]
+        self.assertGreater(len(listed), 0, run.stdout)
+        self.assertNotIn("reset_walk: cp15 list=truncated", run.stdout)
+        reads = int(summary[0].split("cp15_reads=")[1].split()[0])
+        writes = int(summary[0].split("cp15_writes=")[1].split()[0])
+        # Distinct accesses are listed once with a count, so the counts
+        # total the summary's reads and writes.
+        listed_sum = sum(
+            int(line.split(" count=")[1].split()[0]) for line in listed
+        )
+        self.assertEqual(listed_sum, reads + writes, run.stdout)
+        for line in listed:
+            self.assertRegex(
+                line,
+                r"^reset_walk: cp15 (read|write) crn=\d+ crm=\d+ op2=\d+ "
+                r"count=[1-9]\d* value=0x[0-9A-F]{8} last=0x[0-9A-F]{8} "
+                r"varied=(yes|no) host-only$",
+            )
+        # The control-register read is the test-configured value, grouped
+        # per register with its count and its first/last value.
+        self.assertRegex(
+            run.stdout,
+            r"^reset_walk: cp15 read crn=1 crm=0 op2=0 count=\d+ "
+            r"value=0x00054078 last=0x00054078 varied=no host-only$",
+        )
 
 
 if __name__ == "__main__":

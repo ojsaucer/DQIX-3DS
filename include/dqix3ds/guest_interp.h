@@ -37,7 +37,10 @@
  *     condition flags are writable, as the architecture specifies;
  *   - B, BL, BX (BX LR returning to the stop PC ends the run);
  *   - single word/byte load/store with an immediate offset: LDR, STR,
- *     LDRB, STRB, including PC-relative LDR (literal pool);
+ *     LDRB, STRB, pre-indexed without writeback and post-indexed
+ *     (`r,[r],#±off`, which writes the base back after the transfer),
+ *     including PC-relative LDR (literal pool). A load into the base
+ *     register wins over the post-indexed writeback, as ARMv5 specifies;
  *   - extra load/store with an immediate offset: LDRH, STRH, LDRSB, LDRSH,
  *     including a PC-relative base. A halfword access to an odd address is
  *     UNPREDICTABLE on ARMv5, so it is refused as `unaligned` rather than
@@ -53,14 +56,18 @@
  * block-transfer list are the class's own name; a block transfer with the
  * PC in its list or R15 as its base is `pc`; the `^` user-register block
  * form and a writeback to a base the transfer also covers are
- * `block-transfer`; and an MSR with a zero field mask or an SPSR access in
- * User/System is `psr`.
+ * `block-transfer`; a post-indexed load/store whose base is the PC is `pc`
+ * (it would write the PC back); and an MSR with a zero field mask or an
+ * SPSR access in User/System is `psr`.
  *
  * Everything else is `DQ_INTERP_FAULT_UNIMPLEMENTED` with the class name as
  * the detail: swap, coprocessor, undefined instruction, Thumb, media/DSP,
- * register-specified shift, load/store register offset, an extra load/store
- * register offset, extra load/store forms other than LDRH/STRH/LDRSB/LDRSH
- * (dual transfers), unaligned halfword access, and unaligned PC. A
+ * register-specified shift, load/store register offset, a pre-indexed
+ * writeback, the unprivileged LDRT/STRT form (P=0 with W=1, forced
+ * user-mode access this CPU/bus cannot model), an extra
+ * load/store register offset, extra load/store forms other than
+ * LDRH/STRH/LDRSB/LDRSH (dual transfers), unaligned halfword access, and
+ * unaligned PC. A
  * comparison or test with S = 0 or a nonzero Rd field, and MOV/MVN with a
  * nonzero Rn, are `data-processing-opcode`: each is UNPREDICTABLE on
  * ARMv5 and is refused rather than executed with a guessed behaviour.
@@ -102,6 +109,7 @@ typedef enum dq_interp_unsupported {
     DQ_INTERP_UNSUPPORTED_LOAD_STORE_REGISTER_OFFSET,
     DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX,
     DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK,
+    DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED,
     DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE,
     DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET,
     DQ_INTERP_UNSUPPORTED_UNALIGNED,

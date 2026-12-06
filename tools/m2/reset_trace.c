@@ -47,7 +47,9 @@
 #include "dqix3ds/sha1.h"
 
 #define ENTRY_PC 0x02000800u
-#define TRACE_BUDGET 65536u
+/* Must cover the reset prefix's 488,159 instructions (CTR-135); a budget end
+ * is a strict failure, never a stop. */
+#define TRACE_BUDGET 1048576u
 #define TEST_CONTROL_VALUE 0x00054078u
 #define EXPECTED_IMAGE_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
 /* The hardware stop executed 6 instructions (CTR-122) and CTR-126's walk with
@@ -58,6 +60,74 @@
 static unsigned g_cp15_reads;
 static unsigned g_cp15_writes;
 static unsigned g_cp15_refusals;
+
+/* Every CP15 access that *executed*, listed so the owner can see exactly
+ * which values OA-019 has to supply (M2-146). A refused access is never
+ * listed: it did not execute, and the refusal class names it already. Each
+ * value here is the test-configured handler's or resolver's own value, never a
+ * 3DS value and never presented as what the console does. Accesses are
+ * grouped per register (kind, CRn, CRm, op2) with a count and the first and
+ * last value: the reset prefix writes CP15 37,094 times (CTR-135), so a
+ * per-access list would be noise; the bound is over registers and a
+ * truncation is named. `varied` says whether the values changed. */
+#define MAX_CP15_LIST 64u
+
+typedef struct cp15_listed {
+    dq_cp15_kind kind;
+    unsigned crn;
+    unsigned crm;
+    unsigned op2;
+    unsigned count;
+    uint32_t first_value;
+    uint32_t last_value;
+    bool varied;
+} cp15_listed;
+
+static cp15_listed g_cp15_list[MAX_CP15_LIST];
+static unsigned g_cp15_list_count;
+static unsigned g_cp15_list_dropped;
+
+static void list_cp15(const dq_cp15_access *access, uint32_t value) {
+    for (unsigned i = 0; i < g_cp15_list_count; ++i) {
+        cp15_listed *entry = &g_cp15_list[i];
+        if (entry->kind == access->kind && entry->crn == access->crn &&
+            entry->crm == access->crm && entry->op2 == access->op2) {
+            entry->count++;
+            entry->last_value = value;
+            entry->varied = entry->varied || value != entry->first_value;
+            return;
+        }
+    }
+    if (g_cp15_list_count < MAX_CP15_LIST) {
+        cp15_listed *entry = &g_cp15_list[g_cp15_list_count++];
+        entry->kind = access->kind;
+        entry->crn = access->crn;
+        entry->crm = access->crm;
+        entry->op2 = access->op2;
+        entry->count = 1u;
+        entry->first_value = value;
+        entry->last_value = value;
+        entry->varied = false;
+    } else {
+        g_cp15_list_dropped++;
+    }
+}
+
+static void print_cp15_list(void) {
+    for (unsigned i = 0; i < g_cp15_list_count; i++) {
+        const cp15_listed *entry = &g_cp15_list[i];
+        printf("reset_trace: cp15 %s crn=%u crm=%u op2=%u count=%u "
+               "value=0x%08X last=0x%08X varied=%s host-only\n",
+               entry->kind == DQ_CP15_READ ? "read" : "write", entry->crn,
+               entry->crm, entry->op2, entry->count,
+               (unsigned)entry->first_value, (unsigned)entry->last_value,
+               entry->varied ? "yes" : "no");
+    }
+    if (g_cp15_list_dropped != 0u) {
+        printf("reset_trace: cp15 list=truncated dropped=%u host-only\n",
+               g_cp15_list_dropped);
+    }
+}
 
 static dq_cp15_result test_resolver(void *context,
                                     const dq_cp15_access *access,
@@ -79,6 +149,7 @@ static dq_cp15_result test_resolver(void *context,
         if (access->kind == DQ_CP15_READ) {
             *value = 0u;
         }
+        list_cp15(access, *value);
         return DQ_CP15_OK;
     }
     /* Control register only: the test-configured value, labelled as such. */
@@ -86,6 +157,7 @@ static dq_cp15_result test_resolver(void *context,
         if (access->kind == DQ_CP15_READ) {
             *value = TEST_CONTROL_VALUE;
         }
+        list_cp15(access, *value);
         return DQ_CP15_OK;
     }
     g_cp15_refusals++;
@@ -110,29 +182,35 @@ static dq_cp15_result test_recorder(void *context,
     }
     g_recorded_writes++;
     g_last_written = value;
+    list_cp15(access, value);
     return DQ_CP15_OK;
 }
 
 static const dq_cp15_writer k_writer = {"test-recorder", test_recorder, NULL};
 
-/* The executed instruction's class, from bits 27-25 as the interpreter's
- * header states them. A refusal never uses this mapping: it prints the
- * interpreter's own class name instead, so `swap`/`coprocessor` here are only
- * the names those refused encodings would get. */
+/* The executed instruction's class, from bits 27-26 as the interpreter's
+ * header states them (000 data-processing, 01 load/store, 10 branch, 11
+ * coprocessor). Bits 27-25 are *not* the class: bit 25 is the load/store
+ * immediate flag, so switching on it labelled post-indexed loads
+ * data-processing (CTR-135's decoder bug). A refusal never uses this
+ * mapping: it prints the interpreter's own class name instead, so
+ * `swap`/`coprocessor` here are only the names those refused encodings
+ * would get. */
 static const char *word_class(uint32_t word) {
-    switch ((word >> 25) & 7u) {
+    switch ((word >> 26) & 3u) {
     case 0u:
-    case 1u:
-    case 2u:
+        if (((word >> 24) & 0xFu) == 0x0u && ((word >> 4) & 0xFu) == 9u) {
+            return "multiply";
+        }
         return "data-processing";
-    case 4u:
-    case 5u:
-        return "branch";
-    case 3u:
+    case 1u:
         return "load-store";
-    case 6u:
-        return "swap";
+    case 2u:
+        return "branch";
     default:
+        if (((word >> 23) & 0x1Fu) == 0x2u && ((word >> 20) & 3u) == 0u) {
+            return "swap";
+        }
         return "coprocessor";
     }
 }
@@ -256,6 +334,7 @@ static int trace(bool fixture, const char *sha) {
     }
     const bool bus_equal = strcmp(bus_before, bus_after) == 0;
 
+    print_cp15_list();
     printf("reset_trace: count=%u last_pc=0x%08X refusal=%s cp15_reads=%u "
            "cp15_writes=%u cp15_refusals=%u recorded=%u last_write=0x%08X "
            "bus=%s resolver=test-configured image=%s host-only\n",

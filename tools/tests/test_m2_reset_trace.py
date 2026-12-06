@@ -71,6 +71,8 @@ class ResetTraceTests(unittest.TestCase):
         self.assertIn(
             "resolver=test-configured image=fixture host-only", first.stdout
         )
+        # The fixture makes no CP15 access, so it lists none.
+        self.assertNotIn("cp15 ", first.stdout)
 
     def test_fixture_traces_exactly_its_three_instructions(self) -> None:
         run = self.run_tool("--fixture")
@@ -148,6 +150,33 @@ class ResetTraceTests(unittest.TestCase):
         # refusal, so `refusal=none` means the raised budget was too small.
         self.assertNotIn("refusal=none", summary[0])
         self.assertRegex(summary[0], r"refusal=[a-z0-9-]+")
+        # Every CP15 access that executed is listed (M2-146), the list totals
+        # the summary's reads and writes, and each line is labelled host-only.
+        listed = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith(("reset_trace: cp15 read", "reset_trace: cp15 write"))
+        ]
+        self.assertGreater(len(listed), 0, run.stdout)
+        self.assertNotIn("reset_trace: cp15 list=truncated", run.stdout)
+        reads = int(summary[0].split("cp15_reads=")[1].split()[0])
+        writes = int(summary[0].split("cp15_writes=")[1].split()[0])
+        listed_sum = sum(
+            int(line.split(" count=")[1].split()[0]) for line in listed
+        )
+        self.assertEqual(listed_sum, reads + writes, run.stdout)
+        for line in listed:
+            self.assertRegex(
+                line,
+                r"^reset_trace: cp15 (read|write) crn=\d+ crm=\d+ op2=\d+ "
+                r"count=[1-9]\d* value=0x[0-9A-F]{8} last=0x[0-9A-F]{8} "
+                r"varied=(yes|no) host-only$",
+            )
+        self.assertRegex(
+            run.stdout,
+            r"^reset_trace: cp15 read crn=1 crm=0 op2=0 count=\d+ "
+            r"value=0x00054078 last=0x00054078 varied=no host-only$",
+        )
 
 
 if __name__ == "__main__":
