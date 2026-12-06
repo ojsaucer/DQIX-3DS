@@ -228,6 +228,82 @@ class ResetTraceTests(unittest.TestCase):
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertIn("reason=budget-before-a-refusal", run.stdout)
 
+    def test_dump_writes_is_opt_in_and_named(self) -> None:
+        # The write dump is off by default (M2-160), so a plain trace's text
+        # is unchanged; the fixture writes no RAM byte, so it names an empty
+        # dump.
+        default = self.run_tool("--fixture")
+        self.assertEqual(default.returncode, 0, default.stdout + default.stderr)
+        self.assertNotIn(": dump ", default.stdout)
+        dumped = self.run_tool("--fixture", "--dump-writes")
+        second = self.run_tool("--fixture", "--dump-writes")
+        self.assertEqual(dumped.returncode, 0, dumped.stdout + dumped.stderr)
+        self.assertEqual(dumped.stdout, second.stdout)
+        self.assertIn(
+            "reset_trace: dump=none changed=0 host-only", dumped.stdout
+        )
+        self.assertNotIn("dump=truncated", dumped.stdout)
+        self.assertEqual(
+            dumped.stdout.replace(
+                "reset_trace: dump=none changed=0 host-only\n", ""
+            ),
+            default.stdout,
+        )
+
+    def test_a_cap_rejects_an_invalid_value(self) -> None:
+        for value in ("0", "-1", "12x", "4097", ""):
+            args = ["--fixture", "--dump-writes", "--dump-cap"]
+            if value:
+                args.append(value)
+            run = self.run_tool(*args)
+            self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+            self.assertIn("usage:", run.stderr)
+            self.assertNotIn("host-only", run.stdout)
+
+    def test_dump_writes_shows_the_guest_writes_when_available(self) -> None:
+        image = os.environ.get("DQIX_ARM9_BIN")
+        if not image:
+            self.skipTest("DQIX_ARM9_BIN unset")
+        run = self.run_tool("--arm9", image, "--dump-writes")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("reset_trace: result=PASS", run.stdout)
+        words = [
+            line for line in run.stdout.splitlines() if ": dump word=" in line
+        ]
+        self.assertGreater(len(words), 0, run.stdout)
+        for line in words:
+            self.assertRegex(
+                line,
+                r"^reset_trace: dump word=0x[0-9A-F]{8} after=[0-9A-F]{8} "
+                r"mask=0x[1-9A-F] host-only$",
+            )
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_trace: dump digest=[0-9a-f]{64} bytes=[1-9]\d* "
+            r"host-only$",
+        )
+        # The dump is capped: either every changed byte is shown or the
+        # truncation is named, never a silent cut.
+        summary = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith("reset_trace: snapshot bus-write")
+        ]
+        self.assertEqual(len(summary), 1, run.stdout)
+        changed = int(summary[0].split("changed=")[1].split()[0])
+        digest = [
+            line for line in run.stdout.splitlines() if ": dump digest=" in line
+        ][0]
+        shown = int(digest.split("bytes=")[1].split()[0])
+        self.assertLessEqual(shown, 256)
+        self.assertLessEqual(shown, changed)
+        if shown < changed:
+            self.assertIn(
+                f"reset_trace: dump=truncated changed={changed} "
+                f"shown={shown} cap=256 host-only",
+                run.stdout,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
