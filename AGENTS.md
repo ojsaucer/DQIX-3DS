@@ -5,6 +5,10 @@ rules in repository-local form and records project-specific clarifications
 (amendments). Amendments may add precision; they must never weaken the
 handoff. When the two disagree, the handoff wins and this file is corrected.
 
+The owner's Development Efficiency Directive now lives in the repository as
+[OBJECTIVES.md](OBJECTIVES.md): prioritization order, verification categories
+and reporting format are governed there.
+
 ## Mission
 
 Deliver the most performant, faithful, feature-complete native CTR port of
