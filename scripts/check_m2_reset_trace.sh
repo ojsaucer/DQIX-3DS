@@ -247,6 +247,14 @@ if [ -n "$image" ]; then
         echo "error: the trace printed no bus snapshot" >&2
         exit 1
     fi
+    # `bus=changed` is the guest's own writes (M2-152): the changed byte
+    # count and its first/last address are printed.
+    if ! grep -qE -- \
+        '^reset_trace: snapshot bus-write changed=[1-9][0-9]* first=0x[0-9A-F]{8} last=0x[0-9A-F]{8} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the trace did not report what the guest wrote" >&2
+        exit 1
+    fi
     # The trace has no timing in its text, so two runs must be identical.
     "$PWD/build/host/reset_trace" --arm9 "$image" 2>/dev/null | tr -d '\r' \
         >"$real_file.second"

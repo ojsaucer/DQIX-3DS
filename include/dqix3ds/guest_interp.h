@@ -53,10 +53,16 @@
  *     (`r,[r],#±off`, which writes the base back after the transfer),
  *     including PC-relative LDR (literal pool). A load into the base
  *     register wins over the post-indexed writeback, as ARMv5 specifies;
- *   - extra load/store with an immediate offset: LDRH, STRH, LDRSB, LDRSH,
+ *   - extra load/store: LDRH, STRH, LDRSB, LDRSH with an **immediate**
+ *     offset or a **register** offset, pre-indexed with or without
+ *     writeback (the base is written back after a successful transfer),
  *     including a PC-relative base. A halfword access to an odd address is
  *     UNPREDICTABLE on ARMv5, so it is refused as `unaligned` rather than
- *     rotated; a byte access is always aligned;
+ *     rotated; a byte access is always aligned. A register offset of R15,
+ *     a writeback whose offset register is the base, and a writeback into
+ *     the transferred base register are UNPREDICTABLE and stay named
+ *     refusals; the post-indexed and unprivileged forms and the dual
+ *     transfers (LDRD/STRD, op 00) are not implemented;
  *   - block transfer: LDMIA/LDMIB/LDMDA/LDMDB and STMIA/STMIB/STMDA/STMDB
  *     in the active bank, lowest-numbered register at the lowest address,
  *     with writeback. A block transfer is not atomic: a bus refusal names

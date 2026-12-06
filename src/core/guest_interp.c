@@ -542,11 +542,6 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
                                   DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (!immediate) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                    DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
-    }
     if (!pre) {
         /* P=0 with W=1 is the unprivileged LDRHT/STRHT form; W=0 is the
          * post-indexed form. Neither is implemented for extra load/store,
@@ -557,18 +552,38 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
                                 : DQ_INTERP_UNSUPPORTED_LOAD_STORE_POST_INDEX),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (writeback) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
-    }
     if (rd == 15u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
 
-    const uint32_t offset = ((insn >> 4) & 0xF0u) | (insn & 0xFu);
+    /* Offset: an immediate (I=1) or a register's value (I=0). A register
+     * offset of R15 is UNPREDICTABLE, and so is writing the base back
+     * while the offset register is the base itself or while the transfer
+     * writes the base register; each is a named refusal, never a guess. */
+    uint32_t offset;
+    if (immediate) {
+        offset = ((insn >> 4) & 0xF0u) | (insn & 0xFu);
+    } else {
+        const unsigned rm = insn & 0xFu;
+        if (rm == 15u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        if (writeback && (rm == rn || rd == rn)) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                      DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE_REGISTER_OFFSET),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        offset = reg(cpu, rm);
+    }
+    if (writeback && rd == rn) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
     const uint32_t base = rn == 15u ? pc + 8u : reg(cpu, rn);
     const uint32_t address = up ? base + offset : base - offset;
     if (!byte && (address & 1u) != 0u) {
@@ -595,6 +610,11 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
     } else if (!dq_bus_write16(it->bus, address,
                                (uint16_t)(reg(cpu, rd) & 0xFFFFu))) {
         return refuse_bus(it, pc, address, 2u, true);
+    }
+    /* Pre-indexed writeback stores the offset address only after the
+     * transfer completed; a refused transfer leaves the base unwritten. */
+    if (writeback) {
+        cpu->r[rn] = address;
     }
 
     cpu->r[15] = pc + 4u;

@@ -51,6 +51,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -150,11 +151,50 @@ static void print_cp15_list(void) {
     }
 }
 
+/* What the guest itself wrote during the prefix: the bytes that differ from
+ * the copy taken before it. This is the interpreter's memory effect, not a
+ * console measurement, and `bus=changed` is reported with it so a reader can
+ * tell how much was written and where instead of reading it as a regression. */
+typedef struct bus_change {
+    unsigned changed;
+    uint32_t first;
+    uint32_t last;
+} bus_change;
+
+static uint8_t *copy_bus(const dq_bus *bus) {
+    if (bus == NULL || bus->ram == NULL || bus->ram_size == 0u) {
+        return NULL;
+    }
+    uint8_t *copy = malloc((size_t)bus->ram_size);
+    if (copy != NULL) {
+        memcpy(copy, bus->ram, (size_t)bus->ram_size);
+    }
+    return copy;
+}
+
+static bus_change compare_bus(const dq_bus *bus, const uint8_t *before) {
+    bus_change change = {0u, 0u, 0u};
+    if (bus == NULL || before == NULL) {
+        return change;
+    }
+    for (uint32_t i = 0; i < bus->ram_size; ++i) {
+        if (before[i] != bus->ram[i]) {
+            if (change.changed == 0u) {
+                change.first = bus->ram_base + i;
+            }
+            change.last = bus->ram_base + i;
+            change.changed++;
+        }
+    }
+    return change;
+}
+
 /* The state where the walk stopped: the interpreter's own CPU and bus, so the
  * owner can compare it with the console's. These are host values, never
  * presented as the console's, and a budget end prints no snapshot because the
  * walk did not stop at a refusal it could describe. */
-static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha) {
+static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha,
+                          const bus_change *change) {
     printf("reset_walk: snapshot r0=0x%08X r1=0x%08X r2=0x%08X "
            "r3=0x%08X r4=0x%08X r5=0x%08X r6=0x%08X r7=0x%08X "
            "host-only\n",
@@ -168,6 +208,10 @@ static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha) {
            (unsigned)cpu->r[11], (unsigned)cpu->r[12], (unsigned)cpu->r[13],
            (unsigned)cpu->r[14], (unsigned)cpu->r[15], (unsigned)cpu->cpsr);
     printf("reset_walk: snapshot bus=%s host-only\n", bus_sha);
+    printf("reset_walk: snapshot bus-write changed=%u first=0x%08X "
+           "last=0x%08X host-only\n",
+           change->changed, (unsigned)change->first,
+           (unsigned)change->last);
 }
 
 static dq_cp15_result test_resolver(void *context,
@@ -309,6 +353,11 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         fprintf(stderr, "error: could not digest the bus before the walk\n");
         return 1;
     }
+    uint8_t *bus_copy = copy_bus(bus);
+    if (bus_copy == NULL) {
+        fprintf(stderr, "error: could not copy the bus before the walk\n");
+        return 1;
+    }
 
     /* The returned value is false when the walk ends in a fault, which is the
      * expected end; the interpreter's own counters say what happened. */
@@ -322,6 +371,8 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         return 1;
     }
     const bool bus_equal = strcmp(bus_before, bus_after) == 0;
+    const bus_change change = compare_bus(bus, bus_copy);
+    free(bus_copy);
     dq_interp *interp = dq_game_runtime_interp();
     dq_runtime *runtime = dq_game_runtime_state();
     if (!interp || !runtime) {
@@ -376,7 +427,7 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
     fprintf(stderr, "reset_walk: timing elapsed_ms=%.2f host-only\n",
             elapsed_ms);
     if (!hit_budget) {
-        print_snapshot(runtime->cpu, bus_after);
+        print_snapshot(runtime->cpu, bus_after, &change);
     }
 
     if (fixture) {

@@ -150,7 +150,8 @@ if [ "$executed_lines" -ne "$trace_executed" ]; then
     mismatch=1
 fi
 
-# The snapshot block: the same lines from both tools, three of them, each
+# The snapshot block: the same lines from both tools, four of them (the
+# registers, the CPSR, the bus digest and what the guest wrote), each
 # labelled host-only, identical after the tool's own prefix.
 walk_snapshots="$(sed -n 's/^reset_walk: //p' "$walk_out" | grep '^snapshot ' \
     || true)"
@@ -158,8 +159,8 @@ trace_snapshots="$(sed -n 's/^reset_trace: //p' "$trace_out" \
     | grep '^snapshot ' || true)"
 walk_snapshot_count="$(grep -c '^snapshot ' <<<"$walk_snapshots" || true)"
 trace_snapshot_count="$(grep -c '^snapshot ' <<<"$trace_snapshots" || true)"
-if [ "$walk_snapshot_count" -ne 3 ] || [ "$trace_snapshot_count" -ne 3 ]; then
-    echo "error: the snapshot block is not three lines: walk=" \
+if [ "$walk_snapshot_count" -ne 4 ] || [ "$trace_snapshot_count" -ne 4 ]; then
+    echo "error: the snapshot block is not four lines: walk=" \
         "$walk_snapshot_count trace=$trace_snapshot_count" >&2
     mismatch=1
 fi
@@ -204,6 +205,6 @@ fi
 
 echo "state-consistency: executed=$walk_executed next=$walk_next" \
     "next_pc=$walk_next_pc host-only"
-echo "state-consistency: snapshots=3 equal host-only"
+echo "state-consistency: snapshots=$walk_snapshot_count equal host-only"
 echo "state-consistency: determinism=equal"
 echo "state-consistency: result=PASS"

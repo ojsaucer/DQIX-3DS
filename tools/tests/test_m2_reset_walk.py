@@ -146,6 +146,12 @@ class ResetWalkTests(unittest.TestCase):
             r"(?m)^reset_walk: snapshot r8=.* r15=0x02000AB0 "
             r"cpsr=0x[0-9A-F]{8} host-only$",
         )
+        # The app's own path writes nothing, so the report is zero.
+        self.assertIn(
+            "reset_walk: snapshot bus-write changed=0 first=0x00000000 "
+            "last=0x00000000 host-only",
+            first.stdout,
+        )
         self.assertIn("reset_walk: result=PASS", first.stdout)
 
     def test_real_image_progress_when_it_is_available(self) -> None:
@@ -221,11 +227,19 @@ class ResetWalkTests(unittest.TestCase):
         self.assertRegex(
             run.stdout, r"(?m)^reset_walk: snapshot bus=[0-9a-f]{64} host-only$"
         )
+        # `bus=changed` is the guest's own writes (M2-152): the changed byte
+        # count and its first/last address are printed, so it cannot be read
+        # as a regression.
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_walk: snapshot bus-write changed=[1-9]\d* "
+            r"first=0x[0-9A-F]{8} last=0x[0-9A-F]{8} host-only$",
+        )
         # The control-register read is the test-configured value, grouped
         # per register with its count and its first/last value.
         self.assertRegex(
             run.stdout,
-            r"^reset_walk: cp15 read crn=1 crm=0 op2=0 count=\d+ "
+            r"(?m)^reset_walk: cp15 read crn=1 crm=0 op2=0 count=\d+ "
             r"value=0x00054078 last=0x00054078 varied=no host-only$",
         )
 

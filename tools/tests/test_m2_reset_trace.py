@@ -174,7 +174,7 @@ class ResetTraceTests(unittest.TestCase):
             )
         self.assertRegex(
             run.stdout,
-            r"^reset_trace: cp15 read crn=1 crm=0 op2=0 count=\d+ "
+            r"(?m)^reset_trace: cp15 read crn=1 crm=0 op2=0 count=\d+ "
             r"value=0x00054078 last=0x00054078 varied=no host-only$",
         )
         # The state where the trace stopped is one deterministic block
@@ -192,6 +192,12 @@ class ResetTraceTests(unittest.TestCase):
         )
         self.assertRegex(
             run.stdout, r"(?m)^reset_trace: snapshot bus=[0-9a-f]{64} host-only$"
+        )
+        # `bus=changed` is the guest's own writes (M2-152).
+        self.assertRegex(
+            run.stdout,
+            r"(?m)^reset_trace: snapshot bus-write changed=[1-9]\d* "
+            r"first=0x[0-9A-F]{8} last=0x[0-9A-F]{8} host-only$",
         )
 
 

@@ -133,6 +133,15 @@ static const fix k_fixtures[] = {
     {FIX_COVERED, "load-store", "LDRSH r0,[r1]", 0xE1D100F0u, ARM_CPSR,
      BASE, 0u, DATA_ADDR, 0u, DATA_ADDR, 0x00008001u, EXPECT_EXECUTED | EXPECT_R0,
      0xFFFF8001u, 0u, 0u, 0u, 0u},
+    /* A register offset (r0 = 0 here): the base stays put, the loaded
+     * value comes from `base + r0`. */
+    {FIX_COVERED, "load-store", "LDRH r0,[r1,r0]", 0xE19100B0u, ARM_CPSR,
+     BASE, 0u, DATA_ADDR, 0u, DATA_ADDR, 0x00001234u,
+     EXPECT_EXECUTED | EXPECT_R0, 0x1234u, 0u, 0u, 0u, 0u},
+    /* Register offset with writeback: the base becomes the offset address. */
+    {FIX_COVERED, "load-store", "LDRH r0,[r1,r0]!", 0xE1B100B0u, ARM_CPSR,
+     BASE, 2u, DATA_ADDR, 0u, DATA_ADDR + 2u, 0x00001234u,
+     EXPECT_EXECUTED | EXPECT_R0 | EXPECT_R1, 0x1234u, DATA_ADDR + 2u, 0u, 0u, 0u},
 
     /* --- refused: one fixture per class the header excludes ------------- */
     {FIX_REFUSED, "multiply", "UMULL r0,r0,r1,r2 (one half)",
@@ -168,9 +177,9 @@ static const fix k_fixtures[] = {
      ARM_CPSR, BASE, DATA_ADDR, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "extra-load-store", "extra load/store register form",
      0xE1800090u, ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
-    {FIX_REFUSED, "extra-load-store-register-offset", "LDRH r0,[r0,r0]",
-     0xE19000B0u, ARM_CPSR, BASE, DATA_ADDR, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
-     0u},
+    {FIX_REFUSED, "extra-load-store-register-offset",
+     "LDRH r0,[r0,r0]! (writeback into the base)", 0xE1B000B0u, ARM_CPSR, BASE,
+     0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "unaligned", "LDRH at an odd address", 0xE1D000B2u, ARM_CPSR,
      BASE, DATA_ADDR + 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "data-processing-opcode", "CMP r0,#5 without S", 0xE3400005u,

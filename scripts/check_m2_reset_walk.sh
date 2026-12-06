@@ -227,6 +227,15 @@ if [ -n "$image" ]; then
         echo "error: the walk printed no bus snapshot" >&2
         exit 1
     fi
+    # `bus=changed` is the guest's own writes (M2-152): the changed byte
+    # count and its first/last address are printed, so it cannot be read as
+    # a regression and the addresses stay inside the guest window.
+    if ! grep -qE -- \
+        '^reset_walk: snapshot bus-write changed=[1-9][0-9]* first=0x[0-9A-F]{8} last=0x[0-9A-F]{8} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the walk did not report what the guest wrote" >&2
+        exit 1
+    fi
     # Two runs of the same image must print the same stdout text; the timing
     # lives on stderr and cannot decide this check.
     second_out="$(./build/host/reset_walk --arm9 "$image" 2>/dev/null)"
@@ -278,6 +287,13 @@ if [ -n "$image" ]; then
         '^reset_walk: snapshot r8=.* r15=0x02000AB0 cpsr=0x[0-9A-F]{8} host-only$' \
         <<<"$no_resolver_out"; then
         echo "error: the no-resolver walk printed no state snapshot" >&2
+        exit 1
+    fi
+    # The app's path writes nothing: the changed-byte report must be zero.
+    if ! grep -qxF -- \
+        'reset_walk: snapshot bus-write changed=0 first=0x00000000 last=0x00000000 host-only' \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk reports a bus write" >&2
         exit 1
     fi
     if ! grep -qxF -- "reset_walk: console-stop=equal" \

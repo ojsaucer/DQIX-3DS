@@ -512,6 +512,39 @@ TEST_CASE(test_interp_extra_load_store) {
     CHECK_EQ_INT(s_cpu.r[5], 0xFFFF8001u);
     CHECK_EQ_INT(s_interp.executed, 4);
 
+    /* A register offset executes: `LDRH r3,[r0,r12]` (0xE19030BC) is the
+     * reset path's own instruction, and the base stays put. */
+    setup();
+    emit(0x800u, 0xE3A0C004u); /* MOV r12,#4 */
+    emit(0x804u, 0xE19030BCu);  /* LDRH r3,[r0,r12] */
+    s_cpu.r[15] = BASE + 0x800u;
+    s_cpu.r[0] = BASE;
+    CHECK(dq_bus_write16(&s_bus, BASE + 4u, 0xBEEFu));
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[3], 0xBEEFu);
+    CHECK_EQ_INT(s_cpu.r[0], BASE);
+    CHECK_EQ_INT(s_cpu.r[12], 4u);
+
+    /* Register offset with writeback: the base becomes the offset address
+     * (`LDRH r5,[r1,r2]!`), and a store with a register offset writes
+     * `base + r2` (`STRH r1,[r0,r2]`). */
+    setup();
+    emit(0x800u, 0xE3A02004u); /* MOV r2,#4 (the offset) */
+    emit(0x804u, 0xE3A0105Au); /* MOV r1,#0x5A (the value) */
+    emit(0x808u, 0xE18010B2u); /* STRH r1,[r0,r2] */
+    emit(0x80Cu, 0xE1B050B2u); /* LDRH r5,[r0,r2]! */
+    s_cpu.r[15] = BASE + 0x800u;
+    s_cpu.r[0] = BASE;
+    for (int i = 0; i < 4; i++) {
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    }
+    uint16_t reg_half = 0;
+    CHECK(dq_bus_read16(&s_bus, BASE + 4u, &reg_half));
+    CHECK_EQ_INT(reg_half, 0x5Au);
+    CHECK_EQ_INT(s_cpu.r[5], 0x5Au);
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 4u);
+
     /* Refusals leave the CPU and memory untouched and are named. */
     const struct {
         uint32_t insn;
@@ -519,9 +552,11 @@ TEST_CASE(test_interp_extra_load_store) {
         const char *detail;
     } refused[] = {
         {0xE1D050B1u, BASE, "unaligned"}, /* LDRH r5,[r0,#1] */
-        {0xE19050B1u, BASE, "extra-load-store-register-offset"},
+        {0xE1B000B0u, BASE,
+         "extra-load-store-register-offset"}, /* LDRH ...! into the base */
+        {0xE19050BFu, BASE, "pc"},          /* LDRH r5,[r0,r15] */
         {0xE1C11090u, BASE, "extra-load-store"}, /* op=00 */
-        {0xE1E010B2u, BASE, "load-store-writeback"}, /* STRH ...! */
+        {0xE1E000B2u, BASE, "load-store-writeback"}, /* STRH into the base ! */
         {0xE0C010B2u, BASE, "load-store-post-index"}, /* STRH post */
         {0xE1D0F0B0u, BASE, "pc"}, /* LDRH r15 */
     };

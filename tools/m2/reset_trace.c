@@ -37,6 +37,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "dqix3ds/cp15.h"
@@ -133,7 +134,46 @@ static void print_cp15_list(void) {
  * owner can compare it with the console's. These are host values, never
  * presented as the console's, and a budget end prints no snapshot because the
  * trace did not stop at a refusal it could describe. */
-static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha) {
+/* What the guest itself wrote during the prefix: the bytes that differ from
+ * the copy taken before it. `bus=changed` is reported with this so a reader
+ * can tell how much was written and where instead of reading it as a
+ * regression. */
+typedef struct bus_change {
+    unsigned changed;
+    uint32_t first;
+    uint32_t last;
+} bus_change;
+
+static uint8_t *copy_bus(const dq_bus *bus) {
+    if (bus == NULL || bus->ram == NULL || bus->ram_size == 0u) {
+        return NULL;
+    }
+    uint8_t *copy = malloc((size_t)bus->ram_size);
+    if (copy != NULL) {
+        memcpy(copy, bus->ram, (size_t)bus->ram_size);
+    }
+    return copy;
+}
+
+static bus_change compare_bus(const dq_bus *bus, const uint8_t *before) {
+    bus_change change = {0u, 0u, 0u};
+    if (bus == NULL || before == NULL) {
+        return change;
+    }
+    for (uint32_t i = 0; i < bus->ram_size; ++i) {
+        if (before[i] != bus->ram[i]) {
+            if (change.changed == 0u) {
+                change.first = bus->ram_base + i;
+            }
+            change.last = bus->ram_base + i;
+            change.changed++;
+        }
+    }
+    return change;
+}
+
+static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha,
+                          const bus_change *change) {
     printf("reset_trace: snapshot r0=0x%08X r1=0x%08X r2=0x%08X "
            "r3=0x%08X r4=0x%08X r5=0x%08X r6=0x%08X r7=0x%08X "
            "host-only\n",
@@ -147,6 +187,10 @@ static void print_snapshot(const dq_guest_cpu *cpu, const char *bus_sha) {
            (unsigned)cpu->r[11], (unsigned)cpu->r[12], (unsigned)cpu->r[13],
            (unsigned)cpu->r[14], (unsigned)cpu->r[15], (unsigned)cpu->cpsr);
     printf("reset_trace: snapshot bus=%s host-only\n", bus_sha);
+    printf("reset_trace: snapshot bus-write changed=%u first=0x%08X "
+           "last=0x%08X host-only\n",
+           change->changed, (unsigned)change->first,
+           (unsigned)change->last);
 }
 
 static dq_cp15_result test_resolver(void *context,
@@ -309,6 +353,11 @@ static int trace(bool fixture, const char *sha) {
         fprintf(stderr, "error: could not digest the bus before the trace\n");
         return 1;
     }
+    uint8_t *bus_copy = copy_bus(bus);
+    if (bus_copy == NULL) {
+        fprintf(stderr, "error: could not copy the bus before the trace\n");
+        return 1;
+    }
     uint32_t count = 0u;
     uint32_t last_pc = ENTRY_PC;
     bool refused = false;
@@ -353,6 +402,8 @@ static int trace(bool fixture, const char *sha) {
         return 1;
     }
     const bool bus_equal = strcmp(bus_before, bus_after) == 0;
+    const bus_change change = compare_bus(bus, bus_copy);
+    free(bus_copy);
 
     print_cp15_list();
     printf("reset_trace: count=%u last_pc=0x%08X refusal=%s cp15_reads=%u "
@@ -366,7 +417,7 @@ static int trace(bool fixture, const char *sha) {
      * no snapshot of a stop that did not happen. */
     const bool hit_budget = !refused && count == TRACE_BUDGET;
     if (!hit_budget) {
-        print_snapshot(cpu, bus_after);
+        print_snapshot(cpu, bus_after, &change);
     }
 
     if (fixture) {
