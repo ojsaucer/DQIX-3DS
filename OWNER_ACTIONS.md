@@ -657,6 +657,40 @@ Marked resolved only when evidence exists in the repository.
   repository, and no public source we can reach states them. The TRM settles
   the generic MPCore, not this device, and a read alone would not advance
   `func_02000ab0` (CR1 writes, CRn 7 maintenance and CR6 DTCM follow).
+- **Concrete request (2026-12-06, CTR-145):** the reset prefix has now run
+  far enough off-device that the tools list **every** CP15 access the game
+  performs (37,094 writes, grouped per register). These are the values the
+  *game itself* asked to read and write, executed through the tools'
+  test-configured handlers — they are the game's operands, not this device's
+  semantics, and they are the exact set the resolver must answer:
+
+  | access | times | value the game used | what a resolver must answer |
+  |---|---|---|---|
+  | read CRn=1 c0 op2=0 | 2 | `0x00054078` | CR1 as this console has it: VINITHI, endian, TCM enable and sizes |
+  | write CRn=1 c0 op2=0 | 2 | `0x00004078`, then `0x0005707D` | CR1 write semantics (MMU/caches/high vectors/TCM enable, size fields) |
+  | write CRn=2 c0 op2=0/1 | 1 each | `0x00000042` | TTBR0/1 base and its attributes |
+  | write CRn=3 c0 | 1 | `0x00000002` | DACR domain access |
+  | write CRn=5 c0 op2=2 | 1 | `0x15111011` | DFSR? (data fault status): report the faults a real run can take |
+  | write CRn=5 c0 op2=3 | 1 | `0x05100011` | IFSR (instruction fault status) |
+  | write CRn=6 c0..c7 | 1 each | `0x04000033`, `0x0200002D`, `0x027E0021`, `0x08000035`, `0x027E001B`, `0x0100002F`, `0xFFFF001D`, `0x027FF017` | DTCM/ITCM region base, size and enable — the geometry this device uses |
+  | write CRn=9 c1 op2=0/1 | 1 each | `0x027E000A`, `0x00000020` | cache lockdown / TCM region (per the TRM's naming) |
+  | write CRn=7 c5, c6, c10 op2=0/4 | 1 each | `0` | architectural cache maintenance: no device data needed |
+  | write CRn=7 c5/c14 op2=1 | 12,358 each | by MVA | architectural clean/invalidate by address: no device data needed |
+
+  So the data needed is small and specific: **CR1 (read and write), CR2, CR3,
+  CR5, CR6 c0-c7 and CR9 c1**. Two ways to supply it, either is enough:
+  1. **Preferred — a console trace:** on a 3DS, run the game and record the
+     CP15 reads/writes of the ARM11 MPCore (the same registers in the table)
+     with their values. That needs no 3DS documentation and is the ground
+     truth this port wants; a report or a `sdmc:` trace file is fine.
+  2. The values themselves from a source that names this device's MPCore
+     configuration (VINITHI level, endian, TCM base/size/geometry).
+
+  Until either arrives no resolver is registered in the app, so the console
+  stop at `0x02000AB0` is unchanged; the host walk with the test handler
+  already goes 489,472 instructions past it, which is how the list above was
+  obtained. Do not guess these values: a guessed CR1/CR6 would silently move
+  the memory map.
 - **Exact minimum steps:** provide one source that names those configuration
   inputs for the 3DS's ARM11 MPCore — the VINITHI level (are the high vectors
   selected?), the endian configuration, and the TCM sizes and geometry. A

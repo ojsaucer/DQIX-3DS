@@ -3422,6 +3422,30 @@ exercised
   were fixed (a `^…$` assertion without `re.MULTILINE` could never match a
   non-first line). The cross-tool gate now compares four snapshot lines
   (`snapshots=4 equal`), and the trace/walk/consistency scripts PASS.
+- LDM with the PC in the list (2026-12-05, CTR-143): `LDMIA r13!,{r4,pc}`
+  is now the game's function return — the base writes back **before** the
+  branch, the PC is loaded last, and an odd loaded value is UNPREDICTABLE
+  on ARMv5, so it stays refused as `pc` with nothing executed. STM with the
+  PC in the list, an S-set (`^`) load of the PC and writeback into a base
+  that the list loads keep their named refusals. The prefix now executes
+  **489,472** instructions and refuses at `0x0207C34C` as
+  `load-store-register-offset` (a single word/byte `LDR/STR r,[r,r]`, not a
+  dual transfer). Host **195,860 checks / 0 failures**, Python **567 OK (5
+  skipped)**; walk stdout hashes identically (`467802f5…`). Observation to
+  keep an eye on: `r14=0xFFFFFFFF` at the stop, which suggests the return
+  address was never set on this call path — recorded, not explained.
+- Write report verified before it was relied on (2026-12-06, CTR-145): a
+  temporary dump of the differing bytes (reverted after use) shows the 453
+  bytes are real guest writes — word pushes on the stack at `0x023E3AAC`,
+  `0x023E3AC0`, `0x023E3AC8`, `0x023E3AE0`, `0x023E3B40`, globals just past
+  the image at `0x020F33BA`, `0x020F5DE8` (a 304-byte copied block), and the
+  first push at `0x023E3FFD..0x023E3FFF` below the ARM9 stack top
+  `0x023E4000` — which is why `last` ends in `FFF` and is not a scan bug.
+  `before=0x00` everywhere (main RAM starts zeroed outside the image), and
+  the count is deterministic per path. OA-019 now carries the concrete
+  request built from the tools' CP15 list (CR1 read and write, CR2, CR3,
+  CR5, CR6 c0-c7, CR9 c1; the cache maintenance ops need no data), with a
+  console-side CP15 trace named as the preferred source.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and

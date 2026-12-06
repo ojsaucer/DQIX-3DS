@@ -25,15 +25,14 @@ is blocked on the real ARM9 image (OA-016), and the entry stop is measured on
 hardware (CTR-122). Off-device work is now the runtime past that stop:
 M2-133 (CP15 resolver), M2-136 (class coverage), M2-134 (PSR/multiply/
 block transfer) and M2-135 (host reset walk) are done (CTR-123, CTR-125,
-CTR-124, CTR-126), so **M2-149 (ARM register-specified shift) and M2-150
-(cross-tool state check) are dispatchable together**: the reset prefix
-executes 488,183 instructions and refuses on `MOVS r2,r1,LSL r2`, and the
-new snapshot is only printed by each tool, with nothing proving they
-agree. None of this waits on hardware: the owner has nothing real to test
-yet, so hardware is a later input, never a blocker — OA-019's CP15 values
-are a data input, and the tools now list the 37,094 writes the prefix
-performs so the owner can supply them. The items at the end need the
-owner or hardware.
+CTR-124, CTR-126), so **M2-155 (single load/store register offset) and
+M2-154 (`--max-steps`) are dispatchable together**: the reset prefix
+executes 489,472 instructions and refuses on `LDR/STR r,[r,r]`, and the
+step bound is still a compiled constant. None of this waits on hardware:
+OA-019 now carries a concrete request (CR1 read/write, CR2, CR3, CR5,
+CR6 c0-c7, CR9 c1) built from the tools' own CP15 list, with a console
+trace as the preferred source — a data input, not a blocker for the
+interpreter work. The items at the end need the owner or hardware.
 
 ## M2-112 — App writes the same-run trace document
 - Status: **verified-host and verified-hardware, done (CTR-095, CTR-099)**:
@@ -1162,8 +1161,12 @@ gates PASS.
 - Record: CTR-142.
 - Depends on: CTR-139 (**done**). May run beside M2-151 (own files).
 
-## M2-153 — LDM with the PC in the list (the game's function return)
-- Status: **queued**. Why: the reset prefix executes 488,732 instructions
+## M2-153 — LDM with the PC in the list (the game's function return) (done)
+- Status: **done, verified-host (CTR-143)**. Result: the return is taken
+  (writeback before the branch, PC loaded last, odd target refused); the
+  prefix reaches **489,472** instructions and refuses at `0x0207C34C` as
+  `load-store-register-offset`. Host **195,860 / 0**, Python **567 OK**.
+- Why: the reset prefix executes 488,732 instructions
   and refuses at `0x020C9A44` on `0xE8BD8010` (`LDMIA r13!,{r4,pc}`) as
   `pc` — a real function return; refusing it stops the path at every
   return, so it is the next class.
@@ -1197,7 +1200,25 @@ gates PASS.
   demonstrably fails the same way while the scripts keep using the default;
   `bus`, snapshot and count/class/PC output is unchanged on the default.
 - Record: CTR-144.
-- Depends on: M2-143 (**done**). May run beside M2-153 (own files).
+- Depends on: M2-143 (**done**). May run beside M2-155 (own files).
+
+## M2-155 — Single word/byte load/store with a register offset
+- Status: **queued**. Why: the prefix executes 489,472 instructions and
+  refuses at `0x0207C34C` as `load-store-register-offset` — `LDR/STR
+  r,[r,r]` with a register offset, the last common addressing form the
+  game's code uses (the extra load/store register-offset forms already
+  execute).
+- Files: `src/core/guest_interp.c`, `include/dqix3ds/guest_interp.h`,
+  `tests/test_guest_interp.c`, `tools/m2/interp_coverage.c`.
+- Do not touch: `tools/m2/reset_walk.c`, `tools/m2/reset_trace.c`, their
+  scripts and tests (M2-154 owns them), `src/core/cp15.c`, records, `docs/`.
+- Acceptance: LDR/STR/LDRB/STRB with a register offset (shifted or not, as
+  ARMv5 allows) execute for the pre-indexed and post-indexed forms with
+  correct base writeback; PC as base or offset register, writeback into a
+  transferred base and the unprivileged forms keep their named refusals;
+  the walk then executes more and names a real next refusal.
+- Record: CTR-146.
+- Depends on: M2-145 (**done**). May run beside M2-154 (own files).
 
 ## M2-148 — Snapshot the CPU state where the reset path stops (done)
 - Status: **done, verified-host (CTR-138)**. Result: three deterministic
