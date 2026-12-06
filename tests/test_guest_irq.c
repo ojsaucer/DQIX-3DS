@@ -1,0 +1,239 @@
+/* Guest timer and interrupt delivery tests.
+ *
+ * The contract under test is docs/re/M2_IRQ_AUDIT.md's missing source and
+ * delivery layer: a started timer counts at its prescaler, an overflow raises
+ * its IF bit exactly once when IRQ-on-overflow is set, IE and IME gate the
+ * request, a write of 1 to IF acknowledges, and one step over two overflowing
+ * timers reports them in a fixed order. The cascade mode and the exception
+ * entry are named as deferred in the header and are asserted as such, not
+ * approximated.
+ */
+#include "harness.h"
+
+#include "dqix3ds/guest_irq.h"
+
+#include <stdint.h>
+
+TEST_CASE(test_guest_irq_reset_values) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), 0u);
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), 0u);
+    CHECK_EQ_INT(dq_guest_irq_next(&irq), 0u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0u);
+    CHECK_EQ_INT(irq.ime, 0u);
+    CHECK_EQ_INT(irq.ie, 0u);
+    CHECK_EQ_INT(DQ_GUEST_IRQ_VECTOR, 0x18u);
+    CHECK_EQ_INT(DQ_GUEST_IRQ_ENTRY_CPSR & 0x1Fu, 0x12u); /* IRQ mode */
+    CHECK_EQ_INT(DQ_GUEST_IRQ_ENTRY_CPSR & 0x80u, 0x80u); /* I set on entry */
+}
+
+TEST_CASE(test_guest_timer_start_edge_loads_reload) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_timer_set_reload(&irq, 0, 0x1000u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0u); /* write alone: no load */
+
+    dq_guest_timer_set_control(&irq, 0, DQ_TIMER_START);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0x1000u);
+
+    /* A second start write while already started is not a start edge. */
+    irq.timers[0].counter = 0x1001u;
+    dq_guest_timer_set_control(&irq, 0, DQ_TIMER_START);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0x1001u);
+
+    dq_guest_timer_set_control(&irq, 0, 0);
+    dq_guest_timer_set_control(&irq, 0, DQ_TIMER_START);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0x1000u);
+}
+
+TEST_CASE(test_guest_timer_prescaler) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_timer_set_reload(&irq, 0, 0u);
+    /* Prescaler selection 1 = F/64. */
+    dq_guest_timer_set_control(&irq, 0, (uint16_t)(DQ_TIMER_START | 1u));
+
+    dq_guest_irq_advance(&irq, 63u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0u);
+    dq_guest_irq_advance(&irq, 1u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 1u);
+
+    /* Phase carries across steps: 64 more cycles is one more tick. */
+    dq_guest_irq_advance(&irq, 64u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 2u);
+
+    /* F/1024 ticks once per 1024 cycles. */
+    dq_guest_irq_init(&irq);
+    dq_guest_timer_set_reload(&irq, 1, 0u);
+    dq_guest_timer_set_control(&irq, 1, (uint16_t)(DQ_TIMER_START | 3u));
+    dq_guest_irq_advance(&irq, 1023u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 1), 0u);
+    dq_guest_irq_advance(&irq, 1u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 1), 1u);
+}
+
+TEST_CASE(test_guest_timer_overflow_raises_one_request) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_irq_write_ie(&irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&irq, 1u);
+    dq_guest_timer_set_reload(&irq, 0, 0xFFFFu);
+    dq_guest_timer_set_control(&irq, 0,
+                               (uint16_t)(DQ_TIMER_START | DQ_TIMER_IRQ));
+
+    dq_guest_irq_advance(&irq, 1u);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(irq.overflows, 1u);
+
+    /* The flag is a bit, not a count: a second overflow in the same step
+     * leaves one request, but the diagnostic counts both. */
+    dq_guest_irq_advance(&irq, 1u);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(irq.overflows, 2u);
+}
+
+TEST_CASE(test_guest_timer_ie_gates_the_request) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_irq_write_ime(&irq, 1u);
+    dq_guest_timer_set_reload(&irq, 0, 0xFFFFu);
+    dq_guest_timer_set_control(&irq, 0,
+                               (uint16_t)(DQ_TIMER_START | DQ_TIMER_IRQ));
+    dq_guest_irq_advance(&irq, 1u);
+
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), 0u); /* IE is clear */
+
+    dq_guest_irq_write_ie(&irq, DQ_GUEST_IF_TIMER1); /* wrong bit */
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), 0u);
+    dq_guest_irq_write_ie(&irq, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), DQ_GUEST_IF_TIMER0);
+}
+
+TEST_CASE(test_guest_irq_ime_gates_and_cpsr_i_blocks_delivery) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_irq_write_ie(&irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_timer_set_reload(&irq, 0, 0xFFFFu);
+    dq_guest_timer_set_control(&irq, 0,
+                               (uint16_t)(DQ_TIMER_START | DQ_TIMER_IRQ));
+    dq_guest_irq_advance(&irq, 1u);
+
+    /* IME clear: no request even with IE and IF set. */
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), 0u);
+    CHECK_EQ_INT(dq_guest_irq_step(&irq, 0u, false).deliverable, 0);
+
+    dq_guest_irq_write_ime(&irq, 0xFFFFFFFFu); /* only bit 0 is kept */
+    CHECK_EQ_INT(irq.ime, 1u);
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), DQ_GUEST_IF_TIMER0);
+
+    /* The source is pending, but CPSR.I masks delivery. */
+    const dq_guest_irq_step_info masked = dq_guest_irq_step(&irq, 0u, true);
+    CHECK_EQ_INT(masked.pending, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(masked.source, DQ_GUEST_IF_TIMER0);
+    CHECK(!masked.deliverable);
+
+    const dq_guest_irq_step_info unmasked = dq_guest_irq_step(&irq, 0u, false);
+    CHECK(unmasked.deliverable);
+    CHECK_EQ_INT(unmasked.source, DQ_GUEST_IF_TIMER0);
+}
+
+TEST_CASE(test_guest_irq_acknowledge_is_write_one_to_clear) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_irq_write_ie(&irq, DQ_GUEST_IF_TIMER0 | DQ_GUEST_IF_TIMER1);
+    dq_guest_irq_write_ime(&irq, 1u);
+    irq.iflags = DQ_GUEST_IF_TIMER0 | DQ_GUEST_IF_TIMER1;
+
+    /* A zero bit leaves its flag alone. */
+    dq_guest_irq_acknowledge(&irq, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), DQ_GUEST_IF_TIMER1);
+    dq_guest_irq_acknowledge(&irq, 0u);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), DQ_GUEST_IF_TIMER1);
+    dq_guest_irq_acknowledge(&irq, 0xFFFFFFFFu);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), 0u);
+    CHECK_EQ_INT(dq_guest_irq_pending(&irq), 0u);
+}
+
+TEST_CASE(test_guest_irq_two_timers_are_deterministic) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_irq_write_ime(&irq, 1u);
+    dq_guest_irq_write_ie(&irq, DQ_GUEST_IF_TIMER0 | DQ_GUEST_IF_TIMER1);
+    for (unsigned i = 0; i < 2u; i++) {
+        dq_guest_timer_set_reload(&irq, i, 0xFFFFu);
+        dq_guest_timer_set_control(&irq, i,
+                                   (uint16_t)(DQ_TIMER_START | DQ_TIMER_IRQ));
+    }
+
+    const dq_guest_irq_step_info step = dq_guest_irq_step(&irq, 1u, false);
+    CHECK_EQ_INT(step.pending, DQ_GUEST_IF_TIMER0 | DQ_GUEST_IF_TIMER1);
+    /* Lowest bit first, and the same answer on a repeat step. */
+    CHECK_EQ_INT(step.source, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_guest_irq_next(&irq), DQ_GUEST_IF_TIMER0);
+    CHECK(step.deliverable);
+
+    /* Acknowledging the first leaves the second as the next source. */
+    dq_guest_irq_acknowledge(&irq, step.source);
+    CHECK_EQ_INT(dq_guest_irq_next(&irq), DQ_GUEST_IF_TIMER1);
+}
+
+TEST_CASE(test_guest_timer_reload_wraps_arithmetic) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    /* reload 0: a 16-bit wrap to 0 and a carry of 2 counts. */
+    dq_guest_timer_set_reload(&irq, 0, 0u);
+    dq_guest_timer_set_control(&irq, 0, DQ_TIMER_START);
+    irq.timers[0].counter = 0xFFFEu;
+    dq_guest_irq_advance(&irq, 4u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 2u);
+    CHECK_EQ_INT(irq.overflows, 1u);
+
+    /* reload 0xFFFE: period 2, so four increments wrap twice and land back on
+     * the reload value. */
+    dq_guest_irq_init(&irq);
+    dq_guest_timer_set_reload(&irq, 0, 0xFFFEu);
+    dq_guest_timer_set_control(&irq, 0, DQ_TIMER_START);
+    irq.timers[0].counter = 0xFFFEu;
+    dq_guest_irq_advance(&irq, 4u);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 0), 0xFFFEu);
+    CHECK_EQ_INT(irq.overflows, 2u);
+}
+
+TEST_CASE(test_guest_timer_cascade_is_deferred) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_timer_set_reload(&irq, 1, 0u);
+    dq_guest_timer_set_control(&irq, 1,
+                               (uint16_t)(DQ_TIMER_START | DQ_TIMER_CASCADE));
+    dq_guest_irq_advance(&irq, 1000u);
+    /* Named deferral: a cascaded timer does not advance from elapsed cycles,
+     * so a chained-timer game is not silently mis-timed. */
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, 1), 0u);
+    CHECK_EQ_INT(irq.overflows, 0u);
+}
+
+TEST_CASE(test_guest_timer_out_of_range_index_is_ignored) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_timer_set_reload(&irq, DQ_GUEST_TIMER_COUNT, 0x1234u);
+    dq_guest_timer_set_control(&irq, 99u, DQ_TIMER_START);
+    CHECK_EQ_INT(dq_guest_timer_counter(&irq, DQ_GUEST_TIMER_COUNT), 0u);
+    CHECK_EQ_INT(irq.timers[0].control, 0u);
+}
+
+void test_guest_irq_all(void) {
+    test_guest_irq_reset_values();
+    test_guest_timer_start_edge_loads_reload();
+    test_guest_timer_prescaler();
+    test_guest_timer_overflow_raises_one_request();
+    test_guest_timer_ie_gates_the_request();
+    test_guest_irq_ime_gates_and_cpsr_i_blocks_delivery();
+    test_guest_irq_acknowledge_is_write_one_to_clear();
+    test_guest_irq_two_timers_are_deterministic();
+    test_guest_timer_reload_wraps_arithmetic();
+    test_guest_timer_cascade_is_deferred();
+    test_guest_timer_out_of_range_index_is_ignored();
+}

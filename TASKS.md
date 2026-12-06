@@ -5,6 +5,115 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-173 — Guest timer/IRQ slice, and HLE replaces the ARM7 peer (corrections #3, #4)
+- Owner: runtime core (workstream: scheduling). Status: **verified-host** for
+  the module; **not wired in**.
+- Decision: **HLE service replacement, not an interpreted ARM7 peer.** The
+  audit's evidence decides it: the only ARM7-facing surface the reset path
+  touches is IPC (`IPCFIFOCNT` write at `0x020CAD78`, `IPCSYNC` received-nibble
+  poll at `0x020CADA4`), while IRQ routing is entirely ARM9-side (`IME`/`IE`/`IF`
+  at `0x04000208/210/214`, `AcknowledgeSpecificInterrupts` at `0x020C6D1C`).
+  There is no ARM7 image to interpret, G1-G3 are all ARM9-side, and a peer would
+  add a second CPU, map and IPC timing before any gameplay benefit. Revisit
+  trigger: a run that shows dependence on ARM7-side timing (sound, RTC).
+- Added `include/dqix3ds/guest_irq.h`, `src/core/guest_irq.c`,
+  `tests/test_guest_irq.c` (+ registration in `tests/test_main.c`). Interface:
+  four ARM946E-S timers (reload/prescaler 1/64/256/1024, IRQ on overflow),
+  `IE`/`IME`/`IF` with write-1-to-clear, and `dq_guest_irq_step(irq, cycles,
+  cpsr_i) -> {pending, source, deliverable}` as the once-per-fixed-step entry,
+  plus vector constants `0x18` / CPSR `0x92`.
+- Two deliberate deviations from the brief, recorded rather than hidden: `IF`
+  acknowledgement is **write-1-to-clear** (GBATEK's documented behavior, and
+  what the game's `AcknowledgeSpecificInterrupts` does), not read-clear; and
+  delivery order is an explicit deterministic lowest-bit-first choice, because
+  GBATEK assigns IE/IF bits but documents no priority rule, so none was
+  invented.
+- Verification re-run by the coordinator: `make -f Makefile.host check` exit 0,
+  **273,988 checks, 0 failures**; `python -m unittest discover -s tools/tests`
+  exit 0, **622 tests OK (16 skipped)**; the module compiles `-march=armv6k
+  -mfloat-abi=hard -mfpu=vfpv2 -Werror` clean (636 B text) and links into
+  `dqix3ds.elf`/`.3dsx`. This is host evidence only.
+- Deferred and named: cascade bit 2, prescaler phase across stop/start,
+  VBlank/HBlank/VCOUNT/keypad/IPC/DMA sources, the BIOS trampoline at
+  DTCM+3FFC, and timer IRQ latency.
+- Next blocker: the module is not wired. `src/core/ds_mmio.c` still owns
+  TIMER0/IE/IF with the opposite contract (counter reads back the reload, IF
+  pinned to zero), and CPSR.I is consulted nowhere because the G1 exception
+  entry does not exist yet. Replacing that contract and adding the single
+  delivery point is the next task, with the mmio tests updated, not weakened.
+
+### CTR-172 — Speed control is a global time scale; battle acceleration needs a per-object lever (correction #7)
+- Owner: gameplay research (workstream: speed control). Status:
+  **verified-host** (static evidence from the USA image).
+- `GameState::SetGameSpeed` at **0x02010228** is exactly three instructions:
+  `add r0,r0,#0x300` / `strh r1,[r0,#0xbc]` / `bx lr`, i.e. a signed 16-bit
+  fix1.12 at `GameState+0x3BC`; the getter at **0x02010234** is `ldrsh`. Default
+  `4096` (1.0) is written at `0x02010130-0x02010138`. (Coordinator re-derived
+  this from `arm9.bin` before recording.)
+- What it scales: `CalculateDeltaTime` at **0x02010150** computes
+  `effectiveDelta = trueDelta (+0x3B8) * gameSpeed/4096` into `+0x3B4` and
+  `animationDelta = 4096 * effective/17.0` into `+0x3C0`. It is a **global
+  delta-time scale**, consumed by 81 `GetEffectiveDeltaTime` sites across 62
+  functions plus 4 `GetAnimationDeltaTime` sites — including object/world
+  movement and lighting transitions, not just animation and messages.
+- **This contradicts CTR-054's premise.** Writing the global scale to speed up
+  battle would also speed up world/object movement, so it does not satisfy
+  "presentation only" without an A/B proof. The engine does tolerate non-1.0
+  values (it drives the same field itself), but the clean presentation-only
+  lever is `Object3D::SetAnimationPlaybackSpeed` at **0x02037620** (per-object,
+  6 call sites). CTR-054 is revised accordingly: per-object animation speed is
+  the primary mechanism; the global scale is a fallback only with the A/B.
+- Also established: the game has **no user-facing battle-speed writer** — the
+  only 4 `SetGameSpeed` call sites (ov000 three, ov025 one) are 1.0 restores
+  except one dynamic fix16 ramp inside a timed scripted function.
+- Limits, stated plainly: 52+ of the 81 read sites are unnamed overlay code and
+  cannot be classified statically. Naming them (per-site disassembly or runtime
+  instrumentation) is required before any fast-forward ships enabled.
+- Integration point once a guest runs: a port option writing the state at battle
+  entry; never a change to `src/core/frame_clock.c` (driven from
+  `src/ctr/main.c:348`) and never skipped simulation steps. A/B: same seed and
+  inputs, 4096 vs 8192, compare RNG stream, damage/XP, party state, save bytes.
+
+### CTR-171 — A superblock lowering floors at 27.5; 12.0 is not reachable this way (correction #1)
+- Owner: coordinator (workstream: throughput). Status: **verified-host**.
+- Measured on the same 27-function bank and harness, mechanically transforming
+  the lean bank's generated C (no hand-edited semantics):
+
+  | variant | static | entry | switch | compare |
+  | --- | --- | --- | --- | --- |
+  | lean bank (CTR-170) | 56.9 | 56.7 | 55.3 | PASS |
+  | timing residue removed | 45.4 | 45.5 | 45.4 | PASS |
+  | + counter in a local | 35.4 | 28.5 | **27.9** | PASS |
+  | + register file in locals | 39.2 | 28.3 | **27.5** | PASS |
+
+  27.5 x 67.03 MHz = 1.84 G ARM instructions/s against 0.804 G at 804 MHz:
+  **2.29x over the 12.0 budget** (6.9x over the 268 MHz budget).
+- Two findings correct earlier work. First, **CTR-169/170's 55.3 understates the
+  lean path**: the emitter filter removed `runtime_tick` but left
+  `nds_code_numc()` (writes `g_last_code_pc`, so not dead) and the out-of-line
+  `runtime_mul_cycles()` in place; the residue-free figure is **45.4**.
+  Second, **counter localization is the single biggest remaining win**
+  (45.4 -> 27.9): each guest instruction was paying a global index load plus a
+  counter load/store.
+- Registers-in-locals bought only -0.4 (inside the +-3 noise floor): because
+  dispatch and `BL` are real C calls that read `g_cpu.R` at entry, the whole
+  file is spilled before and reloaded after every transfer, cancelling the
+  per-operand win.
+- **The PC publish is call ABI, not bookkeeping.** The constant
+  `g_cpu.R[15] = <pc>` before a direct call is what satisfies the callee's entry
+  guard (`if (R15 != ENTRY) switch(...)`), so removing it diverges at guest
+  instruction 2 — consistent with CTR-170, with a sharper reason. Removing every
+  publish still leaves 23.2.
+- Remaining 27.5 on the switch workload: operand/address work and bus accesses
+  17.5, PC publishes 4.3, control 4.0, dispatch 1.3, counter 0.4.
+- Conclusion: 12.0 requires a native-code backend, not a transform of generated
+  C — a PC-passing call/entry convention, liveness-based register allocation,
+  memory lowering that removes the per-access classifier (CTR-170 showed adding
+  a bound check on top is worse), and a block-level timing model this probe
+  deliberately excludes.
+- Limits: two workloads, 27-function bank, mechanical transform. A purpose-built
+  emitter should beat 27.5, but that was not measured.
+
 ### CTR-099 — M2 gate accepts a real same-run pair (M2-112 hardware confirmation)
 - Owner: coordinator. Status: **verified-hardware** for the run that produced
   the pair (owner console session), **verified-host** for the verdict

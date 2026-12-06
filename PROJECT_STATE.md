@@ -368,6 +368,27 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-171/172/173 — parallel workstreams):
+
+- **Throughput.** A mechanical superblock transform of the lean bank measures
+  **27.5** ARM instructions per guest instruction (entry 28.3), i.e. **2.29x
+  over the 12.0 budget** at 804 MHz. Two corrections to the earlier lean
+  numbers: the true lean floor is **45.4**, not 55.3, because the emitter filter
+  left `nds_code_numc`/`runtime_mul_cycles` calls in place; and **counter
+  localization is the biggest single win** (45.4 -> 27.9). Registers-in-locals
+  bought nothing because every C-level call spills the file. The PC publish is
+  call ABI (callee entry guard), not bookkeeping. 12.0 needs a native backend.
+- **Scheduling/IRQ.** HLE service replacement chosen over an interpreted ARM7
+  peer, with the audit evidence to back it. A four-timer/IE/IME/IF module with a
+  per-fixed-step delivery entry is implemented and host-verified
+  (`273,988 checks, 0 failures`; 622 Python tests), but **not wired**: the
+  existing `ds_mmio.c` contract is the opposite and must be replaced.
+- **Speed control.** `SetGameSpeed` at `0x02010228` is a signed fix1.12 global
+  delta-time scale, not an animation multiplier, and scales world/object motion
+  too. So CTR-054's "presentation-only" premise does not hold for it; the
+  presentation-only lever is `Object3D::SetAnimationPlaybackSpeed` at
+  `0x02037620`, and 52+ of the 81 read sites still need naming.
+
 Newest (2026-12-06, CTR-170): M2-191 tried the three lowering cuts and all
 three failed to help. Inline main-RAM access measured 71.1 (worse: `bus_read_*`
 is already `static inline` over a registered fast window), inlined NZCV setters

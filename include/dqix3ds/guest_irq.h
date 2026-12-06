@@ -1,0 +1,144 @@
+/* Guest scheduling, timers and interrupt delivery (corrections #3 and #4).
+ *
+ * WHAT THIS IS
+ *
+ * A libctru-free model of the pieces the guest needs before it can be
+ * interrupted at all. docs/re/M2_IRQ_AUDIT.md (CTR-166) found the delivery
+ * layer absent: no exception entry (G1), no interrupt source (G2), and the
+ * CPSR I/F bits stored but never consulted (G3). Today TIMER0 stores its
+ * reload and control without ticking, and IF reads pin-zero because nothing
+ * can set a bit.
+ *
+ * This module supplies the missing source side and the delivery decision:
+ *
+ *   - four incrementing 16-bit timers with reload, prescaler and IRQ-on-
+ *     overflow (control bits 0-1 prescaler, 6 IRQ enable, 7 start; GBATEK,
+ *     "GBA Timers", https://problemkaputt.de/gbatek-gba-timers.htm);
+ *   - IE / IF / IME with the documented gating, where a write of 1 to IF
+ *     acknowledges (clears) that bit and a read returns the pending flags
+ *     (GBATEK, "DS Interrupts",
+ *     https://www.problemkaputt.de/gbatek-ds-interrupts.htm);
+ *   - one deterministic step the runtime calls per fixed step, returning
+ *     whether a delivery is due and which source it is.
+ *
+ * WHAT THIS IS NOT
+ *
+ * It does not enter the exception. The vector, SPSR save, mode switch and
+ * LR_irq are G1's job and stay out of this slice; the contract they need is
+ * stated here as constants so the entry code and the model cannot disagree:
+ * IRQ vector 0x00000018, CPSR mode 0x12 with I set, return address = the
+ * instruction after the interrupted one plus 4 (ARM9).
+ *
+ * Deliberately deferred, named rather than approximated:
+ *
+ *   - cascade (control bit 2): timer N+1 counting on timer N's overflow. A
+ *     cascaded timer does not advance from elapsed cycles in this model; it
+ *     is skipped, so a game that chains timers is not silently mis-timed.
+ *   - prescaler phase across a stop/start: the phase resets on a 0->1 start
+ *     edge, matching the counter reload. Sub-tick phase while stopped is not
+ *     accumulated.
+ *   - timer IRQ delay, VBlank/HBlank/VCOUNT-match, keypad, IPC and DMA
+ *     sources: the IF bit assignment is modelled (bit 3-6 for timers), the
+ *     sources are not.
+ *   - the DS BIOS IRQ trampoline (handler pointer at DTCM+3FFC). The runtime
+ *     decides the handler; this module only reports the source.
+ *
+ * The runtime's delivery order is the lowest set bit first. That is a
+ * deterministic choice, not a claim of documented hardware priority: GBATEK
+ * assigns the bits but does not state a priority rule, so none is invented
+ * here.
+ *
+ * No hardware evidence is implied. The host suite exercises this module.
+ */
+#ifndef DQIX3DS_GUEST_IRQ_H
+#define DQIX3DS_GUEST_IRQ_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DQ_GUEST_TIMER_COUNT 4u
+
+/* IRQ vector and entry CPSR (mode 0x12, I set, T clear). G1 consumes these;
+ * they are here so the model and the entry code share one definition. */
+#define DQ_GUEST_IRQ_VECTOR 0x00000018u
+#define DQ_GUEST_IRQ_ENTRY_CPSR 0x00000092u
+
+/* IE/IF bit assignment (GBATEK, "DS Interrupts"). Only the timer bits are
+ * raised by this module today. */
+#define DQ_GUEST_IF_VBLANK (1u << 0)
+#define DQ_GUEST_IF_TIMER0 (1u << 3)
+#define DQ_GUEST_IF_TIMER1 (1u << 4)
+#define DQ_GUEST_IF_TIMER2 (1u << 5)
+#define DQ_GUEST_IF_TIMER3 (1u << 6)
+
+/* Timer control bits (GBATEK, "GBA Timers"). */
+#define DQ_TIMER_PRESCALE_MASK 0x0003u
+#define DQ_TIMER_CASCADE 0x0004u
+#define DQ_TIMER_IRQ 0x0040u
+#define DQ_TIMER_START 0x0080u
+
+typedef struct dq_guest_timer {
+    uint16_t reload;  /* copied into the counter on a start edge or overflow */
+    uint16_t counter; /* the value a read returns */
+    uint16_t control; /* prescaler, cascade, IRQ enable, start */
+    uint64_t phase;   /* prescaler accumulator, in guest cycles */
+} dq_guest_timer;
+
+typedef struct dq_guest_irq {
+    dq_guest_timer timers[DQ_GUEST_TIMER_COUNT];
+    uint32_t ie;     /* enabled mask */
+    uint32_t iflags; /* pending request bits */
+    uint32_t ime;    /* bit 0 gates IE/IF */
+
+    /* Diagnostics, never read by the model. */
+    uint32_t overflows; /* timer wraps since init */
+} dq_guest_irq;
+
+/* One deterministic step. `pending` is the gated request mask
+ * (IME ? IE & IF : 0); `source` is its lowest bit, or 0; `deliverable` is
+ * pending != 0 with CPSR.I clear. */
+typedef struct dq_guest_irq_step_info {
+    uint32_t pending;
+    uint32_t source;
+    bool deliverable;
+} dq_guest_irq_step_info;
+
+void dq_guest_irq_init(dq_guest_irq *irq);
+
+/* Timer register file. Index is 0..DQ_GUEST_TIMER_COUNT-1; anything else is
+ * ignored. A 0->1 start edge copies `reload` into the counter and resets the
+ * prescaler phase, as GBATEK documents. Writing `reload` does not change the
+ * current counter. */
+void dq_guest_timer_set_reload(dq_guest_irq *irq, unsigned index,
+                               uint16_t reload);
+void dq_guest_timer_set_control(dq_guest_irq *irq, unsigned index,
+                                uint16_t control);
+uint16_t dq_guest_timer_counter(const dq_guest_irq *irq, unsigned index);
+
+/* IE / IF / IME. `dq_guest_irq_read_if` returns the pending bits. A write to
+ * IF acknowledges: each 1 clears that bit and each 0 leaves it (GBATEK). */
+void dq_guest_irq_write_ie(dq_guest_irq *irq, uint32_t mask);
+void dq_guest_irq_write_ime(dq_guest_irq *irq, uint32_t value);
+uint32_t dq_guest_irq_read_if(const dq_guest_irq *irq);
+void dq_guest_irq_acknowledge(dq_guest_irq *irq, uint32_t mask);
+
+/* Advances every started, non-cascaded timer by `guest_cycles` and raises the
+ * timer's IF bit once per overflow when control bit 6 is set. Order is timer
+ * index ascending, so a step is reproducible. */
+void dq_guest_irq_advance(dq_guest_irq *irq, uint32_t guest_cycles);
+
+/* Gated request mask, lowest pending source, and the full step decision. */
+uint32_t dq_guest_irq_pending(const dq_guest_irq *irq);
+uint32_t dq_guest_irq_next(const dq_guest_irq *irq);
+dq_guest_irq_step_info dq_guest_irq_step(dq_guest_irq *irq,
+                                        uint32_t guest_cycles, bool cpsr_i);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DQIX3DS_GUEST_IRQ_H */

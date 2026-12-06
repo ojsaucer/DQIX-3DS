@@ -7,13 +7,22 @@ architectural corrections, in order, with current status:
 
 | # | Correction | Status |
 | --- | --- | --- |
-| 1 | Recompiler expansion and ARM11 throughput | **Measured, blocker confirmed** (CTR-167): 174.8 ARM instructions per guest instruction cycle-accurate, 39.4 with timing stripped, against a 4.0 (268 MHz) / 12.0 (804 MHz) real-time budget. Next task below |
+| 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.5, 2.29x over 12.0** (CTR-171). Landed via mechanical superblock transform; needs a native backend |
 | 2 | Guest ARM946E-S CP15 vs physical ARM11 | Guest side recorded (ADR-014) and refuses by name; the values still need OA-019 |
-| 3 | ARM7 peer or game-specific service replacement | Not started. G1-G3 in `docs/re/M2_IRQ_AUDIT.md` |
-| 4 | Guest scheduling, timers, interrupt delivery | Audit says absent (CTR-166): no entry, IF hardwired to 0, I/F unread |
+| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE replacement** (CTR-173), module `src/core/guest_irq.c` verified-host |
+| 4 | Guest scheduling, timers, interrupt delivery | **Timer/IRQ module implemented-host** (CTR-173), not wired; `ds_mmio.c` still holds the opposite contract |
 | 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
-| 7 | Speed-control / battle acceleration research | CTR-054 located `GameState::SetGameSpeed` at `0x02010228`; executable independently of bring-up |
+| 7 | Speed-control / battle acceleration research | **Spec done** (CTR-172): the global scale is not presentation-only; use `Object3D::SetAnimationPlaybackSpeed` @0x02037620. CTR-054 revised |
+
+**M2-192 (done, CTR-171): a superblock transform floors at 27.5, 2.29x over the
+12.0 budget, so 12.0 is not reachable by transforming generated C.** The next
+throughput task is a native lookup-table/dispatch-and-register backend with a
+PC-passing entry convention (M2-193), and separately the two real emitter wins
+the probe found should be folded into the lean path: remove the leftover
+`nds_code_numc`/`runtime_mul_cycles` calls (55.3 -> 45.4) and localize the
+instruction counter (45.4 -> 27.9). Those two are tracked code changes, not
+probe artifacts, and are the cheapest measurable throughput gain available now.
 
 **M2-191 (done, CTR-170): none of the three lowering cuts helped.** Inline
 main-RAM ld/st measured 71.1 (the stock bus is already inline over a registered
