@@ -187,8 +187,8 @@ detail=none fault_pc=0 ime=0`: the image loaded, the runtime reset, and
 the entry executed nothing with no named refusal. The cause was a guard
 that required a generated bank, which this app never registers; CTR-119
 removes that precondition. The 2026-12-05 rebuild (elf 1,544,664 B,
-3dsx 200,552 B, sha256 `07b80790…f4581396`) is on the card for the next
-run.
+3dsx 200,552 B, sha256 `07b80790…f4581396`) went on the card for the next
+run (since replaced by the 201,256 B CTR-123/CTR-125 build).
 
 The run after the fix used the Home-Menu CIA, not the rebuild (2026-12-05,
 CTR-120): the report (928 B, `98ba9c4a…7b581`) and trace (359 B,

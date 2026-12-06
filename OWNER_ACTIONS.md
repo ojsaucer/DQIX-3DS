@@ -696,9 +696,11 @@ Marked resolved only when evidence exists in the repository.
   from the CTR-119 link, so instead install it with FBI → **SD** → the file
   → **Install**. It reuses title `0x000400000F093300` and replaces the old
   icon, then launch the icon and send the report. **It is now on the card:**
-  `sdmc:/cias/dqix3ds.cia` (168,384 B, sha256 `5332ed40…75af76e`, copied
-  over FTP and hash-verified on 2026-12-05), so FBI → SD → `cias` → that file
-  → **Install**. `scripts/build_cia.sh` regenerates it and passes its own
+  `sdmc:/cias/dqix3ds.cia` (168,896 B, sha256 `36d682b8…02`, re-uploaded
+  and round-trip verified on 2026-12-05 with the CP15 resolver module; the
+  168,384 B `5332ed40…` package was the previous copy), so FBI → SD → `cias`
+  → that file → **Install**. Note that no resolver is registered in the app,
+  so this install still stops at `0x02000AB0` exactly as before. `scripts/build_cia.sh` regenerates it and passes its own
   two-build reproducibility gate.
 - **Why it needs you:** the new build runs the interpreted reset entry only
   when it finds the decoded ARM9 image at
