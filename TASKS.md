@@ -3725,6 +3725,35 @@ exercised
   functions with 20 touching, 317 with 18, so neither adds a device and the
   default 491/20 stands), and the `device-census:` make target (a second entry
   point beside the `tool-gates` line, for a script nothing else calls).
+- **Code expansion is measured and it is the port's blocker** (2026-12-06,
+  CTR-167). The pinned ndsrecomp (`60f6652`) was built in a disposable tree on
+  this host and emitted the 27-function wide bank: **308 guest instructions**
+  (1,232 B). The bank matches the recompiler's own IR reference on both 64-bit
+  and 32-bit hosts (switch selectors 0..8, function check, dispatch
+  `bad=0 misses=0`), so the pipeline is trustworthy. The generated C is 384,844
+  B; compiled `-O2 -march=armv6k -marm` it is **223,674 B of `.text` and 53,845
+  ARM instructions — 174.8 per guest instruction**, a **181×** code expansion.
+  The cause is visible in the emission: every guest instruction carries a PC
+  store, a yield check, an instruction counter, a hook test,
+  `runtime_mem_cycles` per access, `runtime_trace_event` per access, a
+  code-cache key and `runtime_tick(arm9_cycle_combine(...))` — a cycle-accurate
+  emulator inlined per instruction, not a port. Stripping only that
+  timing/trace/hook work (an estimate: the stripped build is not a valid
+  runtime) leaves 12,131 instructions, **39.4 per guest instruction**.
+  Real-time needs at most `host_clock / guest_clock` host instructions per
+  guest instruction at 1 IPC: **4.0 at 268 MHz, 12.0 at 804 MHz**. So the
+  default emission is 15-44× over budget and even the stripped semantic
+  lowering is 3-10× over. This answers immediate correction #1 in the negative
+  for a 1:1 ahead-of-time translation of every guest instruction: the shipping
+  path needs a lean backend (lazy flags, no per-instruction PC store, inline
+  RAM fast path, block chaining), not this emission. The figures are static
+  instruction counts, not measured cycles, and assume 1 IPC on both sides.
+- The ARMv6K half of the exact-size gate never ran on this host (2026-12-06,
+  CTR-167): `check_exact_size_boundary.sh` left `TMP`/`TEMP` at `C:\WINDOWS`,
+  so the compile failed with `Cannot create temporary file` and the gate exited
+  3 *after* its host comparisons passed. It now points the ARM compiler's
+  temporaries at the OS temp folder like the other host gates, and the gate
+  exits 0 with `CTR-016 exact-size boundary: PASS`.
 - The M2 scope is decided and recorded as **ADR-015** (2026-12-06, CTR-166):
   M2 exits at the IPC boundary; the ARM7 peer, exception entry, interrupt
   sources and guest timing are M3. The reason is CTR-157's: the boundary poll

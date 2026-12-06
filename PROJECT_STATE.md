@@ -368,6 +368,19 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-06, CTR-167): the recompiler's cost is now measured, and it
+is the critical blocker. The 27-function wide bank (308 guest instructions)
+compiles to 223,674 B of ARMv6K `.text` — 53,845 instructions, **174.8 per
+guest instruction**, a 181× expansion — because the default emission inlines a
+cycle-accurate emulator into every instruction (PC store, yield check,
+instruction counter, hook test, memory-cycle and trace calls, code-cache key,
+`runtime_tick`). Stripping that bookkeeping drops it to 39.4 per instruction,
+still over the 4.0 (268 MHz) / 12.0 (804 MHz) real-time budget. Host side the
+pipeline is sound: the bank matches the IR reference on 64- and 32-bit hosts,
+and the gate that proves it now passes on this host after a `TMP` fix. The
+shipping path therefore needs a lean backend rather than a 1:1 translation of
+every guest instruction; the next objective is to measure one.
+
 Newest (2026-12-06, CTR-164/165/166): M2's scope is decided — **ADR-015**
 puts the IPC boundary at M2's edge, because the poll cannot exit on a zero
 reading and a fabricated peer would be the one thing M2 does not own — and the

@@ -545,20 +545,28 @@ if [ "$RUN_32" -eq 1 ]; then
 fi
 
 printf '\n== ARMv6K compile ==\n'
-"$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+# GCC on Windows inherits TMP/TEMP=C:\WINDOWS, which an unprivileged user cannot
+# write to; the compile then fails with "Cannot create temporary file" and the
+# gate exits 3 after its host comparisons already passed. Point the ARM
+# compiler's temporaries at the OS temp folder, as the other host gates do.
+ARM_TMP="$(cygpath -w /tmp 2>/dev/null || printf '%s' /tmp)"
+arm_gcc() {
+    TMP="$ARM_TMP" TEMP="$ARM_TMP" TMPDIR="$ARM_TMP" "$ARM_GCC" "$@"
+}
+arm_gcc -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
     "${host_common[@]}" -c "$GEN/arm9_block.c" \
     -o "$WORK/arm9_block_armv6k.o"
-"$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+arm_gcc -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
     "${host_common[@]}" -c "$GEN/arm9_block_dispatch.c" \
     -o "$WORK/arm9_block_dispatch_armv6k.o"
 arm_objects=("$WORK/arm9_block_armv6k.o" "$WORK/arm9_block_dispatch_armv6k.o")
 if [ -n "$ITCM_CONFIG" ]; then
-    "$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
-        "${host_common[@]}" -c "$WORK/gen_itcm/arm9_itcm.c" \
-        -o "$WORK/arm9_itcm_armv6k.o"
-    "$ARM_GCC" -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
-        "${host_common[@]}" -c "$WORK/gen_itcm/arm9_itcm_dispatch.c" \
-        -o "$WORK/arm9_itcm_dispatch_armv6k.o"
+            arm_gcc -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+            "${host_common[@]}" -c "$WORK/gen_itcm/arm9_itcm.c" \
+            -o "$WORK/arm9_itcm_armv6k.o"
+        arm_gcc -std=c11 -O2 -march=armv6k -marm -mfloat-abi=soft \
+            "${host_common[@]}" -c "$WORK/gen_itcm/arm9_itcm_dispatch.c" \
+            -o "$WORK/arm9_itcm_dispatch_armv6k.o"
     arm_objects+=("$WORK/arm9_itcm_armv6k.o" "$WORK/arm9_itcm_dispatch_armv6k.o")
 fi
 

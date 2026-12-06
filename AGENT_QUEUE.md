@@ -1,5 +1,31 @@
 # Agent queue
 
+## Critical path (owner directive, 2026-12-06)
+
+Priority is impact on playable execution, never task number. The seven
+architectural corrections, in order, with current status:
+
+| # | Correction | Status |
+| --- | --- | --- |
+| 1 | Recompiler expansion and ARM11 throughput | **Measured, blocker confirmed** (CTR-167): 174.8 ARM instructions per guest instruction cycle-accurate, 39.4 with timing stripped, against a 4.0 (268 MHz) / 12.0 (804 MHz) real-time budget. Next task below |
+| 2 | Guest ARM946E-S CP15 vs physical ARM11 | Guest side recorded (ADR-014) and refuses by name; the values still need OA-019 |
+| 3 | ARM7 peer or game-specific service replacement | Not started. G1-G3 in `docs/re/M2_IRQ_AUDIT.md` |
+| 4 | Guest scheduling, timers, interrupt delivery | Audit says absent (CTR-166): no entry, IF hardwired to 0, I/F unread |
+| 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
+| 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
+| 7 | Speed-control / battle acceleration research | CTR-054 located `GameState::SetGameSpeed` at `0x02010228`; executable independently of bring-up |
+
+**M2-190 (next): measure a lean backend.** Take the wide bank and cut the
+per-instruction overhead at the emitter (not by post-processing): no per-insn
+PC store, lazy NZCV, inline RAM fast path, block chaining. Target the measured
+ratio against the 12.0 budget at 804 MHz and report the per-feature
+contribution. This is the gate for whether the project continues on AOT
+translation or needs a different execution strategy.
+
+M2-176/177/188/189 remain valid but are **background**: they improve the
+diagnostic interpreter and the device map, not the shipping path.
+
+
 This is the dispatch backlog for the coding agents. The coordinator (the main
 agent) reads it at the start of every `orchestrate` turn, picks the lowest open
 `M2-###`, spawns one subagent per task with the task's brief, verifies the
