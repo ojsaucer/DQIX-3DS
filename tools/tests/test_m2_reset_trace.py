@@ -134,11 +134,22 @@ class ResetTraceTests(unittest.TestCase):
             if line.startswith("reset_trace: count=")
         ]
         self.assertEqual(len(summary), 1, run.stdout)
-        # The last PC is the refusal inside the image window, named by the
-        # summary rather than invented.
+        # The last PC is the stop the summary names, never invented. The reset
+        # prefix runs in two guest RAM windows, so the stop is accepted in
+        # either one: the ARM9 image window (0x02000000..0x023FFFFF) or the
+        # ITCM (base 0x01FF8000, 32 KiB, a separate window since CTR-155).
+        # Without the ITCM bank placed the prefix ends on a fetch in the
+        # ITCM's zeroed BSS at 0x01FFD364 - a real stop inside that window,
+        # not a stray address - so the old image-only bound was the stale
+        # premise, not the run.
         last_pc = int(summary[0].split("last_pc=0x")[1].split()[0], 16)
-        self.assertGreaterEqual(last_pc, 0x02000000)
-        self.assertLess(last_pc, 0x02400000)
+        in_image = 0x02000000 <= last_pc < 0x02400000
+        in_itcm = 0x01FF8000 <= last_pc < 0x02000000
+        self.assertTrue(
+            in_image or in_itcm,
+            f"last_pc=0x{last_pc:08X} is in neither accepted window: "
+            f"image 0x02000000..0x023FFFFF or ITCM 0x01FF8000..0x01FFFFFF",
+        )
         # The trace passed the DTCM write CTR-126 stopped on (15 executed)
         # with the test-configured recorder, which recorded at least one write
         # and left every bus byte unchanged.

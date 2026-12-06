@@ -10,6 +10,22 @@ WALK = ROOT / "build" / "host" / "reset_walk"
 TRACE = ROOT / "build" / "host" / "reset_trace"
 
 
+def built_binary(path: Path) -> Path | None:
+    """The binary `make` produced for `path`, or None.
+
+    On Windows the link step writes `reset_walk.exe`, while the script runs
+    `./build/host/reset_walk` and lets the shell add the suffix. Checking the
+    extensionless path alone passed only while a stale file from an earlier
+    build sat there, so both names are tried and the result is the path that
+    actually exists.
+    """
+
+    for candidate in (path, path.with_suffix(".exe")):
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def host_path() -> str:
     parts = os.environ.get("PATH", "").split(os.pathsep)
     for directory in ("/c/msys64/ucrt64/bin", "/c/msys64/usr/bin"):
@@ -83,7 +99,13 @@ class StateConsistencyTests(unittest.TestCase):
         run = self.run_script(with_image=True)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("state-consistency: result=PASS", run.stdout)
-        self.assertIn("state-consistency: snapshots=3 equal host-only",
+        # Four snapshots, not three: CTR-154/M2-163 added the write report as
+        # a fourth compared line (the registers, the CPSR, the bus digest and
+        # what the guest wrote). The count is the gate's own requirement, not
+        # this test's: check_m2_state_consistency.sh refuses any other number
+        # (`-ne 4` for each tool) and then requires both tools' blocks to be
+        # byte-identical, so every snapshot is still compared for equality.
+        self.assertIn("state-consistency: snapshots=4 equal host-only",
                       run.stdout)
         self.assertIn("state-consistency: determinism=equal", run.stdout)
         summary = [
@@ -98,8 +120,13 @@ class StateConsistencyTests(unittest.TestCase):
             r"next_pc=0x[0-9A-F]{8} host-only$",
         )
         # The comparison is the two tools', never one compared with itself.
-        self.assertTrue(WALK.exists(), run.stdout)
-        self.assertTrue(TRACE.exists(), run.stdout)
+        walk = built_binary(WALK)
+        trace = built_binary(TRACE)
+        self.assertIsNotNone(
+            walk, f"neither {WALK} nor {WALK}.exe exists\n{run.stdout}")
+        self.assertIsNotNone(
+            trace, f"neither {TRACE} nor {TRACE}.exe exists\n{run.stdout}")
+        self.assertNotEqual(walk, trace, run.stdout)
 
     def test_two_runs_are_identical(self) -> None:
         image = os.environ.get("DQIX_ARM9_BIN")

@@ -1388,7 +1388,16 @@ gates PASS.
   at `0x04000000`** - the NDS IO register block, which the bus did not map.
 
 ## M2-166 — The IPC peer, or a named device stop
-- Status: **queued**. Why: the prefix reaches 598,325 instructions and
+- Status: **done, verified-host (CTR-157)**. Decision: **named end**, not a
+  modeled peer — a peer would need a documented nibble sequence and its
+  timing. The walk prints `stop=ipc device=IPCFIFOCNT addr=0x04000184
+  peer=unmodeled` then `result=PASS`, gated on the address being one
+  `dq_ds_io_refused_name` names (so TIMER1/DMA/unnamed gaps still fail),
+  `executed >= MIN_EXECUTED`, a recorded write, and the PC inside guest
+  memory. `--fixture-io` is the negative control (TIMER1 store → still
+  `UNEXPECTED`); `--fixture`/`--fixture-window` and the non-ITCM run are
+  byte-identical. The devices stay unattached and unmodeled.
+- Why: the prefix reaches 598,325 instructions and
   stops on a 2-byte write of `0xC408` to IPCFIFOCNT (`0x04000184`) at
   `0x020CAD78` in `ZeroInitializeIPCCommandHandling`, then polls IPCSYNC
   (`0x04000180`) for the peer's nibble. Mapping the FIFO alone
@@ -1453,7 +1462,16 @@ gates PASS.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
 ## M2-142 — A CP15-write fixture in the class-coverage tool
-- Status: **queued**. Why: CTR-129 registers a write handler, but
+- Status: **done, verified-host (CTR-132)** — the entry was stale at
+  "queued"; the fixture landed in `dd218f7` and was re-verified 2026-12-06:
+  `interp-coverage: image=none covered=3 refused=18 fixtures=49`, with
+  `cp15-write fixture=test-configured result=PASS … bus=unchanged` and
+  `cp15-write unregistered=refused class=coprocessor`. The MCR is
+  `0xEE060F10` (`mcr p15,0,r0,c6,c0,0`); the bus must be byte-unchanged;
+  counts unchanged because the fixture runs outside `k_fixtures`; two runs
+  byte-identical; 4 tests OK. Not mutation-tested (that would edit the tool
+  the task froze).
+- Why: CTR-129 registers a write handler, but
   `tools/m2/interp_coverage.c` covers the classes only through read and
   `coprocessor` fixtures; a registered write has no synthetic fixture, so
   the write path is uncovered while the read path is gated.

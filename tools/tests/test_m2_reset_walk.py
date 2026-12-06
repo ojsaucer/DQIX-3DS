@@ -350,6 +350,90 @@ class ResetWalkTests(unittest.TestCase):
                 run.stdout,
             )
 
+    # --- M2-166: the IPC device is the run's named end -------------------
+
+    def itcm_slice(self) -> Path:
+        return ROOT / "build" / "tmp" / "extract-usa" / "arm9" / "itcm.bin"
+
+    def test_the_ipc_end_is_a_named_stop_not_a_lucky_pass(self) -> None:
+        # With the ITCM bank placed the prefix enables the IPC FIFO and then
+        # waits for a peer nibble this model deliberately does not answer.
+        # That is the run's documented end, so it is reported as `stop=ipc`
+        # and passes - but only because the refused address is one the map
+        # names in the refused IPC block, after 598,325 real instructions.
+        image = os.environ.get("DQIX_ARM9_BIN")
+        itcm = self.itcm_slice()
+        if not image or not itcm.exists():
+            self.skipTest("DQIX_ARM9_BIN or the ITCM slice is unavailable")
+        first = self.run_tool("--arm9", image, "--itcm", str(itcm))
+        second = self.run_tool("--arm9", image, "--itcm", str(itcm))
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertIn(
+            "reset_walk: stop=ipc device=IPCFIFOCNT addr=0x04000184 "
+            "peer=unmodeled host-only",
+            first.stdout,
+        )
+        self.assertIn("reset_walk: result=PASS", first.stdout)
+        self.assertNotIn("result=UNEXPECTED", first.stdout)
+        # The stop is announced before the verdict, never after it.
+        self.assertLess(
+            first.stdout.index("reset_walk: stop=ipc"),
+            first.stdout.index("reset_walk: result=PASS"),
+        )
+        # The device stays unmodeled: the same address is still refused, and
+        # the I/O line still separates the map's name from the modeled list.
+        self.assertIn(
+            "reset_walk: io refused addr=0x04000184 register=IPCFIFOCNT "
+            "modeled=DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB host-only",
+            first.stdout,
+        )
+        summary = [
+            line
+            for line in first.stdout.splitlines()
+            if line.startswith("reset_walk: entry=")
+        ]
+        self.assertEqual(len(summary), 1, first.stdout)
+        executed = int(summary[0].split("executed=")[1].split()[0])
+        # The pass needs the prefix to have run, not an early failure.
+        self.assertGreaterEqual(executed, 500000, summary[0])
+        self.assertIn("next=bus", summary[0])
+        self.assertIn("recorded=15 ", summary[0])
+
+    def test_a_non_ipc_io_end_is_still_unexpected(self) -> None:
+        # The negative control: a store to TIMER1, which the map does not
+        # name, ends the run just as surely but must NOT become a named stop.
+        run = self.run_tool("--fixture-io")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn(
+            "reset_walk: io refused addr=0x04000104 register=unmodeled",
+            run.stdout,
+        )
+        self.assertNotIn("stop=ipc", run.stdout)
+        self.assertIn("reset_walk: result=UNEXPECTED", run.stdout)
+        self.assertIn("reason=no-named-refusal", run.stdout)
+
+    def test_the_fixture_io_control_is_deterministic(self) -> None:
+        first = self.run_tool("--fixture-io")
+        second = self.run_tool("--fixture-io")
+        self.assertEqual(first.stdout, second.stdout)
+
+    def test_the_ipc_named_end_leaves_the_other_runs_alone(self) -> None:
+        # The named end is additive: the plain fixture and the window fixture
+        # keep their exact text and verdicts, and neither prints `stop=ipc`.
+        fixture = self.run_tool("--fixture")
+        self.assertEqual(fixture.returncode, 0, fixture.stdout + fixture.stderr)
+        self.assertIn("reset_walk: fixture result=PASS", fixture.stdout)
+        self.assertNotIn("stop=ipc", fixture.stdout)
+        window = self.run_tool("--fixture-window")
+        self.assertEqual(window.returncode, 0, window.stdout + window.stderr)
+        self.assertIn(
+            "reset_walk: fixture-window result=PASS executed=5 changed=1 "
+            "first=0x01FF8000 main=equal",
+            window.stdout,
+        )
+        self.assertNotIn("stop=ipc", window.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

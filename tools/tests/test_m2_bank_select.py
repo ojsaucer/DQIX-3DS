@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import tempfile
@@ -31,9 +32,20 @@ class BankSelectionTests(unittest.TestCase):
 
     def run_script(self, script: Path,
                    *args: str) -> subprocess.CompletedProcess[str]:
+        # These cases are about the script's own selection and refusal paths,
+        # which run before anything is compiled. check_m2_replay.sh defaults
+        # its image from DQIX_ARM9_BIN and its bank from DQIX_BANK_DIR, so an
+        # exported image made the "missing image" case run the real replay
+        # (exit 1) instead of refusing (exit 2). The environment is isolated
+        # here so each case exercises the path it names; an explicit --arm9 or
+        # --bank still wins inside the script.
+        env = dict(os.environ)
+        env.pop("DQIX_ARM9_BIN", None)
+        env.pop("DQIX_BANK_DIR", None)
         return subprocess.run(
-            [BASH, str(script), *args], cwd=ROOT, capture_output=True,
-            text=True, encoding="utf-8", errors="replace")
+            [BASH, str(script), *args], cwd=ROOT, env=env,
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace")
 
     def test_smoke_refuses_a_bank_without_the_recorded_entry(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

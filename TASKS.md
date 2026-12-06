@@ -3607,6 +3607,36 @@ exercised
   end is still a bus fault, so it prints `result=UNEXPECTED
   reason=no-named-refusal`: whether that end becomes a named stop class is
   **M2-166's decision**, not a gate to weaken here.
+- The IPC device is the run's **named end** (2026-12-06, CTR-157, M2-166):
+  the decision is recorded rather than a peer modeled. A peer would need a
+  documented nibble sequence and its timing, which this project may not
+  invent, so IPCSYNC/IPCFIFOCNT/IPCFIFOSEND stay **unmodeled and
+  unattached** and the walk now says what it reached:
+  `reset_walk: stop=ipc device=IPCFIFOCNT addr=0x04000184 peer=unmodeled`,
+  then `result=PASS`. The PASS is not a PASS-by-luck: it requires the end
+  address to be one `dq_ds_io_refused_name` names (so TIMER1 `0x04000104`,
+  DMA `0x040000B0` and unnamed gaps can never qualify), `executed >=
+  MIN_EXECUTED`, a recorded write, and the fault PC inside guest memory. A
+  new `--fixture-io` negative control (16 nops, then a store to TIMER1)
+  proves the distinction on synthetic words: it still prints
+  `result=UNEXPECTED ... reason=no-named-refusal` with no `stop=ipc`.
+  `--fixture` and `--fixture-window` are byte-identical to before, and the
+  non-ITCM real run is unchanged (`executed=589,524`, `result=PASS`).
+  `python -m unittest tools.tests.test_m2_reset_walk` → 17 tests OK.
+- Three Python gates had drifted behind real changes and failed only when
+  the pinned image was exported (2026-12-06): `snapshots=3` was asserted
+  after CTR-154/M2-163 genuinely added a fourth (the write report) — the
+  script itself requires exactly 4 and still compares every one, so the
+  expectation was corrected, and the module's `WALK`/`TRACE` existence
+  check now resolves `.exe` (it had been passing on a stale leftover file);
+  `last_pc` was required to be in the image window, but `0x01FFD364` is a
+  real stop in the ITCM's zeroed BSS, a separate 32 KiB window since
+  CTR-155, so the check now accepts the image **or** the ITCM window and
+  names both on failure; and `test_replay_accepts_the_recorded_wide_header`
+  inherited an exported `DQIX_ARM9_BIN`, which let the real replay run past
+  the missing-image case it describes — the test now passes an explicit
+  environment. Root causes fixed; no assertion widened into meaninglessness
+  and none dropped.
 - Two platform constraints recorded from a survey (2026-12-06): VRAM is one
   shared 6 MiB pool, so a texture budget is not additive with a render-target
   budget (`docs/architecture/MEMORY_BUDGET.md`); and "buildable" is not

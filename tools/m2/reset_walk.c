@@ -10,6 +10,10 @@
  *   build/host/reset_walk --fixture      a built-in synthetic program
  *   ... plus --fixture-window: the same idea with an attached RAM window,
  *       writing 0x5A into it so a window-only write is reported (M2-163).
+ *   ... plus --fixture-io: a synthetic program that stores to TIMER1
+ *       (0x04000104), an I/O address the map does not name. It exists so a
+ *       *non-IPC* I/O end is measured to stay UNEXPECTED (M2-166); it is not
+ *       a game path and writes no game byte.
  *   ... plus --max-steps N: the caller's bound (M2-154). The default is the
  *       compiled constant, and a budget end is always the caller's limit: it
  *       fails by name instead of reporting a stop or a refusal.
@@ -38,6 +42,16 @@
  * after the prefix, so "the handler records only" is measured: with the
  * handler installed the bus digest must be unchanged, exactly like the
  * no-resolver console path.
+ *
+ * The IPC device is the run's documented named end (M2-166 / CTR-157). With
+ * the ITCM bank placed the prefix enables the IPC FIFO (0xC408 -> IPCFIFOCNT
+ * at 0x04000184) and then waits for the peer's nibble at IPCSYNC
+ * (0x04000180), which this model deliberately does not answer. That end is
+ * reported as `stop=ipc device=<name> addr=... peer=unmodeled` and counted as
+ * the walk reaching its documented end, but only when the refusing address is
+ * one the map names in the refused IPC block, the prefix really executed
+ * (>= MIN_EXECUTED) and a CP15 write was recorded. Any other bus end - TIMER1,
+ * DMA, an unnamed gap - keeps its UNEXPECTED verdict and reason string.
  *
  * The memory-init loop after the DTCM configuration write is finite, and the
  * raised bound says so: on the pinned image the prefix zeroes about 16 KiB
@@ -577,6 +591,30 @@ static void build_fixture(uint8_t *image, size_t size) {
     }
 }
 
+/* `--fixture-io` is the negative control for the IPC named end (M2-166):
+ * sixteen `mov r0,r0` padding instructions, then `mov r1,#0x04000000`
+ * (`0xE3A01404`), `add r1,r1,#0x104` (`0xE2811F41`), `mov r0,#0`
+ * (`0xE3A00000`) and `str r0,[r1]` (`0xE5810000`) to TIMER1, which the I/O
+ * model refuses. The padding puts the run past MIN_EXECUTED so the reason is
+ * the ordinary `no-named-refusal`, not the early-failure one. */
+static void build_fixture_io(uint8_t *image, size_t size) {
+    static const uint32_t words[] = {
+        0xE1A00000u, 0xE1A00000u, 0xE1A00000u, 0xE1A00000u, 0xE1A00000u,
+        0xE1A00000u, 0xE1A00000u, 0xE1A00000u, 0xE1A00000u, 0xE1A00000u,
+        0xE1A00000u, 0xE1A00000u, 0xE1A00000u, 0xE1A00000u, 0xE1A00000u,
+        0xE1A00000u, 0xE3A01404u, 0xE2811F41u, 0xE3A00000u, 0xE5810000u,
+    };
+    memset(image, 0, size);
+    for (unsigned i = 0; i < (unsigned)(sizeof words / sizeof words[0]); i++) {
+        const size_t at =
+            (size_t)(ENTRY_PC - DQ_GAME_RAM_BASE) + (size_t)i * 4u;
+        image[at] = (uint8_t)(words[i] & 0xFFu);
+        image[at + 1u] = (uint8_t)((words[i] >> 8) & 0xFFu);
+        image[at + 2u] = (uint8_t)((words[i] >> 16) & 0xFFu);
+        image[at + 3u] = (uint8_t)((words[i] >> 24) & 0xFFu);
+    }
+}
+
 /* `--fixture-window` is the same synthetic idea for an attached RAM window
  * (M2-163): five instructions that store 0x5A through a base computed from
  * 0x02000000 - 0x8000 = 0x01FF8000, so the only changed byte is in the
@@ -693,6 +731,10 @@ static int walk(int mode, const char *sha, bool no_resolver) {
                             interp->executed == g_max_steps;
     const bool budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
                         interp->executed == g_max_steps;
+    /* Set only when the run ends on the refused IPC block *and* qualified as
+     * a documented end; every other run leaves it false so its verdict and
+     * text are unchanged (M2-166). */
+    bool ipc_end = false;
     print_cp15_list();
     printf("reset_walk: entry=0x%08X executed=%u next=%s next_pc=0x%08X "
            "fault_pc=0x%08X fault=%s cp15_reads=%u cp15_writes=%u "
@@ -730,6 +772,20 @@ static int walk(int mode, const char *sha, bool no_resolver) {
                    named != NULL ? named
                                  : (refused != NULL ? refused : "unmodeled"),
                    dq_ds_io_named_list());
+            /* The IPC block is the run's documented named end (M2-166): the
+             * prefix enables the FIFO and then waits for a peer nibble this
+             * model does not answer. It counts as an end only for a name the
+             * map gives in the *refused* IPC block (never TIMER1, DMA or an
+             * unnamed gap), after the prefix really executed and recorded a
+             * CP15 write, so it cannot pass by luck. */
+            if (refused != NULL && interp->executed >= MIN_EXECUTED &&
+                g_recorded_writes >= 1u &&
+                inside_guest_memory(bus, runtime->fault_pc)) {
+                printf("reset_walk: stop=ipc device=%s addr=0x%08X "
+                       "peer=unmodeled host-only\n",
+                       refused, (unsigned)io_at);
+                ipc_end = true;
+            }
         }
     }
 
@@ -808,8 +864,12 @@ static int walk(int mode, const char *sha, bool no_resolver) {
      * the bus digest is reported, not required to be unchanged; "the
      * handler records only" is proven by the CP15 test (byte-identical
      * after a handled write) and by the no-resolver mode above. */
-    const bool pass = interp->executed >= MIN_EXECUTED && named && inside &&
-                      g_recorded_writes >= 1u;
+    /* Two documented ends: a named refusal inside the guest's own memory
+     * (the interpreter's gap), or the refused IPC device (the run reached the
+     * peer wait). Both need the same evidence - the prefix executed and a
+     * CP15 write was recorded - so neither can pass on an early failure. */
+    const bool pass = ipc_end || (interp->executed >= MIN_EXECUTED && named &&
+                                  inside && g_recorded_writes >= 1u);
     if (!pass) {
         printf("reset_walk: result=UNEXPECTED executed=%u next=%s fault_pc=0x%08X "
                "reason=%s\n",
@@ -954,10 +1014,24 @@ static int run_fixture_window(bool no_resolver) {
     return walk(2, "fixture-window", no_resolver);
 }
 
+static int run_fixture_io(bool no_resolver) {
+    static uint8_t image[0x1000u];
+    if (!prepare(no_resolver)) {
+        return 1;
+    }
+    build_fixture_io(image, sizeof image);
+    if (!dq_game_runtime_load_image(image, sizeof image)) {
+        printf("reset_walk: refused=fixture-io-load\n");
+        return 2;
+    }
+    return walk(3, "fixture-io", no_resolver);
+}
+
 int main(int argc, char **argv) {
     const char *arm9 = NULL;
     bool fixture = false;
     bool fixture_window = false;
+    bool fixture_io = false;
     bool no_resolver = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--arm9") == 0 && i + 1 < argc) {
@@ -968,6 +1042,8 @@ int main(int argc, char **argv) {
             fixture = true;
         } else if (strcmp(argv[i], "--fixture-window") == 0) {
             fixture_window = true;
+        } else if (strcmp(argv[i], "--fixture-io") == 0) {
+            fixture_io = true;
         } else if (strcmp(argv[i], "--no-resolver") == 0) {
             no_resolver = true;
         } else if (strcmp(argv[i], "--max-steps") == 0 && i + 1 < argc) {
@@ -988,19 +1064,25 @@ int main(int argc, char **argv) {
         } else {
             fprintf(stderr,
                     "usage: reset_walk --arm9 PATH [--itcm PATH] | "
-                    "--fixture | --fixture-window [--no-resolver] "
+                    "--fixture | --fixture-window | --fixture-io "
+                    "[--no-resolver] "
                     "[--max-steps N] [--dump-writes [--dump-cap N]]\n");
             return 2;
         }
     }
-    if ((arm9 == NULL) == !(fixture || fixture_window)) {
+    const bool synthetic = fixture || fixture_window || fixture_io;
+    if ((arm9 == NULL) == !synthetic) {
         fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture | "
-                        "--fixture-window [--no-resolver] [--max-steps N] "
+                        "--fixture-window | --fixture-io [--no-resolver] "
+                        "[--max-steps N] "
                         "[--dump-writes [--dump-cap N]]\n");
         return 2;
     }
     if (arm9 != NULL) {
         return run_image(arm9, no_resolver);
+    }
+    if (fixture_io) {
+        return run_fixture_io(no_resolver);
     }
     return fixture_window ? run_fixture_window(no_resolver)
                           : run_fixture(no_resolver);
