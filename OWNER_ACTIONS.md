@@ -670,7 +670,12 @@ Marked resolved only when evidence exists in the repository.
   and the app were copied to the card over your FTP and verified by
   round-trip hash (`boot/arm9.bin` 994,912 B, SHA-1 `c7bd3a50…`;
   `/3ds/dqix3ds.3dsx` 200,488 B, sha256 `aa0e3857…`), so only the run and
-  the report remain.
+  the report remain. **First run (2026-12-05, CTR-118):** the image loaded
+  and the report carried `entry`, but it was empty
+  (`executed=0 fault=none`). The cause was a guard that required a generated
+  bank; fixed in CTR-119 and rebuilt (`07b80790…`), so run it once more —
+  the expected `entry` is `unimplemented` / `coprocessor` / 6 at
+  `0x02000AB0`.
 - **Why it needs you:** the new build runs the interpreted reset entry only
   when it finds the decoded ARM9 image at
   `sdmc:/3ds/dqix3ds/boot/arm9.bin` (the path `src/ctr/main.c` reads).

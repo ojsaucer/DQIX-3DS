@@ -98,11 +98,11 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 200,488 B | current link, built 2026-12-05; copied to the card on 2026-12-05 (the card's older 189,400 B copy was only replaced after CTR-117's run, so which file that run used is unproven); sha256 `aa0e3857e22482b60291e8d4d5667bc85491b355429d824b24c9e8af74de913d`; `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dqix3ds.3dsx` | 200,552 B | current link, built 2026-12-05; on the card, verified by round-trip hash; sha256 `07b807903993d9d9cfc5130c4b35166e08e2423f53efca6c15f420adf4581396` (the earlier 200,488 B copy, sha256 `aa0e3857…`, carried no fix for CTR-118's silent refusal); `dist/dqix3ds.3dsx` 189,400 B is **stale** (it predates M2-128), version `0.1.0-m2`; sha256 `f5e9dd4f5be6b4620d864362a7fde921aff58a2f8d9f6f15e23cf97c00cb6334`; carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
 | `dist/dqix3ds.cia` | 161,216 B | **stale**: not rebuilt since M2-128 (this host has no `makerom`/`bannertool`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `5e95f7f2617fcdc510a6721330e8b243dc529c89e9c0a06724ed36d460b615fa`; this is the exact file the console installed, and two builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,544,504 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `22fa245d3dec600c40518ec28b1a1315bb96b56c6a060c69df842bab921d2c5d`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
+| `dqix3ds.elf` | 1,544,664 B | linked 2026-12-05 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `ed84f7eca039c192fd78a457ffba366064c8e2f05e51799ab8b3451e1cd073c8`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four packages and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
 
@@ -177,6 +177,18 @@ and verified by round-trip hash, so the next run should carry `entry`
 (CTR-115 stays unverified until then). The same trace against the
 previous `.cia` report is a negative control: `device-launch: trace '3dsx'
 report 'cia'`, `verdict: inconsistent (1 field)`, exit 1.
+
+The second `.3dsx` packet (2026-12-05, CTR-118) ran with `boot/arm9.bin`
+present: the report (1,167 B, `4e9699…`) and trace (509 B, `41b8a9…`) now
+carry cpu/memory/render digests (`a8189135…`, `79d41f75…`, `7804042c…`),
+and the gate prints `digests: 3 compared, all equal` / `verdict:
+consistent`, exit 0. Its `entry` is `pc=0x02000800 executed=0 fault=none
+detail=none fault_pc=0 ime=0`: the image loaded, the runtime reset, and
+the entry executed nothing with no named refusal. The cause was a guard
+that required a generated bank, which this app never registers; CTR-119
+removes that precondition. The 2026-12-05 rebuild (elf 1,544,664 B,
+3dsx 200,552 B, sha256 `07b80790…f4581396`) is on the card for the next
+run.
 
 Not verified by this packet: an emulator run, NDSP playback under sustained load, SD card
 write on Old models, the `.3dsx` memory mode (CTR-040), Old/2DS hardware, and

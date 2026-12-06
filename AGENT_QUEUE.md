@@ -744,7 +744,10 @@ gates PASS.
   scripts/check_m2_gate.sh` still passes its existing cases.
 - Record: CTR-116.
 
-## M2-130 — The report carries the entry stop on hardware (blocked: OA-020)
+## M2-130 — The report carries the entry stop on hardware (done: empty entry, CTR-118)
+- Result: the report carried `entry`, but empty — `pc=0x02000800 executed=0
+  fault=none detail=none fault_pc=0 ime=0` — because the guard required a
+  generated bank. See CTR-118; the fix is M2-131.
 - Why: CTR-117's real packet had no `entry` because the SD card has no
   image; the code (CTR-115) and the gate check (CTR-116) are already in
   place, so only the owner's SD copy is missing. Not dispatchable: no
@@ -759,7 +762,21 @@ gates PASS.
   `fault_pc=0x02000AB0`, `ime=0`) or the run is a named refusal.
 - Record: written when the packet arrives.
 
+## M2-131 — The interpreted entry runs without a bank (done)
+- Result (2026-12-05, CTR-119): `dq_runtime_enter_interpreted()` no longer
+  requires `rt->bank`, because the interpreter is the fallback for a body no
+  bank covers. Host gate **195,037 checks, 0 failures** (new test
+  `test_runtime_interpreted_without_bank`), Python **543 OK**, build gate
+  `ctr-build: PASS` (elf 1,544,664 B, 3dsx 200,552 B, sha256 `07b80790…`);
+  the new app is on the card, verified by round-trip hash.
+- Original why: on the console the entry returned before interpreting and
+  recorded no fault, so the packet read as "nothing happened".
+
 ## Needs the owner or hardware (not dispatchable)
+- **M2-132 — the entry's stop on hardware**: run the rebuilt app (CTR-119)
+  and send the report; the expected `entry` is `unimplemented` /
+  `coprocessor` / 6 at `0x02000AB0`, or the difference is a named
+  mismatch.
 - **OA-020 (open): the game image on the SD card** — CTR-117's report had
   no `entry` because `sdmc:/3ds/dqix3ds/boot/arm9.bin` is absent. The app
   prints `entry   no-image`, so the interpreted entry cannot run on a

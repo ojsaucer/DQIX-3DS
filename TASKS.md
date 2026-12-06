@@ -3111,6 +3111,30 @@ exercised
   the USA image) and the fresh `dqix3ds.3dsx` (200,488 B, sha256
   `aa0e3857…4de913d`), both verified by round-trip hash over the owner's
   FTP. The next hardware run should carry `entry`.
+- The image ran and the entry refused silently (2026-12-05, CTR-118): the
+  next `.3dsx` packet came with `boot/arm9.bin` on the card. The report
+  (`4e969927…a670b`, 1,167 B) and trace (`41b8a9e8…e6de679`, 509 B) now
+  carry cpu/memory/render digests (`a8189135…f500d1fd`,
+  `79d41f75…31bfd55a`, `7804042c…c2e4162`), and the gate prints
+  `digests: 3 compared, all equal` / `verdict: consistent`, exit 0;
+  600/600 frames, 0 missed, 100.00% on time, mean 16.707 ms
+  (16.685–16.730), 0 audio underruns. Its `entry` is
+  `pc=0x02000800 executed=0 fault=none detail=none fault_pc=0 ime=0`: the
+  image loaded and the runtime reset, but the entry executed **no**
+  instruction and named **no** refusal. Cause (code-read, fixed in
+  CTR-119): `dq_runtime_enter_interpreted()` returned early on
+  `!rt->bank`, and this app registers no generated bank. Limit: the report
+  carries no hash, so which `.3dsx` produced it is not established.
+- The interpreted entry no longer requires a bank (2026-12-05, CTR-119):
+  `dq_runtime_enter_interpreted()` now runs with no registered bank,
+  because the interpreter is the fallback for a body no bank covers — the
+  console's `executed=0 fault=none` was that guard. Verified: host gate
+  **195,037 checks, 0 failures** (new test
+  `test_runtime_interpreted_without_bank`), Python **543 OK**, build gate
+  `ctr-build: PASS` (elf 1,544,664 B, 3dsx 200,552 B); the new app is on
+  the card, verified by round-trip hash (`07b80790…f4581396`). The stop on
+  hardware is `implemented-unverified`: the next packet should print
+  `unimplemented` / `coprocessor` / 6 at `0x02000AB0`.
 - A build gate for the CTR app (2026-12-05, CTR-114 / M2-127):
   `scripts/check_ctr_build.sh` is a named skip without devkitARM, and with it
   builds, then asserts: exit 0; `dqix3ds.elf` 1,543,104 B and
