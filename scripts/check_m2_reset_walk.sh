@@ -106,7 +106,8 @@ if [ -n "$image" ]; then
     # byte from landing inside a buffered stdout line.
     # The tool is a native Windows program and does not understand MSYS paths
     # such as /tmp, so the temp directory is converted once.
-    tmp_root="$(cygpath -m "${TMPDIR:-${TEMP:-.}}")"
+    tmp_root="$PWD/build/tmp"
+    mkdir -p "$tmp_root"
     real_err="$tmp_root/reset-walk-timing.$$.txt"
     set +e
     real_out="$(./build/host/reset_walk --arm9 "$image" 2>"$real_err")"

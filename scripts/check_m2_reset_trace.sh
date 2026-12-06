@@ -122,13 +122,15 @@ if [ -n "$image" ]; then
     # bounded sample is printed.
     # The tools are native Windows programs and do not understand MSYS paths
     # such as /tmp, so the temp directory is converted once.
-    tmp_root="$(cygpath -m "${TMPDIR:-${TEMP:-.}}")"
+    tmp_root="$PWD/build/tmp"
+    mkdir -p "$tmp_root"
     real_file="$tmp_root/reset-trace-real.$$.out"
     set +e
     "$PWD/build/host/reset_trace" --arm9 "$image" >"$real_file" 2>/dev/null
     real_status=$?
     set -e
     tr -d '\r' <"$real_file" >"$real_file.lf"
+    rm -f "$real_file"
     real_file="$real_file.lf"
     real_out="$(grep -vE '^reset_trace: pc=' "$real_file")"
     sed -n '1,8p' "$real_file"
@@ -234,7 +236,7 @@ if [ -n "$image" ]; then
         diff -u "$real_file" "$real_file.second" | head -n 20 >&2
         exit 1
     fi
-    rm -f "$real_file" "$real_file.second"
+    rm -f "$real_file" "$real_file.lf" "$real_file.second"
     echo "reset-trace: real-image=PASS"
 else
     echo "reset-trace: real-image skipped (DQIX_ARM9_BIN unset)"
