@@ -97,6 +97,30 @@ class InterpCoverageTests(unittest.TestCase):
         self.assertIn("resolver=none", self.out)
         self.assertIn("result=PASS", self.out)
 
+    def test_cp15_write_fixture(self) -> None:
+        # CTR-129's registered write handler must be covered like the reads:
+        # the test-configured recorder executes the DTCM configuration write
+        # and leaves the 4 KiB bus byte-unchanged, and with no recorder the
+        # same write refuses exactly as it does today.
+        self.assertEqual(self.status, 0, self.out)
+        self.assertIn(
+            "cp15-write fixture=test-configured result=PASS "
+            "recorded=0x00000000 crn=6 bus=unchanged",
+            self.out,
+        )
+        self.assertIn(
+            "cp15-write unregistered=refused class=coprocessor "
+            "executed=0 bus=unchanged",
+            self.out,
+        )
+        # The fixture registers a caller test configuration, not a 3DS value,
+        # and it never writes the bus.
+        text = TOOL.read_text(encoding="utf-8")
+        start = text.index("static dq_cp15_result record_test_write(")
+        end = text.index("\n}", start)
+        self.assertIn('\"test-configured\"', text)
+        self.assertNotIn("dq_bus_write", text[start:end])
+
     def test_tool_reads_no_image(self) -> None:
         text = TOOL.read_text(encoding="utf-8")
         self.assertNotIn("fopen", text)

@@ -51,6 +51,15 @@ expect() {
 }
 
 expect "interp-coverage: image=none covered=3 refused=17 fixtures=33"
+# The CP15 write path is covered beside the read path: a *test-configured*
+# recorder executes the DTCM configuration write and leaves the bus alone,
+# and with no recorder the same write must refuse exactly as today.
+expect "cp15-write fixture=test-configured result=PASS recorded=0x00000000 crn=6 bus=unchanged"
+expect "cp15-write unregistered=refused class=coprocessor executed=0 bus=unchanged"
+# The run's budget verdict carries the steps it reached (a caller bound,
+# never a hardware behaviour), and a stopping bank never reports it.
+expect "budget fixture=budget ran=5 run_executed=5 name=budget result=PASS"
+expect "budget fixture=stop budget=UINT32_MAX run_executed=3 result=PASS"
 expect "resolver=none"
 expect "uncovered_classes=0"
 expect "unknown_fixtures=0"

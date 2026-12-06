@@ -16,6 +16,24 @@
  *       failure. The app registers no resolver, so this mode is the
  *       off-device double-check of the only hardware stop we have.
  *
+ * The resolver mode also registers a *test-configured* CP15 write recorder
+ * (M2-141, CTR-129's writer): the DTCM configuration write at 0x02000AD4 is
+ * recorded and changes nothing, so the walk goes past the 15 instructions
+ * CTR-126 measured. The recorder never touches the bus, the TCM layout or the
+ * CPU, and every value it stores is a caller test configuration, never a 3DS
+ * value (OA-019 owns those). The tool digests the guest RAM window before and
+ * after the prefix, so "the handler records only" is measured: with the
+ * handler installed the bus digest must be unchanged, exactly like the
+ * no-resolver console path.
+ *
+ * The memory-init loop after the DTCM configuration write is finite, and the
+ * raised bound says so: on the pinned image the prefix zeroes about 16 KiB
+ * (`cmp r1,r12` / `stmia r1!,{r0}` between 0x02000958 and 0x02000968) and
+ * then refuses at `load-store-post-index` (0x02000A34) after 18,546 executed
+ * instructions (CTR-133). The bound below is a caller limit, not a stop: a
+ * walk that hits it is a named failure (`fault=budget`), never a refusal that
+ * did not happen.
+ *
  * The resolver below is *test-configured*: it answers the control register
  * (CRn 1, crm 0, op2 0) with 0x00054078 and CRn 7 with the documented
  * no-op. That value is not a 3DS value - OA-019 owns those - and every other
@@ -34,20 +52,23 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "dqix3ds/cp15.h"
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/memory.h"
+#include "dqix3ds/report_digest.h"
 #include "dqix3ds/sha1.h"
 
 #define ENTRY_PC 0x02000800u
-#define WALK_BUDGET 4096u
+#define WALK_BUDGET 65536u
 #define TEST_CONTROL_VALUE 0x00054078u
 #define EXPECTED_IMAGE_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
-/* The hardware stop executed 6 instructions (CTR-122); a walk that refuses at
- * the very same instruction has not gone further. */
-#define MIN_EXECUTED 7u
+/* The hardware stop executed 6 instructions (CTR-122) and CTR-126's walk with
+ * only a read resolver reached 15; a walk that refuses at or before the DTCM
+ * configuration write has not passed it. */
+#define MIN_EXECUTED 16u
 /* Without a registered resolver the app must stop exactly where the console
  * stopped (CTR-122): 6 executed instructions and the control-register read
  * refused at 0x02000AB0. */
@@ -94,6 +115,25 @@ static dq_cp15_result test_resolver(void *context,
 
 static const dq_cp15_resolver k_resolver = {"test-configured", test_resolver,
                                            NULL};
+
+static unsigned g_recorded_writes;
+static uint32_t g_last_written;
+
+/* The test-configured writer: it records the write and changes nothing. */
+static dq_cp15_result test_recorder(void *context,
+                                    const dq_cp15_access *access,
+                                    uint32_t value, const char **detail) {
+    (void)context;
+    if (access->cp != 15u) {
+        *detail = dq_cp15_refused_name();
+        return DQ_CP15_REFUSED;
+    }
+    g_recorded_writes++;
+    g_last_written = value;
+    return DQ_CP15_OK;
+}
+
+static const dq_cp15_writer k_writer = {"test-recorder", test_recorder, NULL};
 
 static const char *fault_name(dq_runtime_fault fault) {
     switch (fault) {
@@ -155,14 +195,39 @@ static int prepare(bool no_resolver) {
         fprintf(stderr, "error: could not register the test resolver\n");
         return 0;
     }
+    if (!dq_cp15_register_writer(&k_writer)) {
+        fprintf(stderr, "error: could not register the test recorder\n");
+        return 0;
+    }
     return 1;
 }
 
 static int walk(bool fixture, const char *sha, bool no_resolver) {
 
+    /* "The handler records the write and changes nothing" is measured, not
+     * asserted: the guest RAM window is digested before and after the prefix. */
+    dq_bus *bus = dq_game_runtime_bus();
+    char bus_before[DQ_SHA256_HEX + 1];
+    char bus_after[DQ_SHA256_HEX + 1];
+    if (bus == NULL ||
+        dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_before) !=
+            DQ_DIGEST_OK) {
+        fprintf(stderr, "error: could not digest the bus before the walk\n");
+        return 1;
+    }
+
     /* The returned value is false when the walk ends in a fault, which is the
      * expected end; the interpreter's own counters say what happened. */
+    const clock_t started = clock();
     (void)dq_game_runtime_enter_interpreted(ENTRY_PC, WALK_BUDGET);
+    const double elapsed_ms =
+        1000.0 * (double)(clock() - started) / (double)CLOCKS_PER_SEC;
+    if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_after) !=
+        DQ_DIGEST_OK) {
+        fprintf(stderr, "error: could not digest the bus after the walk\n");
+        return 1;
+    }
+    const bool bus_equal = strcmp(bus_before, bus_after) == 0;
     dq_interp *interp = dq_game_runtime_interp();
     dq_runtime *runtime = dq_game_runtime_state();
     if (!interp || !runtime) {
@@ -196,18 +261,30 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         break;
     }
 
+    /* The caller's budget is named as itself: the runtime's stop contract is
+     * the caller's limit, never a stop of the guest. */
+    const bool hit_budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
+                            interp->executed == WALK_BUDGET;
     printf("reset_walk: entry=0x%08X executed=%u next=%s next_pc=0x%08X "
            "fault_pc=0x%08X fault=%s cp15_reads=%u cp15_writes=%u "
-           "cp15_refusals=%u resolver=%s image=%s host-only\n",
+           "cp15_refusals=%u recorded=%u last_write=0x%08X bus=%s "
+           "resolver=%s image=%s host-only\n",
            (unsigned)ENTRY_PC, (unsigned)interp->executed, next,
            (unsigned)runtime->cpu->r[15], (unsigned)runtime->fault_pc,
-           fault_name(runtime->fault), g_cp15_reads, g_cp15_writes,
-           g_cp15_refusals, no_resolver ? "none" : "test-configured", sha);
+           hit_budget ? "budget" : fault_name(runtime->fault), g_cp15_reads,
+           g_cp15_writes, g_cp15_refusals, g_recorded_writes,
+           (unsigned)g_last_written, bus_equal ? "equal" : "changed",
+           no_resolver ? "none" : "test-configured", sha);
+    /* The elapsed time is host timing, not guest state: it goes to stderr so
+     * the deterministic text (the summary the scripts compare) never carries
+     * a number that changes between two runs of the same image. */
+    fprintf(stderr, "reset_walk: timing elapsed_ms=%.2f host-only\n",
+            elapsed_ms);
 
     if (fixture) {
         const bool pass = interp->executed == 3u &&
                           runtime->fault == DQ_RUNTIME_FAULT_BUS &&
-                          strcmp(next, "bus") == 0;
+                          strcmp(next, "bus") == 0 && bus_equal;
         printf("reset_walk: fixture result=%s\n", pass ? "PASS" : "UNEXPECTED");
         return pass ? 0 : 1;
     }
@@ -219,7 +296,8 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         const bool exact = interp->executed == CONSOLE_EXECUTED &&
                            runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED &&
                            strcmp(next, "coprocessor") == 0 &&
-                           runtime->fault_pc == CONSOLE_FAULT_PC;
+                           runtime->fault_pc == CONSOLE_FAULT_PC &&
+                           g_recorded_writes == 0u && bus_equal;
         if (!exact) {
             printf("reset_walk: result=UNEXPECTED executed=%u next=%s "
                    "fault_pc=0x%08X reason=differs-from-the-console-stop\n",
@@ -235,18 +313,28 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
     const bool inside = runtime->fault_pc >= DQ_GAME_RAM_BASE &&
                         runtime->fault_pc <
                             DQ_GAME_RAM_BASE + DQ_GAME_RAM_SIZE;
-    const bool pass = interp->executed >= MIN_EXECUTED &&
-                      runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED &&
-                      inside;
+    /* Past the DTCM configuration write the prefix runs a finite
+     * memory-init loop and then refuses by name (CTR-133). A budget end means
+     * the raised bound was too small for this image: it is named as the
+     * caller's limit and fails, never recorded as a refusal that did not
+     * happen. */
+    const bool named = runtime->fault == DQ_RUNTIME_FAULT_UNIMPLEMENTED;
+    const bool budget = runtime->fault == DQ_RUNTIME_FAULT_STOP &&
+                        interp->executed == WALK_BUDGET;
+    const bool pass = interp->executed >= MIN_EXECUTED && named && inside &&
+                      g_recorded_writes >= 1u && bus_equal;
     if (!pass) {
         printf("reset_walk: result=UNEXPECTED executed=%u next=%s fault_pc=0x%08X "
                "reason=%s\n",
                (unsigned)interp->executed, next, (unsigned)runtime->fault_pc,
                interp->executed < MIN_EXECUTED
-                   ? "no-progress-past-the-hardware-stop"
-                   : runtime->fault != DQ_RUNTIME_FAULT_UNIMPLEMENTED
-                         ? "no-named-refusal"
-                         : "fault-outside-the-window");
+                   ? "no-progress-past-the-dtcm-write"
+                   : budget ? "budget-before-a-refusal"
+                        : !named ? "no-named-refusal"
+                                        : !inside ? "fault-outside-the-window"
+                                                  : g_recorded_writes < 1u
+                                                        ? "no-recorded-write"
+                                                        : "the-bus-changed");
         return 1;
     }
     printf("reset_walk: result=PASS\n");

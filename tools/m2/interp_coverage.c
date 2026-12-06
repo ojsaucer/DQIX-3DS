@@ -298,6 +298,135 @@ static bool run_refused(const fix *f) {
     return ok;
 }
 
+/* --- the CP15 write fixture --------------------------------------- */
+/* CTR-129 adds a registered write handler to the port; this covers it the
+ * way the read path is covered. The handler below is a caller *test
+ * configuration* labelled as such, never a 3DS value, and it records the
+ * write without touching the bus. */
+typedef struct writer_record {
+    bool called;
+    dq_cp15_access access;
+    uint32_t value;
+} writer_record;
+
+static writer_record s_write;
+
+static dq_cp15_result record_test_write(void *context,
+                                        const dq_cp15_access *access,
+                                        uint32_t value, const char **detail) {
+    writer_record *record = context;
+    record->called = true;
+    record->access = *access;
+    record->value = value;
+    if (detail != NULL) {
+        *detail = NULL;
+    }
+    return DQ_CP15_OK;
+}
+
+/* `mcr p15,0,r0,c6,c0,0`: the DTCM configuration write the reset walk
+ * stops on at 0x02000AD4 (CTR-126). */
+#define CP15_WRITE_INSN 0xEE060F10u
+#define CP15_WRITE_CRN 6u
+
+/* The same write twice: once with the test-configured recorder registered
+ * and once with none. The first half must execute and record, the second must
+ * refuse exactly as today, and the 4 KiB bus must be byte-unchanged in both
+ * halves - so the handler is proven to record only. */
+/* --- the budget verdict -------------------------------------------- */
+/* CTR-131 gives each caller a step bound; this proves the verdict carries
+ * the count it reached and that a stopping bank never reports it. Both the
+ * bound and the count are caller state, never hardware behaviour. */
+static void plain_cpu(void) {
+    memset(s_ram, 0, sizeof s_ram);
+    dq_bus_init(&s_bus, s_ram, sizeof s_ram, BASE);
+    dq_cpu_init(&s_cpu);
+    dq_interp_init(&s_interp, &s_cpu, &s_bus);
+}
+
+static bool run_budget_verdict(void) {
+    bool ok = true;
+    /* A one-instruction loop never reaches stop_pc: the run ends on its
+     * budget, and the verdict carries the steps it reached. */
+    plain_cpu();
+    s_interp.stop_pc = STOP_PC;
+    dq_bus_write32(&s_bus, BASE, 0xEAFFFFFEu); /* B -2 */
+    s_cpu.r[15] = BASE;
+    dq_interp_result result = dq_interp_run(&s_interp, 5u);
+    ok = ok && result == DQ_INTERP_BUDGET;
+    ok = ok && s_interp.run_executed == 5u;
+    ok = ok && s_interp.executed == 5u;
+    printf("budget fixture=budget ran=5 run_executed=%u name=%s result=%s\n",
+           (unsigned)s_interp.run_executed, dq_interp_result_name(result),
+           ok ? "PASS" : "FAIL");
+    /* A bank that stops returns STOP, never the budget, even with the
+     * largest caller budget. */
+    plain_cpu();
+    s_interp.stop_pc = BASE + 12u;
+    dq_bus_write32(&s_bus, BASE, 0xE3A00001u);     /* MOV r0,#1 */
+    dq_bus_write32(&s_bus, BASE + 4u, 0xE2800001u); /* ADD r0,r0,#1 */
+    dq_bus_write32(&s_bus, BASE + 8u, 0xE12FFF1Eu); /* BX lr */
+    s_cpu.r[14] = BASE + 12u;
+    s_cpu.r[15] = BASE;
+    result = dq_interp_run(&s_interp, 0xFFFFFFFFu);
+    ok = ok && result == DQ_INTERP_STOP;
+    ok = ok && s_interp.run_executed == 3u;
+    ok = ok && s_cpu.r[0] == 2u;
+    printf("budget fixture=stop budget=UINT32_MAX run_executed=%u result=%s\n",
+           (unsigned)s_interp.run_executed, ok ? "PASS" : "FAIL");
+    return ok;
+}
+
+static bool run_cp15_write(void) {
+    const fix write = {FIX_COVERED, "coprocessor", "mcr p15,0,r0,c6,c0,0",
+                       CP15_WRITE_INSN, ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u,
+                       EXPECT_EXECUTED, 0u, 0u, 0u, 0u, 0u};
+    static uint8_t before[RAM_BYTES];
+    const dq_cp15_writer writer = {"test-configured", record_test_write,
+                                     &s_write};
+    bool pass = true;
+
+    memset(&s_write, 0, sizeof s_write);
+    setup(&write);
+    memcpy(before, s_ram, sizeof s_ram);
+    if (!dq_cp15_register_writer(&writer)) {
+        fprintf(stderr, "error: the test writer was not registered\n");
+        return false;
+    }
+    const dq_interp_result result = dq_interp_step(&s_interp);
+    const bool recorded = result == DQ_INTERP_OK && s_interp.executed == 1u &&
+                          s_write.called && s_write.value == write.r0 &&
+                          s_write.access.kind == DQ_CP15_WRITE &&
+                          s_write.access.cp == 15u &&
+                          s_write.access.crn == CP15_WRITE_CRN &&
+                          s_write.access.reg == 0u &&
+                          memcmp(before, s_ram, sizeof s_ram) == 0;
+    printf("cp15-write fixture=test-configured result=%s recorded=0x%08X "
+           "crn=%u bus=%s\n",
+           recorded ? "PASS" : "FAIL", (unsigned)s_write.value,
+           (unsigned)s_write.access.crn,
+           memcmp(before, s_ram, sizeof s_ram) == 0 ? "unchanged" : "changed");
+    pass = pass && recorded;
+    dq_cp15_unregister_writer();
+
+    memset(&s_write, 0, sizeof s_write);
+    setup(&write);
+    memcpy(before, s_ram, sizeof s_ram);
+    const dq_interp_result refused = dq_interp_step(&s_interp);
+    const bool refuses = refused == DQ_INTERP_FAULT_UNIMPLEMENTED &&
+                         s_interp.detail != NULL &&
+                         strcmp(s_interp.detail, "coprocessor") == 0 &&
+                         s_interp.executed == 0u &&
+                         s_interp.fault_pc == write.pc &&
+                         !s_write.called &&
+                         memcmp(before, s_ram, sizeof s_ram) == 0;
+    printf("cp15-write unregistered=refused class=%s executed=%u bus=%s\n",
+           s_interp.detail != NULL ? s_interp.detail : "(none)",
+           (unsigned)s_interp.executed,
+           memcmp(before, s_ram, sizeof s_ram) == 0 ? "unchanged" : "changed");
+    return pass && refuses;
+}
+
 int main(void) {
     load_names();
     /* Nothing registers a CP15 resolver in this run, so the coprocessor class
@@ -371,6 +500,13 @@ int main(void) {
         printf("refused %s fixtures=%u failed=%u\n", s_refused[i],
                s_refused_fixtures[i], s_refused_failed[i]);
     }
+    if (!run_cp15_write()) {
+        pass = false;
+    }
+    if (!run_budget_verdict()) {
+        pass = false;
+    }
+
     printf("resolver=%s\n", resolver_absent ? "none" : "registered");
     printf("uncovered_classes=%u\n", uncovered);
     printf("unknown_fixtures=%u\n", unknown);

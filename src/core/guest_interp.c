@@ -884,6 +884,7 @@ dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget) {
     if (it == NULL || it->cpu == NULL) {
         return DQ_INTERP_FAULT_UNIMPLEMENTED;
     }
+    it->run_executed = 0u;
     for (uint32_t i = 0; i < budget; i++) {
         if (it->cpu->r[15] == it->stop_pc) {
             return DQ_INTERP_STOP;
@@ -892,6 +893,7 @@ dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget) {
         if (result != DQ_INTERP_OK) {
             return result;
         }
+        it->run_executed++;
     }
     return DQ_INTERP_BUDGET;
 }

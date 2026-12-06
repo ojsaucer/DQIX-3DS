@@ -10,10 +10,19 @@
  *   build/host/reset_trace --arm9 PATH    the local USA image (pinned SHA-1)
  *   build/host/reset_trace --fixture      a built-in synthetic program
  *
+ * The memory-init loop after the DTCM configuration write is finite
+ * (CTR-133): the prefix zeroes about 16 KiB and then refuses at
+ * `load-store-post-index` at 0x02000A34 after 18,546 executed instructions.
+ * The bound is a caller limit: a trace that hits it fails by name and never
+ * prints a refusal that did not happen.
+ *
  * The resolver below is *test-configured*: it answers the control register
  * (CRn 1, crm 0, op2 0) with 0x00054078 and CRn 7 with the documented
  * no-op. That value is not a 3DS value - OA-019 owns those - and every other
- * access is refused by name.
+ * access is refused by name. A *test-configured* CP15 write recorder
+ * (M2-141) records the DTCM configuration write and changes nothing, so the
+ * trace goes past the 15 instructions CTR-126 measured; the guest RAM window
+ * is digested before and after the trace and must be unchanged.
  *
  * The program is stepped with the interpreter's public API, one instruction at
  * a time, from the entry, with a bounded count. A step's class is the top
@@ -34,15 +43,17 @@
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/memory.h"
+#include "dqix3ds/report_digest.h"
 #include "dqix3ds/sha1.h"
 
 #define ENTRY_PC 0x02000800u
-#define TRACE_BUDGET 4096u
+#define TRACE_BUDGET 65536u
 #define TEST_CONTROL_VALUE 0x00054078u
 #define EXPECTED_IMAGE_SHA1 "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1"
-/* The hardware stop executed 6 instructions (CTR-122); a trace that refuses at
- * the very same instruction has not gone further. */
-#define MIN_EXECUTED 7u
+/* The hardware stop executed 6 instructions (CTR-122) and CTR-126's walk with
+ * only a read resolver reached 15; a trace that refuses at or before the DTCM
+ * configuration write has not passed it. */
+#define MIN_EXECUTED 16u
 
 static unsigned g_cp15_reads;
 static unsigned g_cp15_writes;
@@ -84,6 +95,25 @@ static dq_cp15_result test_resolver(void *context,
 
 static const dq_cp15_resolver k_resolver = {"test-configured", test_resolver,
                                            NULL};
+
+static unsigned g_recorded_writes;
+static uint32_t g_last_written;
+
+/* The test-configured writer: it records the write and changes nothing. */
+static dq_cp15_result test_recorder(void *context,
+                                    const dq_cp15_access *access,
+                                    uint32_t value, const char **detail) {
+    (void)context;
+    if (access->cp != 15u) {
+        *detail = dq_cp15_refused_name();
+        return DQ_CP15_REFUSED;
+    }
+    g_recorded_writes++;
+    g_last_written = value;
+    return DQ_CP15_OK;
+}
+
+static const dq_cp15_writer k_writer = {"test-recorder", test_recorder, NULL};
 
 /* The executed instruction's class, from bits 27-25 as the interpreter's
  * header states them. A refusal never uses this mapping: it prints the
@@ -150,6 +180,10 @@ static int prepare(void) {
         fprintf(stderr, "error: could not register the test resolver\n");
         return 0;
     }
+    if (!dq_cp15_register_writer(&k_writer)) {
+        fprintf(stderr, "error: could not register the test recorder\n");
+        return 0;
+    }
     return 1;
 }
 
@@ -168,6 +202,15 @@ static int trace(bool fixture, const char *sha) {
     cpu->r[15] = ENTRY_PC;
     cpu->cpsr &= ~DQ_CPSR_T_BIT;
 
+    /* The recorder's "changes nothing" claim is measured: the guest RAM
+     * window is digested before and after the trace. */
+    char bus_before[DQ_SHA256_HEX + 1];
+    char bus_after[DQ_SHA256_HEX + 1];
+    if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_before) !=
+        DQ_DIGEST_OK) {
+        fprintf(stderr, "error: could not digest the bus before the trace\n");
+        return 1;
+    }
     uint32_t count = 0u;
     uint32_t last_pc = ENTRY_PC;
     bool refused = false;
@@ -206,31 +249,48 @@ static int trace(bool fixture, const char *sha) {
         break;
     }
 
+    if (dq_report_digest_memory(bus->ram, (size_t)bus->ram_size, bus_after) !=
+        DQ_DIGEST_OK) {
+        fprintf(stderr, "error: could not digest the bus after the trace\n");
+        return 1;
+    }
+    const bool bus_equal = strcmp(bus_before, bus_after) == 0;
+
     printf("reset_trace: count=%u last_pc=0x%08X refusal=%s cp15_reads=%u "
-           "cp15_writes=%u cp15_refusals=%u resolver=test-configured "
-           "image=%s host-only\n",
+           "cp15_writes=%u cp15_refusals=%u recorded=%u last_write=0x%08X "
+           "bus=%s resolver=test-configured image=%s host-only\n",
            (unsigned)count, (unsigned)last_pc, refusal != NULL ? refusal : "none",
-           g_cp15_reads, g_cp15_writes, g_cp15_refusals, sha);
+           g_cp15_reads, g_cp15_writes, g_cp15_refusals, g_recorded_writes,
+           (unsigned)g_last_written, bus_equal ? "equal" : "changed", sha);
 
     if (fixture) {
         /* Exactly the three fixture instructions, then the bus refusal at 0. */
         const bool pass = count == 3u && refused &&
                           strcmp(refusal, "fetch-bus") == 0 &&
-                          last_pc == 0u;
+                          last_pc == 0u && bus_equal;
         printf("reset_trace: fixture result=%s\n", pass ? "PASS" : "UNEXPECTED");
         return pass ? 0 : 1;
     }
 
     const bool inside = last_pc >= DQ_GAME_RAM_BASE &&
                         last_pc < DQ_GAME_RAM_BASE + DQ_GAME_RAM_SIZE;
-    const bool pass = count >= MIN_EXECUTED && refused && inside;
+    /* Past the DTCM configuration write the prefix runs a finite
+     * memory-init loop and then refuses by name (CTR-133); a budget end is a
+     * named failure, never a refusal that did not happen. */
+    const bool budget = !refused && count == TRACE_BUDGET;
+    const bool pass = count >= MIN_EXECUTED && refused && inside &&
+                      g_recorded_writes >= 1u && bus_equal;
     if (!pass) {
         printf("reset_trace: result=UNEXPECTED count=%u last_pc=0x%08X "
                "reason=%s\n",
                (unsigned)count, (unsigned)last_pc,
-               count < MIN_EXECUTED ? "no-progress-past-the-hardware-stop"
-                                    : !refused ? "no-refusal"
-                                               : "last-pc-outside-the-window");
+                              count < MIN_EXECUTED ? "no-progress-past-the-dtcm-write"
+                    : budget ? "budget-before-a-refusal"
+                            : !refused ? "no-refusal"
+                          : !inside ? "last-pc-outside-the-window"
+                                    : g_recorded_writes < 1u
+                                          ? "no-recorded-write"
+                                          : "the-bus-changed");
         return 1;
     }
     printf("reset_trace: result=PASS\n");

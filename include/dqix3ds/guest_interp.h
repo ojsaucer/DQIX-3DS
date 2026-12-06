@@ -133,6 +133,10 @@ typedef struct dq_interp {
     uint32_t stop_pc;
     /* Instructions actually executed by this interpreter. */
     uint32_t executed;
+    /* Instructions the last `dq_interp_run` call executed: reset at that
+     * call's start, so `DQ_INTERP_BUDGET` carries the step count the run
+     * reached. `dq_interp_step` never changes it. */
+    uint32_t run_executed;
     /* Address of the instruction a refusal names (0 when none). */
     uint32_t fault_pc;
     /* Static name of the refusal ("multiply", "bus", …), or NULL. */
@@ -164,8 +168,14 @@ bool dq_interp_default_enabled(void);
  * RAM attached. Nothing else is touched. */
 bool dq_interp_init(dq_interp *it, dq_guest_cpu *cpu, dq_bus *bus);
 
-/* Runs until the next PC is `stop_pc`, the budget is exhausted, or a refusal.
- * Budget 0 is a named refusal (`DQ_INTERP_BUDGET`), not a silent no-op. */
+/* Runs until the next PC is `stop_pc`, the budget is exhausted, or a
+ * refusal. The budget is a caller-set step bound, never a hardware behaviour
+ * or a 3DS value: budget 0 is a named refusal (`DQ_INTERP_BUDGET`), not a
+ * silent no-op, and `run_executed` reports the steps this call executed (0
+ * for budget 0, the steps before a refusal's instruction) so the budget
+ * verdict carries the count it reached. A run that reaches `stop_pc` returns
+ * `DQ_INTERP_STOP` even at its last step, and with a budget up to UINT32_MAX
+ * it never returns `DQ_INTERP_BUDGET` on a bank that stops. */
 dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget);
 
 /* Executes exactly one instruction. On a refusal the CPU, memory and

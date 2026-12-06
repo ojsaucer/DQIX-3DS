@@ -545,6 +545,7 @@ TEST_CASE(test_interp_run_to_stop_pc) {
     /* 10 iterations of ADD/CMP plus 9 taken branches, the tenth branch
      * that falls through, the initial MOV and the final BX. */
     CHECK_EQ_INT(s_interp.executed, 32);
+    CHECK_EQ_INT(s_interp.run_executed, 32);
     CHECK_EQ_INT(s_cpu.r[0], 10);
     CHECK_EQ_INT(s_cpu.r[15], BASE + 20u);
     CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) != 0u);
@@ -556,7 +557,32 @@ TEST_CASE(test_interp_run_to_stop_pc) {
     s_interp.stop_pc = BASE + 0x100u;
     CHECK_EQ_INT(dq_interp_run(&s_interp, 7), DQ_INTERP_BUDGET);
     CHECK_EQ_INT(s_interp.executed, 7);
+    /* The verdict carries the steps this run reached. */
+    CHECK_EQ_INT(s_interp.run_executed, 7);
     CHECK_EQ_INT(dq_interp_run(&s_interp, 0), DQ_INTERP_BUDGET);
+    CHECK_EQ_INT(s_interp.run_executed, 0);
+    CHECK_EQ_INT(s_interp.executed, 7);
+
+    /* A refusal's instruction was not executed: the count stops before it. */
+    setup();
+    emit(0, 0xE1A00000u); /* MOV r0,r0 */
+    emit(4, 0xE1031092u); /* SWP r1,r2,[r3] */
+    s_interp.stop_pc = BASE + 0x100u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 8), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_INT(s_interp.run_executed, 1);
+    CHECK_EQ_INT(s_interp.executed, 1);
+
+    /* A bank that stops returns STOP and never the budget, even with the
+     * largest caller budget. */
+    setup();
+    emit(0, 0xE3A00001u); /* MOV r0,#1 */
+    emit(4, 0xE2800001u); /* ADD r0,r0,#1 */
+    emit(8, 0xE12FFF1Eu); /* BX lr */
+    s_interp.stop_pc = BASE + 12u;
+    s_cpu.r[14] = BASE + 12u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 0xFFFFFFFFu), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_interp.run_executed, 3);
+    CHECK_EQ_INT(s_cpu.r[0], 2);
 }
 
 TEST_CASE(test_interp_names_are_locked) {

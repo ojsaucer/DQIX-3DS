@@ -66,6 +66,8 @@ class ResetTraceTests(unittest.TestCase):
         self.assertEqual(first.stdout, second.stdout)
         self.assertEqual(first.stderr, second.stderr)
         self.assertIn("reset_trace: fixture result=PASS", first.stdout)
+        # The fixture writes no configuration and touches no RAM byte.
+        self.assertIn("recorded=0 last_write=0x00000000 bus=equal", first.stdout)
         self.assertIn(
             "resolver=test-configured image=fixture host-only", first.stdout
         )
@@ -135,6 +137,17 @@ class ResetTraceTests(unittest.TestCase):
         last_pc = int(summary[0].split("last_pc=0x")[1].split()[0], 16)
         self.assertGreaterEqual(last_pc, 0x02000000)
         self.assertLess(last_pc, 0x02400000)
+        # The trace passed the DTCM write CTR-126 stopped on (15 executed)
+        # with the test-configured recorder, which recorded at least one write
+        # and left every bus byte unchanged.
+        count = int(summary[0].split("count=")[1].split()[0])
+        self.assertGreater(count, 15)
+        self.assertNotIn("recorded=0 ", summary[0])
+        self.assertIn("bus=equal", summary[0])
+        # The memory-init loop is finite (CTR-133): the trace ends in a named
+        # refusal, so `refusal=none` means the raised budget was too small.
+        self.assertNotIn("refusal=none", summary[0])
+        self.assertRegex(summary[0], r"refusal=[a-z0-9-]+")
 
 
 if __name__ == "__main__":

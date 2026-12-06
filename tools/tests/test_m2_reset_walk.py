@@ -67,9 +67,16 @@ class ResetWalkTests(unittest.TestCase):
         self.assertEqual(first.stderr, second.stderr)
         self.assertIn("reset_walk: fixture result=PASS", first.stdout)
         self.assertIn("executed=3 next=bus", first.stdout)
-        self.assertIn(
-            "resolver=test-configured image=fixture host-only", first.stdout
+        # The fixture writes no configuration and touches no RAM byte.
+        self.assertIn("recorded=0 last_write=0x00000000 bus=equal", first.stdout)
+        self.assertRegex(
+            first.stdout,
+            r"resolver=test-configured image=fixture host-only",
         )
+        # The elapsed time is host timing, not guest state: it is reported on
+        # stderr so the summary the runs are compared on stays deterministic.
+        self.assertNotIn("elapsed_ms=", first.stdout)
+        self.assertIn("reset_walk: timing elapsed_ms=", first.stderr)
 
     def test_a_non_image_is_refused_by_identity(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -104,7 +111,13 @@ class ResetWalkTests(unittest.TestCase):
         self.assertEqual(first.stdout, second.stdout)
         self.assertIn("reset_walk: fixture result=PASS", first.stdout)
         self.assertIn("executed=3 next=bus", first.stdout)
-        self.assertIn("resolver=none image=fixture host-only", first.stdout)
+        self.assertIn("recorded=0 last_write=0x00000000 bus=equal", first.stdout)
+        self.assertRegex(
+            first.stdout,
+            r"resolver=none image=fixture host-only",
+        )
+        self.assertNotIn("elapsed_ms=", first.stdout)
+        self.assertIn("reset_walk: timing elapsed_ms=", first.stderr)
 
     def test_without_a_resolver_the_walk_equals_the_console_stop(self) -> None:
         image = os.environ.get("DQIX_ARM9_BIN")
@@ -116,7 +129,15 @@ class ResetWalkTests(unittest.TestCase):
         self.assertEqual(first.stdout, second.stdout)
         self.assertIn("executed=6 next=coprocessor", first.stdout)
         self.assertIn("next_pc=0x02000AB0 fault_pc=0x02000AB0", first.stdout)
-        self.assertIn(f"resolver=none image={PINNED_SHA1} host-only", first.stdout)
+        # No writer is registered on the app's path: nothing is recorded and
+        # the bus is unchanged.
+        self.assertIn("recorded=0 last_write=0x00000000 bus=equal", first.stdout)
+        self.assertRegex(
+            first.stdout,
+            rf"resolver=none image={PINNED_SHA1} host-only",
+        )
+        self.assertNotIn("elapsed_ms=", first.stdout)
+        self.assertIn("reset_walk: timing elapsed_ms=", first.stderr)
         self.assertIn("reset_walk: console-stop=equal", first.stdout)
         self.assertIn("reset_walk: result=PASS", first.stdout)
 
@@ -128,6 +149,28 @@ class ResetWalkTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("reset_walk: result=PASS", run.stdout)
         self.assertIn(f"image={PINNED_SHA1} host-only", run.stdout)
+        # The walk passed the DTCM configuration write CTR-126 stopped on
+        # (15 executed) with the test-configured recorder, which recorded at
+        # least one write and left every bus byte unchanged.
+        summary = [
+            line
+            for line in run.stdout.splitlines()
+            if line.startswith("reset_walk: entry=")
+        ]
+        self.assertEqual(len(summary), 1, run.stdout)
+        executed = int(summary[0].split("executed=")[1].split()[0])
+        self.assertGreater(executed, 15)
+        self.assertIn("recorded=", summary[0])
+        self.assertNotIn("recorded=0 ", summary[0])
+        self.assertIn("bus=equal", summary[0])
+        # The memory-init loop is finite (CTR-133): the raised bound reaches
+        # a named refusal, so a budget end is the caller's limit and fails.
+        self.assertNotIn("next=budget", summary[0])
+        self.assertIn("fault=unimplemented", summary[0])
+        self.assertRegex(summary[0], r" next=[a-z0-9-]+ ")
+        # Timing is reported on stderr and must not decide the summary text.
+        self.assertNotIn("elapsed_ms=", summary[0])
+        self.assertIn("reset_walk: timing elapsed_ms=", run.stderr)
 
 
 if __name__ == "__main__":

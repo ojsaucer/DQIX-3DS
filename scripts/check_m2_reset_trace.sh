@@ -13,8 +13,12 @@
 #   * a file that is not the pinned image is refused by name, exit 2, with no
 #     trace line (always);
 #   * with the pinned image (`--arm9 PATH` or DQIX_ARM9_BIN) the trace reports
-#     `count >= 7`, its executed lines match the count (it never steps past
-#     the stop) and the last line is the refusal PC.
+#     `count > 15` (past the DTCM configuration write CTR-126 stopped on)
+#     ending in a *named* refusal (the finite memory-init loop ends at
+#     `load-store-post-index`, CTR-133), records at least one write, leaves the
+#     bus digest unchanged, its executed lines match the count (it never steps
+#     past the end) and the last line is the refusal PC; a budget end is the
+#     caller's limit and fails.
 #
 # The image is the owner's local file and is never committed; without it the
 # real-image part is printed as skipped instead of passing silently.
@@ -129,8 +133,14 @@ if [ -n "$image" ]; then
     fi
     count="${summary#reset_trace: count=}"
     count="${count%% *}"
-    if ! [ "$count" -gt 6 ]; then
+    if ! [ "$count" -gt 15 ]; then
         echo "error: the trace executed only $count instructions" >&2
+        exit 1
+    fi
+    if ! grep -qE -- ' recorded=[1-9][0-9]* last_write=0x[0-9A-F]{8} bus=equal ' \
+        <<<"$summary"; then
+        echo "error: the trace recorded no write or the bus changed" >&2
+        printf '%s\n' "$summary" >&2
         exit 1
     fi
     if ! grep -qE -- '^reset_trace: count=[0-9]+ last_pc=0x[0-9A-F]{8} ' \
@@ -145,12 +155,23 @@ if [ -n "$image" ]; then
         echo "error: $executed executed lines but count=$count" >&2
         exit 1
     fi
-    # The last trace line is the stop or refusal, at the summary's PC.
+    # The last trace line is the end, at the summary's PC: a refusal line at
+    # the finite memory-init loop's end (CTR-133). The bound is the caller's
+    # limit, so a budget end fails instead of printing a refusal that did not
+    # happen.
     last_pc="$(grep -oE 'last_pc=0x[0-9A-F]{8}' <<<"$summary")"
     last_pc="${last_pc#last_pc=}"
     last_line="$(grep -- '^reset_trace: pc=' <<<"$real_out" | tail -n 1)"
     if ! grep -qF -- "pc=$last_pc " <<<"$last_line"; then
-        echo "error: the last trace line is not the refusal PC $last_pc" >&2
+        echo "error: the last trace line is not the end PC $last_pc" >&2
+        exit 1
+    fi
+    if grep -qE -- ' refusal=none ' <<<"$summary"; then
+        echo "error: the trace hit its raised budget instead of a refusal" >&2
+        exit 1
+    fi
+    if ! grep -qE -- ' refusal=[a-z0-9-]+ ' <<<"$summary"; then
+        echo "error: the summary named no refusal class" >&2
         exit 1
     fi
     echo "reset-trace: real-image=PASS"

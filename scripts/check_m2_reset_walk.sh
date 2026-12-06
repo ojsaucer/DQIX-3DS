@@ -11,7 +11,12 @@
 #   * the fixture walk is deterministic and labelled host-only (always);
 #   * a file that is not the pinned image is refused by name, exit 2 (always);
 #   * with the pinned image (`--arm9 PATH` or DQIX_ARM9_BIN) the walk reports
-#     `executed >= 7` and a named refusal inside the image window, and with
+#     `executed > 15` (past the DTCM configuration write CTR-126 stopped on)
+#     reaching a *named* refusal inside the image window (the finite memory-init
+#     loop ends at `load-store-post-index`, CTR-133), a test-configured write
+#     recorder that recorded at least one write, an unchanged bus digest, and a
+#     reported elapsed time; a budget end is the caller's limit and fails; and
+#     with
 #     `--no-resolver` it reports *exactly* the console's stop (executed=6,
 #     next=coprocessor, fault_pc=0x02000AB0) or fails.
 #
@@ -57,7 +62,7 @@ if ! grep -qE -- "^reset_walk: entry=0x02000800 executed=3 next=bus .*" \
     echo "error: the fixture walk did not execute its three instructions" >&2
     exit 1
 fi
-if ! grep -qF -- "resolver=test-configured image=fixture host-only" \
+if ! grep -qE -- 'resolver=test-configured image=fixture host-only' \
     <<<"$fixture_out"; then
     echo "error: the fixture walk is not labelled host-only" >&2
     exit 1
@@ -103,8 +108,53 @@ if [ -n "$image" ]; then
     if ! grep -qE -- \
         "^reset_walk: entry=0x02000800 executed=[1-9][0-9]* next=[a-z0-9-]+ " \
         <<<"$real_out"; then
-        echo "error: the real-image walk named no refusal" >&2
+        echo "error: the real-image walk named no end" >&2
         printf '%s\n' "$real_out" >&2
+        exit 1
+    fi
+    # Past the DTCM configuration write (CTR-126's 15) the prefix runs a
+    # finite memory-init loop and refuses by name (CTR-133). The bound is the
+    # caller's limit, so a budget end means the raise was too small and fails.
+    executed="$(grep -oE 'executed=[0-9]+' <<<"$real_out" | head -n 1)"
+    executed="${executed#executed=}"
+    if ! [ "$executed" -gt 15 ]; then
+        echo "error: the walk refused at $executed, at or before the DTCM write" >&2
+        exit 1
+    fi
+    if grep -qE -- ' next=budget ' <<<"$real_out"; then
+        echo "error: the walk hit its raised budget instead of a refusal" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        ' recorded=[1-9][0-9]* last_write=0x[0-9A-F]{8} bus=equal ' \
+        <<<"$real_out"; then
+        echo "error: the recorder recorded no write or the bus changed" >&2
+        printf '%s\n' "$real_out" >&2
+        exit 1
+    fi
+    # The elapsed time is host timing, so it is reported on its own stderr
+    # line and must never appear in the summary the runs are compared on.
+    if ! grep -qE -- '^reset_walk: timing elapsed_ms=[0-9]+\.[0-9]{2} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the walk did not report its elapsed time" >&2
+        exit 1
+    fi
+    if grep -E '^reset_walk: entry=' <<<"$real_out" | grep -q -- ' elapsed_ms='; then
+        echo "error: the elapsed time leaked into the deterministic summary" >&2
+        exit 1
+    fi
+    if ! grep -qE -- \
+        ' resolver=test-configured image=[0-9a-f]{40} host-only$' \
+        <<<"$real_out"; then
+        echo "error: the real-image walk is not labelled host-only" >&2
+        exit 1
+    fi
+    # Compare every line except the timing line: a number that changes
+    # between two runs of the same image must not decide this check.
+    strip_timing() { grep -v '^reset_walk: timing '; }
+    if [ "$(strip_timing <<<"$real_out")" != \
+        "$(run ./build/host/reset_walk --arm9 "$image" | strip_timing)" ]; then
+        echo "error: two resolver walks printed different deterministic text" >&2
         exit 1
     fi
     echo "reset-walk: real-image=PASS"
@@ -126,9 +176,16 @@ if [ -n "$image" ]; then
         echo "error: the no-resolver walk stopped at a different address" >&2
         exit 1
     fi
-    if ! grep -qE -- " resolver=none image=[0-9a-f]{40} host-only$" \
+    if ! grep -qE -- ' resolver=none image=[0-9a-f]{40} host-only$' \
         <<<"$no_resolver_out"; then
         echo "error: the no-resolver walk is not labelled as no resolver" >&2
+        exit 1
+    fi
+    # The app's path has no writer: nothing may be recorded and the bus must
+    # be unchanged.
+    if ! grep -qE -- " recorded=0 last_write=0x00000000 bus=equal " \
+        <<<"$no_resolver_out"; then
+        echo "error: the no-resolver walk recorded a write or changed the bus" >&2
         exit 1
     fi
     if ! grep -qxF -- "reset_walk: console-stop=equal" \
