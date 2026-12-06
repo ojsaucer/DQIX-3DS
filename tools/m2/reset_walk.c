@@ -18,6 +18,14 @@
  *       as `coprocessor` - and any other count, class or address is a
  *       failure. The app registers no resolver, so this mode is the
  *       off-device double-check of the only hardware stop we have.
+ *   ... plus --dump-writes: print the guest's own writes in address order
+ *       as aligned 4-byte words with the changed-byte mask and a digest of
+ *       the bytes shown, so the write report can be re-audited without the
+ *       temporary diagnostic that had to be reverted (M2-160). The cap is
+ *       named (`--dump-cap N`, default 256, at most 4096): a dump past it
+ *       is a named truncation (`dump=truncated changed=M shown=S cap=C`),
+ *       never a silent one, and an invalid cap is a usage error. Nothing
+ *       is printed without the flag, so a plain run is byte-identical.
  *
  * The resolver mode also registers a *test-configured* CP15 write recorder
  * (M2-141, CTR-129's writer): the DTCM configuration write at 0x02000AD4 is
@@ -80,6 +88,16 @@
  * zero-length run. */
 static uint32_t g_max_steps = WALK_BUDGET;
 
+#define DUMP_DEFAULT_CAP 256u
+#define DUMP_MAX_CAP 4096u
+
+/* `--dump-writes` prints the guest's own writes so the write report can be
+ * re-audited without the temporary diagnostic that had to be reverted
+ * (M2-160). `--dump-cap N` names the cap; a dump past it is a named
+ * truncation. Without the flag nothing is printed at all. */
+static bool g_dump_writes;
+static uint32_t g_dump_cap = DUMP_DEFAULT_CAP;
+
 static bool parse_steps(const char *text, uint32_t *out) {
     if (text == NULL || *text == '\0') {
         return false;
@@ -108,6 +126,28 @@ static bool parse_steps(const char *text, uint32_t *out) {
  * refused at 0x02000AB0. */
 #define CONSOLE_EXECUTED 6u
 #define CONSOLE_FAULT_PC 0x02000AB0u
+
+/* The guest's own memory is main RAM plus every attached RAM window (the
+ * ARM9 ITCM bank at 0x01FF8000; M2-161). A stop inside one of those is a
+ * stop inside the guest's memory, not a fault in an unmapped hole. The bus
+ * digest and the write report still cover main RAM only - that gap is
+ * named in AGENT_QUEUE (M2-163), never reported as covered. */
+static bool inside_guest_memory(const dq_bus *bus, uint32_t pc) {
+    if (bus == NULL) {
+        return false;
+    }
+    if (pc >= bus->ram_base && pc < bus->ram_base + bus->ram_size) {
+        return true;
+    }
+    for (uint32_t i = 0; i < bus->window_count; ++i) {
+        const uint32_t base = bus->window[i].base;
+        const uint32_t size = bus->window[i].size;
+        if (size != 0u && pc >= base && pc < base + size) {
+            return true;
+        }
+    }
+    return false;
+}
 
 static unsigned g_cp15_reads;
 static unsigned g_cp15_writes;
@@ -202,6 +242,13 @@ static uint8_t *copy_bus(const dq_bus *bus) {
     return copy;
 }
 
+static bool parse_cap(const char *text, uint32_t *out) {
+    if (!parse_steps(text, out)) {
+        return false;
+    }
+    return *out <= DUMP_MAX_CAP;
+}
+
 static bus_change compare_bus(const dq_bus *bus, const uint8_t *before) {
     bus_change change = {0u, 0u, 0u};
     if (bus == NULL || before == NULL) {
@@ -217,6 +264,77 @@ static bus_change compare_bus(const dq_bus *bus, const uint8_t *before) {
         }
     }
     return change;
+}
+
+/* The write report, made auditable: every aligned word with a changed byte
+ * is printed with its address, its bytes and a mask of which bytes changed,
+ * in address order, up to the named cap, plus a digest of exactly the bytes
+ * shown. A dump past the cap names the truncation; it never truncates
+ * silently. This is the interpreter's memory effect, not a console
+ * measurement. */
+static void print_write_dump(const dq_bus *bus, const uint8_t *before,
+                             const bus_change *change, const char *tool) {
+    if (!g_dump_writes) {
+        return;
+    }
+    if (before == NULL) {
+        printf("%s: dump=refused reason=no-before-copy host-only\n", tool);
+        return;
+    }
+    static uint8_t shown[DUMP_MAX_CAP];
+    size_t shown_bytes = 0u;
+    bool truncated = false;
+    for (uint32_t word = 0u; word < bus->ram_size && !truncated; word += 4u) {
+        uint8_t mask = 0u;
+        unsigned width = 0u;
+        for (unsigned b = 0u; b < 4u && word + b < bus->ram_size; ++b) {
+            if (before[word + b] != bus->ram[word + b]) {
+                mask |= (uint8_t)(1u << b);
+            }
+            width++;
+        }
+        if (mask == 0u) {
+            continue;
+        }
+        unsigned bits = 0u;
+        for (unsigned b = 0u; b < width; ++b) {
+            if (((mask >> b) & 1u) != 0u) {
+                bits++;
+            }
+        }
+        if (shown_bytes + bits > (size_t)g_dump_cap) {
+            truncated = true;
+            break;
+        }
+        printf("%s: dump word=0x%08X after=%02X%02X%02X%02X mask=0x%X "
+               "host-only\n",
+               tool, (unsigned)(bus->ram_base + word), bus->ram[word],
+               width > 1u ? bus->ram[word + 1u] : 0u,
+               width > 2u ? bus->ram[word + 2u] : 0u,
+               width > 3u ? bus->ram[word + 3u] : 0u, mask);
+        for (unsigned b = 0u; b < width; ++b) {
+            if (((mask >> b) & 1u) != 0u) {
+                shown[shown_bytes++] = bus->ram[word + b];
+            }
+        }
+    }
+    if (shown_bytes == 0u) {
+        printf("%s: dump=none changed=%u host-only\n", tool,
+               change->changed);
+        return;
+    }
+    char digest[DQ_SHA256_HEX + 1];
+    if (dq_report_digest_memory(shown, shown_bytes, digest) != DQ_DIGEST_OK) {
+        printf("%s: dump digest=unavailable bytes=%zu host-only\n", tool,
+               shown_bytes);
+        return;
+    }
+    printf("%s: dump digest=%s bytes=%zu host-only\n", tool, digest,
+           shown_bytes);
+    if (truncated) {
+        printf("%s: dump=truncated changed=%u shown=%zu cap=%u host-only\n",
+               tool, change->changed, shown_bytes, g_dump_cap);
+    }
 }
 
 /* The state where the walk stopped: the interpreter's own CPU and bus, so the
@@ -402,6 +520,7 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
     }
     const bool bus_equal = strcmp(bus_before, bus_after) == 0;
     const bus_change change = compare_bus(bus, bus_copy);
+    print_write_dump(bus, bus_copy, &change, "reset_walk");
     free(bus_copy);
     dq_interp *interp = dq_game_runtime_interp();
     dq_runtime *runtime = dq_game_runtime_state();
@@ -498,9 +617,7 @@ static int walk(bool fixture, const char *sha, bool no_resolver) {
         return 0;
     }
 
-    const bool inside = runtime->fault_pc >= DQ_GAME_RAM_BASE &&
-                        runtime->fault_pc <
-                            DQ_GAME_RAM_BASE + DQ_GAME_RAM_SIZE;
+        const bool inside = inside_guest_memory(bus, runtime->fault_pc);
     /* Past the DTCM configuration write the prefix runs a finite
      * memory-init loop and then refuses by name (CTR-133). A budget end means
      * the raised bound was too small for this image: it is named as the
@@ -601,16 +718,27 @@ int main(int argc, char **argv) {
                                 "decimal integer\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--dump-writes") == 0) {
+            g_dump_writes = true;
+        } else if (strcmp(argv[i], "--dump-cap") == 0 && i + 1 < argc) {
+            if (!parse_cap(argv[++i], &g_dump_cap)) {
+                fprintf(stderr, "usage: --dump-cap needs a positive "
+                                "decimal integer of at most %u\n",
+                        (unsigned)DUMP_MAX_CAP);
+                return 2;
+            }
         } else {
             fprintf(stderr,
                     "usage: reset_walk --arm9 PATH | --fixture "
-                    "[--no-resolver] [--max-steps N]\n");
+                    "[--no-resolver] [--max-steps N] "
+                    "[--dump-writes [--dump-cap N]]\n");
             return 2;
         }
     }
     if ((arm9 == NULL) == !fixture) {
         fprintf(stderr, "usage: reset_walk --arm9 PATH | --fixture "
-                        "[--no-resolver] [--max-steps N]\n");
+                        "[--no-resolver] [--max-steps N] "
+                        "[--dump-writes [--dump-cap N]]\n");
         return 2;
     }
     return arm9 != NULL ? run_image(arm9, no_resolver)

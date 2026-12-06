@@ -367,6 +367,67 @@ TEST_CASE(test_bus_ram_alias_rejection) {
     CHECK_EQ_INT(full.alias_count, (int)DQ_BUS_MAX_RAM_ALIASES);
 }
 
+/* The ITCM: a window with its own bytes, never a view of main RAM. */
+TEST_CASE(test_bus_ram_window) {
+    uint8_t ram[64] = {0};
+    uint8_t itcm[32] = {0};
+    dq_bus bus;
+    CHECK(dq_bus_init(&bus, ram, sizeof ram, RAM_BASE));
+    CHECK(dq_bus_attach_ram_window(&bus, itcm, sizeof itcm, 0x01FF8000u));
+    CHECK_EQ_INT(bus.window_count, 1);
+
+    /* A write lands in the window's own store, not in main RAM. */
+    CHECK(dq_bus_write8(&bus, 0x01FF8004u, 0x5Au));
+    CHECK_EQ_INT(itcm[4], 0x5A);
+    CHECK_EQ_INT(ram[4], 0);
+    uint8_t byte = 0;
+    CHECK(dq_bus_read8(&bus, 0x01FF8004u, &byte));
+    CHECK_EQ_INT(byte, 0x5A);
+
+    /* Byte lanes and unaligned accesses compose exactly as on main RAM. */
+    CHECK(dq_bus_write32(&bus, 0x01FF8011u, 0x11223344u));
+    CHECK_EQ_INT(itcm[0x11], 0x44);
+    CHECK_EQ_INT(itcm[0x14], 0x11);
+    uint16_t half = 0;
+    CHECK(dq_bus_read16(&bus, 0x01FF8013u, &half));
+    CHECK_EQ_INT(half, 0x1122);
+
+    /* Outside every window stays a named fault that changes nothing. */
+    CHECK(!dq_bus_write8(&bus, 0x01FF7FFFu, 0xFFu));
+    CHECK(!dq_bus_read8(&bus, 0x01FF801Fu + 1u + 0x20u, &byte));
+}
+
+TEST_CASE(test_bus_ram_window_rejection) {
+    uint8_t ram[64] = {0};
+    uint8_t itcm[32] = {0};
+    uint8_t other[16] = {0};
+    dq_bus bus;
+    CHECK(dq_bus_init(&bus, ram, sizeof ram, RAM_BASE));
+    CHECK(!dq_bus_attach_ram_window(&bus, NULL, sizeof itcm, 0x01FF8000u));
+    CHECK(!dq_bus_attach_ram_window(&bus, itcm, 0u, 0x01FF8000u));
+    CHECK(!dq_bus_attach_ram_window(&bus, itcm, sizeof itcm, RAM_BASE + 4u));
+    CHECK(dq_bus_attach_ram_window(&bus, itcm, sizeof itcm, 0x01FF8000u));
+    CHECK(!dq_bus_attach_ram_window(&bus, other, sizeof other, 0x01FF8000u));
+    CHECK(!dq_bus_attach_ram_window(&bus, other, sizeof other,
+                                     0x01FF8000u + sizeof itcm - 8u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x01FF8000u + 8u, 8u, 0u));
+    CHECK(dq_bus_attach_ram_alias(&bus, 0x02400000u, sizeof ram, 0u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x01FF8000u + 8u, 8u, 0u));
+    CHECK(!dq_bus_attach_ram_alias(&bus, 0x01FF8000u, sizeof itcm, 0u));
+
+    /* The window table is bounded, not dynamically grown. */
+    dq_bus full;
+    CHECK(dq_bus_init(&full, ram, sizeof ram, RAM_BASE));
+    for (unsigned i = 0; i < DQ_BUS_MAX_RAM_WINDOWS; i++) {
+        CHECK(dq_bus_attach_ram_window(&full, itcm, 16u,
+                                       0x01FF8000u + i * 0x20u));
+    }
+    CHECK(!dq_bus_attach_ram_window(
+        &full, other, sizeof other,
+        0x01FF8000u + DQ_BUS_MAX_RAM_WINDOWS * 0x20u));
+    CHECK_EQ_INT(full.window_count, (int)DQ_BUS_MAX_RAM_WINDOWS);
+}
+
 void test_memory_all(void);
 void test_memory_all(void) {
     test_bus_init_and_bounds();
@@ -377,4 +438,6 @@ void test_memory_all(void) {
     test_bus_counters();
     test_bus_ram_alias();
     test_bus_ram_alias_rejection();
+    test_bus_ram_window();
+    test_bus_ram_window_rejection();
 }

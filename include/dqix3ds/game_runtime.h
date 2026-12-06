@@ -66,6 +66,14 @@ extern "C" {
 #define DQ_GAME_RAM_MIRROR_0 0x02400000u
 #define DQ_GAME_RAM_MIRROR_COUNT 1u
 
+/* The ARM9 ITCM: a separate 32 KiB array, not a view of main RAM. Its decoded
+ * bank entry is 0x01FF8000 (docs/architecture/M2_COVERAGE.md) and it abuts
+ * main RAM at 0x02000000. The reset path writes a 6-byte 0xFF fill at
+ * 0x01FFD364, so the window has to exist; zero-filling it is the same reset
+ * contract main RAM gets. */
+#define DQ_GAME_ITCM_BASE 0x01FF8000u
+#define DQ_GAME_ITCM_SIZE 0x00008000u
+
 /* Prepares the CPU, bus and runtime: zero-fills main RAM, attaches the three
  * main-RAM mirrors, the DS I/O block and palette/OAM, then resets the guest
  * CPU to the ARM reset contract. Idempotent: a second call returns true and keeps the

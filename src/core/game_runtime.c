@@ -15,6 +15,7 @@
 dq_guest_cpu g_cpu;
 
 static uint8_t g_game_ram[DQ_GAME_RAM_SIZE];
+static uint8_t g_game_itcm[DQ_GAME_ITCM_SIZE];
 static dq_bus g_game_bus;
 static dq_ds_io g_game_io;
 static dq_ds_vram g_game_vram;
@@ -33,12 +34,20 @@ bool dq_game_runtime_init(void) {
      * must read as zero rather than as whatever the host heap held. */
     memset(g_game_ram, 0, sizeof g_game_ram);
 
+    /* The ITCM is a separate array, so it is zeroed on its own rather than
+     * inheriting main RAM's bytes. */
+    memset(g_game_itcm, 0, sizeof g_game_itcm);
+
     if (!dq_bus_init(&g_game_bus, g_game_ram, sizeof g_game_ram,
                      DQ_GAME_RAM_BASE)) {
         return false;
     }
     if (!dq_bus_attach_ram_alias(&g_game_bus, DQ_GAME_RAM_MIRROR_0,
                                  (uint32_t)sizeof g_game_ram, 0u)) {
+        return false;
+    }
+    if (!dq_bus_attach_ram_window(&g_game_bus, g_game_itcm,
+                                  sizeof g_game_itcm, DQ_GAME_ITCM_BASE)) {
         return false;
     }
     dq_ds_io_init(&g_game_io);

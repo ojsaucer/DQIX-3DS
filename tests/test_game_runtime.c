@@ -186,15 +186,25 @@ TEST_CASE(test_game_runtime_ram_window) {
     CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE + 0x10u, &byte));
     CHECK_EQ_INT(byte, 0xA5u);
 
-    /* Outside the window: faults, no fabricated value, RAM untouched. Note that
-     * 0x02400000 is no longer "outside": it is the first main-RAM mirror. */
+    /* Outside every window: faults, no fabricated value, RAM untouched. Note
+     * that 0x02400000 is the first main-RAM mirror and that the byte just
+     * below main RAM (0x01FFFFFF) is the ITCM's last byte, not a hole. */
     const uint32_t faults = bus->fault_count;
     uint8_t before = byte;
-    CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_BASE - 1u, &byte));
+    CHECK(!dq_bus_read8(bus, DQ_GAME_ITCM_BASE - 1u, &byte));
     CHECK(!dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE, &byte));
     CHECK_EQ_INT(byte, before);
     CHECK(bus->fault_count >= faults + 2u);
     CHECK(dq_bus_read8(bus, DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE - 1u, &byte));
+
+    /* The ITCM is a separate 32 KiB array: its last byte is RAM, a store there
+     * is not a main-RAM store, and main RAM still reads its own byte. */
+    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE - 1u, &byte));
+    CHECK(dq_bus_write8(bus, DQ_GAME_ITCM_BASE + 0x10u, 0x5Au));
+    CHECK(dq_bus_read8(bus, DQ_GAME_ITCM_BASE + 0x10u, &byte));
+    CHECK_EQ_INT(byte, 0x5Au);
+    CHECK(dq_bus_read8(bus, DQ_GAME_RAM_BASE + 0x10u, &byte));
+    CHECK_EQ_INT(byte, 0xA5u);
 }
 
 TEST_CASE(test_game_runtime_image_load) {

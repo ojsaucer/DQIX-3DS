@@ -91,6 +91,14 @@ static const fix k_fixtures[] = {
      5u, 0u, 0u, 0u, 0u, EXPECT_EXECUTED, 0u, 0u, 0u, 0u, 0u},
     {FIX_COVERED, "data-processing", "MOV r1,r0,LSL r1", 0xE1A01110u, ARM_CPSR,
      BASE, 1u, 2u, 0u, 0u, 0u, EXPECT_EXECUTED | EXPECT_R1, 0u, 4u, 0u, 0u, 0u},
+    /* A PC destination is a branch (CTR-149): the switch jump reads the
+     * PC as the address + 8, and `MOV pc,r0` branches to r0. */
+    {FIX_COVERED, "data-processing", "ADD pc,pc,r0,LSL #2 (switch jump)",
+     0xE08FF100u, ARM_CPSR, BASE, 1u, 0u, 0u, 0u, 0u,
+     EXPECT_EXECUTED | EXPECT_PC, 0u, 0u, 0u, BASE + 12u, 0u},
+    {FIX_COVERED, "data-processing", "MOV pc,r0 (branch)", 0xE1A0F000u,
+     ARM_CPSR, BASE, DATA_ADDR, 0u, 0u, 0u, 0u, EXPECT_EXECUTED | EXPECT_PC,
+     0u, 0u, 0u, DATA_ADDR, 0u},
     /* --- covered: branch ---------------------------------------------- */
     {FIX_COVERED, "branch", "B +8", 0xEA000000u, ARM_CPSR, BASE, 0u, 0u, 0u,
      0u, 0u, EXPECT_EXECUTED | EXPECT_PC, 0u, 0u, 0u, BASE + 8u, 0u},
@@ -207,6 +215,15 @@ static const fix k_fixtures[] = {
      BASE, DATA_ADDR + 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "data-processing-opcode", "CMP r0,#5 without S", 0xE3400005u,
      ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    /* A PC destination's untakeable forms (CTR-149). */
+    {FIX_REFUSED, "pc", "ADDS pc,pc,r0,LSL #2 (S with the PC)",
+     0xE09FF100u, ARM_CPSR, BASE, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    {FIX_REFUSED, "thumb-mode", "MOV pc,r0 with bit 0 set", 0xE1A0F000u,
+     ARM_CPSR, BASE, BASE + 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    {FIX_REFUSED, "pc", "MOV pc,r0 with bit 1 set", 0xE1A0F000u,
+     ARM_CPSR, BASE, BASE + 2u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    {FIX_REFUSED, "register-shift", "ADD pc,pc,r0,LSL r1", 0xE08FF110u,
+     ARM_CPSR, BASE, 0u, 1u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "pc", "MOV r0,#5 with an unaligned PC", 0xE3A00005u, ARM_CPSR,
      BASE + 2u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
 };

@@ -813,7 +813,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xE4B15004u, "load-store-unprivileged"},
         {0xE5A12004u, "load-store-writeback"},
         {0xE1C12090u, "extra-load-store"},
-        {0xE3A0F000u, "pc"},
+        {0xE3B0F000u, "pc"}, /* MOVS pc,#0 (S with the PC) */
         {0xF7F000F0u, "undefined"},
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
@@ -1212,12 +1212,69 @@ TEST_CASE(test_interp_block_transfer) {
     CHECK_EQ_INT(word, 9u);
 }
 
+/* Data-processing with the PC as destination is a branch (CTR-149): the
+ * game's switch jump `addls pc,pc,r0,lsl #2` and `MOV pc,lr`. */
+TEST_CASE(test_interp_data_processing_pc_branch) {
+    setup();
+    /* ADD pc,pc,r0,LSL #2 at BASE with r0 = 1: the result is the
+     * instruction address + 8 + 4 = BASE + 12. */
+    emit(0, 0xE08FF100u); /* ADD pc,pc,r0,LSL #2 */
+    s_cpu.r[0] = 1u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_interp.executed, 1);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 12u);
+    /* The PC was read as the address + 8: 1 << 2 = 4, not 0. */
+
+    /* MOV pc,lr is the return that way too. */
+    setup();
+    emit(0, 0xE1A0F00Eu); /* MOV pc,lr */
+    s_cpu.r[14] = BASE + 0x40u;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x40u);
+
+    /* A failed condition continues: `ADDNE pc,pc,r0,LSL #2` with Z set is
+     * skipped and the PC moves on by 4. */
+    setup();
+    emit(0, 0x108FF100u); /* ADDNE pc,pc,r0,LSL #2 */
+    s_cpu.r[0] = 1u;
+    s_cpu.cpsr |= DQ_CPSR_Z_BIT;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 4u);
+
+    /* Refusals: an S-set PC write, a Thumb target (bit 0), an unaligned
+     * target (bit 1 with bit 0 clear) and a register-specified shift. */
+    const struct {
+        uint32_t insn;
+        uint32_t r0;
+        const char *detail;
+    } refused[] = {
+        {0xE09FF100u, 1u, "pc"},              /* ADDS pc,pc,r0,LSL #2 */
+        {0xE1A0F000u, BASE + 1u, "thumb-mode"}, /* MOV pc,r0, bit 0 */
+        {0xE1A0F000u, BASE + 2u, "pc"},          /* MOV pc,r0, bit 1 */
+        {0xE08FF110u, 0u, "register-shift"},    /* ADD pc,pc,r0,LSL r1 */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0, refused[i].insn);
+        s_cpu.r[0] = refused[i].r0;
+        s_cpu.r[1] = 1u;
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.fault_pc, BASE);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
 void test_guest_interp_all(void);
 void test_guest_interp_all(void) {
     test_interp_default_off();
     test_interp_data_processing_immediate();
     test_interp_data_processing_arithmetic();
     test_interp_data_processing_bitwise();
+    test_interp_data_processing_pc_branch();
     test_interp_shifts_and_flags();
     test_interp_register_shift();
     test_interp_branch_and_condition();

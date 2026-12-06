@@ -168,7 +168,13 @@ freshness:
 python-test: fixtures
 	$(PYTHON) -m unittest discover -s tools/tests -v
 
-check: test python-test
+# The records are the handoff, so their table is checked against the files it
+# describes. A fresh clone has no `dist/`, so that tree prints a named skip
+# instead of a green pass (the gate says `result=SKIP`).
+records-artifacts:
+	@bash scripts/check_records_artifacts.sh
+
+check: test python-test records-artifacts
 
 clean:
 	rm -rf build/host

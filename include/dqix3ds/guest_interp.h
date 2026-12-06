@@ -30,8 +30,16 @@
  *     the sign, ROR by a multiple of 32 keeps the value and takes C from
  *     bit 31, and RRX is only the immediate ROR #0. Rs = R15 and the
  *     encodings whose bit 7 is set (a multiply or an extra load/store
- *     shares those bits) are `register-shift` refusals. S writes NZCV as the
- *     opcode defines: the logical forms set C from the shifter and leave V,
+ *     shares those bits) are `register-shift` refusals. A **PC destination**
+ *     is a branch, not a data write (the switch jump
+ *     `addls pc,pc,r0,lsl #2` and `MOV pc,lr`): when the condition
+ *     passed, the result becomes the next PC with interworking from bit 0,
+ *     and the PC is read as the address + 8. An S-set PC write is `pc`, a
+ *     register-specified shift with the PC as destination is
+ *     `register-shift`, a Thumb target (bit 0 set) is `thumb-mode` and a
+ *     target with bit 1 set (bit 0 clear) is `pc`.
+ *     S writes NZCV as the opcode defines: the logical forms set C from the
+ *     shifter and leave V,
  *     the arithmetic forms compute C and V from the operation, and
  *     ADC/SBC/RSC read the incoming C. TST/TEQ/CMP/CMN write no register
  *     and require S; MOV/MVN leave Rn at 0000;
@@ -98,7 +106,9 @@
  * odd, and an LDM that loads the PC with S set are `pc`; the `^`
  * user-register block form and a writeback to a base the transfer also
  * covers are `block-transfer`; a post-indexed load/store whose base is the PC is `pc`
- * (it would write the PC back); and an MSR with a zero field mask or an
+ * (it would write the PC back); an S-set data-processing write to the PC,
+ * its unaligned branch target (bit 1 set with bit 0 clear) and a Thumb
+ * target are `pc` / `thumb-mode`; and an MSR with a zero field mask or an
  * SPSR access in User/System is `psr`.
  *
  * Everything else is `DQ_INTERP_FAULT_UNIMPLEMENTED` with the class name as

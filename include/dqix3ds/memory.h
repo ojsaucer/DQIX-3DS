@@ -31,6 +31,7 @@ extern "C" {
 
 #define DQ_BUS_MAX_IO_REGIONS 8
 #define DQ_BUS_MAX_RAM_ALIASES 4
+#define DQ_BUS_MAX_RAM_WINDOWS 2
 
 typedef uint32_t (*dq_bus_io_read_fn)(void *context, uint32_t address,
                                       unsigned width);
@@ -54,6 +55,17 @@ typedef struct dq_bus_ram_alias {
     uint32_t offset;
 } dq_bus_ram_alias;
 
+/* A RAM window with its own backing bytes, for memory that is not main RAM.
+ * The ARM9 ITCM is a separate 32 KiB array whose decoded bank entry is
+ * 0x01FF8000 (docs/architecture/M2_COVERAGE.md): it abuts main RAM but is
+ * not a view of it, so an alias would be wrong. Guest [base, base+size) reads
+ * and writes ram[0, size), byte-lane little-endian and unaligned included. */
+typedef struct dq_bus_ram_window {
+    uint8_t *ram;
+    uint32_t base;
+    uint32_t size;
+} dq_bus_ram_window;
+
 typedef struct dq_bus {
     uint8_t *ram;
     uint32_t ram_base;
@@ -62,6 +74,8 @@ typedef struct dq_bus {
     uint32_t io_count;
     dq_bus_ram_alias alias[DQ_BUS_MAX_RAM_ALIASES];
     uint32_t alias_count;
+    dq_bus_ram_window window[DQ_BUS_MAX_RAM_WINDOWS];
+    uint32_t window_count;
 
     /* Every access attempt is counted, including failed attempts. */
     uint32_t read_count;
@@ -86,6 +100,13 @@ bool dq_bus_attach_io(dq_bus *bus, const dq_bus_io_region *region);
  * and byte-composed accesses are accepted exactly as on the primary window. */
 bool dq_bus_attach_ram_alias(dq_bus *bus, uint32_t base, uint32_t size,
                              uint32_t offset);
+
+/* Adds a RAM window with its own bytes. Rejects a NULL/empty store and one
+ * larger than 32 bits, an overlap with RAM, an alias, an IO region or another
+ * window, and a window that runs past the end of the address space. Accesses
+ * are plain RAM: unaligned and byte-composed exactly as on main RAM. */
+bool dq_bus_attach_ram_window(dq_bus *bus, void *ram, size_t size,
+                              uint32_t base);
 
 /* Little-endian guest accesses. Each returns false and increments fault_count
  * when the access is unmapped, crosses the end of RAM/IO, or lacks a callback

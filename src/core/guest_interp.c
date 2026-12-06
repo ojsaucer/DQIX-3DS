@@ -290,9 +290,12 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
                                   DQ_INTERP_UNSUPPORTED_DATA_PROCESSING_OPCODE),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    /* Every other opcode needs a real destination. PC destinations are
-     * branches, not data-processing. */
-    if (writes && rd == 15u) {
+    /* A PC destination is a branch, not a data write (CTR-149): the result
+     * is the next PC, with interworking from bit 0. An S-set PC write is
+     * UNPREDICTABLE on ARMv5 (it would update the CPSR and branch), so it
+     * keeps its named refusal. */
+    const bool pc_destination = writes && rd == 15u;
+    if (pc_destination && set_flags) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -327,6 +330,13 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
                                       DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
                           DQ_INTERP_FAULT_UNIMPLEMENTED);
         }
+        /* A register-specified shift with the PC as destination is
+         * UNPREDICTABLE on ARMv5. */
+        if (pc_destination) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
         if (!shift_register(reg(cpu, insn & 0xFu), (insn >> 5) & 3u,
                              reg(cpu, rs) & 0xFFu, &operand2, &carry)) {
             return refuse(it, pc, dq_interp_unsupported_name(
@@ -335,7 +345,14 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
         }
     }
 
-    const uint32_t source = reg(cpu, rn);
+    /* Reading the PC as an operand gives the instruction address + 8 in
+     * ARM state, which the switch jump (`addls pc,pc,r0,lsl #2`) relies
+     * on. Only the branch form needs it here, so every other instruction
+     * keeps the operand it had and no existing behaviour moves. */
+    uint32_t source = reg(cpu, rn);
+    if (pc_destination && rn == 15u) {
+        source = pc + 8u;
+    }
     const uint32_t carry_in = (cpu->cpsr & DQ_CPSR_C_BIT) != 0u ? 1u : 0u;
     uint32_t result = 0;
     switch (opcode) {
@@ -352,6 +369,26 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
     case OP_BIC: result = source & ~operand2; break;
     case OP_MVN: result = ~operand2; break;
     default: break;
+    }
+
+    if (pc_destination) {
+        /* The branch takes its interworking from bit 0: a Thumb target is a
+         * state change this interpreter does not execute (refused by name),
+         * and bit 0 clear with bit 1 set is an unaligned branch, which is
+         * UNPREDICTABLE on ARMv5. A refusal writes nothing. */
+        if ((result & 1u) != 0u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_THUMB),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        if ((result & 2u) != 0u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        cpu->r[15] = result;
+        it->executed++;
+        return DQ_INTERP_OK;
     }
 
     /* Arithmetic forms take C and V from the operation and ADC/SBC/RSC also
