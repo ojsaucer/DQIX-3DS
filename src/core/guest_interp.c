@@ -450,6 +450,240 @@ static dq_interp_result extra_load_store(dq_interp *it, uint32_t insn,
     return DQ_INTERP_OK;
 }
 
+/* --- multiply ------------------------------------------------------------- */
+
+/* Short form: `cond 000000 A S Rd Rn Rs 1001 Rm`; long form:
+ * `cond 00001 U A S RdHi RdLo Rs 1001 Rm`. A register operand of R15, a
+ * short-form destination of R15 and a long half of R15 are UNPREDICTABLE
+ * (`pc`); a long form whose halves are one register is UNPREDICTABLE
+ * (`multiply`). S sets N and Z only: C and V are meaningless for a
+ * multiply on ARMv5, so they keep their previous values. */
+static dq_interp_result multiply(dq_interp *it, uint32_t insn, uint32_t pc) {
+    dq_guest_cpu *cpu = it->cpu;
+    const bool long_form = (insn & 0x0F8000F0u) == 0x00800090u;
+    const bool accumulate = ((insn >> 21) & 1u) != 0u;
+    const bool set_flags = ((insn >> 20) & 1u) != 0u;
+    const unsigned rs = (insn >> 8) & 0xFu;
+    const unsigned rm = insn & 0xFu;
+
+    if (long_form) {
+        const bool signed_form = ((insn >> 22) & 1u) != 0u;
+        const unsigned rd_hi = (insn >> 16) & 0xFu;
+        const unsigned rd_lo = (insn >> 12) & 0xFu;
+        if (rd_hi == rd_lo) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_MULTIPLY),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        if (rd_hi == 15u || rd_lo == 15u || rs == 15u || rm == 15u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        const uint32_t rs_value = reg(cpu, rs);
+        const uint32_t rm_value = reg(cpu, rm);
+        uint64_t result = 0;
+        if (signed_form) {
+            int64_t wide = (int64_t)(int32_t)rm_value *
+                           (int64_t)(int32_t)rs_value;
+            if (accumulate) {
+                const uint64_t pair = ((uint64_t)reg(cpu, rd_hi) << 32) |
+                                      (uint64_t)reg(cpu, rd_lo);
+                wide += (int64_t)pair;
+            }
+            result = (uint64_t)wide;
+        } else {
+            result = (uint64_t)rm_value * (uint64_t)rs_value;
+            if (accumulate) {
+                result += ((uint64_t)reg(cpu, rd_hi) << 32) |
+                           (uint64_t)reg(cpu, rd_lo);
+            }
+        }
+        cpu->r[rd_lo] = (uint32_t)result;
+        cpu->r[rd_hi] = (uint32_t)(result >> 32);
+        if (set_flags) {
+            set_flag(cpu, DQ_CPSR_N_BIT,
+                     (result & 0x8000000000000000ull) != 0u);
+            set_flag(cpu, DQ_CPSR_Z_BIT, result == 0u);
+        }
+    } else {
+        const unsigned rd = (insn >> 16) & 0xFu;
+        const unsigned rn = (insn >> 12) & 0xFu;
+        if (rd == 15u || rs == 15u || rm == 15u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        uint32_t result = reg(cpu, rm) * reg(cpu, rs);
+        if (accumulate) {
+            result += reg(cpu, rn);
+        }
+        cpu->r[rd] = result;
+        if (set_flags) {
+            set_nz(cpu, result);
+        }
+    }
+    cpu->r[15] = pc + 4u;
+    it->executed++;
+    return DQ_INTERP_OK;
+}
+
+/* --- PSR transfer --------------------------------------------------------- */
+
+/* MRS: `cond 00010 R 00 1111 Rd 0000 0000 0000`; MSR register:
+ * `cond 00010 R 10 mask 1111 0000 0000 Rm`; MSR immediate:
+ * `cond 00110 R 10 mask 1111 rotate imm8`. A mode change goes through the
+ * `dq_guest_cpu` bank container (CTR-042), never through a second copy of
+ * the state. Rd/Rm = R15 is refused as `pc`; an SPSR access in User or
+ * System is `psr` (no SPSR bank exists); MSR with field mask 0 is `psr`; an
+ * MSR whose mode bits would be illegal is `psr` and changes nothing. In
+ * User mode only the condition flags are writable. */
+static dq_interp_result psr_transfer(dq_interp *it, uint32_t insn,
+                                     uint32_t pc) {
+    dq_guest_cpu *cpu = it->cpu;
+    const bool spsr = ((insn >> 22) & 1u) != 0u;
+    const dq_cpu_mode mode = dq_cpu_get_mode(cpu);
+
+    if ((insn & 0x0FBF0FFFu) == 0x010F0000u) {
+        const unsigned rd = (insn >> 12) & 0xFu;
+        if (rd == 15u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        uint32_t value = 0;
+        const bool ok = spsr ? dq_cpu_get_spsr(cpu, mode, &value)
+                             : dq_cpu_get_cpsr(cpu, &value);
+        if (!ok) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PSR),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        cpu->r[rd] = value;
+    } else {
+        const unsigned field_mask = (insn >> 16) & 0xFu;
+        if (field_mask == 0u) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PSR),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        uint32_t value = 0;
+        if (((insn >> 25) & 1u) != 0u) {
+            const unsigned rotate = (insn >> 8) & 0xFu;
+            value = rotate_right(insn & 0xFFu, rotate * 2u);
+        } else {
+            const unsigned rm = insn & 0xFu;
+            if (rm == 15u) {
+                return refuse(it, pc, dq_interp_unsupported_name(
+                                          DQ_INTERP_UNSUPPORTED_PC),
+                              DQ_INTERP_FAULT_UNIMPLEMENTED);
+            }
+            value = reg(cpu, rm);
+        }
+        uint32_t mask = 0;
+        for (unsigned i = 0; i < 4u; i++) {
+            if (((field_mask >> i) & 1u) != 0u) {
+                mask |= 0xFFu << (8u * i);
+            }
+        }
+        if (mode == DQ_CPU_MODE_USER) {
+            mask &= 0xF0000000u;
+        }
+        const uint32_t merged = value & mask;
+        if (spsr) {
+            uint32_t current = 0;
+            if (!dq_cpu_get_spsr(cpu, mode, &current) ||
+                !dq_cpu_set_spsr(cpu, mode, (current & ~mask) | merged)) {
+                return refuse(it, pc, dq_interp_unsupported_name(
+                                          DQ_INTERP_UNSUPPORTED_PSR),
+                              DQ_INTERP_FAULT_UNIMPLEMENTED);
+            }
+        } else if (!dq_cpu_set_cpsr(cpu, (cpu->cpsr & ~mask) | merged)) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PSR),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+    }
+    cpu->r[15] = pc + 4u;
+    it->executed++;
+    return DQ_INTERP_OK;
+}
+
+/* --- block transfer ------------------------------------------------------- */
+
+/* `cond 100 P U S W L Rn list`, lowest-numbered register at the lowest
+ * address. Refusals: an empty list is `block-transfer`; Rn = R15 or the PC
+ * in the list is `pc`; the `^` user-register bit is `block-transfer` (no
+ * user-bank transfer is modelled); writeback to a base the transfer also
+ * covers is `block-transfer` (UNPREDICTABLE). A mid-transfer bus refusal
+ * names the failing access and keeps the transfers already made: a block
+ * transfer is not atomic, and no later transfer is guessed. */
+static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
+                                       uint32_t pc) {
+    dq_guest_cpu *cpu = it->cpu;
+    const bool pre = ((insn >> 24) & 1u) != 0u;
+    const bool up = ((insn >> 23) & 1u) != 0u;
+    const bool user_bank = ((insn >> 22) & 1u) != 0u;
+    const bool writeback = ((insn >> 21) & 1u) != 0u;
+    const bool load = ((insn >> 20) & 1u) != 0u;
+    const unsigned rn = (insn >> 16) & 0xFu;
+    const uint32_t list = insn & 0xFFFFu;
+
+    if (list == 0u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_BLOCK_TRANSFER),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (rn == 15u || (list & 0x8000u) != 0u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PC),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    if (user_bank ||
+        (writeback && ((list >> rn) & 1u) != 0u)) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_BLOCK_TRANSFER),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+
+    unsigned count = 0;
+    for (unsigned i = 0; i < 16u; i++) {
+        count += (list >> i) & 1u;
+    }
+    uint32_t address = reg(cpu, rn);
+    if (pre && up) {
+        address += 4u; /* IB */
+    } else if (!pre && !up) {
+        address -= 4u * (count - 1u); /* DA */
+    } else if (pre && !up) {
+        address -= 4u * count; /* DB */
+    }
+
+    uint32_t next = address;
+    for (unsigned i = 0; i < 16u; i++) {
+        if (((list >> i) & 1u) == 0u) {
+            continue;
+        }
+        if (load) {
+            uint32_t value = 0;
+            if (!dq_bus_read32(it->bus, next, &value)) {
+                return refuse_bus(it, pc, next, 4u, false);
+            }
+            cpu->r[i] = value;
+        } else if (!dq_bus_write32(it->bus, next, reg(cpu, i))) {
+            return refuse_bus(it, pc, next, 4u, true);
+        }
+        next += 4u;
+    }
+    if (writeback) {
+        cpu->r[rn] = up ? reg(cpu, rn) + 4u * count
+                        : reg(cpu, rn) - 4u * count;
+    }
+    cpu->r[15] = pc + 4u;
+    it->executed++;
+    return DQ_INTERP_OK;
+}
+
 /* --- coprocessor ---------------------------------------------------------- */
 
 /* MRC/MCR are the only coprocessor forms routed (`cond 1110`, bit 4 = 1).
@@ -556,15 +790,20 @@ dq_interp_result dq_interp_step(dq_interp *it) {
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
 
+    if ((insn & 0x0FBF0FFFu) == 0x010F0000u ||
+        (insn & 0x0FB00000u) == 0x01200000u ||
+        (insn & 0x0FB00000u) == 0x03200000u) {
+        return psr_transfer(it, insn, pc);
+    }
+
     const unsigned space = (insn >> 25) & 7u;
     switch (space) {
     case 0: { /* 000: multiply, extra load/store, data-processing register,
                *      PSR transfer, swap */
         if (((insn >> 4) & 1u) != 0u) {
-            if ((insn & 0x0FC000F0u) == 0x00000090u) {
-                return refuse(it, pc, dq_interp_unsupported_name(
-                                          DQ_INTERP_UNSUPPORTED_MULTIPLY),
-                              DQ_INTERP_FAULT_UNIMPLEMENTED);
+            if ((insn & 0x0F8000F0u) == 0x00800090u ||
+                (insn & 0x0FC000F0u) == 0x00000090u) {
+                return multiply(it, insn, pc);
             }
             if ((insn & 0x0FB00FF0u) == 0x01000090u) {
                 return refuse(it, pc, dq_interp_unsupported_name(
@@ -579,13 +818,6 @@ dq_interp_result dq_interp_step(dq_interp *it) {
                 return extra_load_store(it, insn, pc);
             }
         }
-        if ((insn & 0x0FBF0F00u) == 0x010F0000u ||
-            (insn & 0x0FB00000u) == 0x01200000u ||
-            (insn & 0x0FB00000u) == 0x03200000u) {
-            return refuse(it, pc, dq_interp_unsupported_name(
-                                      DQ_INTERP_UNSUPPORTED_PSR),
-                          DQ_INTERP_FAULT_UNIMPLEMENTED);
-        }
         return data_processing(it, insn, pc);
     }
     case 1: /* 001: data-processing immediate */
@@ -597,9 +829,7 @@ dq_interp_result dq_interp_step(dq_interp *it) {
                                   DQ_INTERP_UNSUPPORTED_MEDIA),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     case 4: /* 100: block transfer */
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_BLOCK_TRANSFER),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+        return block_transfer(it, insn, pc);
     case 5: /* 101: branch */
         return branch(it, insn, pc);
     case 6: /* 110 */

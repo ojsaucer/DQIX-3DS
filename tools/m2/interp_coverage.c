@@ -129,11 +129,14 @@ static const fix k_fixtures[] = {
      0xFFFF8001u, 0u, 0u, 0u, 0u},
 
     /* --- refused: one fixture per class the header excludes ------------- */
-    {FIX_REFUSED, "multiply", "MUL r0,r1,r2", 0xE0000192u, ARM_CPSR, BASE, 0u,
+    {FIX_REFUSED, "multiply", "UMULL r0,r0,r1,r2 (one half)",
+     0xE0800192u, ARM_CPSR, BASE, 0u,
      0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
-    {FIX_REFUSED, "block-transfer", "LDMIA r0,{r0,r1}", 0xE8900003u, ARM_CPSR,
+    {FIX_REFUSED, "block-transfer", "LDMIA r0,{} (empty list)",
+     0xE8900000u, ARM_CPSR,
      BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
-    {FIX_REFUSED, "psr", "MRS r0,CPSR", 0xE10F0000u, ARM_CPSR, BASE, 0u, 0u, 0u,
+    {FIX_REFUSED, "psr", "MSR CPSR_<fields>,r0 with mask 0",
+     0xE120F000u, ARM_CPSR, BASE, 0u, 0u, 0u,
      0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "swap", "SWP r0,r2,[r1]", 0xE1010092u, ARM_CPSR, BASE, 0u,
      0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},

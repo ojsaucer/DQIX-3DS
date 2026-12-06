@@ -607,9 +607,11 @@ TEST_CASE(test_runtime_interpreted_stack_block) {
     dq_interp it;
     setup_interpreted(&rt, &bus, &cpu, &it);
 
-    /* stmdb sp!,[r1-r11,lr]: a block transfer, refused by name before any
-     * access, so no stack address is fabricated. */
-    CHECK(dq_bus_write32(&bus, 0x02000800u, 0xE92D4FFEu));
+    /* ldmia r0,{}: an UNPREDICTABLE block transfer (empty list), refused
+     * by name before any access, so no base or stack address is fabricated.
+     * The block-transfer class itself executes now
+     * (tests/test_guest_interp.c). */
+    CHECK(dq_bus_write32(&bus, 0x02000800u, 0xE8900000u));
     CHECK(!dq_runtime_enter_interpreted(&rt, &it, 0x02000800u, 64u));
     CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
     CHECK_EQ_INT(rt.fault_pc, 0x02000800u);

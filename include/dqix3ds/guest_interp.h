@@ -16,27 +16,47 @@
  * and `dq_interp_default_enabled()` is false so a caller has to opt in
  * explicitly for one bounded run.
  *
- * Covered instruction classes (ARM state, bits 27-25 = 000/001/101 forms):
+ * Covered instruction classes (ARM state, bits 27-25 = 000/001/010/100/101
+ * forms):
  *
- *   - data-processing immediate-form MOV/MOVW-less forms: AND, EOR, SUB,
- *     ADD, ORR, MOV, CMP (also TST via AND with S and Rd=0 not supported:
- *     only the listed mnemonics), with immediate operand 2 and its rotate;
+ *   - data-processing immediate-form: AND, EOR, SUB, ADD, ORR, MOV, CMP,
+ *     TST, with immediate operand 2 and its rotate;
  *   - data-processing register-form with an **immediate** shift
  *     (LSL/LSR/ASR/ROR, and RRX for ROR #0);
+ *   - multiply: MUL, MLA and the long UMULL/UMLAL/SMULL/SMLAL forms. S sets
+ *     N and Z; C and V are meaningless for a multiply on ARMv5, so they keep
+ *     their previous values rather than a made-up flag;
+ *   - PSR transfer: MRS (CPSR/SPSR) and MSR (register or immediate value,
+ *     field mask). A mode change goes through the existing `dq_guest_cpu`
+ *     bank container (`dq_cpu_set_cpsr`), and in User mode only the
+ *     condition flags are writable, as the architecture specifies;
  *   - B, BL, BX (BX LR returning to the stop PC ends the run);
  *   - single word/byte load/store with an immediate offset: LDR, STR,
  *     LDRB, STRB, including PC-relative LDR (literal pool);
  *   - extra load/store with an immediate offset: LDRH, STRH, LDRSB, LDRSH,
  *     including a PC-relative base. A halfword access to an odd address is
  *     UNPREDICTABLE on ARMv5, so it is refused as `unaligned` rather than
- *     rotated; a byte access is always aligned.
+ *     rotated; a byte access is always aligned;
+ *   - block transfer: LDMIA/LDMIB/LDMDA/LDMDB and STMIA/STMIB/STMDA/STMDB
+ *     in the active bank, lowest-numbered register at the lowest address,
+ *     with writeback. A block transfer is not atomic: a bus refusal names
+ *     the failing access and keeps the transfers already made.
+ *
+ * Every UNPREDICTABLE or undefined form inside a covered class is refused
+ * by name rather than guessed: a multiply or PSR transfer naming R15 is
+ * `pc`; a long multiply whose halves are one register and an empty
+ * block-transfer list are the class's own name; a block transfer with the
+ * PC in its list or R15 as its base is `pc`; the `^` user-register block
+ * form and a writeback to a base the transfer also covers are
+ * `block-transfer`; and an MSR with a zero field mask or an SPSR access in
+ * User/System is `psr`.
  *
  * Everything else is `DQ_INTERP_FAULT_UNIMPLEMENTED` with the class name as
- * the detail: multiply, block transfer, PSR transfer, swap, coprocessor,
- * undefined instruction, Thumb, media/DSP, register-specified shift,
- * load/store register offset, an extra load/store register offset, extra
- * load/store forms other than LDRH/STRH/LDRSB/LDRSH (dual transfers),
- * unaligned halfword access, unaligned PC.
+ * the detail: swap, coprocessor, undefined instruction, Thumb, media/DSP,
+ * register-specified shift, load/store register offset, an extra load/store
+ * register offset, extra load/store forms other than LDRH/STRH/LDRSB/LDRSH
+ * (dual transfers), unaligned halfword access, an unsupported
+ * data-processing opcode, and unaligned PC.
  *
  * A memory access the bus refuses is `DQ_INTERP_FAULT_BUS` and names the
  * access (`fault_addr`, `fault_width` and `fault_write`); a refused
@@ -86,7 +106,10 @@ typedef enum dq_interp_unsupported {
 typedef enum dq_interp_result {
     /* One instruction executed; PC, flags and memory updated. */
     DQ_INTERP_OK = 0,
-    /* The next PC is the stop PC (the bank edge): nothing was executed. */
+    /* The next PC is the stop PC (the bank edge). `dq_interp_run` returns
+     * this before executing anything; `dq_interp_step` returns it after
+     * executing a transfer that landed on the stop PC (for example BX LR),
+     * so the stop then applies to the next step. */
     DQ_INTERP_STOP,
     /* The run's instruction budget ran out before the stop PC. */
     DQ_INTERP_BUDGET,
@@ -139,9 +162,12 @@ bool dq_interp_init(dq_interp *it, dq_guest_cpu *cpu, dq_bus *bus);
 dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget);
 
 /* Executes exactly one instruction. On a refusal the CPU, memory and
- * `executed` are unchanged and `fault_pc`/`detail` name the reason; a
- * condition that fails is not a refusal: the instruction is skipped as an
- * executed instruction, as the architecture does. */
+ * `executed` are unchanged and `fault_pc`/`detail` name the reason, with
+ * one documented exception: a block transfer is not atomic, so a bus refusal
+ * mid-transfer keeps the transfers it already made (never a later one) while
+ * `executed` stays unchanged. A condition that fails is not a refusal: the
+ * instruction is skipped as an executed instruction, as the architecture
+ * does. */
 dq_interp_result dq_interp_step(dq_interp *it);
 
 #endif /* DQIX3DS_GUEST_INTERP_H */

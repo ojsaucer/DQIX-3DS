@@ -284,9 +284,9 @@ TEST_CASE(test_interp_refusals_leave_state) {
         uint32_t insn;
         const char *detail;
     } refused[] = {
-        {0xE0010392u, "multiply"},
-        {0xE891000Fu, "block-transfer"},
-        {0xE10F0000u, "psr"},
+        {0xE0800192u, "multiply"},
+        {0xE8900000u, "block-transfer"},
+        {0xE120F000u, "psr"},
         {0xE1031092u, "swap"},
         {0xEE000000u, "coprocessor"},
         {0xE7F000F0u, "media"},
@@ -421,6 +421,251 @@ TEST_CASE(test_interp_names_are_locked) {
                  "load-store-post-index");
 }
 
+TEST_CASE(test_interp_multiply) {
+    setup();
+    /* 0: MOV r0,#6; 4: MOV r1,#7; 8: MUL r2,r1,r0;
+     * 12: MLA r3,r1,r0,r9; 16: UMULL r4,r5,r0,r1;
+     * 20: UMLAL r4,r5,r0,r1; 24: SMULLS r6,r7,r8,r1 (r8 = -1). */
+    emit(0, 0xE3A00006u);
+    emit(4, 0xE3A01007u);
+    emit(8, 0xE0020091u);
+    emit(12, 0xE0239091u);
+    emit(16, 0xE0845190u);
+    emit(20, 0xE0A45190u);
+    emit(24, 0xE0D67198u);
+    s_cpu.r[8] = 0xFFFFFFFFu;
+
+    s_interp.stop_pc = BASE + 28u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 32), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_interp.executed, 7);
+    CHECK_EQ_INT(s_cpu.r[2], 42u);
+    CHECK_EQ_INT(s_cpu.r[3], 42u);
+    CHECK_EQ_INT(s_cpu.r[5], 84u);
+    CHECK_EQ_INT(s_cpu.r[4], 0u);
+    /* -1 * 7 = -7: the high word is all ones, the low word 0xFFFFFFF9. */
+    CHECK_EQ_INT(s_cpu.r[6], 0xFFFFFFFFu);
+    CHECK_EQ_INT(s_cpu.r[7], 0xFFFFFFF9u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_N_BIT) != 0u);
+    CHECK((s_cpu.cpsr & DQ_CPSR_Z_BIT) == 0u);
+
+    /* UNPREDICTABLE forms inside the class are named refusals. */
+    const struct {
+        uint32_t insn;
+        const char *detail;
+    } refused[] = {
+        {0xE000019Fu, "pc"},      /* MUL r0,r15,r1 */
+        {0xE0800192u, "multiply"}, /* UMULL r0,r0,r1,r2 */
+        {0xE00F0291u, "pc"},      /* MUL r15,r1,r2 */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0, refused[i].insn);
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
+TEST_CASE(test_interp_psr_transfer) {
+    setup();
+    /* 0: MSR CPSR_f,#0xF0000000 (0xF0 ror 8); 4: MRS r0,CPSR;
+     * 8: MOV r13,#5; 12: MOV r14,#6; 16: MSR CPSR_fsxc,r7 (IRQ, I|F). */
+    emit(0, 0xE328F4F0u);
+    emit(4, 0xE10F0000u);
+    emit(8, 0xE3A0D005u);
+    emit(12, 0xE3A0E006u);
+    emit(16, 0xE12FF007u);
+    s_cpu.r[7] = 0x000000D2u; /* IRQ (0x12), I and F set */
+    s_interp.stop_pc = BASE + 20u;
+
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.cpsr, 0xF00000D3u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 0xF00000D3u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[13], 5u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[14], 6u);
+    /* The bank switch saves Supervisor SP/LR and loads the IRQ bank. */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_cpu_get_mode(&s_cpu), DQ_CPU_MODE_IRQ);
+    CHECK_EQ_INT(s_cpu.r[13], 0u);
+    CHECK_EQ_INT(s_cpu.r[14], 0u);
+    CHECK_EQ_INT(s_cpu.banked_sp[3], 5u);
+    CHECK_EQ_INT(s_cpu.banked_lr[3], 6u);
+
+    /* MRS SPSR reads the current bank's saved status. */
+    setup();
+    emit(0, 0xE14F7000u); /* MRS r7,SPSR */
+    CHECK(dq_cpu_set_spsr(&s_cpu, DQ_CPU_MODE_SUPERVISOR, 0xA5A5A5A5u));
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[7], 0xA5A5A5A5u);
+
+    /* In User mode only the flags are writable, and mode bits cannot change. */
+    setup();
+    emit(0, 0xE12FF000u); /* MSR CPSR_fsxc,r0 */
+    CHECK(dq_cpu_set_mode(&s_cpu, DQ_CPU_MODE_USER));
+    CHECK_EQ_INT(s_cpu.cpsr, 0x000000D0u);
+    s_cpu.r[0] = 0x000000FFu;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.cpsr, 0x000000D0u);
+
+    /* Named refusals: a zero field mask, R15 operands, and an SPSR access in
+     * User mode. */
+    const struct {
+        uint32_t insn;
+        uint32_t rm_value;
+        bool user_mode;
+        const char *detail;
+    } refused[] = {
+        {0xE120F000u, 0u, false, "psr"}, /* MSR CPSR_<fields>,r0, mask 0 */
+        {0xE10FF000u, 0u, false, "pc"},  /* MRS r15,CPSR */
+        {0xE128F00Fu, 0u, false, "pc"},  /* MSR CPSR_f,r15 */
+        {0xE14F0000u, 0u, true, "psr"},  /* MRS r0,SPSR in User mode */
+        {0xE121F000u, 0x00000003u, false, "psr"}, /* illegal mode 3 */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0, refused[i].insn);
+        s_cpu.r[0] = refused[i].rm_value;
+        if (refused[i].user_mode) {
+            CHECK(dq_cpu_set_mode(&s_cpu, DQ_CPU_MODE_USER));
+        }
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+}
+
+TEST_CASE(test_interp_block_transfer) {
+    setup();
+    /* 0: MOV r0,#0x02000000; 4: MOV r1,#1; 8: MOV r2,#2; 12: MOV r3,#3;
+     * 16: STMIA r0,{r1-r3}; 20..28: clear r1-r3; 32: LDMIA r0,{r1-r3};
+     * 36: ADD r0,r0,#0x100; 40: STMIB r0,{r1-r3}; 44: LDMIB r0,{r5-r7}. */
+    emit(0, 0xE3A00402u);
+    emit(4, 0xE3A01001u);
+    emit(8, 0xE3A02002u);
+    emit(12, 0xE3A03003u);
+    emit(16, 0xE880000Eu);
+    emit(20, 0xE3A01000u);
+    emit(24, 0xE3A02000u);
+    emit(28, 0xE3A03000u);
+    emit(32, 0xE890000Eu);
+    emit(36, 0xE2800C01u); /* ADD r0,r0,#0x100 */
+    emit(40, 0xE980000Eu); /* STMIB r0,{r1-r3} */
+    emit(44, 0xE99000E0u); /* LDMIB r0,{r5-r7} */
+
+    s_interp.stop_pc = BASE + 48u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 64), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_interp.executed, 12);
+    uint32_t word = 0;
+    CHECK(dq_bus_read32(&s_bus, BASE, &word));
+    CHECK_EQ_INT(word, 1u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 4u, &word));
+    CHECK_EQ_INT(word, 2u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 8u, &word));
+    CHECK_EQ_INT(word, 3u);
+    CHECK_EQ_INT(s_cpu.r[1], 1u);
+    CHECK_EQ_INT(s_cpu.r[2], 2u);
+    CHECK_EQ_INT(s_cpu.r[3], 3u);
+    /* STMIB r4 = BASE+0x100 writes at +4, +8, +0xC; LDMIB reads r5-r7. */
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 0x100u);
+    CHECK_EQ_INT(s_cpu.r[5], 1u);
+    CHECK_EQ_INT(s_cpu.r[6], 2u);
+    CHECK_EQ_INT(s_cpu.r[7], 3u);
+
+    /* DA stores descend below the base; DB descends and loads from there. */
+    setup();
+    /* 0: MOV r0,#0x02000000; 4: ADD r0,r0,#0x100; 8: MOV r1,#4;
+     * 12: MOV r2,#5; 16: MOV r3,#6; 20: STMDA r0,{r1-r3};
+     * 24: LDMDA r0,{r5-r7}; 28: STMDB r0,{r1-r3}; 32: LDMDB r0,{r8-r10} */
+    emit(0, 0xE3A00402u);
+    emit(4, 0xE2800C01u); /* ADD r0,r0,#0x100 */
+    emit(8, 0xE3A01004u);
+    emit(12, 0xE3A02005u);
+    emit(16, 0xE3A03006u);
+    emit(20, 0xE800000Eu);
+    emit(24, 0xE81000E0u);
+    emit(28, 0xE900000Eu);
+    emit(32, 0xE9100700u);
+    s_interp.stop_pc = BASE + 36u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 64), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_interp.executed, 9);
+    /* The DA store puts 4/5/6 at 0xF8/0xFC/0x100 and the DB store then
+     * puts 4/5/6 at 0xF4/0xF8/0xFC, so the last write wins. */
+    CHECK(dq_bus_read32(&s_bus, BASE + 0x0F4u, &word));
+    CHECK_EQ_INT(word, 4u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 0x0F8u, &word));
+    CHECK_EQ_INT(word, 5u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 0x0FCu, &word));
+    CHECK_EQ_INT(word, 6u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 0x100u, &word));
+    CHECK_EQ_INT(word, 6u);
+    CHECK_EQ_INT(s_cpu.r[5], 4u);
+    CHECK_EQ_INT(s_cpu.r[6], 5u);
+    CHECK_EQ_INT(s_cpu.r[7], 6u);
+    CHECK_EQ_INT(s_cpu.r[8], 4u);
+    CHECK_EQ_INT(s_cpu.r[9], 5u);
+    CHECK_EQ_INT(s_cpu.r[10], 6u);
+
+    /* Writeback updates the base after the transfer. */
+    setup();
+    emit(0, 0xE3A00402u); /* MOV r0,#0x02000000 */
+    emit(4, 0xE3A01007u); /* MOV r1,#7 */
+    emit(8, 0xE8A00002u); /* STMIA r0!,{r1} */
+    s_interp.stop_pc = BASE + 12u;
+    CHECK_EQ_INT(dq_interp_run(&s_interp, 8), DQ_INTERP_STOP);
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 4u);
+
+    /* Named refusals. */
+    const struct {
+        uint32_t insn;
+        const char *detail;
+    } refused[] = {
+        {0xE8900000u, "block-transfer"}, /* LDMIA r0,{} */
+        {0xE8908000u, "pc"},             /* LDMIA r0,{r15} */
+        {0xE8D00002u, "block-transfer"}, /* LDMIA r0,{r1}^ */
+        {0xE8B40010u, "block-transfer"}, /* LDMIA r4!,{r4} */
+        {0xE89F0001u, "pc"},             /* LDMIA r15,{r0} */
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        setup();
+        emit(0, refused[i].insn);
+        s_cpu.r[0] = BASE;
+        s_cpu.r[4] = BASE + 0x100u;
+        dq_guest_cpu before;
+        copy_cpu(&before);
+        CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+        CHECK_EQ_STR(s_interp.detail, refused[i].detail);
+        CHECK_EQ_INT(s_interp.executed, 0);
+        CHECK(same_cpu(&before, &s_cpu));
+    }
+
+    /* A mid-transfer bus refusal names the failing access and keeps the
+     * transfer already made (a block transfer is not atomic). */
+    setup();
+    emit(0, 0xE3A01009u); /* MOV r1,#9 */
+    emit(4, 0xE3A0200Au); /* MOV r2,#10 */
+    emit(8, 0xE8890006u); /* STMIA r9,{r1,r2} */
+    s_cpu.r[9] = BASE + 0xFFCu; /* the second store is past the window */
+    s_cpu.r[15] = BASE;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_BUS);
+    CHECK_EQ_INT(s_interp.fault_addr, BASE + 0x1000u);
+    CHECK_EQ_INT(s_interp.fault_width, 4u);
+    CHECK(s_interp.fault_write);
+    CHECK_EQ_INT(s_interp.executed, 2);
+    CHECK(dq_bus_read32(&s_bus, BASE + 0xFFCu, &word));
+    CHECK_EQ_INT(word, 9u);
+}
+
 void test_guest_interp_all(void);
 void test_guest_interp_all(void) {
     test_interp_default_off();
@@ -429,6 +674,9 @@ void test_guest_interp_all(void) {
     test_interp_branch_and_condition();
     test_interp_load_store();
     test_interp_extra_load_store();
+    test_interp_multiply();
+    test_interp_psr_transfer();
+    test_interp_block_transfer();
     test_interp_refusals_leave_state();
     test_interp_run_to_stop_pc();
     test_interp_names_are_locked();
