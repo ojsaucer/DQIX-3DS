@@ -368,6 +368,23 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-07, CTR-191 — high-degree seeds batch; the stop is a device again):
+
+- **The run reaches 598,960 instructions** (from 598,941), all comparisons PASS,
+  and stops on **DMA0CNT_H (`0x040000BA`)** read at `0x020C9F4C` in
+  `ResetDMAChannel` (`0x020C9F2C`).
+- The batch was chosen by call-graph degree, not by walking one call at a time:
+  decode `bl`/`blx` immediates inside every symbol extent, take the closure of
+  the init root `func_020c8368` (81 named / 57 unseeded) and seed the 42 with
+  degree >= 2. Highest fan-in: `func_020c9be0` (40 callers), `func_020ca408`
+  (26), `InvalidateDataCacheRange` (25); biggest orchestrator: `func_020d16b0`
+  (11 callees). Seeds 255 -> 297.
+- A naive SWI scan flagged two seeded extents; the gate linked and ran them with
+  no `runtime_swi` reference, so the flagged words are literal-pool data on this
+  path, not executed SVIs. No hook was stubbed.
+- Host **274,342 checks, 0 failures**, Python **622 OK (16 skipped)**; artifacts
+  unchanged (tooling-only change).
+
 Newest (2026-12-07, CTR-190 — function seeds carry the run into the SDK init tree):
 
 - **The run reaches 598,941 instructions** (from 598,759), all comparisons PASS,

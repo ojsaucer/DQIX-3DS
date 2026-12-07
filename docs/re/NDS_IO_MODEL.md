@@ -5,15 +5,17 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA, frame or display effect is modeled.
 
-## Current stop (CTR-190, 2026-12-07)
+## Current stop (CTR-191, 2026-12-07)
 
-The reset path now executes **598,941** instructions and stops on a **dispatch
-miss at `0x020C9BFC`** — `func_020c9bfc` (ARM, 0x10), called from
-`func_020cad00` at `0x020CAD08`. The stops since EXMEMCNT are all **missing bank
-entries, not I/O devices**: `UnlockGamecardBusLock` (0x020C6EA4, reached with
-`bx ip` through `WeakUnlockGamecardBusLock`), `func_020c84b4` (0x020C84B4), then
-`func_020c9bfc` after the init/CP15 helpers in between were seeded. The section
-below records the earlier IPC boundary at 598,325 and is kept as history.
+The reset path now executes **598,960** instructions and stops on a **device**:
+an `unmapped io` read of **DMA0CNT_H (`0x040000BA`)** at `0x020C9F4C`, inside
+`ResetDMAChannel` (`0x020C9F2C`). The function stops since EXMEMCNT
+(`UnlockGamecardBusLock` 0x020C6EA4, `func_020c84b4` 0x020C84B4,
+`func_020c9bfc` 0x020C9BFC) were closed by seeding the init closure by
+call-graph degree (CTR-190/191); the path has now left that closure and reached
+the first unmodelled device since EXMEMCNT. The DMA block is the next model to
+add. The section below records the earlier IPC boundary at 598,325 and is kept
+as history.
 
 ## Where the reset prefix stops after the IPC block (CTR-160 history)
 

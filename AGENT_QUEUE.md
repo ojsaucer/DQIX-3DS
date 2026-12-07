@@ -15,7 +15,21 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-203 (next): seed the SDK init closure in one batch.**
+**M2-204 (next): model the DMA block (`0x040000B0`-`0x040000DF`).**
+The run now stops reading DMA0CNT_H (`0x040000BA`) at `0x020C9F4C` inside
+`ResetDMAChannel` (`0x020C9F2C`): it clears `0x3A00` and `0x8000`, writes the
+control halfword back, then zeroes SAD/DAD/CNT_L while the channel is idle. Model
+the four channels as documented (GBATEK "DS DMA Transfers": SAD +0, DAD +4,
+CNT_L +8, CNT_H +10 per channel) as stored registers with read-back; enable
+(bit 15) is never set on this path, so no transfer, timing or bus effect exists
+to model. Do not invent FIFO or sound-DMA behaviour until a run needs it. Re-run
+the gate and report the new stop.
+
+**M2-203 (done, CTR-191): the init closure was seeded by call-graph degree.**
+42 unseeded closure functions with degree >= 2 were added in one batch
+(255 -> 297 seeds), headed by `func_020c9be0` (40 callers), `func_020ca408`
+(26), `InvalidateDataCacheRange` (25) and `func_020d16b0` (11 callees). The run
+went **598,941 -> 598,960**, left the function chain and stopped on DMA0CNT_H.
 The run is inside the init tree that follows gamecard ownership and now stops on
 `func_020c9bfc` (`0x020C9BFC`, ARM 0x10), called from `func_020cad00`. Seeding one
 function per gate run costs ~8 minutes each, so decode the direct `bl` targets

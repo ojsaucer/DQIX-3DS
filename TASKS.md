@@ -5,6 +5,38 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-191 — High-degree seeds in one batch reach the DMA controller
+- Owner: harness/execution. Status: **verified-host**.
+- Method (owner direction: focus on the functions with the most callers/callees):
+  decoded the ARM9 call graph from `symbols.txt` plus every `bl`/`blx` immediate
+  inside each symbol extent, took the direct-call closure of the init root
+  `func_020c8368` (81 named functions, 57 unseeded) and ranked by
+  callers+callees. Seeded the **42 unseeded functions with degree >= 2**, every
+  one with its symbol extent and mode, so 297 seeds in total.
+- Highest-degree members: `func_020c9be0` (40 callers, 0x10),
+  `func_020ca408` (26), `InvalidateDataCacheRange` (25),
+  `DMAMemcpySynchronous16Bit` (13), `SendCommandToArm7` (12),
+  `SetArm9IPCCommandHandler` (10), `MarkContextReadyAndSwitch` (9),
+  `func_020ca458` (9), `IsIPCCommandHandlerRegistered` (8),
+  `SwitchContext` (6 in / 4 out), `PopulateContext` (5 / 7) and
+  `func_020d16b0` (1 / 11).
+- **Result: 598,941 -> 598,960 guest instructions** (+19), all comparisons
+  **PASS (598960/598960)**, gate **`CTR-016 exact-size boundary: PASS`**. The
+  run leaves the function-veneer chain and stops on a **device**:
+  `unmapped io: addr=0x040000BA pc=0x020C9F50`.
+- **New stop: DMA0CNT_H (`0x040000BA`)**, read at `0x020C9F4C` inside
+  `ResetDMAChannel` (`0x020C9F2C`, 0x7C): it loads the control halfword, clears
+  `0x3A00` and `0x8000`, writes it back, then zeroes the channel's SAD/DAD/CNT_L
+  while idle. `reset_walk`-style naming does not apply yet: the DMA block is not
+  in the I/O model.
+- One checked assumption: a naive SWI scan flagged two seeded functions
+  (`func_020d16b0`, `GenerateLockOwnerID`) because of `0x0F...` words in their
+  extents; the gate emitted and linked them **without a `runtime_swi` reference**,
+  so those words are not executed SVIs on this path. No hook was stubbed.
+- Coordinator-verified: gate exit 0 with `CTR-016 exact-size boundary: PASS`;
+  `make -f Makefile.host check` exit 0, **274,342 checks, 0 failures**, Python
+  **622 OK (16 skipped)**, `records-artifacts: PASS`.
+
 ### CTR-190 — Three function seeds move the run into the SDK init sequence
 - Owner: harness/execution. Status: **verified-host**.
 - The stop after EXMEMCNT was a **function**, not a device, so this round
