@@ -21,6 +21,10 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 - With the call passed the path loops: `step limit: insns=2000000
   pc=0x020CAE8C`, both sides identical, `completion=FAIL` (bound, not a stop).
   The generated-side bound (M2-206) is now in `runtime_should_yield_slow()`.
+- The wait is named: 107,720 of those steps are the call site `0x020D1640`,
+  the loop that waits for bit 13 of `0x027FFF8C` (handler 13 registered on
+  side 1). The port seeds bit 12 only, so it cannot clear. What the ARM9
+  expects of the ARM7 for command 13 is M2-211.
 - Host 274,453 checks / 0 failures; Python 622 OK (16 skipped).
 
 ### CTR-195 — The THUMB BIOS thunk and its SWI boundary; the bus stops aliasing devices into RAM

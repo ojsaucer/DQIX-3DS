@@ -1349,8 +1349,8 @@ int main(int argc, char** argv) {
     if (g_step_limit_hit) {
         /* A wait with no bounded exit: name the bound and the polling PC so the
          * stop is measured, not a hang. */
-        std::printf("step limit: insns=%u pc=0x%08X", g_insn_count[0],
-                    g_cpu.R[15] & ~1u);
+        std::printf("step limit: insns=%llu pc=0x%08X",
+                    (unsigned long long)g_insn_count[0], g_cpu.R[15] & ~1u);
         nl_out();
     }
     std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",

@@ -5,13 +5,26 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (M2-208, 2026-12-07)
+## Current stop (M2-210, 2026-12-07)
 
-The reset path executes **599,595** instructions and stops on
+The reset path now runs past the BIOS call and stops on the step bound:
+`step limit: insns=2000000 pc=0x020CAE8C`, both sides identical
+(`registers`, `cpsr`, `memory`, `dispatch`, `insns` PASS, `completion=FAIL`
+because neither reached a terminal stop). The PC is a `bx lr`, so the budget
+belongs to a caller: 107,720 steps are calls from `0x020D1640`, the loop that
+repeats `IsIPCCommandHandlerRegistered(13, side 1)` until bit 13 of
+`0x027FFF8C` is set, then registers its own handler 13. The port seeds bit 12
+only (`dq_ipc_peer_command_mask()`), so that registration never appears and the
+loop cannot exit; whether the ARM9 needs anything from the ARM7 beyond the
+registration is M2-211.
+
+How the path got here (M2-208, kept for the model it establishes):
+
+Before the BIOS call, the path executed **599,595** instructions and stopped on
 `service boundary: swi=0x0B at=0x020001C0 pc=0x020001C2` — the THUMB BIOS-call
-thunk. Both sides agree (`registers`, `cpsr`, `memory`, `dispatch`,
+thunk. Both sides agreed (`registers`, `cpsr`, `memory`, `dispatch`,
 `completion`, `insns` all PASS at 599595/599595, 586 dispatch entries,
-`misses=0`), so the next blocker is the service the SWI represents, not a
+`misses=0`), so the next blocker was the service the SWI represents, not a
 device.
 
 `VRAMCNT_A..H` (`0x04000240..0x04000247`) is now modeled: eight one-byte

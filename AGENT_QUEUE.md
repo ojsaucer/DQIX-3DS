@@ -53,14 +53,23 @@ emitter ends a function at its SWI, so after a handled service `runtime_swi`
 resumes the same bank entry at the return address: the thunk's `bx lr` then
 executes for real (targeted run: 9/9 instructions, all comparisons PASS).
 
-**M2-206 (in progress): bound a wait; name where it waits.** The bound is in:
+**M2-206 (done, 2026-12-07): bound a wait and name where it waits.**
 `runtime_should_yield_slow()` enforces the reference's 2,000,000-step limit on
-the generated side and reports `step limit: insns=... pc=...`. With CpuSet
-passed, the full path now hits it: `step limit: insns=2000000 pc=0x020CAE8C`,
-both sides byte-identical, `completion=FAIL` because neither reached a terminal
-stop. Next: identify what `0x020CAE8C` waits for (timer? IPC? a mode flag the
-runtime has not set?) and model that cause, so the stop becomes a real
-blocker instead of a bound.
+the generated side and reports `step limit: insns=... pc=...`; both sides stay
+comparable under the same bound (`2000000/2000000`, state identical,
+`completion=FAIL`). The bound's PC turned out to be a `bx lr`, not a loop: a
+temporary histogram of call sites by return address showed **107,720 calls from
+`0x020D1640`**, the loop that waits for bit 13 of `0x027FFF8C`
+(`IsIPCCommandHandlerRegistered(13, side 1)`) before registering its own handler
+13. The port seeds bit 12 only, so that wait can never clear.
+
+**M2-211 (next): what command 13 on the ARM7 side means.** The waiting loop
+(`0x020D1618..0x020D1670`) runs `func_020d12e4` (the CpuSet call), zeroes
+`0x02111678+0xC`, waits for handler 13 on side 1, registers/unregisters its own
+handler 13, and calls `0x020D16B0`. Decide from the code what the ARM9 expects
+the ARM7 to do for command 13 (registration alone, or a reply the ARM9 then
+blocks on), then model that in the port's IPC side instead of seeding the bit.
+Everything the ARM9 does after the registration is the next measurable stop.
 
 **M2-207 (done, CTR-195): the THUMB BIOS-call thunk and the SWI boundary.**
 `thunk_020001c0` is declared as a constant 4-byte THUMB extent (seeds 311 -> 312,

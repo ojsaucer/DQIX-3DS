@@ -429,6 +429,17 @@ Newest (2026-12-07, M2-210 — the BIOS `CpuSet` call; the path continues into a
   bound is M2-206's: a wait loop compiled into the bank cannot be bounded from
   outside, so `runtime_should_yield_slow()` enforces the same 2,000,000- step
   limit the reference uses and reports the polling PC.
+- **The wait is named: a missing ARM7 registration of command 13.** The bound's
+  PC (`0x020CAE8C`) is the `bx lr` that ends `IsIPCCommandHandlerRegistered`
+  (`0x020CAE70`), so the loop was in a caller. Counting call sites by return
+  address (a temporary histogram in the harness, since removed) put
+  **107,720 of the 2,000,000** at `0x020D1640`: that loop sets `r5 = 13`,
+  `r4 = 1` and repeats until `IsIPCCommandHandlerRegistered(13, side 1)` — bit
+  13 of `0x027FFF8C` — is set, then registers its own handler 13 and unregisters
+  it again. Both masks read `0x00001000` at the bound, i.e. the port's seed of
+  bit 12 (`dq_ipc_peer_command_mask()`) and nothing else, so this wait cannot
+  clear. Seeding bit 13 blindly is not the fix: the next thing that loop does is
+  send command 13 to an ARM7 the port has no model of (M2-211).
 - Host **274,453 checks, 0 failures**; Python **622 OK (16 skipped)**.
 
 M2-208 (VRAM bank control; the harness runs the port's register model):
