@@ -29,6 +29,33 @@ static bool attach_block(dq_bus *bus, uint8_t *ram, size_t size, dq_ds_io *io) {
     return dq_ds_io_attach(io, bus) == DQ_DS_IO_REGION_COUNT;
 }
 
+typedef struct dma_bus_view {
+    dq_bus *bus;
+} dma_bus_view;
+
+/* The production runtime's accessors are the same two calls; the test uses the
+ * bus directly so an immediate copy is checked end to end. */
+static bool dma_test_read(void *context, uint32_t address, unsigned width,
+                          uint32_t *value) {
+    dma_bus_view *view = (dma_bus_view *)context;
+    if (width == 4u) return dq_bus_read32(view->bus, address, value);
+    if (width == 2u) {
+        uint16_t half = 0u;
+        if (!dq_bus_read16(view->bus, address, &half)) return false;
+        *value = half;
+        return true;
+    }
+    return false;
+}
+
+static bool dma_test_write(void *context, uint32_t address, unsigned width,
+                           uint32_t value) {
+    dma_bus_view *view = (dma_bus_view *)context;
+    if (width == 4u) return dq_bus_write32(view->bus, address, value);
+    if (width == 2u) return dq_bus_write16(view->bus, address, (uint16_t)value);
+    return false;
+}
+
 TEST_CASE(test_ds_io_reset_values) {
     uint8_t ram[16];
     dq_bus bus;
@@ -522,16 +549,103 @@ TEST_CASE(test_ds_io_dma_block_stores_channels) {
     CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_DMA0 + 10u), "DMA0") == 0);
     CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_DMA3 + 10u), "DMA3") == 0);
 
-    /* An enable bit is stored and has no effect: nothing is copied. */
+    /* An enable bit with no memory owner is refused, not fabricated: the bit
+     * stays set and the refusal is counted, so a run reports a wait instead of
+     * pretending the transfer happened. */
     CHECK(dq_bus_write16(&bus, DQ_DS_REG_DMA0 + 10u, 0x8000u));
     CHECK_EQ_INT(io.dma_regs[0x0A], 0x00u);
     CHECK_EQ_INT(io.dma_regs[0x0B], 0x80u);
+    CHECK_EQ_INT(io.dma_transfers, 0u);
+    /* Channel 3's 0xBEEF above also set enable, with no accessors, so two
+     * enables have been refused here. */
+    CHECK_EQ_INT(io.dma_refusals, 2u);
 
     /* The block ends at +0xE0: one byte further is not a DMA register. */
     const uint32_t faults = bus.fault_count;
     CHECK(dq_ds_io_register_name(DQ_DS_REG_DMA3 + 12u) == NULL);
     CHECK(!dq_bus_read32(&bus, DQ_DS_REG_DMA3 + 12u, &word));
     CHECK_EQ_INT(bus.fault_count, faults + 1u);
+}
+
+/* The reset path's own transfer: `DMAMemcpySynchronous16Bit` writes SAD, DAD and
+ * CNT_L/CNT_H in one 32-bit store with enable set (`(byte_count >> 1) |
+ * 0x8000`), then polls enable clear. The model copies CNT_L 16-bit units and
+ * clears enable, which is exactly the edge the guest waits for. */
+TEST_CASE(test_ds_io_dma_immediate_transfer_retires) {
+    uint8_t ram[256];
+    dq_bus bus;
+    dq_ds_io io;
+    dma_bus_view view = {&bus};
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+    dq_ds_io_set_dma_memory(&io, dma_test_read, dma_test_write, &view);
+
+    for (uint32_t i = 0; i < 32u; i++) {
+        CHECK(dq_bus_write8(&bus, RAM_BASE + 0x40u + i,
+                            (uint8_t)(0x10u + i)));
+        CHECK(dq_bus_write8(&bus, RAM_BASE + 0x80u + i, 0u));
+    }
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0, RAM_BASE + 0x40u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 4u, RAM_BASE + 0x80u));
+    /* 8 halfwords, 16-bit, increment both, immediate start, enable. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 8u, 0x80000008u));
+
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DMA0, &word));
+    CHECK_EQ_INT(word, RAM_BASE + 0x40u);
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DMA0 + 4u, &word));
+    CHECK_EQ_INT(word, RAM_BASE + 0x80u);
+    uint16_t half = 0xFFFFu;
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA0 + 10u, &half));
+    CHECK_EQ_INT(half, 0u); /* enable cleared by the completed transfer */
+    CHECK_EQ_INT(io.dma_transfers, 1u);
+    CHECK_EQ_INT(io.dma_units, 8u);
+    CHECK_EQ_INT(io.dma_refusals, 0u);
+    for (uint32_t i = 0; i < 16u; i++) {
+        uint8_t byte = 0u;
+        CHECK(dq_bus_read8(&bus, RAM_BASE + 0x80u + i, &byte));
+        CHECK_EQ_INT(byte, 0x10u + i);
+    }
+
+    /* 32-bit units: bit 10 selects the size. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0, RAM_BASE + 0x40u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 4u, RAM_BASE + 0x80u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 8u, 0x84000004u));
+    CHECK_EQ_INT(io.dma_transfers, 2u);
+    CHECK_EQ_INT(io.dma_units, 12u);
+    CHECK(dq_bus_read32(&bus, RAM_BASE + 0x80u, &word));
+    CHECK_EQ_INT(word, 0x13121110u);
+
+    /* Fixed destination (bits 5-6 = 2) and fixed source (bits 7-8 = 2) fill. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0, RAM_BASE + 0x40u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 4u, RAM_BASE + 0x80u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 8u, 0x81400003u));
+    CHECK_EQ_INT(io.dma_transfers, 3u);
+    CHECK_EQ_INT(io.dma_units, 15u);
+    /* Only the first halfword changed; the source and destination both held,
+     * so bytes 0x82.. are the previous 32-bit copy's leftovers. */
+    CHECK(dq_bus_read16(&bus, RAM_BASE + 0x80u, &half));
+    CHECK_EQ_INT(half, 0x1110u);
+    CHECK(dq_bus_read16(&bus, RAM_BASE + 0x82u, &half));
+    CHECK_EQ_INT(half, 0x1312u);
+    CHECK(dq_bus_read16(&bus, RAM_BASE + 0x84u, &half));
+    CHECK_EQ_INT(half, 0x1514u);
+
+    /* A non-immediate start is refused with enable left set: nothing is copied
+     * and no VBlank is invented. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA1, RAM_BASE + 0x40u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA1 + 4u, RAM_BASE + 0x90u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA1 + 8u, 0x90000002u));
+    CHECK_EQ_INT(io.dma_refusals, 1u);
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA1 + 10u, &half));
+    CHECK_EQ_INT(half, 0x9000u);
+    CHECK(dq_bus_read16(&bus, RAM_BASE + 0x90u, &half));
+    CHECK_EQ_INT(half, 0u);
+
+    /* A zero length is refused rather than given an invented meaning. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA2 + 8u, 0x80000000u));
+    CHECK_EQ_INT(io.dma_refusals, 2u);
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA2 + 10u, &half));
+    CHECK_EQ_INT(half, 0x8000u);
 }
 
 /* A timer overflow must reach the mmio readback and the delivery point. The
@@ -635,6 +749,7 @@ void test_ds_mmio_all(void) {
     test_ds_io_timer0_stores_reload_and_control();
     test_ds_io_exmemcnt_stores_slot_rights();
     test_ds_io_dma_block_stores_channels();
+    test_ds_io_dma_immediate_transfer_retires();
     test_ds_io_timer_overflow_reaches_if_and_delivery();
     test_ds_io_if_write_one_to_clear_through_mmio();
     test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i();

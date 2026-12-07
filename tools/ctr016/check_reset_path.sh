@@ -130,10 +130,23 @@ trap 'rm -f "$LOG"' EXIT
 # The no-stop run is expected to fail with a dispatch miss; that miss is the
 # first call outside the bank and the stop for the comparing run.
 set +e
-run_gate "${ITCM_ARGS[@]}" "$@" >"$LOG" 2>&1
+# The probe has no derived stop yet, so it cannot assert an entry count; the
+# comparison run below uses the count this probe measured.
+run_gate --expected-entries any "${ITCM_ARGS[@]}" "$@" >"$LOG" 2>&1
 STATUS=$?
 set -e
 if [ "$STATUS" -eq 0 ]; then
+    # A matched bounded wait (M2-206) is already a comparing run: the harness
+    # ran both sides to the same bound and arrived at the same PC, so there is
+    # no dispatch stop to feed back. Name it instead of implying completion.
+    WAIT_INSNS=$(sed -n 's/^wait: step-limit insns=\([0-9][0-9]*\) pc=0x[0-9A-Fa-f][0-9A-Fa-f]*$/\1/p' \
+        "$LOG" | head -n 1)
+    WAIT_PC=$(sed -n 's/^wait: step-limit insns=[0-9][0-9]* pc=0x\([0-9A-Fa-f][0-9A-Fa-f]*\)$/\1/p' \
+        "$LOG" | head -n 1)
+    if [ -n "$WAIT_PC" ]; then
+        printf 'reset-path gate: bounded wait at 0x%s after %s instructions; both sides stopped at the same bound, so no comparing stop is derived\n' \
+            "$WAIT_PC" "$WAIT_INSNS"
+    fi
     cat "$LOG"
     exit 0
 fi

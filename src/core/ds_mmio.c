@@ -170,13 +170,26 @@ static void reg_exmemcnt_write(void *context, uint32_t address, uint32_t value,
 }
 
 /* The DMA block (0x040000B0..0x040000DF): four 12-byte channels, SAD, DAD,
- * CNT_L and CNT_H at +0, +4, +8 and +10. ResetDMAChannel (0x020C9F2C) is the
- * only path that reaches it: it reads CNT_H (0x020C9F4C), clears 0x3A00 and
- * 0x8000, writes the halfword back, then zeroes SAD/DAD/CNT_L while the
- * channel is idle. So the block stores what the ARM9 wrote and reads it back,
- * and no transfer is performed: the enable bit is never set on this path. The
- * control bits (size, repeat, timing) are stored, not interpreted, until a run
- * enables a transfer and supplies the evidence for its effect. */
+ * CNT_L and CNT_H at +0, +4, +8 and +10. See include/dqix3ds/ds_mmio.h for
+ * the evidence: the reset path's `DMAMemcpySynchronous16Bit` writes a channel
+ * through 0x01FF84C0 and then polls enable clear, so a write that raises
+ * enable on an immediate-start channel is retired here as a real copy. Every
+ * control bit the copy relies on is named in the header; anything this model
+ * cannot honour is refused and counted instead of being approximated. */
+static uint32_t dma_load32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint32_t dma_load16(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
+}
+
+static void dma_store16(uint8_t *p, uint16_t value) {
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+}
+
 static bool dma_offset(uint32_t address, uint32_t *offset) {
     const uint32_t off = address - DQ_DS_REG_DMA0;
     if (off >= DQ_DS_DMA_SIZE) {
@@ -200,6 +213,62 @@ static uint32_t reg_dma_read(void *context, uint32_t address, unsigned width) {
     return value;
 }
 
+/* Retires one immediate-start channel. The guest's own helper writes
+ * CNT_L/CNT_H in one store, so the enable edge and the length arrive together;
+ * the copy is synchronous, and clearing enable afterwards is the edge the
+ * guest polls at 0x020C9D58. */
+static void dma_retire_immediate(dq_ds_io *io, unsigned channel) {
+    uint8_t *regs = io->dma_regs + channel * DQ_DS_DMA_CHANNEL_SIZE;
+    uint32_t sad = dma_load32(regs);
+    uint32_t dad = dma_load32(regs + 4);
+    const uint32_t count = dma_load16(regs + 8);
+    const uint16_t cnt_h = (uint16_t)dma_load16(regs + 10);
+
+    /* Only the documented immediate start is modelled. VBlank/HBlank/special
+     * timing, a DMA-interrupt end and a missing memory owner are refusals: the
+     * enable bit stays set, so a guest waiting on it stops at a measured bound
+     * instead of running on invented data. */
+    if ((cnt_h & DQ_DS_DMA_START_MASK) != DQ_DS_DMA_START_IMMEDIATE ||
+        (cnt_h & DQ_DS_DMA_IRQ_ON_END) != 0u || io->dma_read == NULL ||
+        io->dma_write == NULL) {
+        io->dma_refusals++;
+        return;
+    }
+    const unsigned width = (cnt_h & DQ_DS_DMA_SIZE_32BIT) ? 4u : 2u;
+    /* A zero length is not given a meaning here: GBATEK states the field is a
+     * unit count but the transfer has not been observed on this path. */
+    if (count == 0u || (sad & (width - 1u)) != 0u || (dad & (width - 1u)) != 0u) {
+        io->dma_refusals++;
+        return;
+    }
+    const unsigned src = (cnt_h & DQ_DS_DMA_SRC_CONTROL_MASK) >> 7;
+    const unsigned dst = (cnt_h & DQ_DS_DMA_DST_CONTROL_MASK) >> 5;
+    if (src == 3u) { /* prohibited source address control */
+        io->dma_refusals++;
+        return;
+    }
+    /* 0 increments, 1 decrements, 2 holds. 3 is increment (its reload half has
+     * no meaning without repeat, which this immediate path does not model). */
+    const int32_t src_step = src == 0u ? (int32_t)width
+                             : (src == 1u ? -(int32_t)width : 0);
+    const int32_t dst_step = dst == 0u ? (int32_t)width
+                             : (dst == 1u ? -(int32_t)width : 0);
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t value = 0;
+        if (!io->dma_read(io->dma_context, sad, width, &value) ||
+            !io->dma_write(io->dma_context, dad, width, value)) {
+            io->dma_refusals++;
+            return;
+        }
+        io->dma_units++;
+        sad += (uint32_t)src_step;
+        dad += (uint32_t)dst_step;
+    }
+    dma_store16(regs + 10, (uint16_t)(cnt_h & ~DQ_DS_DMA_ENABLE));
+    io->dma_transfers++;
+}
+
 static void reg_dma_write(void *context, uint32_t address, uint32_t value,
                           unsigned width) {
     dq_ds_io *io = (dq_ds_io *)context;
@@ -208,8 +277,17 @@ static void reg_dma_write(void *context, uint32_t address, uint32_t value,
     if (!dma_offset(address, &off)) {
         return;
     }
+    const unsigned channel = off / DQ_DS_DMA_CHANNEL_SIZE;
+    /* Enable is bit 15 of CNT_H, i.e. bit 7 of its high byte at +11. */
+    const bool was_enabled =
+        (io->dma_regs[channel * DQ_DS_DMA_CHANNEL_SIZE + 11u] & 0x80u) != 0u;
     for (unsigned i = 0; i < width; i++) {
         io->dma_regs[off + i] = (uint8_t)(value >> (8u * i));
+    }
+    const bool now_enabled =
+        (io->dma_regs[channel * DQ_DS_DMA_CHANNEL_SIZE + 11u] & 0x80u) != 0u;
+    if (!was_enabled && now_enabled) {
+        dma_retire_immediate(io, channel);
     }
 }
 
@@ -401,6 +479,15 @@ const char *dq_ds_io_named_list(void) {
 const char *dq_ds_io_refused_name(uint32_t address) {
     (void)address;
     return NULL;
+}
+
+void dq_ds_io_set_dma_memory(dq_ds_io *io, dq_ds_dma_read_fn read,
+                             dq_ds_dma_write_fn write, void *context) {
+    if (io) {
+        io->dma_read = read;
+        io->dma_write = write;
+        io->dma_context = context;
+    }
 }
 
 void dq_ds_io_set_postflag(dq_ds_io *io, uint8_t value) {

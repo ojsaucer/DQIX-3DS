@@ -476,14 +476,70 @@ uint32_t fnv1a_mix(uint32_t h, const uint8_t* data, size_t n) {
     return h;
 }
 
-// Main RAM plus the device stores the port models outside it, so a comparison
-// covers every byte either side can change.
-uint32_t state_hash(const uint8_t* mem, size_t n) {
+// Main RAM, ITCM (a DMA can target it) and the device stores the port models
+// outside main RAM, so a comparison covers every byte either side can change.
+uint32_t state_hash(const uint8_t* mem, size_t n, const uint8_t* itcm,
+                    size_t itcm_n) {
     uint32_t h = fnv1a(mem, n);
+    h = fnv1a_mix(h, itcm, itcm_n);
     h = fnv1a_mix(h, g_vram.palette, sizeof g_vram.palette);
     h = fnv1a_mix(h, g_vram.oam, sizeof g_vram.oam);
     return h;
 }
+
+// Immediate DMA copies through the same windows the run itself uses, one view
+// per side, so both the generated and the reference run retire the identical
+// bytes. A device address is refused rather than fabricated; ds_mmio counts
+// the refusal and leaves enable set, which then shows up as a bounded wait.
+struct DmaView {
+    bool reference;
+    std::vector<uint8_t>* mem;
+};
+
+bool dma_resolve(DmaView* view, uint32_t addr, unsigned width, uint8_t** out) {
+    uint8_t* p = nullptr;
+    size_t left = 0;
+    if ((addr - kItcmBase) < kItcmSize) {
+        p = (view->reference ? g_itcm_ref : g_itcm_gen).data() +
+            (addr - kItcmBase);
+        left = kItcmSize - (addr - kItcmBase);
+    } else if ((addr - kMainBase) < kMainSize) {
+        p = (view->reference ? view->mem->data() : g_mem.data()) +
+            (addr - kMainBase);
+        left = kMainSize - (addr - kMainBase);
+    } else if ((addr - DQ_DS_PALETTE_BASE) < DQ_DS_VRAM_WINDOW) {
+        p = g_vram.palette + (addr - DQ_DS_PALETTE_BASE);
+        left = DQ_DS_VRAM_WINDOW - (addr - DQ_DS_PALETTE_BASE);
+    } else if ((addr - DQ_DS_OAM_BASE) < DQ_DS_VRAM_WINDOW) {
+        p = g_vram.oam + (addr - DQ_DS_OAM_BASE);
+        left = DQ_DS_VRAM_WINDOW - (addr - DQ_DS_OAM_BASE);
+    } else {
+        return false;
+    }
+    if (left < width) return false;
+    *out = p;
+    return true;
+}
+
+bool dma_read_cb(void* context, uint32_t address, unsigned width,
+                 uint32_t* value) {
+    uint8_t* p = nullptr;
+    if (!dma_resolve((DmaView*)context, address, width, &p)) return false;
+    uint32_t v = 0;
+    std::memcpy(&v, p, width);
+    *value = v;
+    return true;
+}
+
+bool dma_write_cb(void* context, uint32_t address, unsigned width,
+                  uint32_t value) {
+    uint8_t* p = nullptr;
+    if (!dma_resolve((DmaView*)context, address, width, &p)) return false;
+    std::memcpy(p, &value, width);
+    return true;
+}
+
+static DmaView g_dma_gen{false, nullptr};
 
 uint32_t ref_cpsr(const armv4t::CPUState& c) {
     return (c.cpsr.n ? (1u << 31) : 0u) |
@@ -919,6 +975,8 @@ GenResult run_generated() {
     g_stats = {};
     g_unmapped_io = false;
     dq_ds_io_init(&g_ds_io.regs);
+    dq_ds_io_set_dma_memory(&g_ds_io.regs, dma_read_cb, dma_write_cb,
+                            &g_dma_gen);
     dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
     // POSTFLG bit 0: a direct boot is already complete, like the runtime's seed.
     dq_ds_io_set_postflag(&g_ds_io.regs, DQ_DS_POSTFLG_BOOT_COMPLETE);
@@ -938,7 +996,8 @@ GenResult run_generated() {
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
     out.cpsr = g_cpu.cpsr;
-    out.mem_hash = state_hash(g_mem.data(), g_mem.size());
+    out.mem_hash = state_hash(g_mem.data(), g_mem.size(), g_itcm_gen.data(),
+                              g_itcm_gen.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = (g_stats.sentinel_dispatches > 0 || g_unmapped_io ||
                      g_service_boundary ||
@@ -972,7 +1031,8 @@ GenResult run_switch_generated(uint32_t selector) {
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
     out.cpsr = g_cpu.cpsr;
-    out.mem_hash = state_hash(g_mem.data(), g_mem.size());
+    out.mem_hash = state_hash(g_mem.data(), g_mem.size(), g_itcm_gen.data(),
+                              g_itcm_gen.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = g_stats.sentinel_dispatches > 0 &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
@@ -995,6 +1055,9 @@ RefResult run_reference() {
     g_service_next_pc = 0;
     RefBus bus;
     bus.mem = &mem;
+    DmaView dma_view{true, &mem};
+    dq_ds_io_set_dma_memory(&g_ds_io.regs, dma_read_cb, dma_write_cb,
+                            &dma_view);
 
     armv4t::CPUState cpu{};
     cpu.R[0] = kList;
@@ -1055,7 +1118,8 @@ RefResult run_reference() {
     RefResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
     out.cpsr = ref_cpsr(cpu);
-    out.mem_hash = state_hash(mem.data(), mem.size());
+    out.mem_hash = state_hash(mem.data(), mem.size(), g_itcm_ref.data(),
+                              g_itcm_ref.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u) ||
                     (g_stop != 0u &&
@@ -1086,7 +1150,8 @@ GenResult run_const_generated() {
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
     out.cpsr = g_cpu.cpsr;
-    out.mem_hash = state_hash(g_mem.data(), g_mem.size());
+    out.mem_hash = state_hash(g_mem.data(), g_mem.size(), g_itcm_gen.data(),
+                              g_itcm_gen.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = g_stats.sentinel_dispatches > 0 &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
@@ -1128,7 +1193,8 @@ RefResult run_const_reference() {
     RefResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
     out.cpsr = ref_cpsr(cpu);
-    out.mem_hash = state_hash(mem.data(), mem.size());
+    out.mem_hash = state_hash(mem.data(), mem.size(), g_itcm_ref.data(),
+                              g_itcm_ref.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
     g_ref_mem = std::move(mem);
@@ -1174,7 +1240,8 @@ RefResult run_switch_reference(uint32_t selector) {
     RefResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
     out.cpsr = ref_cpsr(cpu);
-    out.mem_hash = state_hash(mem.data(), mem.size());
+    out.mem_hash = state_hash(mem.data(), mem.size(), g_itcm_ref.data(),
+                              g_itcm_ref.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
     g_ref_mem = std::move(mem);
@@ -1329,6 +1396,12 @@ int main(int argc, char** argv) {
                 g_stats.return_checks, g_stats.returns, g_stats.pushes,
                 g_stats.bad_entries, g_stats.dispatch_misses);
     nl_out();
+    if (g_ds_io.regs.dma_transfers != 0u || g_ds_io.regs.dma_refusals != 0u) {
+        std::printf("dma: transfers=%u units=%u refusals=%u",
+                    g_ds_io.regs.dma_transfers, g_ds_io.regs.dma_units,
+                    g_ds_io.regs.dma_refusals);
+        nl_out();
+    }
 
     bool regs = gen.cpsr == ref.cpsr;
     for (int i = 0; i < 16; ++i)
@@ -1338,6 +1411,15 @@ int main(int argc, char** argv) {
                           g_stats.dispatch_misses == 0;
     const bool completion = gen.completed && ref.completed;
     const bool insns = gen.insn_count == ref.steps;
+    /* A bound is not completion, but it is a measured stop when both sides ran
+     * to the same bound and arrived at the same PC with the same instruction
+     * count. M2-206's bound is the only way a wait loop compiled into the bank
+     * can be reported; this is the explicit verdict for that case, never a
+     * silent substitute for a real terminal stop. */
+    const bool gen_wait = g_step_limit_hit;
+    const bool ref_wait = ref.steps >= kReferenceStepLimit;
+    const bool wait_match = gen_wait && ref_wait && insns &&
+                            ((gen.r[15] & ~1u) == (ref.r[15] & ~1u));
     if (g_unmapped_io) {
         std::printf("unmapped io: addr=0x%08X pc=0x%08X", g_unmapped_io_addr,
                     g_unmapped_io_pc);
@@ -1356,16 +1438,20 @@ int main(int argc, char** argv) {
         std::printf("step limit: insns=%llu pc=0x%08X",
                     (unsigned long long)g_insn_count[0], g_cpu.R[15] & ~1u);
         nl_out();
+        std::printf("wait: step-limit insns=%u pc=0x%08X", gen.insn_count,
+                    gen.r[15] & ~1u);
+        nl_out();
     }
     std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",
                 g_ds_io.regs.irq.ie, dq_guest_irq_read_if(&g_ds_io.regs.irq),
                 g_ds_io.regs.irq.ime, g_ds_io.regs.irq.timers[0].counter);
     nl_err();
-    std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
+    std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s wait=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
                 mem ? "PASS" : "FAIL", dispatch ? "PASS" : "FAIL",
-                completion ? "PASS" : "FAIL", insns ? "PASS" : "FAIL",
-                gen.insn_count, ref.steps);
+                completion ? "PASS" : "FAIL",
+                wait_match ? "PASS" : ((gen_wait || ref_wait) ? "FAIL" : "n/a"),
+                insns ? "PASS" : "FAIL", gen.insn_count, ref.steps);
     nl_out();
     if (!regs) {
         for (int i = 0; i < 16; ++i)
@@ -1380,5 +1466,6 @@ int main(int argc, char** argv) {
         std::printf("first_mem_diff=0x%08X", first_mem_diff());
         nl_out();
     }
-    return (regs && mem && dispatch && completion && insns) ? 0 : 1;
+    return (regs && mem && dispatch && insns && (completion || wait_match)) ? 0
+                                                                             : 1;
 }

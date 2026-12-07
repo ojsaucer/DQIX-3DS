@@ -9,7 +9,58 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
-### M2-212 — POSTFLG completes the reset path; the chain returns
+### M2-217 — immediate-start DMA retires; the card read is the next blocker
+- Owner: runtime/ds_mmio + harness. Status: **verified-host** (host suite and the
+  gate re-run; the transfer that the real path needs is *refused*, see below).
+- `dq_ds_io` now accepts guest-memory accessors. A write that raises enable on a
+  channel whose CNT_H start timing is `immediately` copies CNT_L units through
+  them (16/32-bit; increment, decrement or fixed per CNT_H bits 5-8) and then
+  clears enable — the edge `DMAMemcpySynchronous16Bit` polls. Start timing other
+  than immediate, IRQ-on-end, a prohibited source control, misalignment, a
+  length of zero, a missing accessor or a refused address increment
+  `dma_refusals` and leave enable set. Nothing is fabricated or half-claimed.
+- Evidence (owner's USA image): `DMAMemcpySynchronous16Bit` `0x020C9CFC` waits at
+  `0x020C9D34`, calls the ITCM helper `0x01FF84C0` with `(channel, src, dst,
+  (bytes>>1)|0x8000)` at `0x020C9D54`, and polls enable at `0x020C9D58`. The
+  helper stores SAD/DAD as words and CNT_L/CNT_H as one 32-bit store
+  (`0x01FF84F8`). Control bits are GBATEK 2.4.3 "DS DMA Transfers".
+- Wiring: the production runtime points the accessors at its own bus and
+  deliberately excludes the I/O page (a device-targeted transfer would re-enter
+  the handler that started it); the CTR-016 harness gives each side its own
+  window resolver. The harness state hash now covers ITCM as well, because a
+  DMA can target it.
+- Host: **274,667 checks, 0 failures**; new test copies 16-bit, 32-bit and a
+  fixed-address fill through a real bus, and checks that a non-immediate start
+  is refused with enable still set.
+- **Gate re-run still ends at `0x020C9D58`** (bounded wait, 2,000,000
+  instructions, 593 entries, every comparison PASS) with
+  `dma: transfers=0 units=0 refusals=2`. Cause, from the image: `func_020d16b0`
+  calls `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
+  `0x020D1760` — the source is the **game card**, which neither the harness nor
+  the runtime maps. The transfer is refused, enable stays set, and the guest
+  waits. That is M2-218, not a DMA-model defect.
+
+### M2-216 — the `sentinel` reading was wrong; the stop was an unseeded callback
+- Owner: harness. Status: **verified-host** (corrects M2-212's claim).
+- **Correction.** `sentinel=1` in the dispatch line is
+  `g_stats.sentinel_dispatches`, which `call_generated_at` increments when the
+  dispatched address equals `g_stop`. The comparing run stops at the derived
+  stop, so the counter reads 1; it is not a return to `kSentinel` (0xDEADBEEF).
+  The crt0 at `0x02000800` ends `bx r1` with `r1=0x02000C9C` and
+  `lr=0xFFFF0000`, so it could not return to the harness sentinel either.
+- The derived stop was **`0x020C6FE0` = `_Z18MarkGBABusAcquiredv`** (24 B), the
+  callback `_Z16TryAcquireGBABust` passes to `TryLockGamecardBusLock`;
+  `func_020d14e4` calls it by `bl` at `0x020D1518`. It was unseeded, so the miss
+  and then the comparing stop were both this callback, not the end of start-up.
+- Seeded it (312 -> 313 ARM9 functions). The path now runs through the
+  gamecard/GBA bus lock callbacks and reaches the DMA copy in M2-217.
+- Gate: exit 0 with `PASS (bounded wait at 0x020C9D58)`, 593 dispatch entries,
+  `misses=0`, registers/cpsr/memory/dispatch/insns PASS, `completion=FAIL`
+  (both sides at the same 2,000,000-step bound, `wait=PASS`). The gate now
+  names a matched bound instead of printing a bare PASS; `completion=PASS` is
+  still required when no `--start` is given.
+
+### M2-212 — POSTFLG closes the last device stop (not the end of start-up)
 - Owner: runtime/harness. Status: **verified-host**.
 - `0x04000300` is `POSTFLG`, not `POWCNT2` (correcting this file's earlier
   label): GBATEK bit 0 `0 = boot in progress, 1 = boot complete`, bits 2-7 zero,
@@ -19,13 +70,13 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   boot) and write-only `HALTCNT` at `+1`; region count 11 -> 12, `io=14`, host
   tests for the latch, the refused clear, bit 1 and `HALTCNT`.
 - Gate exit 0: `PASS` at **599,773 instructions**, 589 dispatch entries,
-  `misses=0`, every comparison PASS, stop `sentinel=1` — the outermost generated
-  function returned to the harness sentinel, so the start-up chain completed.
+  `misses=0`, every comparison PASS.
+- **This entry's original conclusion was wrong** and is corrected by M2-216:
+  the printed `sentinel=1` was the stop-dispatch counter, not a return to the
+  harness sentinel. POSTFLG did close that device stop; start-up did not end.
 - Host **274,526 checks, 0 failures**; Python **622 OK (16 skipped)**.
-- `sentinel=1` means the reset chain *returns*: nothing yet enters the frame
-  loop, so continuing at `0x020C6F70` is M2-216.
 
-### M2-211 — the reset path completes; command 13 and three parallel workstreams
+### M2-211 — command 13, the gamecard-bank seeds and three parallel workstreams
 - Owner: runtime/harness + tooling. Status: **verified-host**.
 - The full reset-path gate passes: `PASS` at **599,698 instructions**, 588
   dispatch entries, `misses=0`, every comparison PASS; the stop is
@@ -46,8 +97,10 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   counters and host time for boot/title windows; **no instruction count and no
   scene coverage** — blocked on an owner save/savestate (OA-022).
 - Overlay 025 analysis (`docs/re/OVERLAY_025_ANIMATION.md`): battle actor
-  choreography; the presentational knob is `animationDeltaTime_` at `0x020101F4`,
-  with counter-evidence recorded and a hook design, no patch.
+  choreography. `animationDeltaTime_` at `0x020101F4` was called a
+  "presentational knob" here; **M2-214 refuted that** — animation completion is
+  derived from it and overlay 025's actor state machine waits on that
+  completion, so the hook stays disabled.
 
 ### M2-210 — CpuSet executes; the path leaves the BIOS thunk and enters a wait
 - Owner: runtime/harness. Status: **verified-host** (targeted run and full run).

@@ -63,6 +63,10 @@ FUNCTION_CHECK=0
 TAIL_AUDIT=0
 EXPECTED_FUNCTIONS=2
 EXPECTED_ENTRIES=1
+# A probe run has no derived stop, so it cannot know how many dispatch entries
+# the comparison will resolve. `--expected-entries any` skips that count only;
+# every state and instruction comparison still runs.
+EXPECTED_ENTRIES_ANY=0
 ITCM_CONFIG=""
 ITCM_BIN=""
 EXPECTED_ITCM_FUNCTIONS=0
@@ -128,11 +132,17 @@ while [ "$#" -gt 0 ]; do
             ;;
         --expected-entries)
             [ "$#" -ge 2 ] || die "--expected-entries needs a count"
+            if [ "$2" = any ]; then
+                EXPECTED_ENTRIES_ANY=1
+                shift 2
+                continue
+            fi
             case "$2" in
-                ''|*[!0-9]*) die "--expected-entries must be a positive integer" ;;
+                ''|*[!0-9]*) die "--expected-entries must be a positive integer or 'any'" ;;
             esac
             [ "$2" -gt 0 ] || die "--expected-entries must be a positive integer"
             EXPECTED_ENTRIES=$2
+            EXPECTED_ENTRIES_ANY=0
             shift 2
             ;;
         --no-32)
@@ -519,12 +529,29 @@ run_host_variant() {
     cat "$output"
     grep -Fq 'compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS' \
         "$output" || die "host comparison failed ($suffix)"
-    grep -Fq "entries=$EXPECTED_ENTRIES " "$output" ||
-        die "expected $EXPECTED_ENTRIES runtime dispatch entries ($suffix)"
+    if [ "$EXPECTED_ENTRIES_ANY" -eq 0 ]; then
+        grep -Fq "entries=$EXPECTED_ENTRIES " "$output" ||
+            die "expected $EXPECTED_ENTRIES runtime dispatch entries ($suffix)"
+    fi
     grep -Fq 'fallthrough=0' "$output" ||
         die "expected no runtime fall-through dispatch ($suffix)"
     grep -Fq 'bad=0 misses=0' "$output" ||
         die "dispatch gate reported a failure ($suffix)"
+    # A reset-path run may end in a device wait the model cannot answer. That
+    # is a measured boundary only when both sides hit the same bound at the
+    # same PC (wait=PASS); it is never accepted in place of the sentinel
+    # return the wide-bank checks require when no --start is given.
+    if [ -n "$START" ]; then
+        grep -Fq 'wait=PASS' "$output" ||
+            grep -Fq 'completion=PASS' "$output" ||
+            die "expected completion or a matched bounded wait ($suffix)"
+    else
+        grep -Fq 'completion=PASS' "$output" ||
+            die "expected completion=PASS ($suffix)"
+    fi
+    wait_pc=$(sed -n 's/^wait: step-limit insns=[0-9][0-9]* pc=0x\([0-9A-Fa-f][0-9A-Fa-f]*\)$/\1/p' \
+        "$output" | head -n 1)
+    if [ -n "$wait_pc" ]; then WAIT_PC=$wait_pc; fi
 
     if [ "$SWITCH_CHECK" -eq 1 ]; then
         local switch_output="$WORK/switch$suffix.out"
@@ -640,4 +667,9 @@ if [ "$TAIL_AUDIT" -eq 1 ]; then
         --arm9 "$ARM9" || die "tail-exclusion audit failed"
 fi
 
-printf '\nCTR-016 exact-size boundary: PASS\n'
+if [ -n "${WAIT_PC:-}" ]; then
+    printf '\nCTR-016 exact-size boundary: PASS (bounded wait at 0x%s)\n' \
+        "$WAIT_PC"
+else
+    printf '\nCTR-016 exact-size boundary: PASS\n'
+fi

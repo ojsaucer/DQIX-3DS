@@ -82,11 +82,26 @@ latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
 instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
 and is corrected.
 
-**M2-216 (next): the path returns; continue past it.** `sentinel=1` means the
-driver's outermost call returned (`r14=0x020C6F70`, `r15=0x020C6FE0`). The guest
-never entered its main or frame loop, so the next measurement is to continue at
-that return address (or a later entry the game uses after init) and see what the
-frame loop needs — not to extend the start-up slice further.
+**M2-218 (next): the game card is not a memory window.** The reset path's first
+DMA is `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
+`0x020D1760` inside `func_020d16b0`: 64 bytes from the cartridge header into main
+RAM. Neither the harness nor the runtime maps `0x08000000`, so M2-217's DMA model
+refuses it, leaves enable set, and the guest waits at `0x020C9D58` (gate:
+bounded wait, `refusals=2`). The fix is a read-only card window fed from the
+owner's local ROM (never tracked), installed in both the differential harness
+and the runtime bus; after that the copy retires and the next stop can be
+measured. Do not invent header bytes.
+
+**M2-217 (done, 2026-12-07): immediate-start DMA retires honestly.**
+`dq_ds_io` takes memory accessors; an enable edge on an immediate-start channel
+copies CNT_L units (16/32-bit, increment/decrement/fixed per GBATEK CNT_H bits
+5-8) and clears enable.
+
+**M2-216 (done, 2026-12-07): the `sentinel=1` reading was wrong.** It was the
+stop-dispatch counter, not a return to `kSentinel`: the derived stop was the
+unseeded `_Z18MarkGBABusAcquiredv` (`0x020C6FE0`), the GBA-bus-acquired callback.
+Seeded (312 -> 313); the path passes the gamecard/GBA lock callbacks and reaches
+the DMA. The crt0's `bx r1` (`r1=0x02000C9C`) never returns to the harness.
 
 **M2-213 (done, 2026-12-07): the `reset` bank links on target.** `runtime_swi`
 lives in `src/m2/smoke_bank.c`, over the application bus and the port's
@@ -94,17 +109,23 @@ lives in `src/m2/smoke_bank.c`, over the application bus and the port's
 links 327,160 B / 2,417,208 B with 312 + 38 generated functions. The resume path
 is verified structurally and by the harness's twin, never executed.
 
-**M2-214 (done, 2026-12-07): the animation-speed mechanism, off by default.**
-`anim_speed.{c,h}`, applied in `dq_game_runtime_step`; identity writes nothing,
-52 host checks, guest address by configuration. Whether a non-identity factor
-changes simulation is **not** established (battle choreography polls animation
-completion), so it stays disabled and experimental.
+**M2-214 (done, 2026-12-07): the animation-speed mechanism, off, and the claim
+refuted.** `anim_speed.{c,h}` is applied in `dq_game_runtime_step`; identity
+writes nothing, 52 host checks. A non-identity factor is **not**
+presentation-only: the four getter callers advance `animationTime_` and set
+`animationReachedEnd_`/`animationEnded_`, and overlay 025's actor state machine
+advances when those completion flags return nonzero (three handlers at
+`0x021EF548`/`0x021EF5A0`/`0x021EF68C`). The hook stays disabled and
+experimental.
 
-**M2-215 (tool ready, blocked on OA-022): the throughput number.** The pinned
-melonDS frontend now counts executed instructions exactly (`insns9`/`insns7`,
-`advance`, `savestate`/`loadstate`), verified twice with identical counts, and it
-clears JIT (melonDS 1.1 defaults JIT on — an earlier record claimed the
-opposite). Only the scene coverage is missing, and that needs an owner save.
+**M2-215 (boot/title measured; scenes blocked on OA-022): the throughput
+number.** The pinned melonDS frontend counts interpreter-dispatched instructions
+(`insns9`/`insns7`), clears JIT, and reproduces a savestate window exactly. Boot
+to frame 3,000 in fifteen 200-frame windows is recorded in
+`docs/measure/DRAGONQUEST_IX_THROUGHPUT.md` (476,369,362 ARM9 / 67,686,668 ARM7
+instructions over 50.145 emulated seconds), including a boot burst that ends by
+frame ~100 and sustained activity from frame ~875. Those are time windows, not
+scenes; overworld/battle/menu/loading still need an owner save.
 
 
 

@@ -1,175 +1,217 @@
 # DQIX guest throughput measurement (melonDS)
 
-Status: **tool ready and verified-host; the number it was built for does not
-exist yet.** The probe runs, records per-scene event counters and host wall
-time, and leaves nothing running — but the pinned core counts **events, not
-executed instructions**, so no guest instruction throughput has been measured.
-Nothing in this document is a performance result for the port, and no emulator
-timing here satisfies any gate (AGENTS.md, OBJECTIVES.md).
+Status: **the instruction counter is verified and boot/title/attract windows are
+measured; overworld, battle, menu and loading are still unreachable.** The
+pinned melonDS 1.1 core now counts interpreter-dispatched instructions per CPU
+(`insns9`/`insns7`), the frontend exposes them around `advance N`, and a
+savestate round trip reproduces a window exactly. What is missing is a save or
+savestate that reaches gameplay (OA-022), so every number below is a
+consecutive time window after a fresh boot, **not a scene**, and nothing here is
+a result for the port or for the 3DS.
 
 Owner decision that governs this work: melonDS 1.1 is the differential oracle
 (ADR-013). It is a separate GPL-3.0 process, never linked into the port and
 never a build dependency, and it runs only with the owner's lawful ROM.
 
-## What is actually on this host (verified 2026-12-07)
+## What is on this host (verified 2026-12-07)
 
 | Piece | Path | State |
 |---|---|---|
 | Pinned asset | `build/tmp/melonds/melonDS-1.1-windows-x86_64.zip` | 19,484,283 B (pin in `scripts/m2_oracle.sh`) |
-| Pinned source, patched | `build/tmp/melonds-src` (tag `1.1`) | event counters in `src/oracle_counters.h` and `src/{NDS,GPU,SPI,SPU}.cpp` |
-| Built core | `build/tmp/melonds-build/src/libcore.a` | 2,793,704 B, `CMAKE_BUILD_TYPE=Release`, `ENABLE_JIT=ON` |
-| Oracle frontend | `build/tmp/nds_oracle.exe` | 6,997,702 B, line protocol on stdin/stdout |
-| Owner ROM | `roms/…` (not named here on purpose) | 268,435,456 B, USA revision already used by the oracle |
-| BIOS | `roms/bios7.bin` (16,384 B); `roms/bios9.bin` (4,096 B) | present |
-| Save / savestate | — | **absent**: no `.sav` or `.mln` anywhere in the tree |
-| Probe | `tools/measure/scene_probe.py` | new, runs today (see below) |
+| Pinned source, patched | `build/tmp/melonds-src` (tag `1.1`) | event counters plus `insns[2]` |
+| Built core | `build/tmp/melonds-build/src/libcore.a` | 2,793,870 B, `d5a6115b…`, `CMAKE_BUILD_TYPE=Release` |
+| Oracle frontend | `build/tmp/nds_oracle.exe` | 6,999,926 B, `a84c8663…`, line protocol on stdin/stdout |
+| Owner ROM | under `roms/` (not named here on purpose) | 268,435,456 B, `a5bbe96f…` |
+| BIOS | `roms/bios7.bin` (16,384 B) | `bios9.bin` exists but the frontend does not pass it |
+| Save / savestate | — | **absent** from the tree before this run; the probe writes one under `build/tmp` |
+| Probes | `tools/measure/throughput_probe.py`, `tools/measure/scene_probe.py` | instruction windows and event windows respectively |
 
-**Correction (2026-12-07):** this file said the frontend never sets
-`NDSArgs::JIT`, so the interpreters ran. That was wrong: melonDS 1.1 defaults
-`NDSArgs::JIT` to `JITArgs()` (enabled), so the JIT was compiled in *and* turned
-on unless a caller cleared it. The frontend now sets `args.JIT = std::nullopt`
-and refuses to report counts when `IsJITEnabled()`, and the counter patch counts
-at the interpreter execute points only (`ARM.cpp`, both `ARMv5::Execute` and
-`ARMv4::Execute`, before the THUMB/ARM dispatch), so a JIT build cannot silently
-undercount. The earlier event-counter runs stay valid as event counts; no
-instruction-style conclusion was ever drawn from them.
+## What the counter counts
 
-What the patched frontend reports today (verified twice, identical across
-processes, owner's USA ROM, boot → 200 frames): `insns9=22952615
-insns7=6855490`; the next 200 frames: `insns9=9332 insns7=10639`; a savestate
-written at frame 200 and reloaded into a fresh process gives the same 100-frame
-window on both paths (`insns9=1220655 insns7=1033161`). Those are boot/title
-numbers, not scene coverage, and nothing here is a hardware result.
+`build/tmp/melonds-src/src/ARM.cpp` increments `OracleCounters::insns[Num]`
+once per interpreter decode/dispatch iteration, after the ARM or THUMB handler
+chain (including the ARM conditional-BLX fallback). So the number is
+**instructions the interpreter dispatched**, per CPU:
 
-## What the probe does today
+- it includes ARM instructions whose condition failed (`AddCycles_C`) — they
+  still occupy a fetch and a cycle, so this is not an ISA "retired" count;
+- it excludes JIT execution and cycles in which no instruction was issued
+  (a halted CPU).
 
-`tools/measure/scene_probe.py` drives the existing line protocol over stdin:
-for each named window it advances `vblank9` by N frames, samples the nine event
-counters before and after, and records the host wall time it took. It writes
-JSON (untracked `build/` path) with the SHA-256 and size of the ROM and of the
-frontend, never the ROM bytes or a path that names the owner's file.
+That placement differs from the proposal this file carried before 2026-12-07,
+which put the increment on the three executed paths only. The implemented
+counter is the one above; the difference is stated here rather than hidden.
 
-    py -3 tools/measure/scene_probe.py \
-        --rom <owner rom>.nds --bios7 roms/bios7.bin \
-        --segment boot=300 --segment title=300 \
-        --out build/tmp/scene_probe.json
+**JIT must stay off.** melonDS 1.1 defaults `NDSArgs::JIT` to `JITArgs()`
+(enabled), and a JIT build never reaches the interpreter's execute point, so its
+count would silently read zero. The frontend sets `args.JIT = std::nullopt` and
+refuses to reply when `IsJITEnabled()`; the probe treats that refusal as a
+failure. (An earlier version of this file claimed the frontend never set
+`NDSArgs::JIT`, so the interpreters ran; that was wrong.)
 
-**Verified run (2026-12-07, USA ROM, 3 × 200 frames, one boot):**
+The protocol commands the probe uses are `advance N` (exactly N frames, replies
+with `insns9`/`insns7` deltas and `running`), `counts`, `savestate`,
+`loadstate`, `fb a|b` and `quit`. `advance` is used instead of `run`, because
+`run` targets a cumulative vblank counter that a savestate restores and so
+cannot express a window after `loadstate`.
 
-| window | frames | wall s | vblank9 Δ | ipcsync_w Δ | fifo9to7 Δ | fifo7to9 Δ | spi_w Δ | irq9 Δ | irq7 Δ |
-|---|---|---|---|---|---|---|---|---|---|
-| boot | 200 | 0.79 | 200 | 7819 | 86 | 183 | 1415 | 2246 | 1742 |
-| early | 200 | 0.56 | 200 | 0 | 34 | 156 | 615 | 1475 | 1887 |
-| later | 200 | 0.61 | 200 | 0 | 32 | 196 | 820 | 1496 | 1931 |
+## Measured windows after one fresh boot
 
-`ipcsync_w` reaching 7819 and then staying flat is the same value
-`docs/architecture/M2_ORACLE.md` records for a boot, so the probe reproduces the
-oracle's own counters; the run left no `nds_oracle` process behind.
+One process, fifteen consecutive windows of 200 frames, `advance 200` each.
+Frame rate is the DS vblank rate (59.8261 Hz), so each window is 3.343
+emulated seconds. `Δ insns9/frame` is the window's count divided by 200.
 
-What those numbers are **not**: the 250–360 frames per wall second is melonDS's
-speed on this PC. It says nothing about the port, the 3DS, or the 27.4 × guest
-IPS gate. A scene label is typed by the operator — the oracle cannot see what is
-on screen — so `boot/early/later` above are time windows, not verified scenes.
+| frames | Δ insns9 | Δ insns9/frame | Δ insns7 | emulated s | mean guest MIPS9 |
+|---|---:|---:|---:|---:|---:|
+| 0–200 | 22,952,615 | 114,763 | 6,855,490 | 3.343 | 6.87 |
+| 200–400 | 2,189,153 | 10,946 | 2,117,558 | 3.343 | 0.65 |
+| 400–600 | 2,044,669 | 10,223 | 2,187,467 | 3.343 | 0.61 |
+| 600–800 | 1,933,388 | 9,667 | 2,167,628 | 3.343 | 0.58 |
+| 800–1000 | 23,335,271 | 116,676 | 2,138,893 | 3.343 | 6.98 |
+| 1000–1200 | 35,409,764 | 177,049 | 2,243,781 | 3.343 | 10.59 |
+| 1200–1400 | 31,451,710 | 157,259 | 2,250,205 | 3.343 | 9.41 |
+| 1400–1600 | 34,082,051 | 170,410 | 2,253,432 | 3.343 | 10.19 |
+| 1600–1800 | 34,560,710 | 172,804 | 4,151,039 | 3.343 | 10.34 |
+| 1800–2000 | 41,488,673 | 207,443 | 6,905,935 | 3.343 | 12.41 |
+| 2000–2200 | 47,169,932 | 235,850 | 6,969,650 | 3.343 | 14.11 |
+| 2200–2400 | 44,733,446 | 223,667 | 6,919,473 | 3.343 | 13.38 |
+| 2400–2600 | 47,222,359 | 236,112 | 6,978,627 | 3.343 | 14.13 |
+| 2600–2800 | 56,510,260 | 282,551 | 6,853,660 | 3.343 | 16.90 |
+| 2800–3000 | 51,285,361 | 256,427 | 6,693,830 | 3.343 | 15.34 |
 
-One trap the probe hit and now avoids: `quit` breaks the frontend's command loop
-**without a reply**, so closing the pipe through the request/reply helper hangs
-until timeout. `Oracle.close()` writes `quit` directly.
+Totals over the 3,000 frames (50.145 emulated seconds): **476,369,362 ARM9
+instructions** and **67,686,668 ARM7 instructions** — a window mean of
+158,790 insn9/frame (9.50 MIPS9) and 22,562 insn7/frame. The mean is not a
+scene figure; it mixes the boot burst with everything after it.
 
-## The missing piece: executed instruction counts
+### Where the boot burst ends (25-frame resolution, separate boot)
 
-The patch is small and additive; it was **not** applied by this task (the
-pinned melonDS checkout is local, unshipped state under `build/tmp`, and the
-change belongs with whoever owns the oracle frontend next).
+A second fresh boot sampled 40 consecutive 25-frame windows over frames 0–1,000.
+Selected rows; the heavy start-up work is over by about frame 100, and the next
+775 frames are an idle plateau:
 
-1. `build/tmp/melonds-src/src/oracle_counters.h` — alongside the event
-   counters:
+| frames | Δ insns9 | Δ insns9/frame | Δ insns7 |
+|---|---:|---:|---:|
+| 0–25 | 11,410,300 | 456,412 | 4,949,621 |
+| 25–50 | 7,975,955 | 319,038 | 333,285 |
+| 50–75 | 2,346,207 | 93,848 | 258,969 |
+| 75–100 | 248,434 | 9,937 | 246,473 |
+| 100–125 | 244,393 | 9,776 | 243,721 |
+| 200–225 | 243,941 | 9,758 | 278,496 |
+| 850–875 | 249,557 | 9,982 | 251,557 |
+| 875–900 | 5,255,028 | 210,201 | 250,700 |
+| 900–925 | 5,647,201 | 225,888 | 238,339 |
+| 975–1000 | 4,008,086 | 160,323 | 281,830 |
 
-       extern std::atomic<unsigned long long> insn9;
+So there is no single drop at frame 200: the ARM9 goes from ~456k
+instructions/frame in the first 25 frames to ~9.7k/frame by frame 100, stays
+there through ~frame 875, and then sustained activity begins (875–900 jumps to
+210k/frame). The two boots agree on the shape, not on exact counts: the
+200-frame windows put the idle phase at 9.7k–10.9k insn9/frame, the 25-frame
+windows at 9.7k–10.0k. They are separate runs, so their totals are not expected
+to match.
 
-2. `build/tmp/melonds-src/src/NDS.cpp` (or wherever the other counter
-   definitions live) — one definition, matching the header.
-3. `build/tmp/melonds-src/src/ARM.cpp`, `ARMv5::Execute` (this template is the
-   ARM9; `ARMv4::Execute` is the ARM7 and stays uncounted unless a second
-   counter is wanted). Count at the three sites where an instruction is
-   actually *executed* in the interpreter branch, so the count is retired
-   instructions and a failed ARM condition code is not counted:
+**What the framebuffer hashes show, and no more.** The probe records a SHA-256
+of each engine's RGB565 framebuffer at the end of every window. The upper-screen
+hash differs between every consecutive 200-frame window from frame 100 onward;
+the lower-screen hash is constant (`6f61fd…`) from frame ~900 through 3,000.
+That proves the lower screen stopped changing while the upper screen kept
+changing between window boundaries. It does **not** identify what is displayed:
+no screenshot was taken and no scene is claimed. (Between consecutive 25-frame
+windows the upper hash does repeat — for example frames 125–225 share one hash
+— so this is a per-window observation, not a claim that every frame differs.)
 
-   - THUMB (line ~674): after `ARMInterpreter::THUMBInstrTable[icode](this);`
-   - ARM (line ~691): after `ARMInterpreter::ARMInstrTable[icode](this);`
-   - ARM conditional-BLX fallback (line ~695): after
-     `ARMInterpreter::A_BLX_IMM(this);`
-   - **not** the `AddCycles_C();` path (line ~698): the condition failed, no
-     instruction retired.
+## Determinism
 
-   A single `++OracleCounters::insn9;` at those three sites is enough. It costs
-   one atomic increment per instruction — acceptable for a counting run, never
-   used for timing.
-4. `tools/m2/nds_oracle.cpp` command loop — add one command beside `counts`:
+At frame 1,000 of a fresh boot the probe writes a savestate (19,301,495 B, local
+`build/tmp`), measures the next 100 frames in that process, then loads the same
+savestate into a fresh process and measures the same 100 frames:
 
-       insns                      -> insn9=<n>
+| path | Δ insns9 | Δ insns7 | running |
+|---|---:|---:|---:|
+| live continuation | 17,493,913 | 1,120,555 | 1 |
+| restored savestate | 17,493,913 | 1,120,555 | 1 |
 
-   and print `ReadCounter(OracleCounters::insn9)` with `\n` (the loop flushes
-   stdout after every command).
-5. Rebuild and relink: `scripts/m2_oracle.sh build` (it always rebuilds the
-   core first, which is what caught the stale-core trap recorded in
-   `M2_ORACLE.md`).
+Identical, so a recorded savestate is a repeatable window boundary and the
+counter is not affected by process state.
 
-**Counting invariants to check after the patch**, because each of these would
-make a number look plausible and be wrong:
+**Correction to this file's earlier record.** It said the 200 frames after boot
+were `9,332`/`10,639` instructions. That cannot be right: frames 200–300 alone
+measure 1,220,655 ARM9 instructions (the same value the earlier savestate check
+recorded), and frames 300–500 measure 1,944,819. The 9,332 figure is withdrawn;
+the `22,952,615`/`6,855,490` boot window it was paired with re-measured exactly.
 
-- Monotonic across a run, and 0 before the first `run`.
-- `insns` advances when `vblank9` does not (a busy wait is not a frame).
-- A reset returns it to a known state (`reset` re-boots; decide explicitly
-  whether the counter is cleared there, and record which).
-- If `NDSArgs::JIT` is ever set, the count silently stops including JIT-executed
-  instructions. Assert `!nds->IsJITEnabled()` in the frontend, or the number
-  becomes an undercount that still looks like a measurement.
-- ARM7 is excluded by construction (ARMv4 template); say so in any table.
+## What these numbers establish
 
-## The other missing piece: reaching the scenes
+- The interpreter-dispatched instruction count for every window above, with
+  provenance pinned below. Emulated time is exact (`frames / 59.8261`).
+- The start-up burst decays to an idle plateau by ~frame 100 and activity
+  resumes at ~frame 875; both the 200-frame and 25-frame sweeps show it.
+- A savestate at frame 1,000 reproduces a 100-frame window exactly.
+- The ARM9's window mean rises from 0.58–0.65 MIPS9 in the idle windows to
+  16.9 MIPS9 in the busiest 200-frame window measured; the ARM7 rises from
+  ~2.2M to ~6.9M instructions per 200 frames at frame ~1,800.
 
-The directive asks for overworld exploration, battles, menus and loading. Boot,
-title and anything before a save is created can be reached by running frames;
-the rest cannot, because:
+## What they do not establish
 
-- there is **no save file and no savestate** in the tree, and
-- the oracle has **no command to load one** (`nds_oracle.cpp` supports reset,
-  run, counts, mem, fb, touch, keys, quit), and
-- melonDS 1.1 has no movie/Lua playback (CTR-020), so the only input is
-  `keys MASK` / `touch X Y 1` — blind scripting from boot to a battle is not a
-  reliable measurement method.
+- **No scene coverage.** Boot, title, attract sequence and whatever follows are
+  one continuous run the probe cannot see. Overworld exploration, battles,
+  menus and loading transitions are still missing, and no window above is
+  labelled with any of them.
+- **No port result.** Nothing here was measured on a 3DS, in the port, or with
+  its interpreter. Emulator wall time is deliberately absent from the table.
+- **No acceptance or gate.** These are measurement inputs, not a performance
+  claim, and they do not satisfy the 27.4 × guest-IPS target on their own.
 
-Two workable routes, in order of preference:
+## Why the missing scenes are still blocked
 
-1. **Owner-provided savestates** (`.mln`, melonDS 1.1) taken standing in the
-   overworld, in a battle, in a menu and during a map load, plus a `loadstate`
-   frontend command using melonDS's savestate API. Then each scene is a fixed,
-   repeatable window and the counter is comparable across runs.
+There is no save file and no savestate in the tree, and blind input from boot is
+not a reliable way to reach a battle or a specific menu. The two workable routes
+are unchanged, in order of preference:
+
+1. **Owner-provided savestates** (`.mln`, melonDS 1.1) standing in the overworld,
+   in a battle, in a menu and during a map load. The frontend already has
+   `loadstate`, so each scene becomes a fixed, repeatable window.
 2. **Owner save file** loaded at boot (EEPMEM), then the same four windows
-   reached with a handful of scripted keys. Less repeatable than a savestate
-   (enemy RNG and encounter state vary), so record the window boundaries.
+   reached with a handful of scripted keys. Less repeatable (enemy RNG,
+   encounter state), so window boundaries must be recorded.
 
-Either way the window definition has to be recorded with the numbers: frames
-counted, `vblank9` start/end, whether save/load or input preceded it, and the
-counter's state at both ends.
+Either way the window definition (frames, vblank9 at both ends, whether
+save/load or input preceded it) belongs beside the numbers. That is OA-022.
 
-## What to record when the counter exists
+## Reproduce
 
-Per scene, one row: `scene`, `frames`, `insn9 start`, `insn9 end`, `Δ insn9`,
-`Δ insn9 / frame`, and the emulated-time rate. Then, and only then, the derived
-figure the port actually needs — guest instructions per emulated second, which
-compared with the port's measured ARM11 rate gives the multiplier the runtime
-must deliver. Emulated-time rate is exact (frames × 59.826 Hz); wall-clock rate
-stays out of the derivation entirely, because it measures this PC.
+```bash
+py -3 tools/measure/throughput_probe.py \
+    --rom <owner rom>.nds --bios7 roms/bios7.bin \
+    --window 200 --windows 15 \
+    --state-frame 1000 --verify-frames 100 \
+    --out build/tmp/throughput.json
 
-Report provenance with every row: ROM SHA-256, oracle executable SHA-256, core
-build type, whether JIT was enabled, and the counter patch revision.
+# 25-frame resolution over the first 1,000 frames, separate boot
+py -3 tools/measure/throughput_probe.py \
+    --rom <owner rom>.nds --bios7 roms/bios7.bin \
+    --window 25 --windows 40 --skip-determinism \
+    --out build/tmp/throughput_25f.json
+```
 
-## Limits of this document
+Each run writes JSON with the ROM/oracle/core hashes, the counter-source hashes,
+every window, and the determinism pair. The event-only probe
+(`tools/measure/scene_probe.py`) still works and is unchanged in what it
+measures; it now points here for instruction counts.
 
-- No instruction count, no per-scene figure, no throughput number: none exists
-  yet, and none is estimated here.
-- The three windows above are consecutive 200-frame windows after boot with
-  operator-typed labels; they are not overworld, battle, menu or loading.
-- Emulator wall time is recorded only to show the probe works and to size a
-  future run; it is never port performance.
+## Provenance for the tables above
+
+| Input | SHA-256 | Bytes |
+|---|---|---:|
+| USA ROM | `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` | 268,435,456 |
+| `nds_oracle.exe` | `a84c8663dbe271a5d270b8bb5e387b8744b2ae04be39d315ff821b81dc185413` | 6,999,926 |
+| `libcore.a` | `d5a6115b0d812b5f5ae43a8c84aa3d12e20e0ccd9aca568334062e3ec8f25d69` | 2,793,870 |
+| `src/ARM.cpp` (counter site) | `c1402e90f57dcd1992a0ad138d29022464f05fd97ab73a42db6a81c202057883` | 34,649 |
+| `src/oracle_counters.h` | `32a13c3dee51796ad7b5210552a2ecb2dc51ab3ce772ad6f65a384305a5e7340` | 1,544 |
+| `src/NDS.cpp` | `76883e6c89002f9066e9e6383c5924559837b206dfcd20289ca09900bdda9796` | 129,707 |
+
+Core build: Release. JIT: disabled and asserted by the frontend. Counter:
+interpreter dispatch loop as described above. No emulator process is left
+running after a probe run (checked with `tasklist`), and no ROM bytes are
+printed or written to a tracked file.

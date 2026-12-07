@@ -8,11 +8,10 @@ WHAT THIS MEASURES
     not guest throughput and never a performance figure for the port.
 
 WHAT THIS DOES NOT MEASURE
-    Guest instruction counts.  The pinned core counts events
-    (build/tmp/melonds-src/src/oracle_counters.h) but not executed
-    instructions, so there is no such number to report yet.  The exact patch
-    that adds one, and the protocol command that exposes it, are in
-    docs/measure/DRAGONQUEST_IX_THROUGHPUT.md.
+    Guest instruction counts.  This probe only samples the event counters; for
+    instruction throughput use tools/measure/throughput_probe.py, which reads
+    the core's `insns9`/`insns7` counts around `advance N`.  The numbers behind
+    both tools and their limits are in docs/measure/DRAGONQUEST_IX_THROUGHPUT.md.
 
 WHY A SEGMENT LABEL IS TYPED IN
     The oracle has no idea what is on screen.  A label is only as good as the
@@ -184,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         "oracle": file_identity(args.oracle),
         "rom": file_identity(args.rom),
         "labels": "typed by the operator; the oracle cannot identify a scene",
-        "guest_instruction_counts": "unavailable: the pinned core counts events, not instructions",
+        "guest_instruction_counts": "not sampled here; use tools/measure/throughput_probe.py",
         "wall_time_meaning": "melonDS speed on this host; not guest throughput, not a port result",
         "segments": [],
     }

@@ -2,7 +2,8 @@
  * A). What these tests prove is only the mechanism: off and identity write
  * nothing, a factor scales the one field once per distinct value, and bad input is
  * refused. They do not prove that a factor leaves battle simulation unchanged —
- * the animation-completion question is open (see dqix3ds/anim_speed.h). */
+ * it does not: animation completion is derived from this clock and battle states
+ * advance on it (see dqix3ds/anim_speed.h and section 10 of the record). */
 #include "harness.h"
 
 #include "dqix3ds/anim_speed.h"

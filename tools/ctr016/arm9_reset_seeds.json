@@ -1854,6 +1854,13 @@
       "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
     },
     {
+      "name": "_Z18MarkGBABusAcquiredv",
+      "addr": 34369504,
+      "size": 24,
+      "mode": "arm",
+      "reason": "callback the weak thunk _Z16TryAcquireGBABust (0x020C6FC0) passes to TryLockGamecardBusLock; func_020d14e4 calls the thunk by bl at 0x020D1518, and the dispatch miss at 599,773 instructions is this entry. Clears EXMEMCNT bit 7 (0x04000204) and returns; the 24 bytes include its literal pool word."
+    },
+    {
       "name": "_Z12GetLockOwnerP15GamecardBusLock",
       "addr": 34369656,
       "size": 8,

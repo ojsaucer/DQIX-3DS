@@ -137,13 +137,13 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 213,888 B | current link, built 2026-12-07 with M2-210…M2-214 (CpuSet, the `POSTFLG` latch, both ARM7 IPC registrations, the source-backed resume after a handled SWI, and the animation-speed module linked but off by default), on top of CTR-123…CTR-194 (guest timer/IRQ, CP15, the IPC model with its ARM7 sync peer and the ARM7's shared-RAM command-0x0C registration, the executing guest step, IRQ-vector execution, EXMEMCNT and the DMA block are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `2843caca61ab7199a2f10a26c02ed9f7cb13a23cece4687257108bbb4cb4f439`; it supersedes the 212,992 B `93bf88af…` CTR-192 build, the 212,768 B `15d2e86c…` CTR-189 build and the 212,564 B `7cb8bc99…` CTR-188 build (the earlier 200,552 B copy, `07b80790…`, kept the CP15 refusal); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 176,576 B | rebuilt 2026-12-07 with the CTR-127…CTR-194 modules (with CTR-147/CTR-148); the build script finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `4535bfe7777edb8bbdc3807be8df58bb597740c70b0c06d79c406790c8d606b4`; it supersedes `be729abd…` (CTR-192), `60bc46a0…` (CTR-189), `70463ee4…` (CTR-151) and `5332ed40…`; **card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate) |
+| `dqix3ds.3dsx` | 214,608 B | current link, built 2026-12-07 with M2-215…M2-217 (the immediate-start DMA engine and the bus/harness accessors it copies through) on top of M2-210…M2-214 (CpuSet, the `POSTFLG` latch, both ARM7 IPC registrations, the source-backed resume after a handled SWI, and the animation-speed module linked but off by default) and CTR-123…CTR-194 (guest timer/IRQ, CP15, the IPC model, the executing guest step, IRQ-vector execution, EXMEMCNT and the DMA block are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `1179218fd8ac06fbe22cbc329d9b106e6822932047a547908f5a1aba9a090eff`; it supersedes the 213,888 B `2843caca…` build, the 212,992 B `93bf88af…` CTR-192 build, the 212,768 B `15d2e86c…` CTR-189 build and the 212,564 B `7cb8bc99…` CTR-188 build; it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 176,576 B | rebuilt 2026-12-07 with the CTR-127…CTR-194 modules (with CTR-147/CTR-148) and so **predates M2-210…M2-217**; the build script finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `4535bfe7777edb8bbdc3807be8df58bb597740c70b0c06d79c406790c8d606b4`; it supersedes `be729abd…` (CTR-192), `60bc46a0…` (CTR-189), `70463ee4…` (CTR-151) and `5332ed40…`; **card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,702,448 B | linked 2026-12-07 from the current tree (M2-210…M2-214 over CTR-157…CTR-194; build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `ffb05f3c461eebeffa7003713828e48b7459854d93b9cf86e845b15f098a093d`; it supersedes the 1,687,004 B `d584f55f2aa2b473712437f69bf92796ce6783d1034235a323079c0a104cc017`; ELF sections `.text` 178,372 B, `.rodata` 11,192 B, `.data` 7,572 B, `.bss` 5,173,640 B, `.tbss` 3,080 B (Berkeley `size`: text 189,564 / data 7,600 / bss 5,176,720); 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,686,388 B `fe4866df…` (CTR-192), 1,683,604 B `328d0e8e…` (CTR-189) and 1,681,152 B `9224fa39…` (CTR-188) |
+| `dqix3ds.elf` | 1,710,824 B | linked 2026-12-07 from the current tree (M2-215…M2-217 over CTR-157…CTR-194; build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `bb0ea98c99bd7e20e6ff8f23ec6a98ab6034012d6f735c0414cfdbc5aaa2a6f1`; it supersedes the 1,702,448 B `ffb05f3c…` build and the 1,687,004 B `d584f55f2aa2b473712437f69bf92796ce6783d1034235a323079c0a104cc017`; ELF sections `.text` 179,868 B, `.rodata` 11,192 B, `.data` 7,572 B, `.bss` 5,173,776 B, `.tbss` 3,080 B (Berkeley `size`: text 191,060 / data 7,600 / bss 5,176,856); 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; it predates the CTR-061 touch mapping and M2-157, so it is **not** the current link (the smoke `.cia` beside it is the artifact that was installed once) |
-| `.text` / `.data` / `.bss` | 189,244 / 7,600 / 5,176,672 B | |
+| `.text` / `.data` / `.bss` | 191,060 / 7,600 / 5,176,856 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four build products and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
 
 The 2026-12-04 current-source link (plain `make` from Git Bash, with the
@@ -407,13 +407,54 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-07, M2-212…M2-214 — the reset chain runs to completion):
+Newest (2026-12-07, M2-215…M2-217 — the sentinel claim corrected, DMA modelled,
+and boot/title measured):
 
-- **The reset path completes end to end.** The gate exits 0 with
-  `CTR-016 exact-size boundary: PASS` at **599,773 instructions**, 589 dispatch
-  entries, `misses=0`, every comparison PASS, and the stop is **`sentinel=1`**:
-  the outermost generated function returned to the harness sentinel, so the
-  guest's start-up chain ran instead of stopping on a device read.
+- **The reset path does not complete; `sentinel=1` was misread.** That counter is
+  `g_stats.sentinel_dispatches`, which `call_generated_at` increments when the
+  dispatched address equals `g_stop` — the comparing run stopping at its derived
+  stop, not a return to `kSentinel`. The crt0 at `0x02000800` ends `bx r1` with
+  `r1=0x02000C9C` and `lr=0xFFFF0000`, so it never returns to the harness. The
+  derived stop was the unseeded `_Z18MarkGBABusAcquiredv` (`0x020C6FE0`), the
+  GBA-bus callback; seeding it (312 -> 313 ARM9 functions) takes the path through
+  the gamecard/GBA lock callbacks to the DMA copy below. PROJECT_STATE, TASKS and
+  docs/re/NDS_IO_MODEL.md carried the wrong conclusion and are corrected.
+- **The new stop is a 64-byte DMA from the game card.** `func_020d16b0` calls
+  `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at `0x020D1760`,
+  after clearing EXMEMCNT bit 15 so the ARM9 owns the cart. The source is the
+  cartridge header, which neither the harness nor the runtime maps, so the DMA
+  model refuses it, leaves enable set, and the guest waits at `0x020C9D58`
+  (gate: bounded wait, 2,000,000 instructions, 593 entries, every comparison
+  PASS, `dma: transfers=0 units=0 refusals=2`). A read-only card window fed from
+  the owner's local ROM is M2-218; no header bytes are invented.
+- **Immediate-start DMA is modelled.** `dq_ds_io` takes guest-memory accessors;
+  a write raising enable on an immediate-start channel copies CNT_L units
+  (16/32-bit, increment/decrement/fixed per GBATEK CNT_H bits 5-8) and clears
+  enable, which is the edge `DMAMemcpySynchronous16Bit` polls. VBlank/HBlank/
+  special start, IRQ-on-end, a prohibited source control, misalignment, a zero
+  length, a missing accessor or a refused address increment `dma_refusals` and
+  leave enable set. The production runtime points the accessors at its bus (I/O
+  page excluded); the harness gives each side its own windows, and its state
+  hash now covers ITCM. Host **274,667 checks, 0 failures**.
+- **The animation hook stays disabled, and the presentation-only claim is
+  refuted.** Animation completion (`animationReachedEnd_`/`animationEnded_`) is
+  derived from the scaled clock, and overlay 025's actor state machine advances
+  on those flags (three handlers), so a non-identity factor changes battle
+  state timing. Identity remains the only enabled mode.
+- **Boot/title guest throughput is measured; scenes are not.** The counter is
+  interpreter-dispatch (condition-code failures included, JIT off). Boot to
+  frame 3,000 over fifteen 200-frame windows totals 476,369,362 ARM9 and
+  67,686,668 ARM7 instructions; a savestate at frame 1,000 reproduces a
+  100-frame window exactly. The boot burst ends by ~frame 100 and sustained
+  activity starts ~875. These are time windows, not scenes; overworld, battle,
+  menu and loading remain blocked on OA-022.
+
+Earlier (2026-12-07, M2-212…M2-214 — POSTFLG, the reset bank, the animation hook):
+
+- **POSTFLG closed the last device stop, but start-up did not end.** The gate
+  exits 0 with `CTR-016 exact-size boundary: PASS` at **599,773 instructions**,
+  589 dispatch entries, `misses=0`, every comparison PASS. What followed was an
+  unseeded callback, not the end of the chain (first bullet above).
 - **`0x04000300` is `POSTFLG`, and the model is two bytes.** GBATEK (DS power
   control): bit 0 `0 = boot in progress, 1 = boot complete`, bits 2-7 always
   zero, bit 1 read/writeable on the NDS9, and bit 0 cannot be cleared except by
@@ -424,10 +465,11 @@ Newest (2026-12-07, M2-212…M2-214 — the reset chain runs to completion):
   modelled). No write to `POSTFLG` appears in the ARM9 image, so a read returns
   the seed. Region count 11 -> 12 (`io=14` in `check_m2_reset.sh`), host tests
   for the latch, the refused clear, bit 1 and `HALTCNT`.
-- **Completion means the chain *returns*.** The driver's outermost call ended,
-  so nothing yet enters the guest's main or frame loop; the measured next step is
-  to continue at the return address `0x020C6F70` or a later entry the game uses
-  after init (M2-216).
+- **The `r14=0x020C6F70, r15=0x020C6FE0` state was the callback, not an entry.**
+  `0x020C6FE0` was the last dispatched function (`MarkGBABusAcquired`) and
+  `0x020C6F70` its return address inside `func_020C6F28`; nothing about it is a
+  main or frame-loop entry. Continuing there was the wrong next step; seeding the
+  callback and following the real call chain was M2-216.
 - **The `reset` bank links now.** `runtime_swi` in `src/m2/smoke_bank.c` builds a
   `dq_bios_mem` over the application's real bus, calls the port's `dq_bios_swi`
   (the same service model the interpreter uses), resumes the bank at `R15` with

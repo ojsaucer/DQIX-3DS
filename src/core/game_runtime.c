@@ -31,6 +31,45 @@ static uint32_t g_irq_entries; /* IRQ exceptions entered since init/reset */
  * factor are the byte-identical path. */
 static dq_anim_speed g_anim_speed;
 
+/* Immediate DMA copies through this bus, with the register file excluded: a
+ * transfer that targeted a device would re-enter the handler that started it.
+ * The reset path's copies are memory-to-memory, so a refusal here is a named
+ * gap, not a silent one. */
+static bool game_dma_read(void *context, uint32_t address, unsigned width,
+                          uint32_t *value) {
+    if ((address - DQ_DS_IO_BASE) < DQ_DS_IO_SIZE) {
+        return false;
+    }
+    dq_bus *bus = (dq_bus *)context;
+    if (width == 4u) {
+        return dq_bus_read32(bus, address, value);
+    }
+    if (width == 2u) {
+        uint16_t half = 0u;
+        if (!dq_bus_read16(bus, address, &half)) {
+            return false;
+        }
+        *value = half;
+        return true;
+    }
+    return false;
+}
+
+static bool game_dma_write(void *context, uint32_t address, unsigned width,
+                           uint32_t value) {
+    if ((address - DQ_DS_IO_BASE) < DQ_DS_IO_SIZE) {
+        return false;
+    }
+    dq_bus *bus = (dq_bus *)context;
+    if (width == 4u) {
+        return dq_bus_write32(bus, address, value);
+    }
+    if (width == 2u) {
+        return dq_bus_write16(bus, address, (uint16_t)value);
+    }
+    return false;
+}
+
 /* One mirror, because it is the one the startup proves: its stacks live there.
  * The other DS mirrors stay unmapped until something needs them. */
 
@@ -66,6 +105,8 @@ bool dq_game_runtime_init(void) {
     dq_guest_cp15_install(&s_guest_cp15);
 
     dq_ds_io_init(&g_game_io);
+    dq_ds_io_set_dma_memory(&g_game_io, game_dma_read, game_dma_write,
+                            &g_game_bus);
     if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
         return false;
     }
@@ -116,6 +157,8 @@ bool dq_game_runtime_reset(void) {
     }
     dq_runtime_reset(&g_game_runtime);
     dq_ds_io_init(&g_game_io);
+    dq_ds_io_set_dma_memory(&g_game_io, game_dma_read, game_dma_write,
+                            &g_game_bus);
     dq_ds_vram_init(&g_game_vram);
     /* Re-apply the peer's registration word after a reset, for the same reason
      * init writes it: the mask lives in guest RAM, which a reset does not

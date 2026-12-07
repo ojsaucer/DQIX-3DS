@@ -3,16 +3,24 @@
 Status: `verified-host`. This note records what the bus answers in the DS I/O
 page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
-IRQ delivery, DMA transfer, frame or display effect is modeled.
+no IRQ exception entry, no frame or display effect, and no VBlank/HBlank/special
+DMA is modeled. Immediate-start memory-to-memory DMA is retired (see the DMA row
+below); the DMA interrupt is not raised.
 
-## Current stop (M2-212, 2026-12-07)
+## Current stop (M2-217, 2026-12-07)
 
-The reset path **completes**: the gate exits 0 with
-`CTR-016 exact-size boundary: PASS` at 599,773 instructions and stop
-`sentinel=1` — the outermost generated function returned to the harness sentinel.
-The last device it touched was `POSTFLG` (`0x04000300`, modelled in M2-212 as a
-latched byte plus write-only `HALTCNT` at `+1`); the guest's own early return
-there is why nothing followed. The previous stop, kept for the model it establishes:
+The reset path does **not** complete. The gate exits 0 with
+`CTR-016 exact-size boundary: PASS (bounded wait at 0x020C9D58)`: 2,000,000
+instructions on both sides, 593 dispatch entries, `misses=0`,
+registers/cpsr/memory/dispatch/insns PASS, `completion=FAIL`, `wait=PASS`.
+The guest is waiting for DMA channel 1's enable bit to clear. Its transfer is
+`DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at `0x020D1760`:
+64 bytes **from the game card**, which neither the harness nor the runtime maps,
+so the DMA model refuses it and leaves enable set
+(`dma: transfers=0 units=0 refusals=2`). That is M2-218. **Correction:** the
+earlier `sentinel=1` here was the stop-dispatch counter, not a return to the
+harness sentinel (M2-216). The previous device stop, kept for the model it
+establishes:
 
 The reset path ran past the BIOS call and stopped on the step bound:
 `step limit: insns=2000000 pc=0x020CAE8C`, both sides identical
@@ -213,7 +221,7 @@ zero" does not expect the loop to fall out after five rounds.
 | `0x04000100` | TIMER0 | 32-bit (counter + control) | reload and control stored, no divider, no ticking | `Initialize64BitTimer` `0x020C8C6C`, `GetCurrentTimestamp` `0x020C8D5C` |
 | `0x04000204` | EXMEMCNT | 16-bit | stored and read back; bits 8-10 and 12 read zero; bit 13 stored (documented "always set ?", so not invented); starts at 0 | GBATEK 2.4.3; `InitializeGamecardBusOwnership` `0x020C6D7C` reads at `0x020C6E00`, sets bit 11 (`0x020C6E0C`/`0x020C6E10`), then reads and sets bit 7 (`0x020C6E14`/`0x020C6E18`/`0x020C6E1C`) |
 | `0x04000180` | IPCSYNC, IPCFIFOCNT, IPCFIFOSEND | 2/2/4 bytes | one 12-byte region routed to `src/core/ipc.c`; the ARM7 handshake is an HLE peer enabled by the harness/runtime, not a fabricated nibble | reset path writes `0xC408` to IPCFIFOCNT (`0x020CAD78`) and polls IPCSYNC (`0x020CADA4`); the peer sequence is the game's own ARM7 firmware at `0x02386BF0`-`0x02386C18` (CTR-185) |
-| `0x040000B0` | DMA0-DMA3 | four 12-byte channels (SAD +0, DAD +4, CNT_L +8, CNT_H +10) | one 48-byte region; every byte is stored and read back; no transfer runs, because no path here sets the enable bit; the control bits are stored, not interpreted | `ResetDMAChannel` `0x020C9F2C` reads CNT_H (`0x020C9F4C`), clears `0x3A00` and `0x8000` (`0x020C9F54`/`0x020C9F60`), writes it back, then zeroes SAD/DAD/CNT_L while the channel is idle; GBATEK 2.4.3 "DS DMA Transfers" gives the block layout |
+| `0x040000B0` | DMA0-DMA3 | four 12-byte channels (SAD +0, DAD +4, CNT_L +8, CNT_H +10) | one 48-byte region; every byte is stored and read back. A write that raises enable on a channel with immediate start copies CNT_L units (16- or 32-bit, increment/decrement/fixed per CNT_H bits 5-8) through caller-supplied accessors and then clears enable, which is the edge the guest polls. VBlank/HBlank/special start, IRQ-on-end, a prohibited source control, misalignment, a length of zero or a refused address are **refused and counted**, with enable left set — never approximated | `ResetDMAChannel` `0x020C9F2C`; `DMAMemcpySynchronous16Bit` `0x020C9CFC` waits for enable clear at `0x020C9D34`, calls the ITCM helper `0x01FF84C0` with `(channel, src, dst, (bytes>>1)|0x8000)`, and polls enable again at `0x020C9D58`; the helper stores SAD/DAD as words and CNT_L/CNT_H as one 32-bit store (`0x01FF84F8`); GBATEK 2.4.3 "DS DMA Transfers" gives the control bits |
 | `0x04000208` | IME | 32-bit, bit 0 | bit 0 stored, other bits dropped | the crt0 writes the literal `0x04000000`; `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000210` | IE | 32-bit | mask stored, never delivered | `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000214` | IF | 32-bit | reads 0; a write is a write-1-to-clear acknowledge of nothing | `AcknowledgeSpecificInterrupts` `0x020C6D1C` |
@@ -240,7 +248,7 @@ Nothing here interprets the bits: no engine, layer, mode or frame effect.
 
 Every other offset in both engine pages is unmapped on purpose, so the bus
 records a fault at the exact address of a device that does not exist yet —
-`TIMER1+` (`0x04000104`), DMA (`0x040000B0`), the sub engine's other registers
+`TIMER1+` (`0x04000104`), the sub engine's other registers
 (`0x04001008` and up), sound, card and the GPU registers — instead of handing
 generated code a fabricated zero that hides the gap. A register is added when a
 run needs it, not because the page has room.
@@ -297,4 +305,5 @@ ran, or that anything was measured on a console.
 
 `docs/re/CTR050_IO_FIXTURE.md` (the reset-path device boundary) and
 `docs/architecture/M2_RUNTIME.md` §2.13 (the bus model). IPC, IRQ/VBlank
-delivery and DMA stay queued in `docs/re/HLE_CONTRACTS.md`.
+delivery, the DMA interrupt and VBlank/HBlank/special-timed DMA stay queued in
+`docs/re/HLE_CONTRACTS.md`.

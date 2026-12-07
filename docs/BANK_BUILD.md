@@ -49,7 +49,7 @@ is read-only here: the script never edits it.
   `tools/ctr016/check_reset_path.sh`. Its TOML is regenerated from
   `tools/ctr016/arm9_reset_seeds.json` for entry `0x02000800`; with `--itcm`, a
   second bank `arm9_itcm` is emitted for the loader-copied module at
-  `0x01FF8000` (312 + 38 functions for the recorded USA image).
+  `0x01FF8000` (313 + 38 functions for the recorded USA image).
   Its entry runs the game's crt0, which reads the loaded image, so it is not an
   on-device run. It also does not link yet: the bank calls `runtime_swi`, a hook
   the CTR-016 harness supplies for the BIOS call at `0x020001C0`, and the

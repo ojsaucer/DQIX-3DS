@@ -19,7 +19,7 @@
  * (`#define DISPCNTSUB (*(volatile unsigned int*)0x04001000)`).
  *   0x04000006 VCOUNT          16-bit  reads 0, writes ignored (counted)
  *   0x04000204 EXMEMCNT        16-bit  slot access rights; stored and read back
- *   0x040000B0 DMA0..DMA3      12-byte channels, stored; no transfer is run
+ *   0x040000B0 DMA0..DMA3      12-byte channels; an immediate enable retires
  *   0x04000208 IME             32-bit  bit 0; gates delivery (guest_irq)
  *   0x04000100 TIMER0 counter  16-bit  live counter; a write sets reload+counter
  *   0x04000102 TIMER0 control  16-bit  prescaler/cascade/IRQ-enable/start
@@ -102,11 +102,12 @@
  * prints to stay honest about which registers are modeled and which address
  * is refused.
  *
- * Not modeled: beam/VBlank timing, IRQ delivery, DMA transfers (the channel
- * registers are stored, but nothing copies memory), the ARM7 block, or any
- * timing effect of a register write. VCOUNT reading 0 is a model choice: the
- * startup's wait loop then takes its exit on the first poll, which is what a
- * real VBlank edge looks like, but no frame counter is implied.
+ * Not modeled: beam/VBlank timing, IRQ delivery (the request is decided but no
+ * exception is entered), VBlank/HBlank/special-timed DMA and the DMA interrupt
+ * (immediate-start memory-to-memory DMA is retired, see the block below), the
+ * ARM7 block, or any timing effect of a register write. VCOUNT reading 0 is a
+ * model choice: the startup's wait loop then takes its exit on the first poll,
+ * which is what a real VBlank edge looks like, but no frame counter is implied.
  */
 #ifndef DQIX3DS_DS_MMIO_H
 #define DQIX3DS_DS_MMIO_H
@@ -176,14 +177,32 @@ extern "C" {
 #define DQ_DS_POSTFLG_DSI_BIT 0x02u
 
 /* The DMA block: four channels, 12 bytes each (SAD +0, DAD +4, CNT_L +8,
- * CNT_H +10). ResetDMAChannel (0x020C9F2C) is the evidence: it reads CNT_H
- * (0x020C9F4C `ldrh r2,[r1,#0xB0]`), clears 0x3A00 and 0x8000 and writes the
- * halfword back (0x020C9F54..0x020C9F64), then zeroes SAD/DAD/CNT_L while the
- * channel is idle (0x020C9F88..). Every access in that sequence is inside
- * 0x040000B0..0x040000DF. The registers store what the ARM9 writes and read it
- * back; nothing is copied, because no path here sets the enable bit. The
- * control bits are not interpreted until a run enables a transfer and gives
- * evidence for one. */
+ * CNT_H +10). ResetDMAChannel (0x020C9F2C) reads CNT_H, clears 0x3A00 and
+ * 0x8000 and writes the halfword back, then zeroes SAD/DAD/CNT_L while the
+ * channel is idle. Every access in that sequence is inside
+ * 0x040000B0..0x040000DF.
+ *
+ * The block now also retires an immediate-start transfer, because the reset
+ * path enables one. `DMAMemcpySynchronous16Bit` (0x020C9CFC) computes the
+ * channel register base, waits for enable clear, calls the ITCM helper at
+ * 0x01FF84C0 with (channel, source, destination, control), and then waits for
+ * enable clear again at 0x020C9D58. The helper writes SAD and DAD as words and
+ * CNT_L/CNT_H as one 32-bit store at +8 (`0x01FF84F8 str r4,[r3,#8]`), so the
+ * write that enables the channel is the same write that sets its length. Its
+ * control word is `(byte_count >> 1) | 0x8000` (0x020C9D40/0x020C9D50):
+ * 16-bit units, increment both addresses, immediate start, no repeat, no IRQ.
+ *
+ * Modelled from GBATEK, "DS DMA Transfers": CNT_H bits 5-6 destination address
+ * control, 7-8 source address control, 9 repeat, 10 transfer size (0=16-bit,
+ * 1=32-bit), 12-13 start timing (0=immediately), 14 IRQ on end, 15 enable.
+ * A write that raises enable on a channel whose start timing is `immediately`
+ * copies CNT_L units through the callbacks below and then clears enable, which
+ * is exactly the edge the guest polls for. A transfer that is not immediate,
+ * is not naturally aligned, uses a prohibited address control, sets IRQ-on-end
+ * (the DMA interrupt is not modelled), or whose memory callback refuses an
+ * address is **not** fabricated and not partially claimed: it increments
+ * `dma_refusals`, leaves enable set, and the guest's own wait then reaches the
+ * harness bound. Refusals are counted so a run can report them. */
 #define DQ_DS_REG_DMA0 0x040000B0u
 #define DQ_DS_REG_DMA1 0x040000BCu
 #define DQ_DS_REG_DMA2 0x040000C8u
@@ -191,6 +210,15 @@ extern "C" {
 #define DQ_DS_DMA_CHANNEL_COUNT 4u
 #define DQ_DS_DMA_CHANNEL_SIZE 12u
 #define DQ_DS_DMA_SIZE (DQ_DS_DMA_CHANNEL_COUNT * DQ_DS_DMA_CHANNEL_SIZE)
+
+/* CNT_H control bits (GBATEK, "DS DMA Transfers"). */
+#define DQ_DS_DMA_ENABLE 0x8000u
+#define DQ_DS_DMA_IRQ_ON_END 0x4000u
+#define DQ_DS_DMA_START_MASK 0x3000u
+#define DQ_DS_DMA_START_IMMEDIATE 0x0000u
+#define DQ_DS_DMA_SIZE_32BIT 0x0400u
+#define DQ_DS_DMA_SRC_CONTROL_MASK 0x0180u
+#define DQ_DS_DMA_DST_CONTROL_MASK 0x0060u
 
 /* The ARM9 IPC block: IPCSYNC, IPCFIFOCNT, IPCFIFOSEND are contiguous.
  * IPCFIFORECV lives at 0x04100000, outside this page. */
@@ -204,11 +232,28 @@ extern "C" {
 /* One bus region per modeled register or register block. */
 #define DQ_DS_IO_REGION_COUNT 12u
 
+/* Guest memory for a DMA transfer. This block does not own memory, so whoever
+ * owns the bus supplies these accessors: the production runtime points them at
+ * its dq_bus, and the CTR-016 harness points them at its own window resolver,
+ * so both sides retire the same copy. `width` is 2 or 4 and naturally aligned.
+ * Returning false refuses the transfer (no bytes are written past that point)
+ * rather than inventing a device read. */
+typedef bool (*dq_ds_dma_read_fn)(void *context, uint32_t address,
+                                  unsigned width, uint32_t *value);
+typedef bool (*dq_ds_dma_write_fn)(void *context, uint32_t address,
+                                   unsigned width, uint32_t value);
+
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
     uint32_t exmemcnt;   /* slot access rights; stored, reserved bits dropped */
-    uint8_t dma_regs[DQ_DS_DMA_SIZE]; /* channels 0-3; stored, no transfer */
+    uint8_t dma_regs[DQ_DS_DMA_SIZE]; /* channels 0-3; enable retires a copy */
+
+    /* Memory accessors for immediate DMA. Cleared by dq_ds_io_init, so a
+     * caller that wants transfers must install them afterwards. */
+    dq_ds_dma_read_fn dma_read;
+    dq_ds_dma_write_fn dma_write;
+    void *dma_context;
     uint32_t vramcnt[DQ_DS_VRAMCNT_SIZE / 4u]; /* banks A-H; stored, no mapping */
     uint8_t postflg; /* bit 0 latches; bit 1 stored; bits 2-7 always zero */
 
@@ -223,6 +268,9 @@ typedef struct dq_ds_io {
     uint32_t writes;
     uint32_t ignored_writes; /* writes hardware defines as no-ops (VCOUNT) */
     uint32_t interrupt_acks; /* IF write-1-to-clear acknowledges */
+    uint32_t dma_transfers;  /* immediate transfers retired */
+    uint32_t dma_units;      /* 16/32-bit units copied by them */
+    uint32_t dma_refusals;   /* enables that could not be retired honestly */
 
     /* The delivery point's own counters. `deliveries` counts steps whose
      * request was deliverable (IME, IE and CPSR.I permitting); the exception
@@ -236,6 +284,12 @@ typedef struct dq_ds_io {
  * has no way to clear it except `dq_ds_io_init`. The runtime seeds it at
  * direct boot, before the guest runs (see DQ_DS_REG_POSTFLG). */
 void dq_ds_io_set_postflag(dq_ds_io *io, uint8_t value);
+
+/* Installs the memory accessors an immediate DMA transfer copies through. Pass
+ * NULL to remove them; an enabled transfer with no accessors is refused and
+ * counted, never silently dropped. */
+void dq_ds_io_set_dma_memory(dq_ds_io *io, dq_ds_dma_read_fn read,
+                             dq_ds_dma_write_fn write, void *context);
 
 /* Zeroes the register file. Call before attaching, and on guest reset. */
 void dq_ds_io_init(dq_ds_io *io);
