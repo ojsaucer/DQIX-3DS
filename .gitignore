@@ -42,6 +42,10 @@ __pycache__/
 # `scripts/check_records_artifacts.sh` fails in a clone without it.
 !dist/dqix3ds-smoke.3dsx
 !dist/dqix3ds-smoke.cia
+# The linked ELF is the artifact PROJECT_STATE hashes and the ELF audit reads;
+# without it a clone cannot verify that row and `make check`'s records gate
+# reports it as a missing file.
+!dqix3ds.elf
 dist/*.zip
 
 # Site assets are copied from dist/ by scripts/build_cia.sh before deploying;
