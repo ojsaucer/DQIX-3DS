@@ -18,7 +18,7 @@
 #       [--switch-check]
 #       [--function-check] [--tail-audit] [--start ADDR] [--stop ADDR]
 #       [--itcm-config PATH --itcm-bin PATH --expected-itcm-functions N]
-#       [--keep]
+#       [--card ROM] [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
@@ -39,6 +39,12 @@
 #                           SHA-1 must match the TOML's identity)
 #   --expected-itcm-functions N
 #                          exact-size functions the ITCM bank must emit
+#   --card ROM             map the owner's ROM header (0x08000000..0x080001FF)
+#                          as a read-only card window, so the reset path's
+#                          DMAMemcpySynchronous16Bit from 0x08000080 completes.
+#                          Without it the window is unmapped and the transfer is
+#                          refused. The bytes are read from the local file at run
+#                          time and never copied into the work directory.
 #   --keep                 keep the temporary work directory
 #
 # Environment:
@@ -70,6 +76,7 @@ EXPECTED_ENTRIES_ANY=0
 ITCM_CONFIG=""
 ITCM_BIN=""
 EXPECTED_ITCM_FUNCTIONS=0
+CARD=""
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
 EXPECTED_CORE=90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
@@ -190,6 +197,11 @@ while [ "$#" -gt 0 ]; do
             EXPECTED_ITCM_FUNCTIONS=$2
             shift 2
             ;;
+        --card)
+            [ "$#" -ge 2 ] || die "--card needs a ROM path"
+            CARD=$2
+            shift 2
+            ;;
         --keep)
             KEEP=1
             shift
@@ -214,6 +226,9 @@ if [ -n "$ITCM_CONFIG" ]; then
     [ -f "$ITCM_BIN" ] || die "ITCM image not found: $ITCM_BIN"
     [ "$EXPECTED_ITCM_FUNCTIONS" -gt 0 ] ||
         die "--itcm-config needs --expected-itcm-functions"
+fi
+if [ -n "$CARD" ]; then
+    [ -f "$CARD" ] || die "card image not found: $CARD"
 fi
 [ -d "$REF" ] || die "missing recompiler checkout: $REF (set NDSRECOMP_DIR)"
 
@@ -521,8 +536,12 @@ run_host_variant() {
         # whatever main-RAM mirror happened to sit at 0x01FF8000.
         itcm_args=(--itcm "$ITCM_BIN")
     fi
+    local -a card_args=()
+    if [ -n "$CARD" ]; then
+        card_args=(--card "$CARD")
+    fi
     if ! "$WORK/harness$suffix" "$ARM9" "${start_args[@]}" "${itcm_args[@]}" \
-            >"$output" 2>&1; then
+            "${card_args[@]}" >"$output" 2>&1; then
         cat "$output"
         die "host harness failed ($suffix)"
     fi

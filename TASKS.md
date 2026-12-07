@@ -9,6 +9,57 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### M2-220 — the card window must cover what the guest probes, not just `0x200`
+- Owner: harness. Status: queued (next).
+- With the header window the reset path now reaches `0x020D13F4` and ends on
+  `unmapped io: addr=0x0801FFFE` — the guest reads the card at `0x0801FFFE`,
+  which the 0x200-byte header window does not cover, so both sides stop there
+  and read zero. The compared prefix (600,154 instructions) is valid; the
+  probe itself is refused.
+- Next: size the read-only card window to the ROM file's real extent (the USA
+  image is 268,435,456 B) and re-run the gate. Do not fabricate the bytes: the
+  file is the owner's, read at run time and never tracked.
+- The runtime still has no card window; on target this probe has no source yet,
+  so the port cannot pass it without a decision about a generated card bank
+  (`docs/BANK_BUILD.md` pattern) or an in-app refusal.
+
+### M2-219 — the release half of the GBA-bus pair; 315 seeds; a harness defect fixed
+- Owner: harness. Status: **verified-host** for the seed work and the fix; the
+  stop is still a modelled boundary, not boot completion.
+- `_Z21InternalReleaseGBABust` (`0x020C6F94`, 32 B including its three pool
+  words) is the tail call of the seeded `_Z13ReleaseGBABust`; seeding it (313
+  -> 314) moved the stop to `0x020C6FF8` = `_Z18MarkGBABusReleasedv`, the `r2`
+  callback `UnlockGamecardBusLock` passes. Seeding that (314 -> 315) moved the
+  stop to the card probe in M2-220.
+- **Defect in this round's card work, found by the 315-seed run:** the
+  generated bank's `NdsBus` read/write methods did not consult the card window
+  (only the interpreter's bus and the DMA callbacks did). Generated reads of
+  `0x080000B2` returned zero, so the sides diverged at `0x020D13F4`
+  (600,154 vs 600,146, `gen r0=0` vs `ref r0=0x08000000`, cpsr
+  `0x80000010` vs `0x60000010`) and the gate exited 1. `harness.cpp` now serves
+  card reads and refuses card writes on that interface too; the re-run matches
+  at 600,154/600,154 with every comparison PASS.
+- Gate evidence: 315 seeds, 598 dispatch entries, `misses=0`,
+  `dma: transfers=1 units=32 refusals=1`, `card: header=0x08000000+0x200`,
+  final `pc=0x020D13F4 lr=0x020D13B8 r0=0`.
+
+### M2-218 — the cartridge header is a read-only window; the DMA retires
+- Owner: harness + host tools. Status: **verified-host** (host-only; the
+  runtime is unchanged and still has no card window).
+- `--card ROM` (also `DQIX_ROM`) on `tools/ctr016/harness.cpp` and
+  `tools/ctr016/check_reset_path.sh` maps the first `0x200` bytes of the
+  owner's ROM read-only at `0x08000000`; bus reads and DMA reads hit it, card
+  writes and card-targeted DMAs are refused and recorded, and no `--card`
+  keeps the previous refusal by construction. A missing or short image is a
+  usage error.
+- The transfer `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
+  `0x020D1760` now retires: `dma: transfers=1 units=32 refusals=1`, and the run
+  leaves the wait at `0x020C9D58` for `0x020C6F94` at 599,935 instructions on
+  both sides (593 entries, every comparison PASS).
+- What the 64 bytes are: offset `0x080` Total Used ROM Size, `0x084` ROM Header
+  Size (`0x4000`), `0x088..0x0BF` reserved (GBATEK, *DS Cartridge Header*); the
+  Nintendo logo starts at `0x0C0`, outside the copied range.
+
 ### M2-217 — immediate-start DMA retires; the card read is the next blocker
 - Owner: runtime/ds_mmio + harness. Status: **verified-host** (host suite and the
   gate re-run; the transfer that the real path needs is *refused*, see below).

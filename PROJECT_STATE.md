@@ -138,7 +138,7 @@ CTR-016 exact-size boundary: PASS
 | Artifact | Size | Notes |
 |---|---|---|
 | `dqix3ds.3dsx` | 214,608 B | current link, built 2026-12-07 with M2-215…M2-217 (the immediate-start DMA engine and the bus/harness accessors it copies through) on top of M2-210…M2-214 (CpuSet, the `POSTFLG` latch, both ARM7 IPC registrations, the source-backed resume after a handled SWI, and the animation-speed module linked but off by default) and CTR-123…CTR-194 (guest timer/IRQ, CP15, the IPC model, the executing guest step, IRQ-vector execution, EXMEMCNT and the DMA block are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `1179218fd8ac06fbe22cbc329d9b106e6822932047a547908f5a1aba9a090eff`; it supersedes the 213,888 B `2843caca…` build, the 212,992 B `93bf88af…` CTR-192 build, the 212,768 B `15d2e86c…` CTR-189 build and the 212,564 B `7cb8bc99…` CTR-188 build; it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 176,576 B | rebuilt 2026-12-07 with the CTR-127…CTR-194 modules (with CTR-147/CTR-148) and so **predates M2-210…M2-217**; the build script finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `4535bfe7777edb8bbdc3807be8df58bb597740c70b0c06d79c406790c8d606b4`; it supersedes `be729abd…` (CTR-192), `60bc46a0…` (CTR-189), `70463ee4…` (CTR-151) and `5332ed40…`; **card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate) |
+| `dist/dqix3ds.cia` | 177,600 B | rebuilt 2026-12-07 from the current `dqix3ds.elf`/`dqix3ds.3dsx` at `1ad4a28` (M2-210…M2-217; the build script finds `makerom` itself, `C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`, program id `0x000400000F093300`, exheader name `DQIX-3DS`; the NCCH code sets match the ELF (text `0x100000`/`0x2BE9C`, rodata `0x12C000`/`0x2BB8`, data `0x12F000`/`0x1DB0`, bss `0x4EF210`); two builds are byte-identical (the script's own `cmp` gate); sha256 `13890505d1d9c62b6f71ab8ea270b1db4960cd9f4aa16718f1dbeb59ff2529d1`; it supersedes the 176,576 B `4535bfe7…` build that predated M2-210…M2-217, and `be729abd…` (CTR-192), `60bc46a0…` (CTR-189), `70463ee4…` (CTR-151) and `5332ed40…`; **card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
 | `dqix3ds.elf` | 1,710,824 B | linked 2026-12-07 from the current tree (M2-215…M2-217 over CTR-157…CTR-194; build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `bb0ea98c99bd7e20e6ff8f23ec6a98ab6034012d6f735c0414cfdbc5aaa2a6f1`; it supersedes the 1,702,448 B `ffb05f3c…` build and the 1,687,004 B `d584f55f2aa2b473712437f69bf92796ce6783d1034235a323079c0a104cc017`; ELF sections `.text` 179,868 B, `.rodata` 11,192 B, `.data` 7,572 B, `.bss` 5,173,776 B, `.tbss` 3,080 B (Berkeley `size`: text 191,060 / data 7,600 / bss 5,176,856); 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`) |
@@ -407,7 +407,48 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-07, M2-215…M2-217 — the sentinel claim corrected, DMA modelled,
+Newest (2026-12-07, M2-218…M2-220 — the cartridge header is read, the release
+pair walks, and the next card probe is named):
+
+- **The reset path reads the card header and walks the GBA-bus release pair.**
+  `--card ROM` (also `DQIX_ROM`) maps the first 0x200 bytes of the owner's ROM
+  read-only at `0x08000000` in the differential harness and the gate; the DMA
+  `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at `0x020D1760`
+  retires (`dma: transfers=1 units=32 refusals=1`) and the run leaves the wait
+  at `0x020C9D58`. Card writes and card-targeting DMAs are refused and
+  recorded; without `--card` the old refusal is unchanged by construction.
+  Seeding `_Z21InternalReleaseGBABust` (`0x020C6F94`, 313 -> 314) moves the stop
+  to `_Z18MarkGBABusReleasedv` (`0x020C6FF8`, 315 seeds), the `r2` callback of
+  the seeded `UnlockGamecardBusLock`.
+- **Measured:** 314 seeds — 599,935 instructions both sides, 593 entries, every
+  comparison PASS. 315 seeds — **600,154 instructions both sides**, 598
+  dispatch entries, `misses=0`, registers/cpsr/memory/dispatch/completion/insns
+  PASS, final `pc=0x020D13F4 lr=0x020D13B8 r0=0`, `card: header=0x08000000+0x200`.
+  The run ends on `unmapped io: addr=0x0801FFFE` — the guest probes the card
+  outside the 0x200 window, so both sides stop there and read zero (M2-220).
+- **A harness defect was found and fixed by the 315-seed run:** the generated
+  bank's own `NdsBus` read/write methods did not consult the card window (only
+  the interpreter bus and the DMA callbacks did). Generated reads of
+  `0x080000B2` returned zero; the sides diverged at `0x020D13F4` (600,154 vs
+  600,146, `gen r0=0` vs `ref r0=0x08000000`, cpsr `0x80000010` vs `0x60000010`)
+  and the gate exited 1. After the fix the twin matches. The first 315-seed
+  failure was this, not the seed or the card model.
+- **What the copied 64 bytes are:** offset `0x080` Total Used ROM Size, `0x084`
+  ROM Header Size (`0x4000`), `0x088..0x0BF` reserved (GBATEK, *DS Cartridge
+  Header*); the Nintendo logo starts at `0x0C0` and is not in the copied range.
+  The bytes are read from the owner's local ROM at run time and never tracked.
+- **Artifacts:** `dist/dqix3ds.cia` rebuilt at 177,600 B
+  `13890505d1d9c62b6f71ab8ea270b1db4960cd9f4aa16718f1dbeb59ff2529d1`, two builds
+  byte-identical, NCCH code sets matching the current ELF.
+- **Battle acceleration stays disabled** (docs/re/OVERLAY_025_ANIMATION.md §11):
+  the three handler waits are pose fractions (`[obj+0x24]` =
+  `normalizedAnimationTime_`), not wall-clock deadlines; forcing completion is
+  rejected, scaling the stored delta is the only viable mechanism, and it still
+  needs the battle A/B (OA-022).
+- **Still unverified:** the runtime maps no card; no target or emulator run was
+  performed; the derived stop is a matched prefix boundary, not boot completion.
+
+Earlier (2026-12-07, M2-215…M2-217 — the sentinel claim corrected, DMA modelled,
 and boot/title measured):
 
 - **The reset path does not complete; `sentinel=1` was misread.** That counter is

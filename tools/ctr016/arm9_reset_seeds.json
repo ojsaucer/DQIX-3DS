@@ -1840,11 +1840,25 @@
       "reason": "init closure from func_020c8368; 40 caller(s), 2 callee(s) in the decoded call graph"
     },
     {
+      "name": "_Z21InternalReleaseGBABust",
+      "addr": 34369428,
+      "size": 32,
+      "mode": "arm",
+      "reason": "release half of the GBA-bus pair: the seeded _Z13ReleaseGBABust (0x020C6FB4) is a ldr/bx thunk whose pool word 0x020C6F94 is this entry, and it is the derived dispatch miss of the card-enabled reset gate at 599,935 instructions (r1=0x020C6F94, lr=0x020D1558). Loads 0x020C6EA4 into ip and passes r1=0x027FFFE8, r2=MarkGBABusReleased (0x020C6FF8), r3=1; the 32 bytes include its three pool words."
+    },
+    {
       "name": "_Z13ReleaseGBABust",
       "addr": 34369460,
       "size": 12,
       "mode": "arm",
       "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z18MarkGBABusReleasedv",
+      "addr": 34369528,
+      "size": 24,
+      "mode": "arm",
+      "reason": "release counterpart of _Z18MarkGBABusAcquiredv: UnlockGamecardBusLock (0x020C6EA4) loads it as the r2 callback from its pool word at 0x020C6FB0, reached through _Z21InternalReleaseGBABust, and it is the derived dispatch miss of the card-enabled reset gate at 599,963 instructions (pc=0x020C6FF8, lr=0x020C6EF0). Sets EXMEMCNT bit 7 (0x04000204), the opposite of the acquired callback; the 24 bytes include its pool word."
     },
     {
       "name": "_Z16TryAcquireGBABust",

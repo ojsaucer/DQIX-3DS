@@ -82,15 +82,34 @@ latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
 instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
 and is corrected.
 
-**M2-218 (next): the game card is not a memory window.** The reset path's first
-DMA is `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
-`0x020D1760` inside `func_020d16b0`: 64 bytes from the cartridge header into main
-RAM. Neither the harness nor the runtime maps `0x08000000`, so M2-217's DMA model
-refuses it, leaves enable set, and the guest waits at `0x020C9D58` (gate:
-bounded wait, `refusals=2`). The fix is a read-only card window fed from the
-owner's local ROM (never tracked), installed in both the differential harness
-and the runtime bus; after that the copy retires and the next stop can be
-measured. Do not invent header bytes.
+**M2-220 (next): the card window is too small for what the guest probes.** With
+`--card`, the reset path reads the header, walks the GBA-bus release pair and
+stops at `0x020D13F4` on `unmapped io: addr=0x0801FFFE` — a card probe outside
+the 0x200-byte header window. Both sides stop there and read zero, so the
+prefix (600,154 instructions) is valid but the probe is refused. Widen the
+read-only window to the ROM's real extent (268,435,456 B for the USA image),
+re-run the gate, and only then decide whether the target needs a generated card
+bank (the runtime still maps no card). Do not invent bytes.
+
+**M2-219 (done, 2026-12-07): the release half of the GBA-bus pair, and a harness
+defect it exposed.** `_Z21InternalReleaseGBABust` (0x020C6F94) -> stop
+`0x020C6FF8` = `_Z18MarkGBABusReleasedv` (314 seeds, 599,935 instructions both
+sides); seeding the release callback (315) -> 600,154 both sides, 598 entries.
+The first 315-seed run failed because the generated bank's `NdsBus` methods
+didn't consult the card window (only the interpreter bus and the DMA callbacks
+did): generated reads of `0x080000B2` returned zero and the sides diverged at
+`0x020D13F4` (600,154 vs 600,146, `gen r0=0` vs `ref r0=0x08000000`). Fixed in
+`harness.cpp`; the re-run matches.
+
+**M2-218 (done, 2026-12-07): the cartridge header is a read-only window.** The
+reset path's first DMA is `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200,
+0x40)` at `0x020D1760` inside `func_020d16b0`: 64 bytes from the cartridge header
+into main RAM. `--card ROM` (`DQIX_ROM`) now maps the first 0x200 bytes of the
+owner's ROM read-only at `0x08000000` in the harness and the gate; bus and DMA
+reads hit it, card writes and card-targeted DMAs are refused and recorded, and
+no `--card` keeps the old refusal by construction. The transfer retires
+(`dma: transfers=1 units=32 refusals=1`) and the run leaves the wait at
+`0x020C9D58` for `0x020C6F94`. The runtime is unchanged and has no card window.
 
 **M2-217 (done, 2026-12-07): immediate-start DMA retires honestly.**
 `dq_ds_io` takes memory accessors; an enable edge on an immediate-start channel

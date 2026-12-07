@@ -58,6 +58,12 @@ constexpr uint32_t kSentinel = 0xDEADBEEFu;
 // from the same module image. `--itcm` seeds it, exactly as the loader would.
 constexpr uint32_t kItcmBase = 0x01FF8000u;
 constexpr uint32_t kItcmSize = 0x8000u;
+// The card header the game reads after the GBA-bus ownership callback (M2-218):
+// func_020d16b0 DMAs 64 bytes from 0x08000080 into main RAM. The window is the
+// first 0x200 bytes of the owner's ROM, supplied with --card at run time and
+// never tracked; without it the address stays unmapped and the DMA is refused.
+constexpr uint32_t kCardBase = 0x08000000u;
+constexpr uint32_t kCardSize = 0x200u;
 // The reset path clears tens of kilobytes word by word (thousands of
 // instructions) before its first external call, so the wide bank's 1000-step
 // bound is too small for a --start/--stop comparison.
@@ -78,6 +84,7 @@ std::array<uint8_t, kMainSize> g_mem{};
 std::array<uint8_t, kItcmSize> g_itcm_gen{};
 std::array<uint8_t, kItcmSize> g_itcm_ref{};
 std::vector<uint8_t> g_itcm_image;
+std::vector<uint8_t> g_card_image;
 std::array<uint8_t, kMainSize> g_written{};
 std::array<uint32_t, kMainSize / 4096> g_gen{};
 std::vector<uint8_t> g_ref_mem;
@@ -112,6 +119,16 @@ uint8_t g_unmapped_scratch[8];
 
 void record_unmapped_io(uint32_t addr);
 
+// Read-only card window: the ROM header bytes, or nullptr when no --card was
+// given or the access falls outside the 0x200-byte header. Writes never reach
+// this pointer; the bus records them instead of aliasing them into main RAM.
+const uint8_t* card_at(uint32_t addr, unsigned width) {
+    if (g_card_image.empty()) return nullptr;
+    const uint32_t off = addr - kCardBase;
+    if (off >= kCardSize || width > kCardSize - off) return nullptr;
+    return g_card_image.data() + off;
+}
+
 uint8_t* mem_at(uint8_t* base, uint32_t addr) {
     // ITCM is a distinct 32 KiB region, not a mirror of main RAM.
     if ((addr - kItcmBase) < kItcmSize)
@@ -142,6 +159,11 @@ void reset_itcm() {
 }
 
 uint32_t mem_read32(uint32_t addr) {
+    if (const uint8_t* c = card_at(addr, 4)) {
+        uint32_t v;
+        std::memcpy(&v, c, sizeof(v));
+        return v;
+    }
     uint32_t v;
     std::memcpy(&v, mem_at(g_mem.data(), addr), sizeof(v));
     return v;
@@ -523,6 +545,13 @@ bool dma_resolve(DmaView* view, uint32_t addr, unsigned width, uint8_t** out) {
 
 bool dma_read_cb(void* context, uint32_t address, unsigned width,
                  uint32_t* value) {
+    // The card header is the only writable-memory-free source in the path.
+    if (const uint8_t* c = card_at(address, width)) {
+        uint32_t v = 0;
+        std::memcpy(&v, c, width);
+        *value = v;
+        return true;
+    }
     uint8_t* p = nullptr;
     if (!dma_resolve((DmaView*)context, address, width, &p)) return false;
     uint32_t v = 0;
@@ -533,6 +562,8 @@ bool dma_read_cb(void* context, uint32_t address, unsigned width,
 
 bool dma_write_cb(void* context, uint32_t address, unsigned width,
                   uint32_t value) {
+    // A DMA that targets the card is refused, not redirected to main RAM.
+    if (card_at(address, width) != nullptr) return false;
     uint8_t* p = nullptr;
     if (!dma_resolve((DmaView*)context, address, width, &p)) return false;
     std::memcpy(p, &value, width);
@@ -574,11 +605,20 @@ struct RefBus final : armv4t::Bus {
     uint8_t read8(uint32_t addr) override {
         uint8_t io;
         if (ds_io_read8(addr, &io)) return io;
+        // The card window is read-only and outside at()'s writable regions;
+        // without these checks the generated bank read zeros where the
+        // interpreter read the real header (M2-218).
+        if (const uint8_t* c = card_at(addr, 1)) return *c;
         return *at(addr);
     }
     uint16_t read16(uint32_t addr) override {
         uint16_t io;
         if (ds_io_read16(addr, &io)) return io;
+        if (const uint8_t* c = card_at(addr, 2)) {
+            uint16_t v;
+            std::memcpy(&v, c, 2);
+            return v;
+        }
         uint16_t v;
         std::memcpy(&v, at(addr), 2);
         return v;
@@ -586,20 +626,37 @@ struct RefBus final : armv4t::Bus {
     uint32_t read32(uint32_t addr) override {
         uint32_t io;
         if (ds_io_read32(addr, &io)) return io;
+        if (const uint8_t* c = card_at(addr, 4)) {
+            uint32_t v;
+            std::memcpy(&v, c, 4);
+            return v;
+        }
         uint32_t v;
         std::memcpy(&v, at(addr), 4);
         return v;
     }
     void write8(uint32_t addr, uint8_t v) override {
         if (ds_io_write8(addr, v)) return;
+        if (card_at(addr, 1) != nullptr) {
+            record_unmapped_io(addr);
+            return;
+        }
         *at(addr) = v;
     }
     void write16(uint32_t addr, uint16_t v) override {
         if (ds_io_write16(addr, v)) return;
+        if (card_at(addr, 2) != nullptr) {
+            record_unmapped_io(addr);
+            return;
+        }
         std::memcpy(at(addr), &v, 2);
     }
     void write32(uint32_t addr, uint32_t v) override {
         if (ds_io_write32(addr, v)) return;
+        if (card_at(addr, 4) != nullptr) {
+            record_unmapped_io(addr);
+            return;
+        }
         std::memcpy(at(addr), &v, 4);
     }
 };
@@ -658,11 +715,21 @@ uint32_t g_busf_dtcm_limit = 0;
 uint32_t bus_read_u32_slow(uint32_t addr) {
     uint32_t io;
     if (ds_io_read32(addr, &io)) return io;
+    if (const uint8_t* c = card_at(addr, 4)) {
+        uint32_t v;
+        std::memcpy(&v, c, 4);
+        return v;
+    }
     return mem_read32(addr);
 }
 uint16_t bus_read_u16_slow(uint32_t addr) {
     uint16_t io;
     if (ds_io_read16(addr, &io)) return io;
+    if (const uint8_t* c = card_at(addr, 2)) {
+        uint16_t v;
+        std::memcpy(&v, c, 2);
+        return v;
+    }
     uint16_t v;
     std::memcpy(&v, mem_at(g_mem.data(), addr), 2);
     return v;
@@ -670,18 +737,31 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
 uint8_t bus_read_u8_slow(uint32_t addr) {
     uint8_t io;
     if (ds_io_read8(addr, &io)) return io;
+    if (const uint8_t* c = card_at(addr, 1)) return *c;
     return *mem_at(g_mem.data(), addr);
 }
 void bus_write_u32_slow(uint32_t addr, uint32_t v) {
     if (ds_io_write32(addr, v)) return;
+    if (card_at(addr, 4) != nullptr) {
+        record_unmapped_io(addr);
+        return;
+    }
     mem_write32(addr, v);
 }
 void bus_write_u16_slow(uint32_t addr, uint16_t v) {
     if (ds_io_write16(addr, v)) return;
+    if (card_at(addr, 2) != nullptr) {
+        record_unmapped_io(addr);
+        return;
+    }
     std::memcpy(mem_at(g_mem.data(), addr), &v, 2);
 }
 void bus_write_u8_slow(uint32_t addr, uint8_t v) {
     if (ds_io_write8(addr, v)) return;
+    if (card_at(addr, 1) != nullptr) {
+        record_unmapped_io(addr);
+        return;
+    }
     *mem_at(g_mem.data(), addr) = v;
 }
 
@@ -1331,7 +1411,7 @@ int run_switch_checks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
@@ -1373,6 +1453,25 @@ int main(int argc, char** argv) {
             }
             continue;
         }
+        if (std::strcmp(argv[i], "--card") == 0 && i + 1 < argc) {
+            // Only the first 0x200-byte header is kept: that is the window the
+            // run reads, and the rest of the card is never touched.
+            const char* path = argv[++i];
+            std::ifstream in(path, std::ios::binary);
+            if (!in) {
+                std::fprintf(stderr, "cannot open card image: %s", path);
+                nl_err();
+                return 2;
+            }
+            g_card_image.assign(kCardSize, 0);
+            in.read(reinterpret_cast<char*>(g_card_image.data()), kCardSize);
+            if (in.gcount() != static_cast<std::streamsize>(kCardSize)) {
+                std::fprintf(stderr, "card image shorter than the 0x200-byte header: %s", path);
+                nl_err();
+                return 2;
+            }
+            continue;
+        }
         std::fprintf(stderr, "unknown option: %s", argv[i]);
         nl_err();
         return 2;
@@ -1402,6 +1501,10 @@ int main(int argc, char** argv) {
                     g_ds_io.regs.dma_refusals);
         nl_out();
     }
+    // Say whether the read-only header window was supplied, so a run without
+    // --card cannot be mistaken for one in which the card read succeeded.
+    std::printf("card: %s", g_card_image.empty() ? "absent" : "header=0x08000000+0x200");
+    nl_out();
 
     bool regs = gen.cpsr == ref.cpsr;
     for (int i = 0; i < 16; ++i)

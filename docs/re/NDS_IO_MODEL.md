@@ -5,22 +5,66 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 no IRQ exception entry, no frame or display effect, and no VBlank/HBlank/special
 DMA is modeled. Immediate-start memory-to-memory DMA is retired (see the DMA row
-below); the DMA interrupt is not raised.
+below); the DMA interrupt is not raised. A read-only 0x200-byte card header
+window can be supplied by the host tools (`--card`); the runtime does not map
+the card, so nothing here claims a card bus.
 
-## Current stop (M2-217, 2026-12-07)
+## Current stop (M2-219, 2026-12-07)
 
-The reset path does **not** complete. The gate exits 0 with
-`CTR-016 exact-size boundary: PASS (bounded wait at 0x020C9D58)`: 2,000,000
-instructions on both sides, 593 dispatch entries, `misses=0`,
-registers/cpsr/memory/dispatch/insns PASS, `completion=FAIL`, `wait=PASS`.
-The guest is waiting for DMA channel 1's enable bit to clear. Its transfer is
-`DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at `0x020D1760`:
-64 bytes **from the game card**, which neither the harness nor the runtime maps,
-so the DMA model refuses it and leaves enable set
-(`dma: transfers=0 units=0 refusals=2`). That is M2-218. **Correction:** the
-earlier `sentinel=1` here was the stop-dispatch counter, not a return to the
-harness sentinel (M2-216). The previous device stop, kept for the model it
-establishes:
+With the owner's ROM header supplied as a read-only card window (`--card`), the
+reset path **reads the header, walks the GBA-bus release pair and stops on the
+next card probe**, not on the DMA:
+
+- With 314 seeds (adding `_Z21InternalReleaseGBABust`, `0x020C6F94`), the gate
+  passes at **599,935 instructions on both sides** and derives the next stop
+  `0x020C6FF8` = `_Z18MarkGBABusReleasedv` (`UnlockGamecardBusLock` passes it as
+  the `r2` callback; `misses=0`, every comparison PASS).
+- With 315 seeds it passes at **600,154 instructions on both sides**: 598
+  dispatch entries, `misses=0`, registers/cpsr/memory/dispatch/completion/insns
+  all PASS, `dma: transfers=1 units=32 refusals=1`,
+  `card: header=0x08000000+0x200`, final state
+  `pc=0x020D13F4 lr=0x020D13B8 r0=0`. The run ends on
+  `unmapped io: addr=0x0801FFFE pc=0x020D13F4`: the guest probes the card at
+  `0x0801FFFE`, outside the 0x200-byte header window, so _both_ sides stop
+  there and read zero. That probe is M2-220 (map the window to the ROM's real
+  extent).
+
+A derived stop is a boundary, not the end of boot: the compared prefix now
+runs through the header read and the bus release instead of waiting inside the
+DMA.
+
+**Harness defect found and fixed by the 315-seed run.** The generated bank's
+own memory interface (the `NdsBus` read/write methods in `harness.cpp`) did not
+consult the card window, while the interpreter's bus did. Generated reads of
+the header therefore returned zero: the sides diverged at `0x020D13F4`
+(`600,154` vs `600,146` instructions, `gen r0=0` vs `ref r0=0x08000000`,
+`cpsr 0x80000010` vs `0x60000010`) and the gate exited 1. The interface now
+serves card reads and refuses card writes like the interpreter path, and the
+twin matches again. The first 315-seed run's failure was this defect, not a
+card-model or seed mistake.
+
+The transfer is `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
+`0x020D1760` in `func_020d16b0`: 64 bytes of the cartridge header,
+`0x08000080..0x080000BF` — Total Used ROM Size, ROM Header Size and the 56
+reserved bytes between them (GBATEK, *DS Cartridge Header*, read 2026-12-07).
+The Nintendo logo starts at `0x0C0` and is not in the copied range. The bytes
+come from the local ROM file at run time; no ROM byte is tracked, and a missing
+or short image is a usage error rather than a fabricated zero.
+
+The `refusals=1` is one further DMA enable the model still refuses (the window
+is the 0x200-byte header, and only immediate-start transfers retire). It does
+not block this run, which reaches the stop above.
+
+**Without `--card` the previous behaviour is unchanged** (the negative control,
+M2-217): the window is unmapped, the DMA is refused, and the run ends in the
+bounded wait at `0x020C9D58` — 2,000,000 instructions on both sides,
+`completion=FAIL`, `wait=PASS`, `dma: transfers=0 units=0 refusals=2`. That run
+predates the M2-219 seeds and was not repeated (the new seeds are only reached
+after the DMA that the no-card run refuses). **Correction (M2-216):** the
+earlier `sentinel=1` in this note was the stop-dispatch counter, not a return to
+the harness sentinel.
+
+The previous device stop, kept for the model it establishes:
 
 The reset path ran past the BIOS call and stopped on the step bound:
 `step limit: insns=2000000 pc=0x020CAE8C`, both sides identical

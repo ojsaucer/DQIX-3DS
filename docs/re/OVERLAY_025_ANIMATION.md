@@ -346,6 +346,158 @@ not been run. Still unproven: whether damage application and turn resolution
 have their own additional dependence on animation completion, and whether RNG
 draws happen per frame.
 
+## 11. Battle-acceleration decision (2026-12-07): the waits are pose fractions, not wall-clock deadlines
+
+**Verdict: keep the hook disabled.** Scaling the stored animation delta (Hook A
+in §7) is the only candidate that preserves what these states actually wait
+for — a fraction of the current clip — and it should be enabled only after the
+action-boundary A/B in §8 step 3 shows identical state. Forcing completion is
+worse, not better, because it skips the poses the handlers explicitly wait on.
+
+### 11.1 Correction: both overlay-25 callees live in overlay 0
+
+§2 gave the second callee's slot as `0x0218B5A0` (overlays 17/20). The address
+`0x021820BC` is *below* that base, so that is impossible. It is
+`func_ov000_021820bc` at offset `0x2E9DC` (size `0x40`), and `0x02160094` is
+`func_ov000_02160094` at offset `0xC9B4`. Only overlay 0's code size
+(`0x30B40`) covers offset `0x2E9DC`, and overlay 0 shares the `0x021536E0` slot
+with overlays 1–6 — a different slot from overlay 25's `0x021D8A40`, so both
+can be resident together. The first function is a child-list lookup
+(`ldrb r2,[r0,#8]` count, list at `+0x10`, next at `+0x30`); the second is a
+58-entry (`0…57`) accessor dispatcher through the table at `0x0218409C`
+(`ldr ip,[ip,r2,lsl #2]` / `blx ip` at `0x021820DC`/`0x021820F0`).
+
+### 11.2 What a handler's "done" means
+
+The state machine drains a node chain: `0x021E98BC` reloads `[sm+4]`, the node
+id is its first word, the handler is `table[id]` from `0x021EF538` (266
+pointers; entries 0–2 are null), called as `(node, r9, r8, [sm+0xC])`
+(`0x021E984C`/`0x021E9860`, the second pairs `0x021E9884`/`0x021E9890`).
+A **nonzero return** stores `[[sm+4]+4]` back to `[sm+4]` and repeats the loop
+(`0x021E9894..0x021E98B8`), so consecutive completed states are consumed in one
+frame, in order. Table entries 4, 26 and 85 are the three handlers of §10:
+`0x021E2C34`, `0x021E4868`, `0x021E6F44`. "Done" therefore means *advance the
+actor's state node*; no handler performs a combat action.
+
+### 11.3 The three predicates, instruction by instruction
+
+| Entry | Handler | Returns nonzero when |
+|---|---|---|
+| 4 | `0x021E2C34` (`0x70` B) | a global flags word (pointer at `0x021EF988`, `+0x1C`, bit 4) is clear **and** (`HasAnimationStopped(obj)` or `GetOffset40Bit1(obj)`); `obj` comes from `func_ov000_02160094(actor, 0)` then `GetGameObjectByIndex` |
+| 26 | `0x021E4868` (`0x178` B) | see below |
+| 85 | `0x021E6F44` (`0xB4` B) | dispatch index 23 returns an object index in 0…3 **and** `[obj+0x24] >= 0xB33`, or otherwise `HasAnimationStopped(obj)` / `HasAnimationReachedEnd(obj)` |
+
+Entry 26 detail: the node byte at `+0x08` is a type (25 takes a special path
+through `0x020100BC` / bit `0x10` of `0x0202E09C` / `0x0204A438`); otherwise
+the type indexes `func_ov000_021820bc`. The node's signed halfword at `+0x0A`
+is a threshold: when it is below `0x1000`, the handler returns 1 exactly when
+`[obj+0x24] >= threshold` (`0x021E4914`). When it is `>= 0x1000` the handler
+returns 1 on stopped, reached-end, `GetFlag(0x40000)` (= `OBJECT3D_FLAG_18`,
+`0x021E4958`), or when the active record's name equals one of the eight
+strings at `0x021EEF58`: `stand`, `stand_battle`, `guard`, `sleep`, `slip`,
+`smile`, `dance`, `tenchi` (`strcmp` loop at `0x021E49A4…0x021E49C8`).
+
+**The field at `+0x24` is not animation time.** The image settles it:
+`SetCurrentAnimationTime` (`0x020371A0`) copies `[r0,#0x1C]` to `[r0,#0x20]`
+and stores the argument at `[r0,#0x1C]`, so `animationTime_` is `+0x1C`,
+`prevFrameAnimationTime_` is `+0x20`, and `normalizedAnimationTime_` is
+`+0x24` — the fix32 0…`0x1000` fraction computed at the end of each advance.
+`HasAnimationStopped` (`0x02037170`), `HasAnimationReachedEnd` (`0x02037180`)
+and `GetOffset40Bit1` (`0x02037190`) are bit 0, bit 2 and bit 1 of the byte at
+`+0x40`. So the two fraction waits compare **normalized progress**, not time:
+`0xB33` is 0.70 of the clip, and entry 26's `< 0x1000` values are per-state
+fractions in the same units (`0x800` would be 0.5).
+
+No arithmetic is involved in the resolved callees. Resolving all 561 direct
+call targets in overlay 25 against the symbol maps finds
+`GameState::GetCombatantByIndex` (83 calls) and `strcmp`, but **no damage,
+attack, turn or result function**. Overlay 24, where §2 places the combat
+arithmetic, shares overlay 25's slot (`0x021D8A40`) and cannot be resident, so
+combat results must be read here rather than computed here. 54 call targets
+remain unresolved (they fall in the other resident slot, overlays 15–21, whose
+identity depends on the scene) and are **unknown**, not assumed benign.
+
+### 11.4 (b) Is any consumer using this clock as a wall-clock deadline?
+
+Not in these waits. Four couplings exist, and only the third is not a pure
+compression:
+
+1. **Pose fractions** (`+0x24` against a constant or a node field): independent
+   of the clock's speed — the same pose is reached, in fewer frames.
+2. **Animation-delta-proportional accumulators**: `func_02048f64`
+   (`0x02048FA4`) truncates `GetAnimationDeltaTime` to 16 bits and adds
+   `delta × 204 / 4096` per frame to `[r4+0x38]` while that value is negative —
+   a duration measured in animation-delta units, so it compresses
+   proportionally to the factor.
+3. **Effective-delta-paced transitions**: `Object3D::AdvanceEffects`
+   (`0x02034D20`) ramps `animationPlaybackSpeed_` toward its target using
+   `GetEffectiveDeltaTime`, and `AdvanceAnimations_v1` decrements
+   `priorAnimationBlend_.blendTimeRemaining` the same way. A factor leaves both
+   in real time while the step grows, so during a blend the *speed curve* is
+   not a simple compression — the blend is finished at a different pose than
+   at identity.
+4. **Clip events**: the sound-trigger loop fires on
+   `prevNormalized < trigger <= normalized`, so every trigger still fires once
+   and in list order, but several can land in the same frame.
+
+No comparison of `animationTime_` against a frame count or real-time deadline
+was found. The decompiled sources touch `animationTime_` only inside
+`Object3D.cpp` (17 references); direct `+0x1C` reads through other base
+registers remain unproven, exactly as §9 records. **Unknown**, not absent.
+
+### 11.5 (c) Consumed once or polled?
+
+Polled. Both advance paths clear `animationEnded_` and `animationReachedEnd_`
+at the top of the call and set them when the timer crosses the record's end;
+a non-looping clip clamps the timer to the end, so the flags are re-derived on
+every following advance. The getters are one-line reads with no side effects,
+and the machine samples every frame (and drains the chain), so a completion is
+never consumed by observation and is not lost by a missed sample — except
+`animationReachedEnd_` for a **looping** clip, which exists only on the wrap
+frame and is seen because the machine runs every frame. Faster animation
+changes how many frames elapse before the sample sees the same condition, not
+whether it is seen.
+
+### 11.6 Mechanism ranking
+
+| Mechanism | Effect on these waits | Verdict |
+|---|---|---|
+| **Hook A** — scale the stored delta at `0x020101F4` | same pose fractions, same event order, fewer frames; blend curves compressed unevenly (§11.4 item 3) | **recommended, gated** |
+| Force completion per actor (set the flags or the timer directly) | skips the 0.5/0.7 poses the handlers wait on and collapses all clip events into one frame | rejected |
+| Scale the thresholds | changes *which pose* the state waits for — a semantic change, not a speed change | rejected |
+| `gameSpeed_` (`SetGameSpeed`) | scales the simulation clock every overlay paces itself by | rejected (§7) |
+| Hook B — per-object playback speed | equivalent per actor, but overlay 25 resets it to `0x1000` at `0x021DCAB4` and `0x021E2A88`; only useful for clip exceptions | secondary |
+
+Hook A keeps the invariant that matters here: every state still leaves at the
+same normalized pose it waited for, so the state graph, the clip selection and
+the event order are unchanged; only the frame count and the wall-clock duration
+change. That is exactly the property §10 could not confirm from the flags
+alone.
+
+### 11.7 What the A/B must produce before enabling
+
+1. The ordered per-actor state-id trace is identical at action boundaries, and
+   for each transition out of entries 4/26/85 the observed `[obj+0x24]` at the
+   frame it crossed equals the identity run (within one advance step, since the
+   sample can land one frame later).
+2. Combatant state at every action boundary is identical: HP/MP, damage values,
+   turn order, buffs, RNG state. Since §11.3 shows overlay 25 computes none of
+   it, this checks that nothing in the arithmetic waits on the choreography.
+3. The sound-event count per clip is identical (`func_0203ac40` calls), with no
+   trigger skipped or doubled.
+4. The eight name exemptions (`stand`, `guard`, `sleep`, …), the
+   `OBJECT3D_FLAG_18` path and a `damage` clip are all exercised — these are the
+   paths that bypass or freeze the timer, and a factor must not change them.
+5. Time-to-action on the console, with device, launch type, clock/memory mode
+   and build ID recorded. Emulator A/B can only show equivalence, never the
+   performance gate.
+
+Open, and to be answered by that run rather than by more static reading:
+whether any state node's fraction is a design *minimum* pause rather than a
+pose gate (a factor would shorten it below that intent), whether any of the 54
+unresolved overlay-25 call targets reaches combat code, and whether any direct
+`+0x1C` reader exists outside the getter path.
+
 ## Reproduce
 
 ```sh

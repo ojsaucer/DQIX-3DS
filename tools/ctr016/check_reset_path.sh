@@ -10,7 +10,14 @@
 #
 # Usage:
 #   tools/ctr016/check_reset_path.sh --arm9 /path/to/arm9.bin [--itcm /path/to/itcm.bin]
-#   (also accepted through DQIX_ARM9_BIN / DQIX_ITCM_BIN)
+#       [--card /path/to/rom.nds]
+#   (also accepted through DQIX_ARM9_BIN / DQIX_ITCM_BIN / DQIX_ROM)
+#
+# --card supplies the owner's ROM header as a read-only card window, so the
+# path's DMAMemcpySynchronous16Bit from 0x08000080 retires instead of being
+# refused. The bytes are read from the local file at run time, never copied
+# into the tree; without the option the address stays unmapped and the run
+# keeps its previous refusing behaviour.
 #
 # Options are passed through to check_exact_size_boundary.sh (e.g. --keep).
 # --stop is not accepted: the stop is derived from the dispatch miss.
@@ -54,6 +61,12 @@ while [ "$#" -gt 0 ]; do
             ;;
         --arm9=*) DQIX_ARM9_BIN=${1#*=}; shift ;;
         --itcm=*) DQIX_ITCM_BIN=${1#*=}; shift ;;
+        --card)
+            [ "$#" -ge 2 ] || { printf 'error: --card needs a ROM path\n' >&2; exit 2; }
+            DQIX_ROM=$2
+            shift 2
+            ;;
+        --card=*) DQIX_ROM=${1#*=}; shift ;;
         *)
             PASSTHROUGH+=("$1")
             shift
@@ -65,6 +78,18 @@ set -- "${PASSTHROUGH[@]}"
 if [ -z "${DQIX_ARM9_BIN:-}" ]; then
     printf 'error: DQIX_ARM9_BIN must point at the decompressed ARM9 image\n' >&2
     exit 1
+fi
+
+# The card window is optional, but an explicitly given path must exist: a
+# silently missing window would turn the DMA back into a refusal and look like
+# a regression.
+CARD_ARGS=()
+if [ -n "${DQIX_ROM:-}" ]; then
+    if [ ! -f "$DQIX_ROM" ]; then
+        printf 'error: card image not found: %s\n' "$DQIX_ROM" >&2
+        exit 1
+    fi
+    CARD_ARGS=(--card "$DQIX_ROM")
 fi
 
 if [ -z "${PYTHON:-}" ]; then
@@ -98,6 +123,7 @@ run_gate() {
         --expected-functions "$EXPECTED_FUNCTIONS" \
         --no-32 \
         --start "$ENTRY" \
+        "${CARD_ARGS[@]}" \
         "$@"
 }
 
