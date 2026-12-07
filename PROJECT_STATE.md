@@ -1023,7 +1023,9 @@ which is M3's under ADR-015. Six named gaps are recorded; G4 (SWI naming) and
 G6 (the two refused forms) were M2's own and are closed: SWI now refuses as
 `swi` (M2-224), pre-indexed immediate writeback executes (M2-223), and the
 odd-shift register offset stays refused by name because its encoding shares
-bits with ARMv5TE media multiplies.
+bits with ARMv5TE media multiplies. Whole-image census after both changes:
+`words=248728 refused=8502 bus=609 swi=950`, PASS (the sweep includes data, so
+its counts are candidates, not a program inventory).
 
 Newest (2026-12-06, CTR-163): the `image="${1:-…}"` bug had three more
 instances. `check_m2_reset.sh` documented `--arm9` but used it for half its

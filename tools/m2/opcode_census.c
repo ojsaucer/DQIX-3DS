@@ -38,12 +38,11 @@
  *
  * Only SWI is identified at the encoding level, and only because bits 27-24 =
  * 0xF is the architecture's own SWI encoding rather than a decode decision.
- * The interpreter has no SWI class, so every SWI site is reported both as an
- * encoding count (here) and in the refusal table under whatever class the
- * interpreter returns for it (`coprocessor` today, because SWI shares bits
- * 27-25 = 111 with that space). A linear sweep counts data words that happen
- * to carry that encoding, so the numbers are a candidate list, not a program
- * inventory.
+ * Since G4 the interpreter refuses a SWI as its own class (`swi`), so each SWI
+ * site is reported both as an encoding count (here) and in the refusal table
+ * under `swi` — never as `coprocessor`. A linear sweep counts data words that
+ * happen to carry that encoding, so the numbers are a candidate list, not a
+ * program inventory.
  *
  * It prints addresses and class names only: never an instruction word, a
  * string or any byte of the image, following interp_coverage's policy.

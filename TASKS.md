@@ -46,6 +46,25 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M2-225 — whole-image census after G4/G6 (measured)
+- Owner: coordinator. Status: **verified-host** (tool gate, USA image).
+- `bash scripts/check_opcode_census.sh --arm9 build/tmp/extract-usa/arm9/arm9.bin`
+  → `real-image=PASS words=248728 refused=8502 bus=609 swi=950`, exit 0. The
+  sweep decodes every word through `dq_interp_step`, so it sees exactly the
+  interpreter's classification.
+- Refused classes on the linear sweep: `load-store-unprivileged` 387,
+  `load-store-register-offset` 289, `block-transfer` 269, `register-shift` 56,
+  `psr` 55, `extra-load-store` 36, `thumb-mode` 21, `load-store-writeback` 12,
+  `unaligned` 11, `swap` 7, `load-store-post-index` 3, `multiply` 1. The sweep
+  includes data, so these are candidates (its `limit=` line says so), not a
+  program inventory.
+- `load-store-writeback` fell to 12: the `ldrb r5,[r3,#-1]!` form at
+  `0x0200099C` now executes (M2-223). `swi=950` counts encodings, all
+  data-plausible per the earlier audit; the interpreter now names them `swi`
+  rather than `coprocessor` (M2-224).
+- The census tool's own stale prose ("the interpreter has no SWI class") was
+  corrected with this measurement.
+
 ### M2-224 — G4: SWI has its own refusal class
 - Owner: interpreter. Status: **verified-host**.
 - The decoder now tests bits 27-24 for `1111` before the space switch and
