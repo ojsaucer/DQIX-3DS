@@ -9,6 +9,37 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### TOOL-1 — the DQ9 code-intelligence server is installed, validated and adopted
+- Owner: development tooling. Status: **accepted** (development-side only; no
+  shipping runtime dependency).
+- `dq9-code` v4 (clangd 23.1.0 + ripgrep) is installed under the git-ignored
+  `.tools/dq9/` and queried with `tools/dq9-code.sh`. The source zip
+  (`bf345593…`, 42,313 B) and the prebuilt tar (`ca22c66d…`, 50,628,288 B) match
+  GitHub's published digests; clangd's official archive is SHA-256 checked by
+  the tool itself (`23412a24…`), ripgrep 16.0.0 was fetched with digest
+  `f418ae83…`. The prebuilt package was necessary: it carries the source tree
+  with the `CMakeLists.txt` and `tools/ide/mwcc_compat.h` that `configure.py`
+  requires, which `references/dqix-decomp` lacks.
+- The Linux-built index caches are unreadable by the Windows clangd (zlib
+  shards); the USA index was regenerated locally (~5 min, 13,517 shards). JPN
+  and EUR still need that one-time `index --version` if used.
+- Capability matrix, invocation and limits: `docs/tools/DQ9_CODE_INTEL.md`;
+  usage rules in AGENTS.md. Not supported: function addresses, boundaries,
+  field offsets, decompiled bodies from the ROM (join with
+  `config/<region>/arm9/symbols.txt`).
+- Phase-4 cross-check (USA): `GameState::SetGameSpeed` `GameTime.cpp:25`
+  (`0x02010228`); `Object3D::SetAnimationPlaybackSpeed` `Object3D.cpp:1749`;
+  `GetEffectiveDeltaTime` `GameTime.cpp:21`; `GetAnimationDeltaTime`
+  `GameTime.cpp:23`; 275 overlay-025 functions; IPC init `NitroSDK/IPC.cpp:55`.
+- **Correction:** the "handlers" at `0x021EF548`/`0x021EF5A0`/`0x021EF68C` are
+  overlay-025 handler-table entries, not function addresses; the handlers are
+  `func_ov025_021e2c34`, `021e4868` and `021e6f44` (a `symbols` query found the
+  first and no symbol exists at the slot addresses).
+- Measured cost: 24.5–29.0 s per semantic query (clangd loads 13.5k shards per
+  process), 0.6–3.5 s for the rg-backed `files`/`text`/`constants`. Adopted
+  because one semantic call replaces several file reads or ad-hoc disassembly,
+  not because it lowers per-query latency.
+
 ### M2-220 — the card window must cover what the guest probes, not just `0x200`
 - Owner: harness. Status: queued (next).
 - With the header window the reset path now reaches `0x020D13F4` and ends on

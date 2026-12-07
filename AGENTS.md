@@ -60,6 +60,22 @@ project.
   so any instance found belongs to a test run and is closed.
 - Prefer small commits. Keep records current before any handoff or compaction.
 
+## Code intelligence (local, optional)
+
+- Ask semantic questions about the DQ9 source through the locally installed
+  `dq9-code` server before broad searches: `tools/dq9-code.sh --version usa
+  functions <Name>`, and `definition|references|calls|types|returns|locals|local
+  <file> <line> <col>`, `symbols`, `files`, `text`, `constants`. The full matrix
+  and its limits are in [docs/tools/DQ9_CODE_INTEL.md](docs/tools/DQ9_CODE_INTEL.md).
+- Use it before `rg` sweeps, hand-written disassembly or reading whole
+  subsystems, and read only the coordinates it returns. It does **not** give
+  function addresses, boundaries or field offsets: join a source hit with
+  `config/usa/arm9/symbols.txt`, and never assume JPN/EUR addresses match.
+- Decompiled output is evidence to verify, not an oracle. Confirm consequential
+  findings against the owner's image before changing code.
+- Development tool only: `.tools/` is git-ignored, nothing from it is committed,
+  uploaded or shipped, and the 3DS application never links or reads it.
+
 ## Amendments
 
 | ID | Amendment | Rationale |

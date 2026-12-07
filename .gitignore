@@ -11,6 +11,10 @@ build/
 # Reference checkouts: read-only, local, never part of the project
 references/
 
+# Local dev tools and their caches (DQ9 code-intelligence server, clangd,
+# generated indexes). Never shipped, never committed.
+.tools/
+
 # Game-derived data must never be committed: ROMs, extracted assets,
 # generated code, saves, reports and screenshots from hardware.
 *.nds

@@ -15,6 +15,16 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
+**TOOL-1 (accepted, 2026-12-07): the DQ9 code-intelligence server is local and
+usable.** `dq9-code` v4 (clangd 23.1.0 + ripgrep) lives in the git-ignored
+`.tools/dq9/`, queried through `tools/dq9-code.sh`; both downloaded packages and
+the clangd archive matched their published SHA-256 digests, and the Windows
+build cannot read the Linux-compressed caches, so the USA index was regenerated
+locally. Capabilities, limits and the Phase-4 cross-check table are in
+`docs/tools/DQ9_CODE_INTEL.md`; usage rules are in AGENTS.md. Use it for
+semantic questions (references, calls, types, returns, locals) before broad
+`rg`/disassembly work; addresses still come from `config/usa/arm9/symbols.txt`.
+
 **M2-209 (done, 2026-12-07): the GitHub backup restores to a passing suite.**
 A fresh clone of `origin` (`7636155`) rebuilt and re-checked in a temp folder:
 index identical to this working copy (328 entries), `git fsck --full --strict`
@@ -133,8 +143,10 @@ refuted.** `anim_speed.{c,h}` is applied in `dq_game_runtime_step`; identity
 writes nothing, 52 host checks. A non-identity factor is **not**
 presentation-only: the four getter callers advance `animationTime_` and set
 `animationReachedEnd_`/`animationEnded_`, and overlay 025's actor state machine
-advances when those completion flags return nonzero (three handlers at
-`0x021EF548`/`0x021EF5A0`/`0x021EF68C`). The hook stays disabled and
+advances when those completion flags return nonzero: handler-table entries
+`0x021EF548`/`0x021EF5A0`/`0x021EF68C`, i.e. `func_ov025_021e2c34`,
+`func_ov025_021e4868` and `func_ov025_021e6f44` (the earlier text called the
+table slots "handlers"; the dq9-code symbol query settled it). The hook stays disabled and
 experimental.
 
 **M2-215 (boot/title measured; scenes blocked on OA-022): the throughput

@@ -445,6 +445,16 @@ pair walks, and the next card probe is named):
   `normalizedAnimationTime_`), not wall-clock deadlines; forcing completion is
   rejected, scaling the stored delta is the only viable mechanism, and it still
   needs the battle A/B (OA-022).
+- **Tooling (accepted, development-side):** `dq9-code` v4 (clangd 23.1.0 +
+  ripgrep) is installed under the git-ignored `.tools/dq9/`, queried with
+  `tools/dq9-code.sh`; artifacts matched their published SHA-256 digests and the
+  USA index was regenerated locally because the Windows clangd cannot read the
+  Linux-compressed shards. Capabilities, limits and the Phase-4 cross-check are
+  in `docs/tools/DQ9_CODE_INTEL.md`; usage rules in AGENTS.md. It answers source
+  semantics only — addresses, boundaries and field offsets still come from
+  `config/usa/arm9/symbols.txt` and the image. Measured 24.5–29 s per semantic
+  query, hence used as a semantic first step rather than a text-search
+  replacement. Nothing from `.tools/` is committed or linked into the app.
 - **Still unverified:** the runtime maps no card; no target or emulator run was
   performed; the derived stop is a matched prefix boundary, not boot completion.
 
