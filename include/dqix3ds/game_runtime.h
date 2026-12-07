@@ -32,9 +32,15 @@
  *   - one `dq_runtime` bound to `g_cpu` and that bus.
  *
  * Not modeled here: the other VRAM banks (0x06000000), TCM, overlay paging,
- * DMA, cache and access timing, IRQ delivery, or any display behaviour of a
- * palette/OAM write. Instruction decode and execution are M2 work outside this
- * module.
+ * DMA, cache and access timing, or any display behaviour of a palette/OAM
+ * write. Instruction decode and execution are M2 work outside this module.
+ *
+ * Exception entry: `dq_game_runtime_step` takes the ARM9 IRQ entry (SPSR_irq,
+ * mode switch, LR_irq, PC=0x18) when the delivery point reports an unmasked
+ * request. It does not execute the handler and does not model the return
+ * (`SUBS PC, LR, #4` / SPSR restore): the caller acknowledges the source with
+ * `dq_game_runtime_irq_acknowledge`, exactly as a handler would, and the return
+ * half stays deferred until a guest execution engine runs the handler.
  * There is no dynamic allocation, no per-frame allocation, no file or ROM
  * access and no libctru dependency. Loading an image is the caller's explicit
  * step; this module never reads a ROM.
@@ -120,6 +126,38 @@ bool dq_game_runtime_enter(uint32_t pc);
  * early with no fault). A caller opts in per bounded run; nothing enables
  * it globally. */
 bool dq_game_runtime_enter_interpreted(uint32_t pc, uint32_t budget);
+
+/* One fixed step's outcome. `delivered` is true only when the IRQ entry was
+ * actually taken; `source` is the IF bit that caused it and `vector` is
+ * DQ_GUEST_IRQ_VECTOR, both zero when nothing was delivered. */
+typedef struct dq_game_runtime_step_info {
+    bool delivered;
+    uint32_t source;
+    uint32_t vector;
+} dq_game_runtime_step_info;
+
+/* Advances guest time by `guest_cycles` through the delivery point
+ * (`dq_ds_io_step`) and, when the request is unmasked and CPSR.I is clear,
+ * enters the ARM9 IRQ exception: SPSR_irq = CPSR, IRQ mode, LR_irq = the
+ * instruction after the interrupted one (+4 ARM, +2 Thumb), CPSR = 0x92,
+ * PC = 0x18. The current bank's SP/LR are saved by the mode switch.
+ *
+ * The entry does NOT acknowledge the source: hardware clears IF in the handler,
+ * so the caller must call `dq_game_runtime_irq_acknowledge` (or run a real
+ * handler) before the next step, or the same request is delivered again. The
+ * handler body and the exception return are not executed here — there is no
+ * guest execution engine in this runtime — so SPSR/LR/mode are left exactly as
+ * a handler's prologue would find them.
+ *
+ * Returns true when the step ran (runtime ready); `*out` may be NULL. */
+bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out);
+
+/* Acknowledges IF bits (write-1-to-clear), the handler's job. Returns false
+ * before init. */
+bool dq_game_runtime_irq_acknowledge(uint32_t mask);
+
+/* IRQ entries taken since init/reset, for diagnostics and tests. */
+uint32_t dq_game_runtime_irq_entries(void);
 
 /* The owned interpreter, for the executed count and the refusal detail, or
  * NULL before init. */

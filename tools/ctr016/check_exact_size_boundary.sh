@@ -425,6 +425,7 @@ fi
 
 host_common=(
     -O2
+    -I "$REPO_ROOT/include"
     -I "$SRC/recompiler/armv4t"
     -I "$SRC/external/arm-recomp-core/common"
 )
@@ -467,6 +468,9 @@ run_host_variant() {
     # define; this adapter mirrors the interpreter for the comparison only.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/tools/ctr016/runtime_shim.c" \
         -o "$WORK/runtime_shim$suffix.o"
+    # The harness models TIMER/IE/IF with the runtime's own module, so the
+    # comparison uses the implementation the port ships, not a copy.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/guest_irq.c" -o "$WORK/guest_irq$suffix.o"
     "$HOST_CXX" "${cxxflags[@]}" \
         "$REPO_ROOT/tools/ctr016/harness.cpp" \
         "${core_cxx[@]}" \
@@ -474,6 +478,7 @@ run_host_variant() {
         "$WORK/arm9_block_dispatch$suffix.o" \
         "${itcm_objects[@]}" \
         "$WORK/runtime_shim$suffix.o" \
+        "$WORK/guest_irq$suffix.o" \
         -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"

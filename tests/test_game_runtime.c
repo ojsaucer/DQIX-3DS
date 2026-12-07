@@ -340,6 +340,85 @@ TEST_CASE(test_game_runtime_executes_reset_entry) {
     }
 }
 
+/* G1: the fixed step and the IRQ exception entry. A timer overflow with IME
+ * and IE set and CPSR.I clear must enter 0x18 exactly once and leave the state
+ * a handler prologue expects; the same request masked must do nothing. */
+TEST_CASE(test_game_runtime_irq_entry) {
+    dq_ds_io *io = dq_game_runtime_io();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    CHECK(io != NULL);
+    CHECK(cpu != NULL);
+
+    /* Reload 0xFFFF so a single guest cycle wraps timer 0. */
+    /* Phase A: CPSR.I masks a request that is otherwise pending. */
+    CHECK(dq_game_runtime_reset());
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000400u));
+
+    dq_game_runtime_step_info info = {false, 0u, 0u};
+    CHECK(dq_game_runtime_step(1u, &info));
+    CHECK(!info.delivered);
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 0u);
+
+    /* Phase B: clearing I lets the same pending request through, once. */
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+    CHECK(dq_game_runtime_step(0u, &info));
+    CHECK(info.delivered);
+    CHECK_EQ_INT(info.source, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(info.vector, DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 1u);
+    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[14], 0x02000404u);
+    CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_IRQ);
+    CHECK((cpu->cpsr & DQ_CPSR_I_BIT) != 0u);
+    uint32_t spsr = 0u;
+    CHECK(dq_cpu_get_spsr(cpu, DQ_CPU_MODE_IRQ, &spsr));
+    CHECK_EQ_INT(spsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_SUPERVISOR);
+    CHECK_EQ_INT(spsr & DQ_CPSR_I_BIT, 0u);
+
+    /* The entry does not acknowledge: hardware clears IF in the handler. */
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
+
+    /* Handler-style acknowledge plus a simulated return, then a quiet step. */
+    dq_guest_timer_set_control(&io->irq, 0u, 0u);
+    CHECK(dq_game_runtime_irq_acknowledge(DQ_GUEST_IF_TIMER0));
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, 0u);
+    CHECK(dq_cpu_set_cpsr(cpu, (cpu->cpsr & ~DQ_CPSR_MODE_MASK) |
+                                  DQ_CPU_MODE_SUPERVISOR));
+    dq_game_runtime_step_info quiet = {true, 1u, 1u};
+    CHECK(dq_game_runtime_step(16u, &quiet));
+    CHECK(!quiet.delivered);
+
+    /* Phase C: IME clear gates the source out even with CPSR.I clear. */
+    CHECK(dq_game_runtime_reset());
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 0u);
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+    CHECK(dq_game_runtime_step(1u, &info));
+    CHECK(!info.delivered);
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 0u);
+
+    /* Phase D: an interruption in Thumb state returns +2, not +4. */
+    CHECK(dq_game_runtime_reset());
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000400u));
+    CHECK(dq_cpu_set_cpsr(cpu, (cpu->cpsr & ~DQ_CPSR_I_BIT) | DQ_CPSR_T_BIT));
+    CHECK(dq_game_runtime_step(1u, &info));
+    CHECK(info.delivered);
+    CHECK_EQ_INT(cpu->r[14], 0x02000402u);
+    CHECK((cpu->cpsr & DQ_CPSR_T_BIT) == 0u);
+}
+
 void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
@@ -350,4 +429,5 @@ void test_game_runtime_all(void) {
     test_game_runtime_image_load();
     test_game_runtime_bank_and_entry();
     test_game_runtime_executes_reset_entry();
+    test_game_runtime_irq_entry();
 }

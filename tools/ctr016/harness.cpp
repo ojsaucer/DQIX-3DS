@@ -2,6 +2,7 @@
 // runtime is resolved through the emitted NdsDispatchEntry table. The bank's
 // own direct C calls stay direct; no function address is hard-coded here.
 #include "runtime_arm.h"
+#include "dqix3ds/guest_irq.h"
 #include "arm_decode.h"
 #include "interpreter.h"
 
@@ -94,13 +95,14 @@ void mem_write32(uint32_t addr, uint32_t v) {
 }
 
 // Documented bus model (docs/re/ARM9_ENTRY.md §4, M2_RUNTIME.md §2.13):
-// only VCOUNT (reads 0, writes ignored) and IME (bit 0 only) exist in
-// 0x04000000-0x04000FFF. Every other address is unmapped on purpose, so
-// "an unmodeled device is a recorded address rather than a fabricated
-// zero". The IPC FIFO/IPCSYNC and the interrupt controller are therefore
-// recorded, not simulated (HLE_CONTRACTS "IPC" and "Scheduling": queued).
+// VCOUNT reads 0, and the interrupt/timer block is the runtime's own model
+// (src/core/guest_irq.c) rather than a second copy of it. Every other address
+// in 0x04000000-0x04000FFF is unmapped on purpose, so "an unmodeled device is
+// a recorded address rather than a fabricated zero". Time is NOT advanced
+// here: the runtime's fixed-step loop owns time, so both sides of the
+// comparison see the same write-driven register state.
 struct DsIoFixture {
-    uint32_t ime = 0;
+    dq_guest_irq irq;
 } g_ds_io;
 uint32_t g_unmapped_io_addr = 0;
 uint32_t g_unmapped_io_pc = 0;
@@ -121,10 +123,45 @@ void record_unmapped_io(uint32_t addr) {
     }
 }
 
-bool ds_io_read16(uint32_t addr, uint16_t* value) {
+// TIMER0-3 occupy 0x04000100..0x0400010F as two 16-bit halves each.
+bool timer_reg(uint32_t addr, unsigned *index, unsigned *half) {
+    const uint32_t off = addr - 0x04000100u;
+    if (off >= 4u * DQ_GUEST_TIMER_COUNT) return false;
+    *index = off >> 2u;
+    *half = off & 3u;
+    return true;
+}
+
+// IE (0x04000210) and IF (0x04000214) are 32-bit words with 16-bit halves.
+bool irq_word(uint32_t addr, uint32_t *word, unsigned *shift) {
+    if (addr < 0x04000210u || addr >= 0x04000218u) return false;
+    *shift = ((addr - 0x04000210u) & 2u) * 8u;
+    *word = (addr < 0x04000214u) ? g_ds_io.irq.ie
+                                 : dq_guest_irq_read_if(&g_ds_io.irq);
+    return true;
+}
+
+bool ds_io_read16(uint32_t addr, uint16_t *value) {
     if (!in_io_window(addr)) return false;
+    unsigned index = 0, half = 0;
+    if (timer_reg(addr, &index, &half)) {
+        const dq_guest_timer *t = &g_ds_io.irq.timers[index];
+        *value = (half == 2u) ? t->control
+                              : (half == 0u ? t->counter : 0u);
+        return true;
+    }
     if (addr == 0x04000006u) {  // VCOUNT
         *value = 0u;
+        return true;
+    }
+    if (addr == 0x04000208u) {  // IME
+        *value = (uint16_t)(g_ds_io.irq.ime & 1u);
+        return true;
+    }
+    uint32_t word = 0;
+    unsigned shift = 0;
+    if (irq_word(addr, &word, &shift)) {
+        *value = (uint16_t)(word >> shift);
         return true;
     }
     record_unmapped_io(addr);
@@ -134,15 +171,52 @@ bool ds_io_read16(uint32_t addr, uint16_t* value) {
 
 bool ds_io_write16(uint32_t addr, uint16_t value) {
     if (!in_io_window(addr)) return false;
-    (void)value;
+    unsigned index = 0, half = 0;
+    if (timer_reg(addr, &index, &half)) {
+        if (half == 0u)
+            dq_guest_timer_write_counter(&g_ds_io.irq, index, value);
+        else if (half == 2u)
+            dq_guest_timer_set_control(&g_ds_io.irq, index, value);
+        return true;
+    }
+    if (addr == 0x04000208u) {  // IME: bit 0 only
+        dq_guest_irq_write_ime(&g_ds_io.irq, value & 1u);
+        return true;
+    }
+    uint32_t word = 0;
+    unsigned shift = 0;
+    if (irq_word(addr, &word, &shift)) {
+        if (addr < 0x04000214u) {
+            const uint32_t mask = 0xFFFFu << shift;
+            dq_guest_irq_write_ie(&g_ds_io.irq,
+                                  (word & ~mask) | ((uint32_t)value << shift));
+        } else {
+            dq_guest_irq_acknowledge(&g_ds_io.irq, (uint32_t)value << shift);
+        }
+        return true;
+    }
     record_unmapped_io(addr);
     return true;
 }
 
-bool ds_io_read32(uint32_t addr, uint32_t* value) {
+bool ds_io_read32(uint32_t addr, uint32_t *value) {
     if (!in_io_window(addr)) return false;
+    unsigned index = 0, half = 0;
+    if (timer_reg(addr, &index, &half)) {
+        const dq_guest_timer *t = &g_ds_io.irq.timers[index];
+        *value = (uint32_t)t->counter | ((uint32_t)t->control << 16);
+        return true;
+    }
     if (addr == 0x04000208u) {  // IME
-        *value = g_ds_io.ime & 1u;
+        *value = g_ds_io.irq.ime & 1u;
+        return true;
+    }
+    if (addr == 0x04000210u) {  // IE
+        *value = g_ds_io.irq.ie;
+        return true;
+    }
+    if (addr == 0x04000214u) {  // IF
+        *value = dq_guest_irq_read_if(&g_ds_io.irq);
         return true;
     }
     record_unmapped_io(addr);
@@ -152,8 +226,22 @@ bool ds_io_read32(uint32_t addr, uint32_t* value) {
 
 bool ds_io_write32(uint32_t addr, uint32_t value) {
     if (!in_io_window(addr)) return false;
+    unsigned index = 0, half = 0;
+    if (timer_reg(addr, &index, &half)) {
+        dq_guest_timer_write_counter(&g_ds_io.irq, index, (uint16_t)value);
+        dq_guest_timer_set_control(&g_ds_io.irq, index, (uint16_t)(value >> 16));
+        return true;
+    }
     if (addr == 0x04000208u) {  // IME: bit 0 only
-        g_ds_io.ime = value & 1u;
+        dq_guest_irq_write_ime(&g_ds_io.irq, value & 1u);
+        return true;
+    }
+    if (addr == 0x04000210u) {  // IE
+        dq_guest_irq_write_ie(&g_ds_io.irq, value);
+        return true;
+    }
+    if (addr == 0x04000214u) {  // IF: write-1-to-clear
+        dq_guest_irq_acknowledge(&g_ds_io.irq, value);
         return true;
     }
     record_unmapped_io(addr);
@@ -592,6 +680,7 @@ GenResult run_generated() {
     g_return_stack.clear();
     g_stats = {};
     g_unmapped_io = false;
+    dq_guest_irq_init(&g_ds_io.irq);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     init_generated_bus();
@@ -646,6 +735,7 @@ RefResult run_reference() {
     std::vector<uint8_t> mem(kMainSize);
     fixture(mem.data());
     g_unmapped_io = false;
+    dq_guest_irq_init(&g_ds_io.irq);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     RefBus bus;
@@ -955,6 +1045,10 @@ int main(int argc, char** argv) {
                     g_unmapped_io_pc);
         nl_out();
     }
+    std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",
+                g_ds_io.irq.ie, dq_guest_irq_read_if(&g_ds_io.irq),
+                g_ds_io.irq.ime, g_ds_io.irq.timers[0].counter);
+    nl_err();
     std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
                 mem ? "PASS" : "FAIL", dispatch ? "PASS" : "FAIL",

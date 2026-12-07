@@ -10,12 +10,19 @@ architectural corrections, in order, with current status:
 | 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.4, 2.28x over the worst-case 12.0** (CTR-174); PC-passing variants are fast but semantically broken. The real gate is `27.4 x guest IPS`, which needs a running scene |
 | 2 | Guest ARM946E-S CP15 vs physical ARM11 | Guest side recorded (ADR-014) and refuses by name; the values still need OA-019 |
 | 3 | ARM7 peer or game-specific service replacement | **Decided: HLE replacement** (CTR-173), module `src/core/guest_irq.c` verified-host |
-| 4 | Guest scheduling, timers, interrupt delivery | **Wired and verified-host** (CTR-175); `ds_mmio.c` routes to `dq_guest_irq`, `dq_ds_io_step` is the delivery point. Missing: the fixed-step loop that calls it and the G1 entry |
+| 4 | Guest scheduling, timers, interrupt delivery | **Wired, step and G1 entry implemented-host** (CTR-175/177); `dq_game_runtime_step` exists and is tested. Missing: a caller (no guest fixed-step loop driving the bank) |
 | 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-194 (next): measure the game's actual guest instruction rate, then decide.**
+**M2-194 (next): the ITCM bank diverges, and that is now the execution blocker.**
+With `DQIX_ITCM_BIN` linked the generated side and the interpreter disagree on
+first state (`r15 gen=0x020C38A4 ref=0x02000408`, `first_mem_diff=0x020F33B0`),
+so the ITCM module's generated code or its 0x01FF8000 mapping is wrong. This is
+ahead of the IPS measurement: fix the ITCM path, then rerun the reset gate, then
+measure guest instruction rate.
+
+**M2-195 (after): measure the game's actual guest instruction rate, then decide.**
 The 12.0 budget assumes the guest runs at 1 IPC (67.03 M/s); the real requirement
 is `27.4 x guest IPS`. At ~0.7 ARM11 IPC, 27.4 fits only below ~20.5 M guest
 instructions/s. Until that number exists, cutting the ratio further is a guess.

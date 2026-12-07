@@ -5,6 +5,60 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-178 — The reset path now reaches ITCM (585,648 instructions), and linking ITCM exposes a divergence
+- Owner: harness/execution (workstream: remove blockers). Status:
+  **verified-host**.
+- The harness no longer keeps its own TIMER/IE/IME/IF state: `tools/ctr016/
+  harness.cpp` routes every one of those registers through `dq_guest_irq`, the
+  same module `src/core/ds_mmio.c` uses. Time is deliberately not advanced in
+  the harness (the runtime's step owns time), so both sides of the comparison
+  see identical write-driven state. `check_exact_size_boundary.sh` gained
+  `-I include` and links `src/core/guest_irq.c`.
+- Measured through the wrapper (`check_reset_path.sh`): the reset path goes
+  from **523,055 to 585,648 guest instructions (+12.0%)**, and the phase-1
+  comparison is `registers/cpsr/memory/dispatch/completion/insns` all **PASS
+  (585648/585648)**. The run no longer ends on an I/O read at all
+  (`unmapped io: 0`); it ends on a dispatch miss at **0x01FF96D4**, which is
+  inside ITCM (`0x01FF8000+`). At exit `IE=IF=IME=TIMER0=0`, so the IRQ model
+  added no fabricated activity — it only stopped the run from ending on a
+  register the game legitimately reads. Nothing was relaxed: the stop and the
+  entry count are derived by the gate itself.
+- **Linking the ITCM bank turns the stop into a divergence, which is the real
+  next blocker.** With `DQIX_ITCM_BIN` set, the two sides disagree immediately:
+  `first_register_diff` on every register, `r15 gen=0x020C38A4 ref=0x02000408`,
+  `first_mem_diff=0x020F33B0`, and `error: host harness failed (64)`. So the
+  ITCM module's generated code (or its 0x01FF8000 mapping) is wrong, not the
+  device model. Diagnosing this is the next execution task.
+- Tooling note for the next operator: `DQIX_ARM9_BIN` exported in the shell is
+  not seen by the script under this host's command runner; setting it inside a
+  single `bash -c 'export …; exec bash tools/ctr016/check_reset_path.sh'`
+  works. The gate itself is fine.
+- Artifacts: `build/tmp/probe/*.log`, `build/tmp/rp3.log` (ITCM divergence),
+  `build/tmp/rp4.log` (585,648 PASS).
+
+### CTR-177 — Fixed-step guest loop entry and the ARM946E-S IRQ entry exist and are tested
+- Owner: runtime core (workstream: scheduling). Status: **verified-host**;
+  not yet called by the CTR main loop.
+- `dq_game_runtime_step(guest_cycles, out)` advances guest time through
+  `dq_ds_io_step` and, when the request is unmasked and CPSR.I is clear,
+  performs the G1 entry: `SPSR_irq = CPSR`, bank switch (interrupted SP/LR
+  preserved), `LR_irq = next instruction` (+4 ARM, +2 Thumb), `CPSR = 0x92`,
+  `PC = 0x18`, and reports `{delivered, source, vector}`. Companion calls
+  `dq_game_runtime_irq_acknowledge(mask)` (write-1-to-clear, done by the
+  handler, not by the entry) and `dq_game_runtime_irq_entries()`.
+- Deferred and named: the handler body and the exception return
+  (`SUBS PC, LR, #4` with SPSR restore) are not executed — there is no guest
+  execution engine — so the entry leaves exactly the state a handler prologue
+  expects. Nested-IRQ masking, the BIOS trampoline and non-timer sources are
+  also deferred.
+- Tests cover I-masking, delivery-once, entry state, ack-then-quiet, IME
+  gating and the Thumb `+2` return address. Coordinator-verified: `make -f
+  Makefile.host check` exit 0, **274,072 checks, 0 failures**; Python suite
+  **622 OK (16 skipped)**; `dqix3ds.elf` 1,626,816 B with the new symbols.
+- Next blocker: no caller in `src/ctr/main.c` because there is still no guest
+  fixed-step loop driving the bank; the step exists but nothing advances a
+  frame through it.
+
 ### CTR-176 — All 85 delta-time sites classified; one of them is simulation (correction #7)
 - Owner: gameplay research (workstream: speed control). Status:
   **verified-host** (static evidence, 85/85 sites).
