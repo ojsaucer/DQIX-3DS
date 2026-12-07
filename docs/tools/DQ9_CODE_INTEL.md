@@ -144,6 +144,15 @@ Adoption verdict: **keep**, used as a semantic first step before broad
 `rg`/objdump work, with `rg`/`symbols.txt` as the fallback for text and
 addresses.
 
+First application (same day): the reset gate's stop at `unmapped io:
+addr=0x0801FFFE` was named by one query (`symbols func_020d135c`) plus reading
+one file. `src/NitroSDK/Main/func_020d135c.cpp:47` is the card-header validity
+check: it compares the mirrored header at `0x027FFC30` with `0x08000000`, and
+for a non-DSi header byte (`0xB2 != 0x96`) compares the mirrored halfword with
+`*(u16*)0x0801FFFE`, setting a failure flag on mismatch. That is a genuine
+128 KiB-window read, so M2-220's fix is to size the window to the ROM, not to
+special-case the address.
+
 ## Security and licensing notes
 
 - Inspected before execution: 13 files in the minimal zip, plain Python

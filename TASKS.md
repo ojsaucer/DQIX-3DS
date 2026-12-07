@@ -50,6 +50,13 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 - Next: size the read-only card window to the ROM file's real extent (the USA
   image is 268,435,456 B) and re-run the gate. Do not fabricate the bytes: the
   file is the owner's, read at run time and never tracked.
+- **What the probe is (found with `dq9-code`, `symbols func_020d135c`):**
+  `src/NitroSDK/Main/func_020d135c.cpp:47` is the card-header validity check.
+  It compares the mirrored header at `0x027FFC30` with the card at `0x08000000`;
+  when the header byte at `0xB2` is not `0x96` it compares the mirrored halfword
+  with `*(u16*)0x0801FFFE` — the end of the 128 KiB header window — and sets a
+  failure flag on a mismatch. So the probe is a real 128 KiB-window read, not a
+  stray access, and the window must cover it.
 - The runtime still has no card window; on target this probe has no source yet,
   so the port cannot pass it without a decision about a generated card bank
   (`docs/BANK_BUILD.md` pattern) or an in-app refusal.
