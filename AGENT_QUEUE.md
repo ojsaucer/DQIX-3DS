@@ -15,7 +15,15 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-197 (next): the run now ends on its own sentinel at 0x020CAD24.**
+**M2-198 (next): the boundary is IPC, and it is the correction #3 surface.**
+The run now executes 598,326 instructions and stops writing IPCFIFOCNT
+(`0x04000184`) inside `ZeroInitializeIPCCommandHandling` (`0x020CAD78`, then
+`bl 0x020C6D1C`). Model the IPC block per GBATEK (IPCSYNC, IPCFIFOCNT,
+send/receive FIFOs) as the HLE service replacement decided in CTR-173, re-run the
+gate, and report the new stop.
+
+**M2-197 (done, CTR-182): the 0x020CAD24 boundary was a missing function, now
+seeded.**
 After modelling display I/O and installing guest CP15 the reset path reaches
 598,175 instructions with no unmapped I/O left, and dispatches to
 `r15=0x020CAD24` with `sentinel=1`. Follow that boundary: identify the function

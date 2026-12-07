@@ -368,7 +368,19 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-06, CTR-181 — display I/O and CP15 installed):
+Newest (2026-12-06, CTR-182 — IPC boundary):
+
+- **The reset path reaches 598,326 guest instructions** (from 598,175), all
+  comparisons PASS. `0x020CAD24` was a missing banked function
+  (`ZeroInitializeIPCCommandHandling`, reached through the `0x020CAD18` veneer),
+  now seeded.
+- **New stop is IPC**: `unmapped io: addr=0x04000184` (IPCFIFOCNT) at
+  `pc=0x020CAD7C` — the ARM7-facing surface CTR-173 anticipated.
+- **ITCM is per side now**: `g_itcm_gen` / `g_itcm_ref`, each seeded from the
+  module image, so self-modifying ITCM cannot make the two runs agree by
+  accident. No ITCM write occurs on this path, so numbers are unchanged.
+
+Older (2026-12-06, CTR-181 — display I/O and CP15 installed):
 
 - **The reset path reaches 598,175 guest instructions** (from 597,960) and every
   comparison passes. The stop was a DISPCNT readback (`0x04000000` at

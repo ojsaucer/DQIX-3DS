@@ -56,6 +56,7 @@
 #include <string.h>
 
 #include "dqix3ds/cp15.h"
+#include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/itcm_bank.h"
@@ -654,6 +655,10 @@ static bool run_census(const char *arm9, const char *itcm, uint32_t budget) {
         itcm_placed = true;
     }
 
+    /* The runtime installs the guest ARM946E-S model at init, and the census
+     * needs the raw refusal path to classify opcodes. Take the registry back
+     * before registering this tool's own resolver. */
+    dq_guest_cp15_uninstall();
     if (!dq_cp15_register(&k_census_resolver)) {
         printf("census: refused=resolver-register\n");
         return false;

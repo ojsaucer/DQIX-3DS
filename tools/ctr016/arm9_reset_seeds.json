@@ -1419,6 +1419,12 @@
       "addr": 34498804,
       "size": 56,
       "mode": "arm"
+    },
+    {
+      "name": "ZeroInitializeIPCCommandHandling",
+      "addr": 34385188,
+      "size": 256,
+      "mode": "arm"
     }
   ],
   "escapes": [

@@ -5,6 +5,40 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-182 — The 0x020CAD24 boundary was a missing function; the run now stops on IPC at 0x04000184
+- Owner: harness/execution (workstream: remove blockers). Status:
+  **verified-host**.
+- What 0x020CAD24 is: not a dead end but the target of a veneer —
+  `0x020CAD18` (`ldr ip,[pc]; bx ip`, `InitializeInterProcessorCommunication`,
+  size 0xC) loads `0x020CAD24` and branches to it. `0x020CAD24` is
+  `ZeroInitializeIPCCommandHandling` (size 0x100, ARM) per the decomp symbols.
+  The gate's `sentinel` is simply `g_stop`: the run ended there because the bank
+  did not contain the function and pass 1 derived its address as the stop.
+- Fix: seeded `ZeroInitializeIPCCommandHandling` at `0x020CAD24` (size 0x100) in
+  `tools/ctr016/arm9_reset_seeds.json` (236 -> 237 functions).
+- Also done as asked: **per-side ITCM copies**. `g_itcm_gen` and `g_itcm_ref`
+  replace the single shared array; `mem_at()` (generated bus and fixtures) maps
+  to the generated copy, `RefBus::at()` to the reference copy, and `reset_itcm()`
+  seeds both from the module image. A guest write into ITCM is now visible only
+  to the side that made it, so self-modifying ITCM code cannot manufacture
+  agreement. On this workload no ITCM write occurs, so the measured numbers are
+  unchanged by it — it removes a corruption class, it does not buy speed.
+- Result: 598,175 -> **598,326 guest instructions** (+151), comparison
+  `registers/cpsr/memory/dispatch/completion/insns` all **PASS
+  (598326/598326)**, gate verdict `CTR-016 exact-size boundary: PASS`,
+  `sentinel=0`, `misses=0`.
+- **New stop: IPC.** `unmapped io: addr=0x04000184 pc=0x020CAD7C` — IPCFIFOCNT,
+  written inside `ZeroInitializeIPCCommandHandling` (the store at `0x020CAD78`,
+  followed by `bl 0x020C6D1C` = `AcknowledgeSpecificInterrupts`). This is the
+  ARM7-facing surface CTR-173 predicted would come next.
+- Side effect fixed in the same change: installing the guest CP15 model
+  (CTR-181) made `tools/m2/interp_coverage` fail to register its own census
+  resolver. The tool now releases the runtime resolver before registering its
+  own (the same pattern `reset_trace`/`reset_walk` already use) — a tool fix,
+  not a test relaxation; `test_interp_coverage` passes unmodified.
+- Coordinator-verified: `make -f Makefile.host check` exit 0, **274,208 checks,
+  0 failures**, Python **622 OK (16 skipped)**, records gate PASS.
+
 ### CTR-181 — Display I/O modelled and guest CP15 installed; reset path reaches 598,175
 - Owner: harness/execution (workstream: remove blockers). Status:
   **verified-host**.

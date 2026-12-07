@@ -64,7 +64,11 @@ const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
 
 std::array<uint8_t, kMainSize> g_mem{};
-std::array<uint8_t, kItcmSize> g_itcm_mem{};
+// One ITCM array per side. The module image seeds both, but each run then
+// owns its copy, so a guest write into ITCM (self-modifying code, patching)
+// is not visible to the other side and cannot manufacture agreement.
+std::array<uint8_t, kItcmSize> g_itcm_gen{};
+std::array<uint8_t, kItcmSize> g_itcm_ref{};
 std::vector<uint8_t> g_itcm_image;
 std::array<uint8_t, kMainSize> g_written{};
 std::array<uint32_t, kMainSize / 4096> g_gen{};
@@ -93,17 +97,19 @@ void nl_err() { std::fputc(10, stderr); }
 uint8_t* mem_at(uint8_t* base, uint32_t addr) {
     // ITCM is a distinct 32 KiB region, not a mirror of main RAM.
     if ((addr - kItcmBase) < kItcmSize)
-        return g_itcm_mem.data() + (addr - kItcmBase);
+        return g_itcm_gen.data() + (addr - kItcmBase);
     return base + ((addr - kMainBase) & (kMainSize - 1u));
 }
 
 // Restore the ITCM module image before each run, so the generated and the
 // reference side both start from what the loader placed there.
 void reset_itcm() {
-    g_itcm_mem.fill(0);
+    g_itcm_gen.fill(0);
+    g_itcm_ref.fill(0);
     if (!g_itcm_image.empty()) {
         const size_t n = g_itcm_image.size() < kItcmSize ? g_itcm_image.size() : kItcmSize;
-        std::memcpy(g_itcm_mem.data(), g_itcm_image.data(), n);
+        std::memcpy(g_itcm_gen.data(), g_itcm_image.data(), n);
+        std::memcpy(g_itcm_ref.data(), g_itcm_image.data(), n);
     }
 }
 
@@ -436,7 +442,7 @@ struct RefBus final : armv4t::Bus {
         // mirror. Without this the interpreter fetched ITCM code from the
         // aliased main-RAM bytes while the generated bank ran the real ones.
         if ((addr - kItcmBase) < kItcmSize)
-            return g_itcm_mem.data() + (addr - kItcmBase);
+            return g_itcm_ref.data() + (addr - kItcmBase);
         return mem->data() + ((addr - kMainBase) & (kMainSize - 1u));
     }
     uint8_t read8(uint32_t addr) override { return *at(addr); }
