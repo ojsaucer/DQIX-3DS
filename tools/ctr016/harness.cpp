@@ -920,6 +920,8 @@ GenResult run_generated() {
     g_unmapped_io = false;
     dq_ds_io_init(&g_ds_io.regs);
     dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
+    // POSTFLG bit 0: a direct boot is already complete, like the runtime's seed.
+    dq_ds_io_set_postflag(&g_ds_io.regs, DQ_DS_POSTFLG_BOOT_COMPLETE);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     g_service_boundary = false;
@@ -983,6 +985,8 @@ RefResult run_reference() {
     g_unmapped_io = false;
     dq_ds_io_init(&g_ds_io.regs);
     dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
+    // POSTFLG bit 0: a direct boot is already complete, like the runtime's seed.
+    dq_ds_io_set_postflag(&g_ds_io.regs, DQ_DS_POSTFLG_BOOT_COMPLETE);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     g_service_boundary = false;

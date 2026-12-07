@@ -9,6 +9,12 @@
  *     the bridge and the application share one CPU object;
  *   - `arm_set_nzc_logic` and `arm_set_nzcv_sub`, implemented by the bridge.
  *
+ * `runtime_swi` is the BIOS service boundary. The emitter turns a guest `swi`
+ * into `runtime_swi(imm); return;`, so a handled service resumes the same
+ * entry at R15 (the instruction after the SWI, which hardware would execute
+ * next), and an unmodelled one records DQ_RUNTIME_FAULT_UNIMPLEMENTED at the
+ * SWI rather than inventing a result.
+ *
  * Everything here runs on the application's real guest bus and CPU storage.
  * There is no interpreter fallback: a dispatch miss is a recorded fault that
  * stops the run, and a failed bus access is recorded at the failing address
@@ -23,6 +29,7 @@
 
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/generated_runtime.h"
+#include "dqix3ds/guest_bios.h"
 #include "dqix3ds/guest_cpu.h"
 #include "dqix3ds/memory.h"
 #include "dqix3ds/smoke.h"
@@ -193,6 +200,73 @@ void bus_write_u8_slow(uint32_t addr, uint8_t value) {
         if (r) {
             dq_runtime_bus_fault(r, addr, 8, true);
         }
+    }
+}
+
+/* CpuSet's memory, on the application's own guest bus. Widths 2 and 4 are the
+ * ones the service uses; a refused access records the bus fault the same way
+ * bus_read_*_slow does, rather than returning a plausible value. */
+static uint32_t bios_mem_read(void *context, uint32_t address, unsigned width) {
+    dq_bus *b = context;
+    unsigned long value = 0;
+    bool ok = false;
+    if (width == 4u) {
+        uint32_t word = 0;
+        ok = b && dq_bus_read32(b, address, &word);
+        value = word;
+    } else if (width == 2u) {
+        uint16_t half = 0;
+        ok = b && dq_bus_read16(b, address, &half);
+        value = half;
+    }
+    if (!ok) {
+        dq_runtime *r = rt();
+        if (r) {
+            dq_runtime_bus_fault(r, address, width, false);
+        }
+        return 0;
+    }
+    return (uint32_t)value;
+}
+
+static void bios_mem_write(void *context, uint32_t address, unsigned width,
+                           uint32_t value) {
+    dq_bus *b = context;
+    bool ok;
+    if (width == 4u) {
+        ok = b && dq_bus_write32(b, address, value);
+    } else if (width == 2u) {
+        ok = b && dq_bus_write16(b, address, (uint16_t)value);
+    } else {
+        ok = false;
+    }
+    if (!ok) {
+        dq_runtime *r = rt();
+        if (r) {
+            dq_runtime_bus_fault(r, address, width, true);
+        }
+    }
+}
+
+/* A BIOS SWI from generated code. The emitter already set R15 to the next
+ * instruction; a handled service resumes that entry (with CPSR.T after the
+ * exchange rule, exactly as the host twin does), and an unmodelled one stays a
+ * named gap at the SWI's own address. */
+void runtime_swi(uint32_t swi_imm) {
+    const uint32_t thumb = (g_cpu.cpsr & DQ_CPSR_T_BIT) ? 1u : 0u;
+    dq_bios_mem mem;
+    mem.context = bus();
+    mem.read = bios_mem_read;
+    mem.write = bios_mem_write;
+    if (dq_bios_swi(swi_imm, g_cpu.R, &mem)) {
+        const uint32_t next = g_cpu.R[15] & ~1u;
+        dispatch(next | thumb);
+        return;
+    }
+    dq_runtime *r = rt();
+    if (r) {
+        const uint32_t width = thumb ? 2u : 4u;
+        dq_runtime_note_unimplemented(r, (g_cpu.R[15] & ~1u) - width);
     }
 }
 

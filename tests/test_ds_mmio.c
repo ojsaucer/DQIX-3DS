@@ -37,7 +37,7 @@ TEST_CASE(test_ds_io_reset_values) {
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
     /* Nine documented registers, the IPC block, the DMA block and the eight
      * VRAM bank-control bytes (M2-198/M2-201/M2-204/M2-208). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 11);
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 12);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -55,6 +55,55 @@ TEST_CASE(test_ds_io_reset_values) {
     CHECK_EQ_INT(word, 0u);
     CHECK(dq_bus_read32(&bus, DQ_DS_REG_IF, &word));
     CHECK_EQ_INT(word, 0u);
+    CHECK_EQ_INT(bus.fault_count, 0);
+}
+
+/* POSTFLG is the flag the reset path reads before its start-up
+ * (0x020D16D4 `ldrh` / `tst #1`): bit 0 means the boot completed and
+ * latches when set, bit 1 stores, bits 2-7 read zero. A direct boot therefore
+ * seeds bit 0, and no later write turns the guest back into "boot in progress". */
+TEST_CASE(test_ds_io_postflg_latches_boot_complete) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    uint16_t half = 0xFFFFu;
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_POSTFLG, &half));
+    CHECK_EQ_INT(half, 0u);
+
+    /* The runtime's direct-boot seed. */
+    dq_ds_io_set_postflag(&io, DQ_DS_POSTFLG_BOOT_COMPLETE);
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_POSTFLG, &half));
+    CHECK_EQ_INT(half, DQ_DS_POSTFLG_BOOT_COMPLETE);
+
+    /* A clear cannot undo it, and bits 2-7 read zero. */
+    uint8_t byte0 = 0xFFu;
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_POSTFLG, 0u));
+    CHECK(dq_bus_write8(&bus, DQ_DS_REG_POSTFLG, 0xF8u));
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_POSTFLG, &byte0));
+    CHECK_EQ_INT(byte0, DQ_DS_POSTFLG_BOOT_COMPLETE);
+
+    /* Bit 1 is the documented writable DSi bit. */
+    uint8_t byte1 = 0;
+    CHECK(dq_bus_write8(&bus, DQ_DS_REG_POSTFLG, DQ_DS_POSTFLG_DSI_BIT));
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_POSTFLG, &byte1));
+    CHECK_EQ_INT(byte1, DQ_DS_POSTFLG_BOOT_COMPLETE | DQ_DS_POSTFLG_DSI_BIT);
+
+    /* A reset is the only way back to boot-in-progress. */
+    dq_ds_io_init(&io);
+    uint8_t byte = 0xFFu;
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_POSTFLG, &byte));
+    CHECK_EQ_INT(byte, 0u);
+
+    /* HALTCNT (0x04000301) is write-only and reads zero; the byte past the
+     * pair is not modeled. */
+    uint8_t haltcnt = 0xFFu;
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_POSTFLG + 1u, &haltcnt));
+    CHECK_EQ_INT(haltcnt, 0u);
+    uint32_t word = 0xFFFFFFFFu;
+    CHECK(!dq_ds_io_read(&io, DQ_DS_REG_POSTFLG + 2u, 1u, &word));
+    CHECK_EQ_INT(strcmp(dq_ds_io_register_name(DQ_DS_REG_POSTFLG), "POSTFLG"), 0);
     CHECK_EQ_INT(bus.fault_count, 0);
 }
 
@@ -100,7 +149,7 @@ TEST_CASE(test_ds_io_dispcnt_is_stored_and_named) {
     CHECK(strcmp(dq_ds_io_named_list(),
                  "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,"
                  "EXMEMCNT,IME,IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3,"
-                 "VRAMCNT") == 0);
+                 "VRAMCNT,POSTFLG") == 0);
     CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_VRAMCNT), "VRAMCNT") == 0);
     CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_VRAMCNT + 7u), "VRAMCNT") ==
           0);
@@ -364,7 +413,7 @@ TEST_CASE(test_ds_io_vramcnt_stores_bytes) {
     CHECK_EQ_INT(word >> 24, 0x83u);
     CHECK(!dq_ds_io_read(&io, DQ_DS_REG_VRAMCNT + 8u, 1u, &word));
     CHECK(!dq_ds_io_write(&io, DQ_DS_REG_VRAMCNT + 8u, 1u, 0u));
-    CHECK(!dq_ds_io_read(&io, 0x04000300u, 4u, &word));
+    CHECK(!dq_ds_io_read(&io, 0x04000308u, 4u, &word));
     CHECK(!dq_ds_io_write(NULL, DQ_DS_REG_VRAMCNT, 1u, 0u));
 }
 
@@ -592,5 +641,6 @@ void test_ds_mmio_all(void) {
     test_ds_io_interrupt_masks_stored_but_never_fire();
     test_ds_io_unmapped_offsets_fault();
     test_ds_io_vramcnt_stores_bytes();
+    test_ds_io_postflg_latches_boot_complete();
     test_ds_io_attach_rejects_second_block();
 }

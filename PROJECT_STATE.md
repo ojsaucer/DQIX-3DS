@@ -19,7 +19,7 @@ dirty or untracked path, and after the two documented external steps
 `make -f Makefile.host check` passes — **274,374 checks, 0 failures** and
 **622 tests OK (29 skipped)** — with `scripts/check_records_artifacts.sh` PASS
 and `sha256sum -c dist/SHA256SUMS` 4/4 OK (`dqix3ds.elf` restores as
-`d584f55f…`, the recorded link).
+`ffb05f3c…`, the recorded link).
 
 ```bash
 git clone https://github.com/ojsaucer/DQIX-3DS.git dqix3ds && cd dqix3ds
@@ -137,11 +137,11 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 213,096 B | current link, built 2026-12-07 with CTR-123…CTR-194 (guest timer/IRQ, CP15, the IPC model with its ARM7 sync peer and the ARM7's shared-RAM command-0x0C registration, the executing guest step, IRQ-vector execution, EXMEMCNT and the DMA block are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `e7eac92a65a68868c8556392d1e29eedd745e69baf961babc8bab1478bbbd4ba`; it supersedes the 212,992 B `93bf88af…` CTR-192 build, the 212,768 B `15d2e86c…` CTR-189 build and the 212,564 B `7cb8bc99…` CTR-188 build (the earlier 200,552 B copy, `07b80790…`, kept the CP15 refusal); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dqix3ds.3dsx` | 213,888 B | current link, built 2026-12-07 with M2-210…M2-214 (CpuSet, the `POSTFLG` latch, both ARM7 IPC registrations, the source-backed resume after a handled SWI, and the animation-speed module linked but off by default), on top of CTR-123…CTR-194 (guest timer/IRQ, CP15, the IPC model with its ARM7 sync peer and the ARM7's shared-RAM command-0x0C registration, the executing guest step, IRQ-vector execution, EXMEMCNT and the DMA block are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `2843caca61ab7199a2f10a26c02ed9f7cb13a23cece4687257108bbb4cb4f439`; it supersedes the 212,992 B `93bf88af…` CTR-192 build, the 212,768 B `15d2e86c…` CTR-189 build and the 212,564 B `7cb8bc99…` CTR-188 build (the earlier 200,552 B copy, `07b80790…`, kept the CP15 refusal); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
 | `dist/dqix3ds.cia` | 176,576 B | rebuilt 2026-12-07 with the CTR-127…CTR-194 modules (with CTR-147/CTR-148); the build script finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `4535bfe7777edb8bbdc3807be8df58bb597740c70b0c06d79c406790c8d606b4`; it supersedes `be729abd…` (CTR-192), `60bc46a0…` (CTR-189), `70463ee4…` (CTR-151) and `5332ed40…`; **card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,687,004 B | linked 2026-12-07 from the CTR-157 tree plus CTR-173…CTR-194 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `d584f55f2aa2b473712437f69bf92796ce6783d1034235a323079c0a104cc017`; ELF sections `.text` 178,372 B, `.rodata` 11,192 B, `.data` 7,572 B, `.bss` 5,173,640 B, `.tbss` 3,080 B (Berkeley `size`: text 189,564 / data 7,600 / bss 5,176,720); 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,686,388 B `fe4866df…` (CTR-192), 1,683,604 B `328d0e8e…` (CTR-189) and 1,681,152 B `9224fa39…` (CTR-188) |
+| `dqix3ds.elf` | 1,702,448 B | linked 2026-12-07 from the current tree (M2-210…M2-214 over CTR-157…CTR-194; build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `ffb05f3c461eebeffa7003713828e48b7459854d93b9cf86e845b15f098a093d`; it supersedes the 1,687,004 B `d584f55f2aa2b473712437f69bf92796ce6783d1034235a323079c0a104cc017`; ELF sections `.text` 178,372 B, `.rodata` 11,192 B, `.data` 7,572 B, `.bss` 5,173,640 B, `.tbss` 3,080 B (Berkeley `size`: text 189,564 / data 7,600 / bss 5,176,720); 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,686,388 B `fe4866df…` (CTR-192), 1,683,604 B `328d0e8e…` (CTR-189) and 1,681,152 B `9224fa39…` (CTR-188) |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; it predates the CTR-061 touch mapping and M2-157, so it is **not** the current link (the smoke `.cia` beside it is the artifact that was installed once) |
 | `.text` / `.data` / `.bss` | 189,244 / 7,600 / 5,176,672 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four build products and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
@@ -407,15 +407,71 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-07, M2-211 — the reset path completes; four workstreams in parallel):
+Newest (2026-12-07, M2-212…M2-214 — the reset chain runs to completion):
+
+- **The reset path completes end to end.** The gate exits 0 with
+  `CTR-016 exact-size boundary: PASS` at **599,773 instructions**, 589 dispatch
+  entries, `misses=0`, every comparison PASS, and the stop is **`sentinel=1`**:
+  the outermost generated function returned to the harness sentinel, so the
+  guest's start-up chain ran instead of stopping on a device read.
+- **`0x04000300` is `POSTFLG`, and the model is two bytes.** GBATEK (DS power
+  control): bit 0 `0 = boot in progress, 1 = boot complete`, bits 2-7 always
+  zero, bit 1 read/writeable on the NDS9, and bit 0 cannot be cleared except by
+  reset. The guest's `0x020D16CC..0x020D16DC` reads it and returns early while
+  bit 0 is clear. `ds_mmio` now latches bit 0 (seeded `0x01` before the guest
+  runs, as melonDS's direct boot does), stores bit 1, zeroes bits 2-7, and
+  answers `HALTCNT` at `+1` as write-only (reads zero; halting the CPU is not
+  modelled). No write to `POSTFLG` appears in the ARM9 image, so a read returns
+  the seed. Region count 11 -> 12 (`io=14` in `check_m2_reset.sh`), host tests
+  for the latch, the refused clear, bit 1 and `HALTCNT`.
+- **Completion means the chain *returns*.** The driver's outermost call ended,
+  so nothing yet enters the guest's main or frame loop; the measured next step is
+  to continue at the return address `0x020C6F70` or a later entry the game uses
+  after init (M2-216).
+- **The `reset` bank links now.** `runtime_swi` in `src/m2/smoke_bank.c` builds a
+  `dq_bios_mem` over the application's real bus, calls the port's `dq_bios_swi`
+  (the same service model the interpreter uses), resumes the bank at `R15` with
+  the THUMB rule the emitted dispatch table already carries (`0x020001C0` and
+  `0x020001C2` rows), and records a named gap for an unmodelled SWI. `make
+  BANK=build/bank/reset` links `dqix3ds-bank.3dsx` 327,160 B /
+  `dqix3ds-bank.elf` 2,417,208 B (312 ARM9 + 38 ITCM functions). Nothing of that
+  path has executed on hardware.
+- **The overlay-025 speed hook exists, off by default.** `anim_speed.{c,h}`
+  scales a configured guest word by a fix4.12 factor (`(raw*factor+0x800)>>12`,
+  64-bit, saturating, identity leaves the bytes untouched) and is applied in
+  `dq_game_runtime_step` after the guest slice; the guest address is
+  configuration (`0x020101F4` is documentation, not a constant), and a
+  compounding guard leaves its own write alone until the guest changes the
+  value. 52 host checks. **Simulation-unchanged is not established**: battle
+  choreography polls animation completion, so a non-identity factor may change
+  timing, which is why it is off and labelled experimental.
+- **melonDS: exact instruction counting and savestates, plus a corrected claim.**
+  The pinned frontend counts at the interpreter execute points (`ARM.cpp`,
+  `ARMv5::Execute` and `ARMv4::Execute`), reports `insns9`/`insns7`, deltas over
+  `advance N`, and `savestate`/`loadstate`. Verified twice on the owner's ROM:
+  boot -> 200 frames `insns9=22,952,615 insns7=6,855,490` (identical across
+  processes), next 200 frames `9,332`/`10,639`, and a savestate written at frame
+  200 then reloaded into a fresh process reproduces one 100-frame window exactly
+  (`1,220,655`/`1,033,161`). **Correction:** `NDSArgs::JIT` defaults to enabled
+  in melonDS 1.1, so the earlier record's claim that the frontend ran the
+  interpreters was wrong; the frontend now clears JIT and refuses to report
+  counts from a JIT build. The earlier event-counter runs stay valid as event
+  counts. Scene coverage still needs an owner save (OA-022).
+- Host **274,526 checks, 0 failures**; Python **622 OK (16 skipped)**; `make`
+  links `dqix3ds.3dsx` **213,888 B `2843caca…`**, installed to `dist/` and
+  recorded in `dist/SHA256SUMS`.
+
+M2-211 (2026-12-07 — the ARM9's two IPC waits; four workstreams in parallel):
 
 - **The full reset path passes its gate.**
   `bash tools/ctr016/check_reset_path.sh --arm9 … --itcm …` exits 0:
   `CTR-016 exact-size boundary: PASS` at **599,698 instructions** (from a
   2,000,000-step bound), 588 dispatch entries, `misses=0`, and `registers`,
   `cpsr`, `memory`, `dispatch`, `completion`, `insns` all PASS. The stop is
-  `unmapped io: addr=0x04000300 pc=0x020D16D8` — the guest's `POWCNT2` read,
-  neither a hang nor a bound.
+  `unmapped io: addr=0x04000300 pc=0x020D16D8` — the guest's read of
+  `0x04000300`, neither a hang nor a bound. That address is `POSTFLG`, not
+  `POWCNT2` as this file said for one round; M2-212 below models it and the path
+  then completes.
 - **Both waits the ARM9 polls are supplied.** The side-1 mask carries bits 12
   and 13 (`dq_ipc_peer_command_mask()`), transcribed from the ARM7's own
   registration sites (`0x02386618/0x02386620`, `0x0238F8A4/0x0238F8B8`; setter
@@ -425,10 +481,11 @@ Newest (2026-12-07, M2-211 — the reset path completes; four workstreams in par
   argument (`1` clears `0x0211214C`, `17` runs the `0x02112160+0x18` callback),
   so 13 is a cross-CPU start-up event channel. The same ARM7 block's 16 and 17
   are deliberately not claimed: no reached ARM9 path polls them.
-- **Next blocker, named from the code (M2-212): `POWCNT2`.** At `0x020D16D4`
-  the guest reads `0x04000300`, tests bit 0 and returns early when it is clear,
-  so the modelled value decides whether the rest of start-up runs. It is not
-  defaulted to zero; it needs its documented meaning and evidence first.
+- **Next blocker, named from the code (M2-212 at the time): `0x04000300`.**
+  At `0x020D16D4` the guest reads that halfword, tests bit 0 and returns early
+  when it is clear, so the modelled value decides whether the rest of start-up
+  runs. It was left unmodelled rather than defaulted, and M2-212 then identified
+  it from GBATEK as `POSTFLG` and modelled it (next block).
 - **A generated bank links into a 3DS package (verified-host, not hardware).**
   `scripts/emit_target_bank.sh` emits into the ignored `build/bank/<profile>/`
   from the owner's image behind pinned hashes; `make BANK=…` and `make bank`

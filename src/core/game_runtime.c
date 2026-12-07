@@ -1,4 +1,5 @@
 #include "dqix3ds/game_runtime.h"
+#include "dqix3ds/anim_speed.h"
 #include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/runtime_abi.h"
 
@@ -25,6 +26,10 @@ static dq_ds_vram g_game_vram;
 static dq_runtime g_game_runtime;
 static bool g_game_ready;
 static uint32_t g_irq_entries; /* IRQ exceptions entered since init/reset */
+/* Experimental and off unless a caller configures it: the animation-delta scale
+ * from docs/re/OVERLAY_025_ANIMATION.md (Hook A). Zeroed address and identity
+ * factor are the byte-identical path. */
+static dq_anim_speed g_anim_speed;
 
 /* One mirror, because it is the one the startup proves: its stacks live there.
  * The other DS mirrors stay unmapped until something needs them. */
@@ -79,9 +84,16 @@ bool dq_game_runtime_init(void) {
                         dq_ipc_peer_command_mask())) {
         return false;
     }
+    /* POSTFLG: the port jumps straight to the ARM9 entry the way a direct
+     * boot does, so the boot is already complete when the guest runs. Bit 0
+     * latches, so the guest's own read at 0x020D16D4 sees a completed boot
+     * and does not take its early exit. See include/dqix3ds/ds_mmio.h for the
+     * documentation and the melonDS/ndsrecomp direct-boot comparison. */
+    dq_ds_io_set_postflag(&g_game_io, DQ_DS_POSTFLG_BOOT_COMPLETE);
     if (!dq_cpu_init(&g_cpu)) {
         return false;
     }
+    (void)dq_anim_speed_configure(&g_anim_speed, 0u, DQ_ANIM_SPEED_IDENTITY);
 
     dq_guest_cpu *cpu = dq_cpu_bind(&g_cpu);
     if (!cpu) {
@@ -258,6 +270,9 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     const bool cpsr_i = (cpu->cpsr & DQ_CPSR_I_BIT) != 0u;
     const dq_guest_irq_step_info info =
         dq_ds_io_step(&g_game_io, advanced, cpsr_i);
+    /* The experimental animation-delta scale, between the guest's steps. It is a
+     * no-op unless a caller configured an address and a non-identity factor. */
+    (void)dq_anim_speed_apply(&g_anim_speed, &g_game_bus);
     if (!info.deliverable || !take_irq()) {
         return true;
     }
@@ -267,6 +282,14 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
         out->vector = DQ_GUEST_IRQ_VECTOR;
     }
     return true;
+}
+
+bool dq_game_runtime_set_animation_speed(uint32_t address, uint32_t factor) {
+    return dq_anim_speed_configure(&g_anim_speed, address, factor);
+}
+
+bool dq_game_runtime_animation_speed_active(void) {
+    return dq_anim_speed_is_active(&g_anim_speed);
 }
 
 bool dq_game_runtime_irq_acknowledge(uint32_t mask) {

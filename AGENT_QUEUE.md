@@ -73,30 +73,40 @@ side-1 mask now supplies bits 12 and 13 from the ARM7's own registration sites;
 16/17 are not claimed because no reached ARM9 path polls them. Gate: exit 0,
 `PASS` at 599,698 instructions, stop `unmapped io: addr=0x04000300`.
 
-**M2-212 (next): model `POWCNT2` (`0x04000300`).** The stop is a real device
-read: `0x020D16D4 ldrh r1,[0x04000300]; tst r1,#1;` returns early when bit 0
-is clear. Read the documented meaning (and the ARM9's own writes to it, if any),
-model the register in `ds_mmio`, and measure the new stop. Do not default it to
-zero or to a value that keeps the path running: the bit decides whether the rest
-of start-up runs, so a guessed value is fabricated behaviour.
+**M2-212 (done, 2026-12-07): `0x04000300` is `POSTFLG`, and the path completes.**
+GBATEK: bit 0 `0 = boot in progress, 1 = boot complete`, bits 2-7 zero, bit 1
+read/writeable, bit 0 latches until reset; the guest reads it as a halfword and
+returns early while bit 0 is clear. Modelled as two bytes in `ds_mmio` (`POSTFLG`
+latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
+`dq_game_runtime_init` and the harness fixture. Gate: exit 0, `PASS` at 599,773
+instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
+and is corrected.
 
-**M2-213 (queued): link the `reset` bank on target.** `runtime_swi` exists only
-in the CTR-016 harness, so a `reset`-profile bank cannot link into the 3DS
-package. Wire a target-side BIOS-call boundary (the same `swi` service the port
-already models in `src/core/guest_bios.c`) so the generated bank can call it.
+**M2-216 (next): the path returns; continue past it.** `sentinel=1` means the
+driver's outermost call returned (`r14=0x020C6F70`, `r15=0x020C6FE0`). The guest
+never entered its main or frame loop, so the next measurement is to continue at
+that return address (or a later entry the game uses after init) and see what the
+frame loop needs — not to extend the start-up slice further.
 
-**M2-214 (queued): implement the overlay-025 animation-speed prototype.**
-`docs/re/OVERLAY_025_ANIMATION.md` designs it (scale the stored
-`animationDeltaTime_` at `0x020101F4`); the counter-evidence there (animation
-completion is polled by battle choreography) must be resolved before claiming
-"simulation unchanged".
+**M2-213 (done, 2026-12-07): the `reset` bank links on target.** `runtime_swi`
+lives in `src/m2/smoke_bank.c`, over the application bus and the port's
+`dq_bios_swi`, resuming at `R15` with the THUMB rule; `make BANK=build/bank/reset`
+links 327,160 B / 2,417,208 B with 312 + 38 generated functions. The resume path
+is verified structurally and by the harness's twin, never executed.
 
-**M2-215 (blocked, OA-022): the throughput number.** The probe records events
-and host time only; measuring executed guest instructions per scene needs an
-owner-provided save or melonDS savestate. The exact recipe
-(`docs/measure/DRAGONQUEST_IX_THROUGHPUT.md`) includes the interpreter count
-sites and the pitfalls found (`quit` hangs the protocol; a JIT-enabled build
-undercounts).
+**M2-214 (done, 2026-12-07): the animation-speed mechanism, off by default.**
+`anim_speed.{c,h}`, applied in `dq_game_runtime_step`; identity writes nothing,
+52 host checks, guest address by configuration. Whether a non-identity factor
+changes simulation is **not** established (battle choreography polls animation
+completion), so it stays disabled and experimental.
+
+**M2-215 (tool ready, blocked on OA-022): the throughput number.** The pinned
+melonDS frontend now counts executed instructions exactly (`insns9`/`insns7`,
+`advance`, `savestate`/`loadstate`), verified twice with identical counts, and it
+clears JIT (melonDS 1.1 defaults JIT on — an earlier record claimed the
+opposite). Only the scene coverage is missing, and that needs an owner save.
+
+
 
 **M2-207 (done, CTR-195): the THUMB BIOS-call thunk and the SWI boundary.**
 `thunk_020001c0` is declared as a constant 4-byte THUMB extent (seeds 311 -> 312,

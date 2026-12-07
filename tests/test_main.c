@@ -27,6 +27,7 @@ void test_trace_all(void);
 void test_guest_irq_all(void);
 void test_ipc_all(void);
 void test_guest_bios_all(void);
+void test_anim_speed_all(void);
 
 int main(void) {
     test_core_all();
@@ -53,6 +54,7 @@ int main(void) {
     test_guest_irq_all();
     test_ipc_all();
     test_guest_bios_all();
+    test_anim_speed_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

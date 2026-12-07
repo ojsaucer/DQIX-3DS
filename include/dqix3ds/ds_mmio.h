@@ -154,6 +154,27 @@ extern "C" {
 #define DQ_DS_REG_VRAMCNT 0x04000240u
 #define DQ_DS_VRAMCNT_SIZE 8u
 
+/* POSTFLG, 0x04000300: a one-byte post-boot flag. GBATEK (DS Power
+ * Control) documents bit 0 as "Post Boot Flag (0=Boot in progress, 1=Boot
+ * completed)", bit 1 as read/writeable on the NDS9, bits 2-7 as "not used
+ * (always zero)", and bit 0 of both CPUs' registers as impossible to clear
+ * once set except by a reset. The reset path reads it here before its
+ * start-up: `0x020D16CC ldr r1,=0x04000300; 0x020D16D4 ldrh r1,[r1];
+ * 0x020D16DC tst r1,#1; popeq` — it returns early while bit 0 is clear,
+ * which is GBATEK's "NDS games somewhat refuse to run when POSTFLG=0".
+ * The port jumps straight to the ARM9 entry the way a direct boot does, so
+ * bit 0 is set before the guest runs, exactly as melonDS's SetupDirectBoot
+ * (`PostFlag9 = 0x01`) and the ndsrecomp runner (`g_postflg[i] = 0x01`) do. */
+#define DQ_DS_REG_POSTFLG 0x04000300u
+/* POSTFLG plus HALTCNT (0x04000301), which GBATEK lists as write-only. They
+ * are one 2-byte region because the guest itself reads a halfword at
+ * 0x020D16D4: POSTFLG is the low byte and HALTCNT's readable value is
+ * documented as none, so that byte reads zero here and a write to it does not
+ * store anything (halting the CPU is not modeled). */
+#define DQ_DS_POSTFLG_SIZE 2u
+#define DQ_DS_POSTFLG_BOOT_COMPLETE 0x01u
+#define DQ_DS_POSTFLG_DSI_BIT 0x02u
+
 /* The DMA block: four channels, 12 bytes each (SAD +0, DAD +4, CNT_L +8,
  * CNT_H +10). ResetDMAChannel (0x020C9F2C) is the evidence: it reads CNT_H
  * (0x020C9F4C `ldrh r2,[r1,#0xB0]`), clears 0x3A00 and 0x8000 and writes the
@@ -181,7 +202,7 @@ extern "C" {
 #define DQ_DS_REG_IPC_SIZE 12u
 
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 11u
+#define DQ_DS_IO_REGION_COUNT 12u
 
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
@@ -189,6 +210,7 @@ typedef struct dq_ds_io {
     uint32_t exmemcnt;   /* slot access rights; stored, reserved bits dropped */
     uint8_t dma_regs[DQ_DS_DMA_SIZE]; /* channels 0-3; stored, no transfer */
     uint32_t vramcnt[DQ_DS_VRAMCNT_SIZE / 4u]; /* banks A-H; stored, no mapping */
+    uint8_t postflg; /* bit 0 latches; bit 1 stored; bits 2-7 always zero */
 
     /* Timers, IE, IME and IF: the guest_irq module is the only store. */
     dq_guest_irq irq;
@@ -209,6 +231,11 @@ typedef struct dq_ds_io {
     uint32_t last_source; /* IF bit of the last deliverable request, or 0 */
     uint32_t last_vector; /* DQ_GUEST_IRQ_VECTOR when a delivery was recorded */
 } dq_ds_io;
+
+/* Sets POSTFLG's boot-complete bit (bit 0), which then latches: the model
+ * has no way to clear it except `dq_ds_io_init`. The runtime seeds it at
+ * direct boot, before the guest runs (see DQ_DS_REG_POSTFLG). */
+void dq_ds_io_set_postflag(dq_ds_io *io, uint8_t value);
 
 /* Zeroes the register file. Call before attaching, and on guest reset. */
 void dq_ds_io_init(dq_ds_io *io);

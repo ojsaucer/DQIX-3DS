@@ -103,9 +103,13 @@ the evidence that generated guest code executed correctly on ARM11.
 - I could not run the package on hardware. Building and linking here proves the
   bank compiles for ARMv6K and that its symbols resolve into the ELF; it does
   not prove the device's digest matches the host twin.
-- The **reset** bank neither links nor is runnable (see the profile note
-  above): its entry executes the game's crt0 against an image that only the
-  harness loads into emulated RAM, and its BIOS-call hook exists only in the
-  harness.
+- The **reset** bank links but its run is unverified: its BIOS-call hook,
+  `runtime_swi`, now exists on the target in `src/m2/smoke_bank.c` — it builds a
+  `dq_bios_mem` over the application bus, calls the port's `dq_bios_swi` and
+  resumes the bank at `R15` with the THUMB rule (the emitted dispatch table has
+  both `0x020001C0` and `0x020001C2` rows for the thunk), recording a named gap
+  for an unmodelled SWI. That path has never executed on hardware; only its
+  symbols and dispatch rows are verified. The bank's entry still needs the
+  owner's image loaded into guest RAM at run time.
 - The checkout under `references/` must be clean; the script fails rather than
   building from modified reference sources.

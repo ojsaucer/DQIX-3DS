@@ -5,9 +5,16 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (M2-210, 2026-12-07)
+## Current stop (M2-212, 2026-12-07)
 
-The reset path now runs past the BIOS call and stops on the step bound:
+The reset path **completes**: the gate exits 0 with
+`CTR-016 exact-size boundary: PASS` at 599,773 instructions and stop
+`sentinel=1` — the outermost generated function returned to the harness sentinel.
+The last device it touched was `POSTFLG` (`0x04000300`, modelled in M2-212 as a
+latched byte plus write-only `HALTCNT` at `+1`); the guest's own early return
+there is why nothing followed. The previous stop, kept for the model it establishes:
+
+The reset path ran past the BIOS call and stopped on the step bound:
 `step limit: insns=2000000 pc=0x020CAE8C`, both sides identical
 (`registers`, `cpsr`, `memory`, `dispatch`, `insns` PASS, `completion=FAIL`
 because neither reached a terminal stop). The PC is a `bx lr`, so the budget

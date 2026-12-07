@@ -9,6 +9,22 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### M2-212 — POSTFLG completes the reset path; the chain returns
+- Owner: runtime/harness. Status: **verified-host**.
+- `0x04000300` is `POSTFLG`, not `POWCNT2` (correcting this file's earlier
+  label): GBATEK bit 0 `0 = boot in progress, 1 = boot complete`, bits 2-7 zero,
+  bit 1 read/writeable, bit 0 latches until reset. The guest reads it at
+  `0x020D16D4` and returns early while bit 0 is clear.
+- Modelled as two bytes: `POSTFLG` (latched, seeded `0x01` like melonDS's direct
+  boot) and write-only `HALTCNT` at `+1`; region count 11 -> 12, `io=14`, host
+  tests for the latch, the refused clear, bit 1 and `HALTCNT`.
+- Gate exit 0: `PASS` at **599,773 instructions**, 589 dispatch entries,
+  `misses=0`, every comparison PASS, stop `sentinel=1` — the outermost generated
+  function returned to the harness sentinel, so the start-up chain completed.
+- Host **274,526 checks, 0 failures**; Python **622 OK (16 skipped)**.
+- `sentinel=1` means the reset chain *returns*: nothing yet enters the frame
+  loop, so continuing at `0x020C6F70` is M2-216.
+
 ### M2-211 — the reset path completes; command 13 and three parallel workstreams
 - Owner: runtime/harness + tooling. Status: **verified-host**.
 - The full reset-path gate passes: `PASS` at **599,698 instructions**, 588
@@ -19,9 +35,9 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   argument, so 13 is a cross-CPU start-up event channel. The side-1 mask now
   supplies bits 12 and 13 from the ARM7's own registration sites; 16/17 are not
   claimed (no reached ARM9 path polls them). Host 274,455 checks / 0 failures.
-- `POWCNT2` (`0x04000300`) bit 0 decides whether start-up continues
-  (`0x020D16D4 ldrh; tst #1`), so it is the next blocker and is not guessed
-  (M2-212).
+- `0x04000300` bit 0 decides whether start-up continues
+  (`0x020D16D4 ldrh; tst #1`); it was left unmodelled here and M2-212 then
+  identified it as `POSTFLG` and completed the path.
 - `scripts/emit_target_bank.sh` reproduces a bank from the owner's image behind
   pinned hashes; `make BANK=…` / `make bank` link it into `dqix3ds-bank.3dsx`
   (326,620 B). The `reset` profile cannot link yet (`runtime_swi` is

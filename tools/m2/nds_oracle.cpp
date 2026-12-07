@@ -11,7 +11,11 @@
 //
 //     reset                      -> ok
 //     run vblank9 N              -> reached 1 | reached 0 terminal 1
-//     counts                     -> event counters as k=v pairs
+//     counts                     -> event counters as k=v pairs (incl. insns9/7)
+//     insns                      -> insns9=<n> insns7=<n> reset=1, then zeroes them
+//     advance N                  -> ok frames=N insns9=<delta> insns7=<delta> running=0|1
+//     savestate PATH             -> ok bytes=<n> | error <reason>
+//     loadstate PATH             -> ok | error <reason>
 //     mem mainram ADDR LEN       -> hex <hex>
 //     fb a|b                     -> hex <hex>
 //     touch X Y 0|1              -> ok | error <reason>
@@ -58,6 +62,8 @@ std::atomic<unsigned long long> fifo9to7;
 std::atomic<unsigned long long> fifo7to9;
 std::atomic<unsigned long long> spi_w;
 std::atomic<unsigned long long> soundbias_w;
+// Executed instructions per CPU (ARM.cpp, interpreter only).
+std::atomic<unsigned long long> insns[2];
 }
 
 using namespace melonDS;
@@ -391,6 +397,13 @@ int main(int argc, char** argv)
 
     std::fprintf(stderr, "[nds_oracle] loading bios/firmware\n");
     NDSArgs args;
+    // melonDS 1.1 defaults NDSArgs::JIT to JITArgs(), i.e. the JIT is
+    // compiled in *and* enabled unless a caller clears it. An exact executed-
+    // instruction count only exists at the interpreter's execute point
+    // (src/ARM.cpp), so the counting build asks for the interpreter
+    // explicitly. This used to be read the other way round from "the
+    // frontend never sets NDSArgs::JIT", which was wrong.
+    args.JIT = std::nullopt;
     if (bios7Path)
     {
         std::vector<u8> bios7;
@@ -420,6 +433,17 @@ int main(int argc, char** argv)
     // Start() sets Running; without it RunFrame() does nothing at all.
     g_nds->Start();
 
+    // A JIT build never returns to the interpreter's execute point, so its
+    // instruction count would silently read zero. Refuse instead (this is the
+    // trap the throughput record documents).
+    if (g_nds->IsJITEnabled())
+    {
+        std::fputs("refused: jit-enabled-undercounts\n", stdout);
+        std::fprintf(stderr, "[nds_oracle] JIT is enabled; instruction counting "
+                             "would undercount\n");
+        return 2;
+    }
+
     std::fprintf(stderr, "[nds_oracle] booted %s\n", romPath);
 
     char line[4096];
@@ -443,7 +467,8 @@ int main(int argc, char** argv)
         {
             std::printf("vblank9=%llu vblank7=%llu ipcsync_w=%llu "
                         "fifo9to7=%llu fifo7to9=%llu spi_w=%llu "
-                        "irq9=%llu irq7=%llu soundbias_w=%llu\n",
+                        "irq9=%llu irq7=%llu soundbias_w=%llu "
+                        "insns9=%llu insns7=%llu\n",
                         ReadCounter(OracleCounters::vblank[0]),
                         ReadCounter(OracleCounters::vblank[1]),
                         ReadCounter(OracleCounters::ipcsync_w),
@@ -451,7 +476,92 @@ int main(int argc, char** argv)
                         ReadCounter(OracleCounters::fifo7to9),
                         ReadCounter(OracleCounters::spi_w),
                         IrqTotal(0), IrqTotal(1),
-                        ReadCounter(OracleCounters::soundbias_w));
+                        ReadCounter(OracleCounters::soundbias_w),
+                        ReadCounter(OracleCounters::insns[0]),
+                        ReadCounter(OracleCounters::insns[1]));
+        }
+        else if (!std::strcmp(command, "insns"))
+        {
+            // Read and zero in one reply, so "insns" itself is the window
+            // boundary: the caller never has to subtract two readings.
+            const u64 insns9 = OracleCounters::insns[0].exchange(0);
+            const u64 insns7 = OracleCounters::insns[1].exchange(0);
+            std::printf("insns9=%llu insns7=%llu reset=1\n", insns9, insns7);
+        }
+        else if (!std::strcmp(command, "savestate") ||
+                 !std::strcmp(command, "loadstate"))
+        {
+            char path[1024] = {0};
+            const bool save = !std::strcmp(command, "savestate");
+            if (std::sscanf(line, "%*s %1023s", path) != 1)
+            {
+                std::printf("error bad-%s\n", command);
+                continue;
+            }
+            if (save)
+            {
+                melonDS::Savestate state;
+                if (!g_nds->DoSavestate(&state))
+                {
+                    std::fputs("error savestate-failed\n", stdout);
+                    continue;
+                }
+                state.Finish();
+                std::FILE* file = std::fopen(path, "wb");
+                if (!file || state.Error)
+                {
+                    if (file) std::fclose(file);
+                    std::fputs("error savestate-write-failed\n", stdout);
+                    continue;
+                }
+                const u32 length = state.Length();
+                const bool wrote =
+                    std::fwrite(state.Buffer(), 1, length, file) == length;
+                std::fclose(file);
+                if (wrote)
+                    std::printf("ok bytes=%u\n", length);
+                else
+                    std::fputs("error short-write\n", stdout);
+            }
+            else
+            {
+                std::vector<u8> data;
+                if (!LoadFile(path, data) || data.size() < 0x10)
+                {
+                    std::fputs("error loadstate-unreadable\n", stdout);
+                    continue;
+                }
+                melonDS::Savestate state(data.data(),
+                                         static_cast<u32>(data.size()), false);
+                if (!g_nds->DoSavestate(&state))
+                {
+                    std::fputs("error loadstate-failed\n", stdout);
+                    continue;
+                }
+                state.Finish();
+                std::fputs("ok\n", stdout);
+            }
+        }
+        else if (!std::strcmp(command, "advance"))
+        {
+            // Exactly N more frames, reported as an instruction delta. `run`
+            // targets a cumulative event counter, which a savestate restores,
+            // so it cannot express a window after loadstate.
+            unsigned long long frames = 0;
+            if (std::sscanf(line, "%*s %llu", &frames) != 1)
+            {
+                std::fputs("error bad-advance\n", stdout);
+                continue;
+            }
+            const u64 before9 = ReadCounter(OracleCounters::insns[0]);
+            const u64 before7 = ReadCounter(OracleCounters::insns[1]);
+            for (unsigned long long frame = 0; frame < frames; frame++)
+                g_nds->RunFrame();
+            std::printf("ok frames=%llu insns9=%llu insns7=%llu running=%d\n",
+                        frames,
+                        ReadCounter(OracleCounters::insns[0]) - before9,
+                        ReadCounter(OracleCounters::insns[1]) - before7,
+                        g_nds->IsRunning() ? 1 : 0);
         }
         else if (!std::strcmp(command, "run"))
         {

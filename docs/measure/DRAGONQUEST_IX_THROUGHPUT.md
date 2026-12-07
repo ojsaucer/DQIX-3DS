@@ -24,10 +24,22 @@ never a build dependency, and it runs only with the owner's lawful ROM.
 | Save / savestate | — | **absent**: no `.sav` or `.mln` anywhere in the tree |
 | Probe | `tools/measure/scene_probe.py` | new, runs today (see below) |
 
-A fact that matters for the counter: the frontend never sets `NDSArgs::JIT`
-(`tools/m2/nds_oracle.cpp:393`), so `NDS::EnableJIT` is false and both CPUs run
-`ARM::Execute<CPUExecuteMode::Interpreter>`. Instruction counting can therefore
-be exact in the interpreter, with no JIT block bookkeeping.
+**Correction (2026-12-07):** this file said the frontend never sets
+`NDSArgs::JIT`, so the interpreters ran. That was wrong: melonDS 1.1 defaults
+`NDSArgs::JIT` to `JITArgs()` (enabled), so the JIT was compiled in *and* turned
+on unless a caller cleared it. The frontend now sets `args.JIT = std::nullopt`
+and refuses to report counts when `IsJITEnabled()`, and the counter patch counts
+at the interpreter execute points only (`ARM.cpp`, both `ARMv5::Execute` and
+`ARMv4::Execute`, before the THUMB/ARM dispatch), so a JIT build cannot silently
+undercount. The earlier event-counter runs stay valid as event counts; no
+instruction-style conclusion was ever drawn from them.
+
+What the patched frontend reports today (verified twice, identical across
+processes, owner's USA ROM, boot → 200 frames): `insns9=22952615
+insns7=6855490`; the next 200 frames: `insns9=9332 insns7=10639`; a savestate
+written at frame 200 and reloaded into a fresh process gives the same 100-frame
+window on both paths (`insns9=1220655 insns7=1033161`). Those are boot/title
+numbers, not scene coverage, and nothing here is a hardware result.
 
 ## What the probe does today
 

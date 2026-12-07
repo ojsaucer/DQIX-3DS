@@ -317,6 +317,37 @@ static void reg_vramcnt_write(void *context, uint32_t address, uint32_t value,
         block_write(io->vramcnt[index], base, address, width, value);
 }
 
+/* POSTFLG (0x04000300), one byte. Bit 0 is the post-boot flag and latches
+ * when written set; bit 1 is the DSi-mode bit GBATEK says is read/writeable
+ * on the NDS9; bits 2-7 are documented "not used (always zero)" and read
+ * zero however the store was sized. A read returns the stored byte, so a guest
+ * that saw the boot flag stays seeing it until a reset. See
+ * include/dqix3ds/ds_mmio.h for the guest instructions and the direct-boot
+ * comparison (melonDS, ndsrecomp) behind the seeded value. */
+static uint32_t reg_postflg_read(void *context, uint32_t address,
+                                 unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    (void)width;
+    io->reads++;
+    if (address == DQ_DS_REG_POSTFLG) return io->postflg;
+    /* HALTCNT is write-only in GBATEK; it has no readable value here. */
+    return 0u;
+}
+
+static void reg_postflg_write(void *context, uint32_t address, uint32_t value,
+                              unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    (void)width;
+    io->writes++;
+    if (address != DQ_DS_REG_POSTFLG) {
+        /* HALTCNT: a write would halt the CPU. Nothing stores it. */
+        return;
+    }
+    /* Bit 0 cannot be cleared once set, bit 1 stores, 2-7 read zero. */
+    io->postflg = (uint8_t)((io->postflg | (value & DQ_DS_POSTFLG_BOOT_COMPLETE)) |
+                            (value & DQ_DS_POSTFLG_DSI_BIT));
+}
+
 typedef struct ds_register_name {
     uint32_t address;
     uint32_t size;
@@ -328,6 +359,7 @@ typedef struct ds_register_name {
  * 0x04000008 must not answer "VCOUNT". */
 static const ds_register_name DS_REGISTERS[] = {
     {DQ_DS_REG_VRAMCNT, DQ_DS_VRAMCNT_SIZE, "VRAMCNT"},
+    {DQ_DS_REG_POSTFLG, DQ_DS_POSTFLG_SIZE, "POSTFLG"},
     {DQ_DS_REG_DISPCNT, 4u, "DISPCNT"},
     {DQ_DS_REG_VCOUNT, 2u, "VCOUNT"},
     {DQ_DS_REG_DMA0, 12u, "DMA0"},
@@ -358,7 +390,7 @@ const char *dq_ds_io_register_name(uint32_t address) {
 
 const char *dq_ds_io_named_list(void) {
     return "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,EXMEMCNT,IME,"
-           "IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3,VRAMCNT";
+           "IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3,VRAMCNT,POSTFLG";
 }
 
 /* Nothing in the ARM9 I/O page is refused by name any more: every register the
@@ -369,6 +401,13 @@ const char *dq_ds_io_named_list(void) {
 const char *dq_ds_io_refused_name(uint32_t address) {
     (void)address;
     return NULL;
+}
+
+void dq_ds_io_set_postflag(dq_ds_io *io, uint8_t value) {
+    if (io) {
+        io->postflg = (uint8_t)((io->postflg | (value & DQ_DS_POSTFLG_BOOT_COMPLETE)) |
+                                (value & DQ_DS_POSTFLG_DSI_BIT));
+    }
 }
 
 void dq_ds_io_init(dq_ds_io *io) {
@@ -422,6 +461,8 @@ static unsigned build_regions(dq_ds_io *io,
         {DQ_DS_REG_DMA0, DQ_DS_DMA_SIZE, reg_dma_read, reg_dma_write, io},
         {DQ_DS_REG_VRAMCNT, DQ_DS_VRAMCNT_SIZE, reg_vramcnt_read,
          reg_vramcnt_write, io},
+        {DQ_DS_REG_POSTFLG, DQ_DS_POSTFLG_SIZE, reg_postflg_read,
+         reg_postflg_write, io},
     };
     memcpy(out, regions, sizeof regions);
     return DQ_DS_IO_REGION_COUNT;

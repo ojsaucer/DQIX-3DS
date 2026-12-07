@@ -197,6 +197,19 @@ typedef struct dq_game_runtime_step_info {
  * Returns true when the step ran (runtime ready); `*out` may be NULL. */
 bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out);
 
+/* EXPERIMENTAL, off by default: scale the guest's stored animation delta
+ * (docs/re/OVERLAY_025_ANIMATION.md, Hook A; see dqix3ds/anim_speed.h for what
+ * this does and does not establish). `address` is the caller's evidence for its
+ * own image (0x020101F4 on the measured USA dump), never a constant here;
+ * `factor` is fix4.12 with DQ_ANIM_SPEED_IDENTITY changing nothing. Returns
+ * false for a bad factor or a misaligned address; a zero address disables the
+ * feature and returns true. The scaled value is written between guest steps,
+ * once per distinct value, so it cannot compound. */
+bool dq_game_runtime_set_animation_speed(uint32_t address, uint32_t factor);
+
+/* True only while an address is set and the factor is not identity. */
+bool dq_game_runtime_animation_speed_active(void);
+
 /* Acknowledges IF bits (write-1-to-clear), the handler's job. Returns false
  * before init. */
 bool dq_game_runtime_irq_acknowledge(uint32_t mask);
