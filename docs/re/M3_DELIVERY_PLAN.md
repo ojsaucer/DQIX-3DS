@@ -1,4 +1,4 @@
-# M3 delivery layer — plan (not started)
+# M3 delivery layer — plan (first cycle in progress)
 
 Status: **in progress**, first cycle (OA-023 option 1, chosen by the owner
 2026-12-07). Steps 1 and 2 of the first cycle are done at `verified-host`: the
