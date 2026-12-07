@@ -19,6 +19,7 @@
  * (`#define DISPCNTSUB (*(volatile unsigned int*)0x04001000)`).
  *   0x04000006 VCOUNT          16-bit  reads 0, writes ignored (counted)
  *   0x04000204 EXMEMCNT        16-bit  slot access rights; stored and read back
+ *   0x040000B0 DMA0..DMA3      12-byte channels, stored; no transfer is run
  *   0x04000208 IME             32-bit  bit 0; gates delivery (guest_irq)
  *   0x04000100 TIMER0 counter  16-bit  live counter; a write sets reload+counter
  *   0x04000102 TIMER0 control  16-bit  prescaler/cascade/IRQ-enable/start
@@ -75,8 +76,8 @@
  *
  * Everything else in 0x04000000-0x04000FFF is left unmapped on purpose, so the
  * bus records a fault at the exact address of a device that does not exist yet
- * (TIMER1+ at 0x04000104, the IPC block at 0x04000180/0x04000184/0x04000188,
- * DMA at 0x040000B0, the sub engine's other registers, sound, card, GPU)
+ * (TIMER1+ at 0x04000104, the sub engine's other registers, sound at
+ * 0x04000400, card, GPU)
  * instead of handing generated code a fabricated zero that hides the gap. A
  * register is added here when a run needs it, not because the I/O page has
  * room.
@@ -100,7 +101,8 @@
  * prints to stay honest about which registers are modeled and which address
  * is refused.
  *
- * Not modeled: beam/VBlank timing, IRQ delivery, DMA, the ARM7 block, or any
+ * Not modeled: beam/VBlank timing, IRQ delivery, DMA transfers (the channel
+ * registers are stored, but nothing copies memory), the ARM7 block, or any
  * timing effect of a register write. VCOUNT reading 0 is a model choice: the
  * startup's wait loop then takes its exit on the first poll, which is what a
  * real VBlank edge looks like, but no frame counter is implied.
@@ -143,6 +145,23 @@ extern "C" {
 #define DQ_DS_REG_IE 0x04000210u
 #define DQ_DS_REG_IF 0x04000214u
 
+/* The DMA block: four channels, 12 bytes each (SAD +0, DAD +4, CNT_L +8,
+ * CNT_H +10). ResetDMAChannel (0x020C9F2C) is the evidence: it reads CNT_H
+ * (0x020C9F4C `ldrh r2,[r1,#0xB0]`), clears 0x3A00 and 0x8000 and writes the
+ * halfword back (0x020C9F54..0x020C9F64), then zeroes SAD/DAD/CNT_L while the
+ * channel is idle (0x020C9F88..). Every access in that sequence is inside
+ * 0x040000B0..0x040000DF. The registers store what the ARM9 writes and read it
+ * back; nothing is copied, because no path here sets the enable bit. The
+ * control bits are not interpreted until a run enables a transfer and gives
+ * evidence for one. */
+#define DQ_DS_REG_DMA0 0x040000B0u
+#define DQ_DS_REG_DMA1 0x040000BCu
+#define DQ_DS_REG_DMA2 0x040000C8u
+#define DQ_DS_REG_DMA3 0x040000D4u
+#define DQ_DS_DMA_CHANNEL_COUNT 4u
+#define DQ_DS_DMA_CHANNEL_SIZE 12u
+#define DQ_DS_DMA_SIZE (DQ_DS_DMA_CHANNEL_COUNT * DQ_DS_DMA_CHANNEL_SIZE)
+
 /* The ARM9 IPC block: IPCSYNC, IPCFIFOCNT, IPCFIFOSEND are contiguous.
  * IPCFIFORECV lives at 0x04100000, outside this page. */
 /* Literal addresses: device_census.py reads these defines to mirror this
@@ -153,12 +172,13 @@ extern "C" {
 #define DQ_DS_REG_IPC_SIZE 12u
 
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 9u
+#define DQ_DS_IO_REGION_COUNT 10u
 
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
     uint32_t exmemcnt;   /* slot access rights; stored, reserved bits dropped */
+    uint8_t dma_regs[DQ_DS_DMA_SIZE]; /* channels 0-3; stored, no transfer */
 
     /* Timers, IE, IME and IF: the guest_irq module is the only store. */
     dq_guest_irq irq;

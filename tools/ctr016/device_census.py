@@ -53,6 +53,10 @@ ROOT = TOOLS.parent
 MODELED = (
     (0x04000000, 4, "DISPCNT"),
     (0x04000006, 2, "VCOUNT"),
+    (0x040000B0, 12, "DMA0"),
+    (0x040000BC, 12, "DMA1"),
+    (0x040000C8, 12, "DMA2"),
+    (0x040000D4, 12, "DMA3"),
     (0x04000100, 4, "TIMER0"),
     (0x04000204, 2, "EXMEMCNT"),
     (0x04000180, 2, "IPCSYNC"),

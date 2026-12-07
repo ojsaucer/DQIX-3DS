@@ -15,15 +15,30 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-204 (next): model the DMA block (`0x040000B0`-`0x040000DF`).**
-The run now stops reading DMA0CNT_H (`0x040000BA`) at `0x020C9F4C` inside
-`ResetDMAChannel` (`0x020C9F2C`): it clears `0x3A00` and `0x8000`, writes the
-control halfword back, then zeroes SAD/DAD/CNT_L while the channel is idle. Model
-the four channels as documented (GBATEK "DS DMA Transfers": SAD +0, DAD +4,
-CNT_L +8, CNT_H +10 per channel) as stored registers with read-back; enable
-(bit 15) is never set on this path, so no transfer, timing or bus effect exists
-to model. Do not invent FIFO or sound-DMA behaviour until a run needs it. Re-run
-the gate and report the new stop.
+**M2-205 (next): the ARM7 peer's IPC command-handler registration.**
+With the closure tail seeded, the init root continues past `func_020c9a54` to
+`func_020c983c`, which spins at `0x020C9864` until
+`IsIPCCommandHandlerRegistered(0x0C, IPCSide 1)` is non-zero. That function first
+writes `1` to the halfword at `0x0211166A`, calls
+`InitializeInterProcessorCommunication` (`0x020CAD18`) and then polls; the
+registration is what the running ARM7 firmware sends over IPC. Build the peer's
+registration messages from the ARM7 sequence already identified at
+`0x02386BF0`-`0x02386C18` (CTR-185), and only then re-seed the 14 withheld tail
+functions. Do not fabricate a registered-handler table or make the poll return
+true: the ARM9's own registry must be written by the modelled messages.
+
+**M2-206 (next, tool): bound the generated run so a wait is a reported stop.**
+The harness caps only the reference interpreter (2M steps); a wait loop compiled
+into the bank never returns to that driver, so the gate hung for 13 minutes of
+CPU instead of reporting. Add a bound the generated side cannot escape and a
+distinct verdict (for example `step-limit`/`wait` with the polling PC), so a
+future hardware wait becomes a measured boundary. Keep the two sides comparable
+under the same bound.
+
+**M2-204 (done, CTR-192): the DMA block is modelled.**
+`0x040000B0`-`0x040000DF` is one 48-byte region, stored and read back with no
+transfer effect; the run went 598,960 -> **599,018** and now stops on the function
+`0x020C9A54`.
 
 **M2-203 (done, CTR-191): the init closure was seeded by call-graph degree.**
 42 unseeded closure functions with degree >= 2 were added in one batch

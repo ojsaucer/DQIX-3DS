@@ -139,6 +139,10 @@ struct DsIoFixture {
      * bit 11 then bit 7, so a write is read back. Bits 8-10/12 are documented
      * always zero; bit 13 is stored rather than invented. */
     uint16_t exmemcnt;
+    /* The DMA block (0x040000B0..0x040000DF): four 12-byte channels, stored
+     * byte for byte. ResetDMAChannel reads CNT_H and clears bits, then zeroes
+     * SAD/DAD/CNT_L; no transfer runs, so no memory moves. */
+    uint8_t dma[DQ_DS_DMA_SIZE];
 } g_ds_io;
 uint32_t g_unmapped_io_addr = 0;
 uint32_t g_unmapped_io_pc = 0;
@@ -215,6 +219,26 @@ void record_unmapped_io(uint32_t addr) {
     }
 }
 
+// The DMA block: 48 bytes from 0x040000B0, laid out as four 12-byte channels.
+bool dma_reg(uint32_t addr, uint32_t *off) {
+    const uint32_t o = addr - DQ_DS_REG_DMA0;
+    if (o >= DQ_DS_DMA_SIZE) return false;
+    *off = o;
+    return true;
+}
+
+uint32_t dma_read_bytes(uint32_t off, unsigned width) {
+    uint32_t v = 0;
+    for (unsigned i = 0; i < width; ++i)
+        v |= static_cast<uint32_t>(g_ds_io.dma[off + i]) << (8u * i);
+    return v;
+}
+
+void dma_write_bytes(uint32_t off, unsigned width, uint32_t value) {
+    for (unsigned i = 0; i < width; ++i)
+        g_ds_io.dma[off + i] = static_cast<uint8_t>(value >> (8u * i));
+}
+
 // TIMER0-3 occupy 0x04000100..0x0400010F as two 16-bit halves each.
 bool timer_reg(uint32_t addr, unsigned *index, unsigned *half) {
     const uint32_t off = addr - 0x04000100u;
@@ -252,6 +276,11 @@ bool ds_io_read16(uint32_t addr, uint16_t *value) {
         *value = (uint16_t)(g_ds_io.exmemcnt & DQ_DS_EXMEMCNT_READ_MASK);
         return true;
     }
+    uint32_t dma_off = 0;
+    if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
+        *value = (uint16_t)dma_read_bytes(dma_off, 2u);
+        return true;
+    }
     if (addr == 0x04000208u) {  // IME
         *value = (uint16_t)(g_ds_io.irq.ime & 1u);
         return true;
@@ -283,6 +312,13 @@ bool ds_io_write16(uint32_t addr, uint16_t value) {
     if (addr == 0x04000204u) {  // EXMEMCNT
         g_ds_io.exmemcnt = (uint16_t)(value & DQ_DS_EXMEMCNT_READ_MASK);
         return true;
+    }
+    {
+        uint32_t dma_off = 0;
+        if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
+            dma_write_bytes(dma_off, 2u, value);
+            return true;
+        }
     }
     if (addr == 0x04000208u) {  // IME: bit 0 only
         dq_guest_irq_write_ime(&g_ds_io.irq, value & 1u);
@@ -336,6 +372,11 @@ bool ds_io_read32(uint32_t addr, uint32_t *value) {
         return true;
     }
     if (addr == DQ_IPC_SEND) { *value = 0u; return true; }  // write-only
+    uint32_t dma_off = 0;
+    if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
+        *value = dma_read_bytes(dma_off, 4u);
+        return true;
+    }
     record_unmapped_io(addr);
     *value = 0u;
     return true;
@@ -368,6 +409,13 @@ bool ds_io_write32(uint32_t addr, uint32_t value) {
         return true;
     }
     if (addr == DQ_IPC_SEND) { dq_ipc_write_send(&g_ds_io.ipc, value); return true; }
+    {
+        uint32_t dma_off = 0;
+        if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
+            dma_write_bytes(dma_off, 4u, value);
+            return true;
+        }
+    }
     record_unmapped_io(addr);
     return true;
 }
@@ -820,6 +868,7 @@ GenResult run_generated() {
     dq_ipc_init(&g_ds_io.ipc);
     dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
     g_ds_io.exmemcnt = 0;
+    std::memset(g_ds_io.dma, 0, sizeof g_ds_io.dma);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     init_generated_bus();
@@ -878,6 +927,7 @@ RefResult run_reference() {
     dq_ipc_init(&g_ds_io.ipc);
     dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
     g_ds_io.exmemcnt = 0;
+    std::memset(g_ds_io.dma, 0, sizeof g_ds_io.dma);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     RefBus bus;

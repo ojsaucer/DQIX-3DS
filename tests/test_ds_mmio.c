@@ -35,8 +35,9 @@ TEST_CASE(test_ds_io_reset_values) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
-    /* Eight documented registers plus the IPC block (M2-198/M2-201). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 9);
+    /* Nine documented registers, the IPC block, and the DMA block
+     * (M2-198/M2-201/M2-204). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 10);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -98,7 +99,7 @@ TEST_CASE(test_ds_io_dispcnt_is_stored_and_named) {
     CHECK(dq_ds_io_register_name(0x04000008u) == NULL);
     CHECK(strcmp(dq_ds_io_named_list(),
                  "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,"
-                 "EXMEMCNT,IME,IE,IF,DISPCNTSUB") == 0);
+                 "EXMEMCNT,IME,IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3") == 0);
 
     /* The IPC block is modelled now (M2-198), so nothing in this page is
      * refused by name any more. */
@@ -297,7 +298,7 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     uint8_t byte = 0;
     const uint32_t faults = bus.fault_count;
 
-    /* The sub engine's other registers, DMA, sound, IPC, TIMER1+ and the gaps
+    /* The sub engine's other registers, sound, IPC, TIMER1+ and the gaps
      * between the modeled registers are not modeled: they must fault rather
      * than read back zero, so a missing device is visible as an address. */
     CHECK(!dq_bus_read32(&bus, 0x04001008u, &word)); /* BG0CNTSUB */
@@ -309,7 +310,7 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     CHECK(!dq_bus_read32(&bus, DQ_DS_REG_EXMEMCNT, &word));
     CHECK(!dq_bus_read32(&bus, 0x0400018Cu, &word)); /* past the IPC block */
     CHECK(!dq_bus_read32(&bus, 0x04000218u, &word)); /* past IF */
-    CHECK(!dq_bus_write32(&bus, 0x040000B0u, 0u));   /* DMA */
+    CHECK(!dq_bus_read32(&bus, 0x040000E0u, &word)); /* past the DMA block */
     CHECK(!dq_bus_read32(&bus, 0x04000400u, &word)); /* sound */
     /* The page's end is 0x04001000, which is DISPCNTSUB: the last byte of the
      * main block (0x04000FFF) is still a gap, and the sub block's own gap is
@@ -379,6 +380,63 @@ TEST_CASE(test_ds_io_exmemcnt_stores_slot_rights) {
     CHECK_EQ_INT(io.exmemcnt, 0x80FFu);
     CHECK_EQ_INT(io.writes, 7u);
     CHECK_EQ_INT(io.ignored_writes, 0u);
+}
+
+/* ResetDMAChannel (0x020C9F2C) is the first path to touch the DMA block: it
+ * reads channel 0's CNT_H, clears 0x3A00 and 0x8000, writes the halfword back,
+ * then zeroes SAD/DAD/CNT_L. The block therefore stores what the ARM9 writes and
+ * reads it back; no transfer runs, because the enable bit is never set. */
+TEST_CASE(test_ds_io_dma_block_stores_channels) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    /* The first access of the reset sequence: CNT_H reads what no firmware and
+     * no earlier code has written, i.e. zero. */
+    uint16_t half = 0xFFFFu;
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA0 + 10u, &half));
+    CHECK_EQ_INT(half, 0u);
+
+    /* The game's sequence, bit for bit: clear 0x3A00, write, clear 0x8000,
+     * write. Each write replaces the halfword. */
+    half = (uint16_t)(half & ~0x3A00u);
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_DMA0 + 10u, half));
+    half = (uint16_t)(half & ~0x8000u);
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_DMA0 + 10u, half));
+    CHECK_EQ_INT(io.dma_regs[0x0A], 0u);
+    CHECK_EQ_INT(io.dma_regs[0x0B], 0u);
+
+    /* SAD and DAD are 32-bit and read back whole. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0, 0x02020000u));
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_DMA0, &word));
+    CHECK_EQ_INT(word, 0x02020000u);
+
+    /* The naturally aligned word at +8 spans CNT_L and CNT_H of one channel. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 8u, 0x00050002u));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA0 + 8u, &half));
+    CHECK_EQ_INT(half, 2u);
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA0 + 10u, &half));
+    CHECK_EQ_INT(half, 5u); /* stored, not interpreted: no transfer runs */
+
+    /* Channel 3 is the last: its CNT_H is the block's final halfword. */
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_DMA3 + 10u, 0xBEEFu));
+    CHECK_EQ_INT(io.dma_regs[0x2E], 0xEFu);
+    CHECK_EQ_INT(io.dma_regs[0x2F], 0xBEu);
+    CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_DMA0 + 10u), "DMA0") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_DMA3 + 10u), "DMA3") == 0);
+
+    /* An enable bit is stored and has no effect: nothing is copied. */
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_DMA0 + 10u, 0x8000u));
+    CHECK_EQ_INT(io.dma_regs[0x0A], 0x00u);
+    CHECK_EQ_INT(io.dma_regs[0x0B], 0x80u);
+
+    /* The block ends at +0xE0: one byte further is not a DMA register. */
+    const uint32_t faults = bus.fault_count;
+    CHECK(dq_ds_io_register_name(DQ_DS_REG_DMA3 + 12u) == NULL);
+    CHECK(!dq_bus_read32(&bus, DQ_DS_REG_DMA3 + 12u, &word));
+    CHECK_EQ_INT(bus.fault_count, faults + 1u);
 }
 
 /* A timer overflow must reach the mmio readback and the delivery point. The
@@ -481,6 +539,7 @@ void test_ds_mmio_all(void) {
     test_ds_io_vcount_reads_zero_and_ignores_writes();
     test_ds_io_timer0_stores_reload_and_control();
     test_ds_io_exmemcnt_stores_slot_rights();
+    test_ds_io_dma_block_stores_channels();
     test_ds_io_timer_overflow_reaches_if_and_delivery();
     test_ds_io_if_write_one_to_clear_through_mmio();
     test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i();

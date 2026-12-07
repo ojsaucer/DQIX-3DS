@@ -169,6 +169,50 @@ static void reg_exmemcnt_write(void *context, uint32_t address, uint32_t value,
                    DQ_DS_EXMEMCNT_READ_MASK;
 }
 
+/* The DMA block (0x040000B0..0x040000DF): four 12-byte channels, SAD, DAD,
+ * CNT_L and CNT_H at +0, +4, +8 and +10. ResetDMAChannel (0x020C9F2C) is the
+ * only path that reaches it: it reads CNT_H (0x020C9F4C), clears 0x3A00 and
+ * 0x8000, writes the halfword back, then zeroes SAD/DAD/CNT_L while the
+ * channel is idle. So the block stores what the ARM9 wrote and reads it back,
+ * and no transfer is performed: the enable bit is never set on this path. The
+ * control bits (size, repeat, timing) are stored, not interpreted, until a run
+ * enables a transfer and supplies the evidence for its effect. */
+static bool dma_offset(uint32_t address, uint32_t *offset) {
+    const uint32_t off = address - DQ_DS_REG_DMA0;
+    if (off >= DQ_DS_DMA_SIZE) {
+        return false;
+    }
+    *offset = off;
+    return true;
+}
+
+static uint32_t reg_dma_read(void *context, uint32_t address, unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    uint32_t off = 0;
+    if (!dma_offset(address, &off)) {
+        return 0u; /* the bus only routes an in-block address here */
+    }
+    uint32_t value = 0;
+    for (unsigned i = 0; i < width; i++) {
+        value |= (uint32_t)io->dma_regs[off + i] << (8u * i);
+    }
+    return value;
+}
+
+static void reg_dma_write(void *context, uint32_t address, uint32_t value,
+                          unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    uint32_t off = 0;
+    if (!dma_offset(address, &off)) {
+        return;
+    }
+    for (unsigned i = 0; i < width; i++) {
+        io->dma_regs[off + i] = (uint8_t)(value >> (8u * i));
+    }
+}
+
 /* IE is the enabled-interrupt mask. guest_irq stores it and ANDs it with IF
  * under IME at the delivery point. */
 static uint32_t reg_ie_read(void *context, uint32_t address, unsigned width) {
@@ -259,6 +303,10 @@ typedef struct ds_register_name {
 static const ds_register_name DS_REGISTERS[] = {
     {DQ_DS_REG_DISPCNT, 4u, "DISPCNT"},
     {DQ_DS_REG_VCOUNT, 2u, "VCOUNT"},
+    {DQ_DS_REG_DMA0, 12u, "DMA0"},
+    {DQ_DS_REG_DMA1, 12u, "DMA1"},
+    {DQ_DS_REG_DMA2, 12u, "DMA2"},
+    {DQ_DS_REG_DMA3, 12u, "DMA3"},
     {DQ_DS_REG_TIMER0_COUNT, 4u, "TIMER0"},
     {DQ_DS_REG_EXMEMCNT, 2u, "EXMEMCNT"},
     {DQ_DS_REG_IPCSYNC, 2u, "IPCSYNC"},
@@ -283,7 +331,7 @@ const char *dq_ds_io_register_name(uint32_t address) {
 
 const char *dq_ds_io_named_list(void) {
     return "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,EXMEMCNT,IME,"
-           "IE,IF,DISPCNTSUB";
+           "IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3";
 }
 
 /* Nothing in the ARM9 I/O page is refused by name any more: every register the
@@ -343,6 +391,7 @@ unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
         {DQ_DS_REG_TIMER0_COUNT, 4u, reg_timer0_read, reg_timer0_write, io},
         {DQ_DS_REG_IE, 4u, reg_ie_read, reg_ie_write, io},
         {DQ_DS_REG_IF, 4u, reg_if_read, reg_if_write, io},
+        {DQ_DS_REG_DMA0, DQ_DS_DMA_SIZE, reg_dma_read, reg_dma_write, io},
     };
 
     unsigned attached = 0;

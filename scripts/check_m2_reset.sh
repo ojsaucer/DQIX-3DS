@@ -77,9 +77,8 @@ expect() {
     fi
 }
 
-# io=11: nine I/O regions (EXMEMCNT added in M2-201) plus two
-# VRAM windows.
-expect "mirrors=1 io=11"
+# io=12: ten I/O regions (DMA added in M2-204) plus two VRAM windows.
+expect "mirrors=1 io=12"
 expect "first_unmapped=none"
 expect "access ok=10 fault=0"
 expect "closure ok=15 fault=0"

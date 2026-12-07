@@ -1551,8 +1551,7 @@
       "size": 28,
       "mode": "arm",
       "reason": "word fill clearing 0x027FFFC0..0x027FFFE8"
-    }
-,
+    },
     {
       "name": "func_020c9bfc",
       "addr": 34380796,
@@ -1846,8 +1845,7 @@
       "size": 16,
       "mode": "arm",
       "reason": "init closure from func_020c8368; 40 caller(s), 2 callee(s) in the decoded call graph"
-    }
-  ],
+    }  ],
   "escapes": [
     {
       "name": "_fadd",

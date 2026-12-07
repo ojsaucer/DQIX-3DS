@@ -5,6 +5,46 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-192 — DMA block modelled; the run returns to a function boundary
+- Owner: harness core/harness. Status: **verified-host**.
+- Model: the reset path's first device after the init closure is the DMA block.
+  `0x040000B0..0x040000DF` is one 48-byte region (four 12-byte channels: SAD +0,
+  DAD +4, CNT_L +8, CNT_H +10). Every byte is stored and read back; **no
+  transfer runs**, because no path here sets the enable bit. The control bits
+  are stored, not interpreted, until a run enables a transfer and supplies the
+  evidence for its effect. Named `DMA0`..`DMA3`; regions 9 -> 10, so the reset
+  gate's `io` count is 12 with the two VRAM windows.
+- Evidence: `ResetDMAChannel` (`0x020C9F2C`) reads CNT_H (`0x020C9F4C`,
+  `ldrh r2,[r1,#0xB0]`), clears `0x3A00` (`0x020C9F54`) and `0x8000`
+  (`0x020C9F60`), writes the halfword back, then zeroes SAD/DAD/CNT_L while the
+  channel is idle (`0x020C9F88`..). All of those accesses are inside
+  `0x040000B0..0x040000DF`. GBATEK 2.4.3 "DS DMA Transfers" gives the layout.
+- **Result: 598,960 -> 599,018 guest instructions** (+58), all comparisons
+  **PASS (599018/599018)**, gate **`CTR-016 exact-size boundary: PASS`**. The new
+  stop is a **function**: `0x020C9A54` (`func_020c9a54`, ARM, 0x34), called
+  directly by the init root `func_020c8368` at `0x020C8390`; it zeroes the SDK
+  state word at `0x0211166C` and the nine halfwords at `0x02111670`, then
+  returns.
+- Scope: `src/core/ds_mmio.c`, `include/dqix3ds/ds_mmio.h`, `tests/test_ds_mmio.c`
+  (new `test_ds_io_dma_block_stores_channels`), `tests/test_game_runtime.c`,
+  `scripts/check_m2_reset.sh` (`io=12`), `tools/ctr016/device_census.py`,
+  `tools/ctr016/harness.cpp` (fixture mirror), `TEST_MATRIX.md`.
+- Host: **274,368 checks, 0 failures** (+26); Python **622 OK (16 skipped)**;
+  `records-artifacts: PASS` after the artifact rebuild.
+
+**Finding from the withheld closure tail (no gate round).** Seeding
+`func_020c9a54` plus the 13 remaining degree-1 closure functions lets the init
+root continue to `func_020c745c` and then `func_020c983c`. That function spins at
+`0x020C9864` (`beq 0x020C9864`) until `IsIPCCommandHandlerRegistered(0x0C,
+IPCSide 1)` returns non-zero - it is waiting for IPC command handler 12 to be
+registered. Nothing in this image registers it at that point: the registration
+is what a running ARM7 peer sends. The loop runs inside compiled bank code, so
+the harness's 2M-step reference cap cannot end it and the generated run has no
+bound at all; the gate run was stopped after 13 minutes of CPU. The 14 tail
+seeds were therefore **withheld**, leaving the tree at the measured 599,018
+boundary, and the next objectives are the peer registration (M2-205) and a
+bounded generated run that reports a wait instead of hanging (M2-206).
+
 ### CTR-191 — High-degree seeds in one batch reach the DMA controller
 - Owner: harness/execution. Status: **verified-host**.
 - Method (owner direction: focus on the functions with the most callers/callees):

@@ -3,19 +3,28 @@
 Status: `verified-host`. This note records what the bus answers in the DS I/O
 page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
-IRQ delivery, DMA, frame or display effect is modeled.
+IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (CTR-191, 2026-12-07)
+## Current stop (CTR-192, 2026-12-07)
 
-The reset path now executes **598,960** instructions and stops on a **device**:
-an `unmapped io` read of **DMA0CNT_H (`0x040000BA`)** at `0x020C9F4C`, inside
-`ResetDMAChannel` (`0x020C9F2C`). The function stops since EXMEMCNT
-(`UnlockGamecardBusLock` 0x020C6EA4, `func_020c84b4` 0x020C84B4,
-`func_020c9bfc` 0x020C9BFC) were closed by seeding the init closure by
-call-graph degree (CTR-190/191); the path has now left that closure and reached
-the first unmodelled device since EXMEMCNT. The DMA block is the next model to
-add. The section below records the earlier IPC boundary at 598,325 and is kept
-as history.
+The reset path executes **599,018** instructions with the DMA block modeled and
+stops on a **function entry**: `0x020C9A54` (`func_020c9a54`, ARM, 0x34), called
+directly by the init root `func_020c8368` at `0x020C8390`. That function zeroes
+the SDK state word at `0x0211166C` and the nine-halfword table at `0x02111670`,
+then returns. Every earlier function stop (`UnlockGamecardBusLock` 0x020C6EA4,
+`func_020c84b4` 0x020C84B4, `func_020c9bfc` 0x020C9BFC) was closed by seeding the
+closure by call-graph degree (CTR-190/191), and the DMA0CNT_H device boundary by
+this round.
+
+Seeding the rest of the closure does not advance past this point: the init root
+then calls `func_020c983c`, which polls `IsIPCCommandHandlerRegistered(0x0C,
+IPCSide 1)` in a loop at `0x020C9864` until IPC command handler 12 is registered.
+Nothing in the ARM9 image registers it there - that registration is the ARM7
+peer's message - so the run waits forever. The tail seeds are withheld until the
+peer's registration is modelled (M2-205); a gate that hangs cannot measure a
+boundary, and the harness has no bound on the generated side yet (M2-206). The
+section below records the earlier IPC boundary at 598,325 and is kept as
+history.
 
 ## Where the reset prefix stops after the IPC block (CTR-160 history)
 
@@ -71,7 +80,7 @@ runs until the caller's `--max-steps`. This is a disassembly reading, not a
 measurement; it is recorded so a later attempt to "just model the register as
 zero" does not expect the loop to fall out after five rounds.
 
-## Modeled registers (eight registers plus the IPC block)
+## Modeled registers (nine registers plus the IPC and DMA blocks)
 
 | Address | Name | Width | Behaviour | Evidence |
 |---|---|---|---|---|
@@ -81,6 +90,7 @@ zero" does not expect the loop to fall out after five rounds.
 | `0x04000100` | TIMER0 | 32-bit (counter + control) | reload and control stored, no divider, no ticking | `Initialize64BitTimer` `0x020C8C6C`, `GetCurrentTimestamp` `0x020C8D5C` |
 | `0x04000204` | EXMEMCNT | 16-bit | stored and read back; bits 8-10 and 12 read zero; bit 13 stored (documented "always set ?", so not invented); starts at 0 | GBATEK 2.4.3; `InitializeGamecardBusOwnership` `0x020C6D7C` reads at `0x020C6E00`, sets bit 11 (`0x020C6E0C`/`0x020C6E10`), then reads and sets bit 7 (`0x020C6E14`/`0x020C6E18`/`0x020C6E1C`) |
 | `0x04000180` | IPCSYNC, IPCFIFOCNT, IPCFIFOSEND | 2/2/4 bytes | one 12-byte region routed to `src/core/ipc.c`; the ARM7 handshake is an HLE peer enabled by the harness/runtime, not a fabricated nibble | reset path writes `0xC408` to IPCFIFOCNT (`0x020CAD78`) and polls IPCSYNC (`0x020CADA4`); the peer sequence is the game's own ARM7 firmware at `0x02386BF0`-`0x02386C18` (CTR-185) |
+| `0x040000B0` | DMA0-DMA3 | four 12-byte channels (SAD +0, DAD +4, CNT_L +8, CNT_H +10) | one 48-byte region; every byte is stored and read back; no transfer runs, because no path here sets the enable bit; the control bits are stored, not interpreted | `ResetDMAChannel` `0x020C9F2C` reads CNT_H (`0x020C9F4C`), clears `0x3A00` and `0x8000` (`0x020C9F54`/`0x020C9F60`), writes it back, then zeroes SAD/DAD/CNT_L while the channel is idle; GBATEK 2.4.3 "DS DMA Transfers" gives the block layout |
 | `0x04000208` | IME | 32-bit, bit 0 | bit 0 stored, other bits dropped | the crt0 writes the literal `0x04000000`; `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000210` | IE | 32-bit | mask stored, never delivered | `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000214` | IF | 32-bit | reads 0; a write is a write-1-to-clear acknowledge of nothing | `AcknowledgeSpecificInterrupts` `0x020C6D1C` |
