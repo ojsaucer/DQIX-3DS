@@ -15,11 +15,11 @@ void dq_ipc_enable_peer(dq_ipc *ipc) {
 }
 
 uint32_t dq_ipc_peer_command_mask(void) {
-    /* Bit 0x0C only: that is the registration the ARM7's own initialiser
-     * performs (0x023865FC: `mov r0,#0xC` at 0x02386618, then
-     * `bl SetArm7IPCCommandHandler` at 0x02386620). Registering other ids here
-     * would claim peer behaviour this model has not established. */
-    return 1u << DQ_IPC_PEER_COMMAND;
+    /* Only the two ids the ARM9 actually polls, both transcribed from the
+     * ARM7's own registration sites: 0x0C at 0x02386618/0x02386620 and 0x0D
+     * at 0x0238F8A4/0x0238F8B8. Registering any other id here would claim peer
+     * behaviour this model has not established. */
+    return (1u << DQ_IPC_PEER_COMMAND) | (1u << DQ_IPC_PEER_COMMAND_START);
 }
 
 uint16_t dq_ipc_read_sync(const dq_ipc *ipc) {

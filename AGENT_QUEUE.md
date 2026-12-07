@@ -63,13 +63,40 @@ temporary histogram of call sites by return address showed **107,720 calls from
 (`IsIPCCommandHandlerRegistered(13, side 1)`) before registering its own handler
 13. The port seeds bit 12 only, so that wait can never clear.
 
-**M2-211 (next): what command 13 on the ARM7 side means.** The waiting loop
-(`0x020D1618..0x020D1670`) runs `func_020d12e4` (the CpuSet call), zeroes
-`0x02111678+0xC`, waits for handler 13 on side 1, registers/unregisters its own
-handler 13, and calls `0x020D16B0`. Decide from the code what the ARM9 expects
-the ARM7 to do for command 13 (registration alone, or a reply the ARM9 then
-blocks on), then model that in the port's IPC side instead of seeding the bit.
-Everything the ARM9 does after the registration is the next measurable stop.
+**M2-211 (done, 2026-12-07): command 13 is a start-up event channel; the path
+completes.** `func_020d15fc` waits for the ARM7's registration of id 13, then
+registers its own handler 13 (`0x020d18a4`), runs `func_020d16b0`, re-registers
+13 with `0x020d18d0` and registers 17. The ARM9 handler tests the low six bits
+of its argument: `1` clears `0x0211214C`, `17` runs the `0x02112160+0x18`
+callback — a cross-CPU event channel, not a call the port has to answer. The
+side-1 mask now supplies bits 12 and 13 from the ARM7's own registration sites;
+16/17 are not claimed because no reached ARM9 path polls them. Gate: exit 0,
+`PASS` at 599,698 instructions, stop `unmapped io: addr=0x04000300`.
+
+**M2-212 (next): model `POWCNT2` (`0x04000300`).** The stop is a real device
+read: `0x020D16D4 ldrh r1,[0x04000300]; tst r1,#1;` returns early when bit 0
+is clear. Read the documented meaning (and the ARM9's own writes to it, if any),
+model the register in `ds_mmio`, and measure the new stop. Do not default it to
+zero or to a value that keeps the path running: the bit decides whether the rest
+of start-up runs, so a guessed value is fabricated behaviour.
+
+**M2-213 (queued): link the `reset` bank on target.** `runtime_swi` exists only
+in the CTR-016 harness, so a `reset`-profile bank cannot link into the 3DS
+package. Wire a target-side BIOS-call boundary (the same `swi` service the port
+already models in `src/core/guest_bios.c`) so the generated bank can call it.
+
+**M2-214 (queued): implement the overlay-025 animation-speed prototype.**
+`docs/re/OVERLAY_025_ANIMATION.md` designs it (scale the stored
+`animationDeltaTime_` at `0x020101F4`); the counter-evidence there (animation
+completion is polled by battle choreography) must be resolved before claiming
+"simulation unchanged".
+
+**M2-215 (blocked, OA-022): the throughput number.** The probe records events
+and host time only; measuring executed guest instructions per scene needs an
+owner-provided save or melonDS savestate. The exact recipe
+(`docs/measure/DRAGONQUEST_IX_THROUGHPUT.md`) includes the interpreter count
+sites and the pitfalls found (`quit` hangs the protocol; a JIT-enabled build
+undercounts).
 
 **M2-207 (done, CTR-195): the THUMB BIOS-call thunk and the SWI boundary.**
 `thunk_020001c0` is declared as a constant 4-byte THUMB extent (seeds 311 -> 312,

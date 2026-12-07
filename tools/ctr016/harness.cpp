@@ -427,11 +427,11 @@ void fixture(uint8_t* mem) {
         put32(kRecords + i * 24 + 4, 0x10u * static_cast<uint32_t>(i + 1));
     }
     /* The side-1 command mask is shared main RAM, not an IPC register. The
-     * ARM7's boot registration (0x02386618 `mov r0,#0xC`, 0x02386620
-     * `bl SetArm7IPCCommandHandler`, setter 0x02386C48..0x02386C80) ors bit 12
-     * into [0x027FFC00+0x38C]; the ARM9 polls that word at 0x020C986C. Both
-     * sides of the comparison start from this same fixture, so the write is
-     * made here rather than by either run. */
+     * ARM7's boot registration ors bits 12 and 13 into [0x027FFC00+0x38C]
+     * (0x02386618/0x02386620 and 0x0238F8A4/0x0238F8B8, setter
+     * 0x02386C48..0x02386C80); the ARM9 polls that word at 0x020C986C and at
+     * 0x020D163C. Both sides of the comparison start from this same fixture,
+     * so the write is made here rather than by either run. */
     put32(DQ_IPC_SIDE_MASK1_ADDR, dq_ipc_peer_command_mask());
     reset_itcm();
 }

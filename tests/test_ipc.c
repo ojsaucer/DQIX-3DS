@@ -83,18 +83,24 @@ TEST_CASE(test_ipc_peer_does_not_touch_control) {
  * setter (0x02386C80) sets that bit with `str r1,[r3,#0x38c]`, r3 from pool
  * 0x02386C94 = 0x027FFC00. The model supplies exactly that word.
  */
-TEST_CASE(test_ipc_peer_registration_is_shared_ram_side1_bit_c) {
+TEST_CASE(test_ipc_peer_registration_is_shared_ram_side1_bits_c_and_d) {
     CHECK_EQ_INT(DQ_IPC_SHARED_BLOCK, 0x027FFC00u);
     CHECK_EQ_INT(DQ_IPC_SIDE_MASK0_ADDR, 0x027FFF88u);
     CHECK_EQ_INT(DQ_IPC_SIDE_MASK1_ADDR, 0x027FFF8Cu);
-    CHECK_EQ_INT(dq_ipc_peer_command_mask(), 1u << 0x0Cu);
+    /* Two ids, both ones the ARM9 polls: 12 (func_020c983c) and 13
+     * (func_020d15fc), each transcribed from the ARM7's registration site. */
+    CHECK_EQ_INT(dq_ipc_peer_command_mask(), (1u << 0x0Cu) | (1u << 0x0Du));
 
     /* Side 0 stays clear: the ARM9 writes that mask itself, and its own
      * initialiser clears it (0x020CAD54). Claiming side-0 bits here would
      * hide a missing ARM9 registration. */
     CHECK_EQ_INT(dq_ipc_peer_command_mask() & 1u, 0u);
-    /* The bit the ARM9 polls for is the one the ARM7 registers. */
+    /* The bits the ARM9 polls for are the ones the ARM7 registers, and no
+     * other bit is claimed: the same ARM7 block also registers 16 and 17, but
+     * nothing on the ARM9 side polls them yet. */
     CHECK_EQ_INT(dq_ipc_peer_command_mask() & (1u << 0x0Cu), 1u << 0x0Cu);
+    CHECK_EQ_INT(dq_ipc_peer_command_mask() & (1u << 0x0Du), 1u << 0x0Du);
+    CHECK_EQ_INT(dq_ipc_peer_command_mask() & ~0x3000u, 0u);
 }
 
 void test_ipc_all(void) {
@@ -103,5 +109,5 @@ void test_ipc_all(void) {
     test_ipc_peer_advances_only_on_matching_echo();
     test_ipc_peer_walks_down_to_zero_and_stops();
     test_ipc_peer_does_not_touch_control();
-    test_ipc_peer_registration_is_shared_ram_side1_bit_c();
+    test_ipc_peer_registration_is_shared_ram_side1_bits_c_and_d();
 }

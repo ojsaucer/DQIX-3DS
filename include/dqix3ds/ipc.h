@@ -69,9 +69,22 @@ extern "C" {
 #define DQ_IPC_SIDE_MASK0_ADDR (DQ_IPC_SHARED_BLOCK + 0x388u)
 #define DQ_IPC_SIDE_MASK1_ADDR (DQ_IPC_SHARED_BLOCK + 0x38Cu)
 
-/* The command the ARM7 registers at boot, and therefore bit 12 of the side-1
- * mask; the ARM9 waits on exactly this id in func_020c983c (0x020C9860). */
+/* The commands the ARM7 registers at boot, and therefore the bits of the
+ * side-1 mask the port supplies.
+ *
+ *   id 12  func_020c983c waits on it (0x020C9860 `mov r5,#12`); the ARM7
+ *          registers it at 0x02386618/0x02386620.
+ *   id 13  func_020d15fc waits on it (0x020D162C `mov r5,#13`, loop
+ *          0x020D1634..0x020D1644) before registering its own handler 13
+ *          (0x020D1650) and running its start-up (0x020D1654); the ARM7
+ *          registers it twice at 0x0238F8A4/0x0238F8B8.
+ *
+ * The same ARM7 block registers 16 (0x0238F8C0) and 17 (0x0238F8CC) in the
+ * same sequence. They are deliberately *not* claimed here: no ARM9 code path
+ * reached so far polls them, and seeding bits nothing reads would be state
+ * invented rather than transcribed. */
 #define DQ_IPC_PEER_COMMAND 0x0Cu
+#define DQ_IPC_PEER_COMMAND_START 0x0Du
 
 /* IPCFIFOCNT bits. */
 #define DQ_IPC_CNT_SEND_EMPTY 0x0001u
@@ -127,10 +140,11 @@ void dq_ipc_init(dq_ipc *ipc);
 void dq_ipc_enable_peer(dq_ipc *ipc);
 
 /* The side-1 mask word the ARM7 peer's boot registration leaves at
- * DQ_IPC_SIDE_MASK1_ADDR: bit DQ_IPC_PEER_COMMAND set, everything else clear.
- * The block itself is ordinary main RAM, so a caller copies this value into
- * guest memory (the harness fixture; the runtime's guest window). Transcribed
- * from 0x023865FC/0x02386618-0x02386620, not inferred from a passing poll. */
+ * DQ_IPC_SIDE_MASK1_ADDR: bits DQ_IPC_PEER_COMMAND and DQ_IPC_PEER_COMMAND_START
+ * set, everything else clear. The block itself is ordinary main RAM, so a
+ * caller copies this value into guest memory (the harness fixture; the
+ * runtime's guest window). Transcribed from the two ARM7 registration sites in
+ * the comment above, not inferred from a passing poll. */
 uint32_t dq_ipc_peer_command_mask(void);
 
 uint16_t dq_ipc_read_sync(const dq_ipc *ipc);

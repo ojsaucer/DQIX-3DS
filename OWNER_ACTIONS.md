@@ -792,3 +792,19 @@ Marked resolved only when evidence exists in the repository.
 - **Never:** make the repository public again without deciding it here first,
   and never add game bytes to it to "back them up"; the ROM and saves stay in
   the ignored local folders.
+
+## OA-022 — Provide a save or savestate for the throughput measurement (open)
+
+- **ID / status:** OA-022 / **open** (raised 2026-12-07).
+- **What is needed:** a DQIX save file (`.sav`/`.dsv`) or a melonDS savestate
+  (`.mln`) that reaches gameplay, so the throughput probe can measure the
+  overworld, a battle, the menu and a loading transition. Without one, the probe
+  only reaches boot/title from a fresh boot and reports event counts, not executed
+  instructions.
+- **Where it goes:** an ignored local path (`savs/`, or anywhere outside the
+  repository); nothing game-derived is tracked or pushed.
+- **What it unblocks:** M2-215 — the guest instruction-throughput numbers per
+  scene, which the queued task asks for. No port code depends on it; it is a
+  measurement input only.
+- **Do not:** paste save bytes, the ROM or a savestate into the chat or a tracked
+  file, and do not upload either to the public backup remote.

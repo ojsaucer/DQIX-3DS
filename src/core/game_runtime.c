@@ -69,11 +69,12 @@ bool dq_game_runtime_init(void) {
         return false;
     }
     /* There is no ARM7 in this port, but the ARM7's IPC command-handler
-     * registration is not a register: it is a shared main-RAM write
-     * (0x02386618/0x02386620 -> 0x02386C80, bit 0x0C of 0x027FFF8C). Without
-     * it the guest's `func_020c983c` spins forever at 0x020C9864. Supplying
-     * only that documented word keeps the guest's own side-0 bookkeeping its
-     * business; see include/dqix3ds/ipc.h for the instruction evidence. */
+     * registration is not a register: it is a shared main-RAM write that sets
+     * bits 0x0C and 0x0D of 0x027FFF8C. Without it the guest spins forever in
+     * `func_020c983c` (0x020C9864, handler 12) and in `func_020d15fc`
+     * (0x020D1634, handler 13). Supplying only that documented word keeps the
+     * guest's own side-0 bookkeeping its business; see include/dqix3ds/ipc.h
+     * for the instruction evidence. */
     if (!dq_bus_write32(&g_game_bus, DQ_IPC_SIDE_MASK1_ADDR,
                         dq_ipc_peer_command_mask())) {
         return false;

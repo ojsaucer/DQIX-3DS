@@ -9,6 +9,30 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### M2-211 — the reset path completes; command 13 and three parallel workstreams
+- Owner: runtime/harness + tooling. Status: **verified-host**.
+- The full reset-path gate passes: `PASS` at **599,698 instructions**, 588
+  dispatch entries, `misses=0`, every comparison PASS; the stop is
+  `unmapped io: addr=0x04000300 pc=0x020D16D8` (`POWCNT2`), not a wait.
+- `func_020d15fc` waits for the ARM7's registration of IPC id 13, registers its
+  own handler 13 and runs its start-up; its handler tests the low six bits of the
+  argument, so 13 is a cross-CPU start-up event channel. The side-1 mask now
+  supplies bits 12 and 13 from the ARM7's own registration sites; 16/17 are not
+  claimed (no reached ARM9 path polls them). Host 274,455 checks / 0 failures.
+- `POWCNT2` (`0x04000300`) bit 0 decides whether start-up continues
+  (`0x020D16D4 ldrh; tst #1`), so it is the next blocker and is not guessed
+  (M2-212).
+- `scripts/emit_target_bank.sh` reproduces a bank from the owner's image behind
+  pinned hashes; `make BANK=…` / `make bank` link it into `dqix3ds-bank.3dsx`
+  (326,620 B). The `reset` profile cannot link yet (`runtime_swi` is
+  harness-only), documented in `docs/BANK_BUILD.md`.
+- melonDS throughput: `tools/measure/scene_probe.py` runs and records event
+  counters and host time for boot/title windows; **no instruction count and no
+  scene coverage** — blocked on an owner save/savestate (OA-022).
+- Overlay 025 analysis (`docs/re/OVERLAY_025_ANIMATION.md`): battle actor
+  choreography; the presentational knob is `animationDeltaTime_` at `0x020101F4`,
+  with counter-evidence recorded and a hook design, no patch.
+
 ### M2-210 — CpuSet executes; the path leaves the BIOS thunk and enters a wait
 - Owner: runtime/harness. Status: **verified-host** (targeted run and full run).
 - `dq_bios_swi` (`src/core/guest_bios.c`) implements `swi 0x0B` CpuSet over a

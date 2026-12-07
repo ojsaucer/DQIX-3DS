@@ -43,17 +43,34 @@ INCLUDES    := include
 # generated function runs on ARM11 and its digest reaches the report.
 #   make SMOKE_BANK=/tmp/ctr016-exact.XXXX/gen
 # Generated code and the reference headers stay outside the repository.
+#
+# `BANK=` is the same build fed by scripts/emit_target_bank.sh, which writes a
+# bank to the ignored build/bank/<profile>/; `make bank` uses the default
+# profile when it exists. A host without the owner's image keeps the ordinary
+# `make` untouched: the bank source is only ever added when it is present.
 SMOKE_BANK    ?=
+BANK          ?=
+BANK_DIR      ?= build/bank/wide
 NDSRECOMP_DIR ?= references/ndsrecomp
 SMOKE_CFLAGS  :=
 EXTRA_SOURCES :=
 EXTRA_INCLUDE :=
+# Which variable selected the bank decides the artifact name; it is carried
+# into the sub-make so both levels agree on $(TARGET).
+BANK_TARGET   := $(if $(strip $(BANK)),dqix3ds-bank,)
 ifneq ($(strip $(SMOKE_BANK)),)
+else
+  SMOKE_BANK  := $(BANK)
+endif
+ifneq ($(strip $(SMOKE_BANK)),)
+  # The sub-make runs inside $(BUILD), so a relative bank path would be looked
+  # up there. Resolve it once, in whichever make was started from the root.
+  SMOKE_BANK    := $(abspath $(SMOKE_BANK))
   ifeq ($(wildcard $(SMOKE_BANK)/arm9_block.c),)
-    $(error SMOKE_BANK does not contain arm9_block.c: $(SMOKE_BANK))
+    $(error $(if $(BANK_TARGET),BANK,SMOKE_BANK) does not contain arm9_block.c: $(SMOKE_BANK) (emit it with scripts/emit_target_bank.sh))
   endif
-  TARGET        := dqix3ds-smoke
-  BUILD         := build/ctr-smoke
+  TARGET        := $(if $(BANK_TARGET),$(BANK_TARGET),dqix3ds-smoke)
+  BUILD         := $(if $(BANK_TARGET),build/ctr-bank,build/ctr-smoke)
   SOURCES       += src/m2
   EXTRA_SOURCES  = $(SMOKE_BANK)
   EXTRA_INCLUDE  = -I$(SMOKE_BANK) -I$(ROOTDIR)/$(NDSRECOMP_DIR)/recompiler/armv4t \
@@ -163,7 +180,7 @@ HOST_MAKE   := $(if $(wildcard $(DEVKITPRO)/msys2/usr/bin/make.exe),$(DEVKITPRO)
 
 ifneq ($(CTR_SUBMAKE),1)
 
-.PHONY: all clean
+.PHONY: all clean bank
 
 all: $(BUILD)
 	# The sub-make puts compiler temporaries in $(BUILD)/tmp. Create it on
@@ -173,14 +190,27 @@ all: $(BUILD)
 	@mkdir -p $(BUILD)/tmp
 	@cd $(BUILD) && $(HOST_MAKE) --no-print-directory -f "$$(pwd)/../../Makefile" \
 		CTR_SUBMAKE=1 DEVKITARM="$(DEVKITARM)" DEVKITPRO="$(DEVKITPRO)" \
-		SMOKE_BANK="$(SMOKE_BANK)"
+		SMOKE_BANK="$(SMOKE_BANK)" BANK="$(BANK)" BANK_TARGET="$(BANK_TARGET)"
 
 $(BUILD):
 	@mkdir -p $@
 
+# Build the bank emitted by scripts/emit_target_bank.sh. Nothing is emitted
+# here: the bank needs the owner's image, so its absence is a message, not a
+# build attempt.
+bank:
+	@if [ ! -f "$(BANK_DIR)/arm9_block.c" ]; then \
+		echo "no generated bank in $(BANK_DIR)"; \
+		echo "emit one from the owner's ARM9 image first:"; \
+		echo "  scripts/emit_target_bank.sh --arm9 <path>/arm9.bin"; \
+		exit 1; \
+	fi
+	@$(MAKE) --no-print-directory BANK="$(BANK_DIR)" all
+
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).elf $(TARGET).smdh
+	@rm -fr $(BUILD) $(TARGET).3dsx $(TARGET).elf $(TARGET).smdh \
+		dqix3ds-bank.3dsx dqix3ds-bank.elf dqix3ds-bank.smdh
 
 else
 

@@ -407,7 +407,56 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-07, M2-210 — the BIOS `CpuSet` call; the path continues into a wait):
+Newest (2026-12-07, M2-211 — the reset path completes; four workstreams in parallel):
+
+- **The full reset path passes its gate.**
+  `bash tools/ctr016/check_reset_path.sh --arm9 … --itcm …` exits 0:
+  `CTR-016 exact-size boundary: PASS` at **599,698 instructions** (from a
+  2,000,000-step bound), 588 dispatch entries, `misses=0`, and `registers`,
+  `cpsr`, `memory`, `dispatch`, `completion`, `insns` all PASS. The stop is
+  `unmapped io: addr=0x04000300 pc=0x020D16D8` — the guest's `POWCNT2` read,
+  neither a hang nor a bound.
+- **Both waits the ARM9 polls are supplied.** The side-1 mask carries bits 12
+  and 13 (`dq_ipc_peer_command_mask()`), transcribed from the ARM7's own
+  registration sites (`0x02386618/0x02386620`, `0x0238F8A4/0x0238F8B8`; setter
+  `0x02386C48` ors into `0x027FFF8C`). `func_020d15fc` waits for id 13,
+  registers its own handler 13, runs `func_020d16b0`, re-registers 13 with
+  `0x020d18d0` and registers 17; its handler tests the low six bits of the
+  argument (`1` clears `0x0211214C`, `17` runs the `0x02112160+0x18` callback),
+  so 13 is a cross-CPU start-up event channel. The same ARM7 block's 16 and 17
+  are deliberately not claimed: no reached ARM9 path polls them.
+- **Next blocker, named from the code (M2-212): `POWCNT2`.** At `0x020D16D4`
+  the guest reads `0x04000300`, tests bit 0 and returns early when it is clear,
+  so the modelled value decides whether the rest of start-up runs. It is not
+  defaulted to zero; it needs its documented meaning and evidence first.
+- **A generated bank links into a 3DS package (verified-host, not hardware).**
+  `scripts/emit_target_bank.sh` emits into the ignored `build/bank/<profile>/`
+  from the owner's image behind pinned hashes; `make BANK=…` and `make bank`
+  build `dqix3ds-bank.3dsx` (326,620 B) and `dqix3ds-bank.elf` (2,404,532 B)
+  with the emit dispatch table and its bodies (`wide`: 27 functions; `reset`:
+  312 + 38), while plain `make` is unchanged when no bank exists. The `reset`
+  bank does not link: it calls `runtime_swi`, which only the CTR-016 harness
+  defines — documented, not stubbed (`docs/BANK_BUILD.md`).
+- **melonDS throughput: the probe works; the number does not exist.**
+  `tools/measure/scene_probe.py` drove the oracle's line protocol on the
+  owner's ROM for three 200-frame windows (boot and title): `ipcsync_w` 7819
+  then 0, `irq9` 2246/1475/1496, host wall 0.79/0.56/0.61 s, labelled as
+  emulator speed. Those are **events, not executed instructions**, and
+  overworld/battle/menu/loading need a save or savestate the tree does not have
+  (OA-022); nothing there is a performance result.
+- **Overlay 025: analysis only, no code.** `docs/re/OVERLAY_025_ANIMATION.md`
+  pins it to battle actor choreography (83 calls to `GetCombatantByIndex`), the
+  simulation knob `gameSpeed_` and the presentational
+  `animationDeltaTime_` at `0x020101F4`/`+0x3C0`, and records the
+  counter-evidence (`HasAnimationReachedEnd` is polled, so "simulation
+  unchanged" is unproven) plus a hook design. No patch, no measurement.
+- Host **274,455 checks, 0 failures**; Python **622 OK (16 skipped)**. `make`
+  links `dqix3ds.3dsx` **213,096 B `e7eac92a…`**, byte-identical to the
+  recorded package because the seed change is a value, not code size. A transient
+  drift (`213,356`/`ab5e5dba…`) came from two agent runs of `make` in one tree;
+  the clean rebuild restored the recorded bytes.
+
+M2-210 (2026-12-07 — the BIOS `CpuSet` call; the path continues into a wait):
 
 - **`swi 0x0B` is executed, not stopped at.** `dq_bios_swi`
   (`src/core/guest_bios.c`, host-tested) runs CpuSet with the documented
