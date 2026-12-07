@@ -2,10 +2,13 @@
 
 Updated: 2026-12-07. Branch `main`, fresh local history starting at `593f9cb`;
 the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
-deliberately not recreated. A private GitHub remote exists, but every CI job is
-blocked before it starts by an account billing lock (OA-003); further work
-stays local until that is resolved. A preview install page was deployed
-earlier from the hosted workspace (see "What exists").
+deliberately not recreated. The `origin` remote is
+`https://github.com/ojsaucer/DQIX-3DS.git`; it is **public**, not private as
+this file said before 2026-12-07 (GitHub API, 2026-12-07: `"private": false`),
+and `main` is pushed there as a backup on the owner's request (OA-021 decides
+whether it should stay public). Every CI job is blocked before it starts by an
+account billing lock (OA-003). A preview install page was deployed earlier from
+the hosted workspace (see "What exists").
 
 ## Environment
 

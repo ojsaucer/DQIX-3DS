@@ -757,3 +757,38 @@ Marked resolved only when evidence exists in the repository.
   file again so the next packet is unchanged.
 - **Never:** upload, commit or copy the image into the repository or into
   tracked docs; the SD copy stays local, and game bytes never enter git.
+
+---
+
+## OA-021 — Decide whether the backup remote should be public (open)
+
+- **ID / status:** OA-021 / **open** (raised 2026-12-07).
+- **Finding:** the `origin` remote, `https://github.com/ojsaucer/DQIX-3DS.git`,
+  answers `"private": false` / `"visibility": "public"` through the GitHub API
+  (checked 2026-12-07). `PROJECT_STATE.md` had recorded a private remote; that
+  sentence is corrected. `main` (`0c90efc`) was pushed there on the owner's
+  instruction to keep a backup, so the push itself is done.
+- **What is exposed while it is public:** the source tree, the records in this
+  repository, `docs/`, and the tracked release binaries
+  `dist/dqix3ds.3dsx` (213,096 B) and `dist/dqix3ds.cia` (176,576 B). Nothing
+  game-derived is tracked: no `roms/`, `savs/`, extracted asset tree, decoded
+  ARM9/ARM7 image, overlay data or save file is in the history — `roms/` and
+  `savs/` are ignored, and the pushed range was checked path by path before the
+  push. A tracked-file scan for credential patterns and for `.env`/key files
+  found none.
+- **Why it matters:** a public mirror of an in-progress ROM-research project
+  attributes and publishes the work continuously; a backup does not need to be
+  public, and visibility cannot be undone for copies others have already taken.
+- **Exact minimum steps (one setting, about 30 seconds):**
+  1. Open `https://github.com/ojsaucer/DQIX-3DS/settings`.
+  2. Under "Danger Zone", choose **Change repository visibility** → **Private**,
+     and type the repository name to confirm.
+  3. Reply "private" so the records can note it; nothing else needs to change.
+- **If it must stay public:** reply "keep public" and no code changes; the
+  records will note the decision and OA-021 closes.
+- **What does not depend on visibility:** the hosted install page and its QR
+  point at the Freebuff preview URL, not at GitHub, so making the repository
+  private does not break the install path. CI is blocked by OA-003 either way.
+- **Never:** make the repository public again without deciding it here first,
+  and never add game bytes to it to "back them up"; the ROM and saves stay in
+  the ignored local folders.
