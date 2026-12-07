@@ -5,35 +5,43 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 no IRQ exception entry, no frame or display effect, and no VBlank/HBlank/special
 DMA is modeled. Immediate-start memory-to-memory DMA is retired (see the DMA row
-below); the DMA interrupt is not raised. The owner's ROM can be mapped read-only
-by the host tools (`--card`); the runtime does not map the card, so nothing
-here claims a card bus and no ROM byte is tracked.
+below); the DMA interrupt is not raised. The owner's ROM and ARM9 BIOS can be
+mapped read-only by the host tools (`--card`, `--bios9`); the runtime maps
+neither, so nothing here claims a card or BIOS bus and no ROM or BIOS byte is
+tracked.
 
 ## Current stop (M2-220, 2026-12-07)
 
-With the owner's ROM supplied as a read-only card window (`--card`), the reset
-path **reads the header, passes the header validity check and stops on a BIOS
-read**:
+With the owner's ROM supplied as a read-only card window (`--card`) and the
+owner's ARM9 BIOS as a read-only BIOS window (`--bios9`), the reset path **reads
+the header, validates it, reads the BIOS and stops on its first ARM9 BIOS
+wrapper call**:
 
-- The window is the **whole ROM** (`card: header=0x08000000+268435456`), not the
-  0x200-byte header as in M2-218. `func_020d135c` (`src/NitroSDK/Main/
+- The card window is the **whole ROM** (`card: header=0x08000000+268435456`), not
+  the 0x200-byte header as in M2-218. `func_020d135c` (`src/NitroSDK/Main/
   func_020d135c.cpp:47`) validates the header against the mirror at `0x027FFC30`
   and, on its non-DSi path (`header[0xB2] != 0x96`), compares the mirrored
   halfword with `*(u16*)0x0801FFFE` — the end of a 128 KiB header window. A
   0x200-byte window cannot answer that read.
-- The gate passes at **600,262 instructions on both sides** (315 seeds, 601
+- The BIOS window is the owner's 4 KiB `bios9.bin` at `0xFFFF0000`
+  (`bios9: mapped=0xFFFF0000+4096`), read-only like the card. It answers
+  `func_020ca408`'s `ldmia r0!, {r2}` at `0x020CA418`, which reads the word at
+  `0xFFFF0020` (M2-221).
+- The gate passes at **601,346 instructions on both sides** (315 seeds, 601
   dispatch entries, `misses=0`, registers/cpsr/memory/dispatch/completion/insns
   all PASS, `dma: transfers=1 units=32 refusals=1`), final state
-  `pc=0x020CA41C lr=0x020D1820 r0=0xFFFF0024 r1=0x02112184`.
-- The run ends on `unmapped io: addr=0xFFFF0020 pc=0x020CA41C`:
-  `func_020ca408` (`0x020CA408`, size `0x28`) is a 32-bit copy loop and its
-  `ldmia r0!, {r2}` at `0x020CA418` reads the word at `0xFFFF0020` — the ARM9
-  BIOS region, which the harness does not map. `r0` advanced to `0xFFFF0024`.
-  That is **M2-221**: map the owner's 4 KiB `bios9.bin` read-only at
-  `0xFFFF0000` for the harness (never tracked; the target still needs HLE).
+  `pc=0x02000466 lr=0x020D1850 r0=0x00000001 r1=0x40000010`.
+- The run ends at `0x02000466`, which `config/usa/arm9/symbols.txt:33` names
+  `WaitByLoop kind:function(thumb,size=0x4)` and whose two Thumb halfwords are
+  `svc 3` and `bx lr`. `func_020d16b0` (the card-init routine that DMA-copies
+  the header) calls it at `0x020D184C` — the first target outside both banks.
+  The wide bank decodes ARM only (`tools/ctr016/gen_wide_bank.py:148` skips a
+  Thumb body), so this is **M2-222**: the BIOS wrappers are four bytes each and
+  must be recognised as SWI services, or decoded as Thumb.
 
 A derived stop is a boundary, not the end of boot: the compared prefix now
-covers the header, the GBA-bus release pair and the header validity check.
+covers the header, the GBA-bus release pair, the header validity check and the
+BIOS data read.
 
 **What the header check does (M2-220).** When the byte at `0xB2` is not `0x96`
 (not a DSi header) the check compares the mirrored header halfword with

@@ -18,7 +18,7 @@
 #       [--switch-check]
 #       [--function-check] [--tail-audit] [--start ADDR] [--stop ADDR]
 #       [--itcm-config PATH --itcm-bin PATH --expected-itcm-functions N]
-#       [--card ROM] [--keep]
+#       [--card ROM] [--bios9 BIOS9.bin] [--keep]
 #
 # Options:
 #   --config PATH          bank TOML (default: tools/ctr016/arm9_boundary.toml)
@@ -202,6 +202,11 @@ while [ "$#" -gt 0 ]; do
             CARD=$2
             shift 2
             ;;
+        --bios9)
+            [ "$#" -ge 2 ] || die "--bios9 needs a BIOS path"
+            BIOS9=$2
+            shift 2
+            ;;
         --keep)
             KEEP=1
             shift
@@ -229,6 +234,9 @@ if [ -n "$ITCM_CONFIG" ]; then
 fi
 if [ -n "$CARD" ]; then
     [ -f "$CARD" ] || die "card image not found: $CARD"
+fi
+if [ -n "$BIOS9" ]; then
+    [ -f "$BIOS9" ] || die "bios9 image not found: $BIOS9"
 fi
 [ -d "$REF" ] || die "missing recompiler checkout: $REF (set NDSRECOMP_DIR)"
 
@@ -540,8 +548,12 @@ run_host_variant() {
     if [ -n "$CARD" ]; then
         card_args=(--card "$CARD")
     fi
+    local -a bios_args=()
+    if [ -n "$BIOS9" ]; then
+        bios_args=(--bios9 "$BIOS9")
+    fi
     if ! "$WORK/harness$suffix" "$ARM9" "${start_args[@]}" "${itcm_args[@]}" \
-            "${card_args[@]}" >"$output" 2>&1; then
+            "${card_args[@]}" "${bios_args[@]}" >"$output" 2>&1; then
         cat "$output"
         die "host harness failed ($suffix)"
     fi

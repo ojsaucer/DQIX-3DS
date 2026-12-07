@@ -10,8 +10,8 @@
 #
 # Usage:
 #   tools/ctr016/check_reset_path.sh --arm9 /path/to/arm9.bin [--itcm /path/to/itcm.bin]
-#       [--card /path/to/rom.nds]
-#   (also accepted through DQIX_ARM9_BIN / DQIX_ITCM_BIN / DQIX_ROM)
+#       [--card /path/to/rom.nds] [--bios9 /path/to/bios9.bin]
+#   (also accepted through DQIX_ARM9_BIN / DQIX_ITCM_BIN / DQIX_ROM / DQIX_BIOS9)
 #
 # --card supplies the owner's ROM header as a read-only card window, so the
 # path's DMAMemcpySynchronous16Bit from 0x08000080 retires instead of being
@@ -67,6 +67,13 @@ while [ "$#" -gt 0 ]; do
             shift 2
             ;;
         --card=*) DQIX_ROM=${1#*=}; shift ;;
+        --bios9)
+            [ "$#" -ge 2 ] || { printf 'error: --bios9 needs a BIOS path
+' >&2; exit 2; }
+            DQIX_BIOS9=$2
+            shift 2
+            ;;
+        --bios9=*) DQIX_BIOS9=${1#*=}; shift ;;
         *)
             PASSTHROUGH+=("$1")
             shift
@@ -90,6 +97,16 @@ if [ -n "${DQIX_ROM:-}" ]; then
         exit 1
     fi
     CARD_ARGS=(--card "$DQIX_ROM")
+fi
+
+# The ARM9 BIOS window (M2-221) is optional on the same terms.
+BIOS_ARGS=()
+if [ -n "${DQIX_BIOS9:-}" ]; then
+    if [ ! -f "$DQIX_BIOS9" ]; then
+        printf 'error: bios9 image not found: %s\n' "$DQIX_BIOS9" >&2
+        exit 1
+    fi
+    BIOS_ARGS=(--bios9 "$DQIX_BIOS9")
 fi
 
 if [ -z "${PYTHON:-}" ]; then
@@ -124,6 +141,7 @@ run_gate() {
         --no-32 \
         --start "$ENTRY" \
         "${CARD_ARGS[@]}" \
+        "${BIOS_ARGS[@]}" \
         "$@"
 }
 

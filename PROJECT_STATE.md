@@ -421,15 +421,17 @@ pair walks, and the next card probe is named):
   to `_Z18MarkGBABusReleasedv` (`0x020C6FF8`, 315 seeds), the `r2` callback of
   the seeded `UnlockGamecardBusLock`.
 - **Measured:** 314 seeds — 599,935 instructions both sides, 593 entries, every
-  comparison PASS. 315 seeds with the whole ROM mapped (`--card`, M2-220) —
-  **600,262 instructions both sides**, 601 dispatch entries, `misses=0`,
+  comparison PASS. 315 seeds with the whole ROM and the ARM9 BIOS mapped
+  (`--card`, `--bios9`, M2-220/M2-221) — **601,346 instructions both sides**,
+  601 dispatch entries, `misses=0`,
   registers/cpsr/memory/dispatch/completion/insns PASS, final
-  `pc=0x020CA41C lr=0x020D1820 r0=0xFFFF0024 r1=0x02112184`,
-  `card: header=0x08000000+268435456`. The run ends on
-  `unmapped io: addr=0xFFFF0020` — `func_020ca408`'s 32-bit copy loop reads the
-  ARM9 BIOS, which the harness does not map (M2-221). The earlier 0x200-byte
-  window stopped at `0x0801FFFE`; `func_020d135c` is the header validity check
-  that reads it, so the window is now the ROM's real extent.
+  `pc=0x02000466 lr=0x020D1850 r0=0x00000001 r1=0x40000010`,
+  `card: header=0x08000000+268435456`, `bios9: mapped=0xFFFF0000+4096`. The run
+  ends at `0x02000466`, the 4-byte Thumb `WaitByLoop` wrapper (`svc 3; bx lr`)
+  called from `func_020d16b0` at `0x020D184C`; the wide bank does not decode
+  Thumb, so that call is the derived stop (M2-222). Before the BIOS window it
+  stopped one step earlier on the `0xFFFF0020` read, and before the whole-ROM
+  window on the `0x0801FFFE` header read (M2-220 need).
 - **A harness defect was found and fixed by the 315-seed run:** the generated
   bank's own `NdsBus` read/write methods did not consult the card window (only
   the interpreter bus and the DMA callbacks did). Generated reads of

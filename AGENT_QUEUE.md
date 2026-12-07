@@ -92,12 +92,18 @@ latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
 instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
 and is corrected.
 
-**M2-221 (next): the reset path now reads the ARM9 BIOS.** With the whole ROM
-mapped (`--card`, M2-220) the gate passes at 600,262 instructions and ends on
-`unmapped io: addr=0xFFFF0020 pc=0x020CA41C`: `func_020ca408`'s copy loop reads a
-word from the BIOS region. Map the owner's `roms/bios9.bin` (4,096 B) read-only
-at `0xFFFF0000` in the harness, exactly like the card; the target still needs
-HLE for the same access. Do not invent BIOS bytes or commit the file.
+**M2-222 (next): the first target outside the bank is a BIOS wrapper.** With
+card and BIOS mapped the gate passes at 601,346 instructions and stops at
+`0x02000466` = `WaitByLoop` (Thumb, `svc 3; bx lr`), called from
+`func_020d16b0` at `0x020D184C`. The wide bank decodes ARM only, so either
+recognise the wrapper addresses as SWI services (harness path that matches the
+interpreter) or decode Thumb in the bank; SWI 3 then needs a model in
+`dq_bios_swi`. Do not special-case the call site.
+
+**M2-221 (done, 2026-12-07): the harness maps the ARM9 BIOS.** `--bios9` maps
+the owner's 4 KiB `bios9.bin` at `0xFFFF0000` read-only (`bios9:
+mapped=0xFFFF0000+4096`); the gate passes at 601,346 instructions and the stop
+moved past the BIOS read to `0x02000466`.
 
 **M2-220 (done, 2026-12-07): the card window is the whole ROM, and the header
 check passes.** `--card` maps the owner's ROM at `0x08000000` and reports

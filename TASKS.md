@@ -46,17 +46,36 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
-### M2-221 — the reset path's next stop is a BIOS read at `0xFFFF0020`
-- Owner: harness. Status: queued (next).
-- After M2-220 the gate passes at **600,262 instructions on both sides** and
-  ends on `unmapped io: addr=0xFFFF0020 pc=0x020CA41C` (final
-  `pc=0x020CA41C lr=0x020D1820 r0=0xFFFF0024 r1=0x02112184`). `func_020ca408`
-  (`0x020CA408`, size `0x28`) is a 32-bit copy loop; its `ldmia r0!, {r2}` at
-  `0x020CA418` reads the word at `0xFFFF0020`, the ARM9 BIOS region the harness
-  does not map.
-- The owner has `roms/bios9.bin` (4,096 B), so the harness can map it read-only
-  at `0xFFFF0000` exactly as `--card` maps the ROM — a local firmware file, never
-  tracked. The target still has no BIOS image and must HLE the access instead.
+### M2-222 — the first target outside the bank is a 4-byte BIOS wrapper
+- Owner: harness (design choice). Status: queued (next).
+- With card and BIOS mapped the gate passes at 601,346 instructions and stops at
+  `0x02000466` = `WaitByLoop` (`config/usa/arm9/symbols.txt:33`,
+  `function(thumb,size=0x4)`; bytes `svc 3; bx lr`), called from
+  `func_020d16b0` at `0x020D184C`. The wide bank decodes ARM only
+  (`tools/ctr016/gen_wide_bank.py:148` skips a Thumb body), so the call is the
+  derived stop.
+- Two honest options, to be chosen with a written criterion: (a) recognise the
+  BIOS wrapper addresses (`WaitByLoop`, `VBlankIntrWait`, `IntrWait` at
+  `0x02000410/0x02000466/0x020004EA`) as SWI services in the harness, which
+  matches what the interpreter does with the same bytes; (b) decode Thumb
+  bodies in the bank. Either way SWI 3 (`WaitByLoop`) still needs a model in
+  `dq_bios_swi` before the run continues.
+- Not to be done by special-casing `0x020D184C` or by skipping the call.
+
+### M2-221 — the harness maps the owner's ARM9 BIOS; the BIOS read passes
+- Owner: harness. Status: **verified-host**.
+- `--bios9` maps the owner's 4 KiB `bios9.bin` read-only at `0xFFFF0000`
+  (`bios9: mapped=0xFFFF0000+4096`), on the same terms as `--card`: local file,
+  never tracked, size must be exactly 4096, and a write into the window is
+  recorded rather than aliased. The wrapper scripts pass it through
+  (`check_reset_path.sh`, `check_exact_size_boundary.sh`), and the report line
+  distinguishes an absent window from a run in which the read succeeded.
+- Gate: exit 0, `PASS` at 601,346 instructions on both sides, 601 dispatch
+  entries, `misses=0`, `dma: transfers=1 units=32 refusals=1`; the stop moved
+  from the refused `0xFFFF0020` read to the `WaitByLoop` call (M2-222).
+- The target still maps no BIOS: on the CTR runtime that access is a bus fault
+  (`src/core/memory.c:106-110`) and the run stops, which is the honest current
+  behaviour, not a completed port.
 
 ### M2-220 — the card window is the whole ROM; the header validity check passes
 - Owner: harness. Status: **verified-host**.

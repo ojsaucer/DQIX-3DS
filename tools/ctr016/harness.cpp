@@ -67,6 +67,10 @@ constexpr uint32_t kItcmSize = 0x8000u;
 constexpr uint32_t kCardBase = 0x08000000u;
 // A shorter file than the header cannot answer even the DMA in M2-218.
 constexpr uint32_t kCardHeaderSize = 0x200u;
+// The ARM9 BIOS is 4 KiB ending at 0xFFFFFFFF; M2-221's stop reads 0xFFFF0020
+// from it. Supplied with --bios9 from the owner's dump, read-only.
+constexpr uint32_t kBio9Base = 0xFFFF0000u;
+constexpr uint32_t kBio9Size = 0x1000u;
 // The reset path clears tens of kilobytes word by word (thousands of
 // instructions) before its first external call, so the wide bank's 1000-step
 // bound is too small for a --start/--stop comparison.
@@ -89,6 +93,7 @@ std::array<uint8_t, kItcmSize> g_itcm_ref{};
 std::vector<uint8_t> g_itcm_image;
 std::vector<uint8_t> g_card_image;
 uint32_t g_card_size = 0;
+std::vector<uint8_t> g_bios9_image;
 std::array<uint8_t, kMainSize> g_written{};
 std::array<uint32_t, kMainSize / 4096> g_gen{};
 std::vector<uint8_t> g_ref_mem;
@@ -124,13 +129,28 @@ uint8_t g_unmapped_scratch[8];
 void record_unmapped_io(uint32_t addr);
 
 // Read-only card window: the ROM bytes, or nullptr when no --card was given or
-// the access falls outside the file. Writes never reach this pointer; the bus
-// records them instead of aliasing them into main RAM.
+// the access falls outside the file.
 const uint8_t* card_at(uint32_t addr, unsigned width) {
     if (g_card_image.empty()) return nullptr;
     const uint32_t off = addr - kCardBase;
     if (off >= g_card_size || width > g_card_size - off) return nullptr;
     return g_card_image.data() + off;
+}
+
+// Read-only BIOS window (M2-221): the reset path's copy loop reads a word from
+// 0xFFFF0020, the ARM9 BIOS region. Supplied with --bios9, never tracked.
+const uint8_t* bios9_at(uint32_t addr, unsigned width) {
+    if (g_bios9_image.empty()) return nullptr;
+    const uint32_t off = addr - kBio9Base;
+    if (off >= kBio9Size || width > kBio9Size - off) return nullptr;
+    return g_bios9_image.data() + off;
+}
+
+// Either read-only file window. Writes never reach these pointers; the bus
+// records them instead of aliasing them into main RAM.
+const uint8_t* readonly_at(uint32_t addr, unsigned width) {
+    if (const uint8_t* c = card_at(addr, width)) return c;
+    return bios9_at(addr, width);
 }
 
 uint8_t* mem_at(uint8_t* base, uint32_t addr) {
@@ -163,7 +183,7 @@ void reset_itcm() {
 }
 
 uint32_t mem_read32(uint32_t addr) {
-    if (const uint8_t* c = card_at(addr, 4)) {
+    if (const uint8_t* c = readonly_at(addr, 4)) {
         uint32_t v;
         std::memcpy(&v, c, sizeof(v));
         return v;
@@ -550,7 +570,7 @@ bool dma_resolve(DmaView* view, uint32_t addr, unsigned width, uint8_t** out) {
 bool dma_read_cb(void* context, uint32_t address, unsigned width,
                  uint32_t* value) {
     // The card header is the only writable-memory-free source in the path.
-    if (const uint8_t* c = card_at(address, width)) {
+    if (const uint8_t* c = readonly_at(address, width)) {
         uint32_t v = 0;
         std::memcpy(&v, c, width);
         *value = v;
@@ -567,7 +587,7 @@ bool dma_read_cb(void* context, uint32_t address, unsigned width,
 bool dma_write_cb(void* context, uint32_t address, unsigned width,
                   uint32_t value) {
     // A DMA that targets the card is refused, not redirected to main RAM.
-    if (card_at(address, width) != nullptr) return false;
+    if (readonly_at(address, width) != nullptr) return false;
     uint8_t* p = nullptr;
     if (!dma_resolve((DmaView*)context, address, width, &p)) return false;
     std::memcpy(p, &value, width);
@@ -612,13 +632,13 @@ struct RefBus final : armv4t::Bus {
         // The card window is read-only and outside at()'s writable regions;
         // without these checks the generated bank read zeros where the
         // interpreter read the real header (M2-218).
-        if (const uint8_t* c = card_at(addr, 1)) return *c;
+        if (const uint8_t* c = readonly_at(addr, 1)) return *c;
         return *at(addr);
     }
     uint16_t read16(uint32_t addr) override {
         uint16_t io;
         if (ds_io_read16(addr, &io)) return io;
-        if (const uint8_t* c = card_at(addr, 2)) {
+        if (const uint8_t* c = readonly_at(addr, 2)) {
             uint16_t v;
             std::memcpy(&v, c, 2);
             return v;
@@ -630,7 +650,7 @@ struct RefBus final : armv4t::Bus {
     uint32_t read32(uint32_t addr) override {
         uint32_t io;
         if (ds_io_read32(addr, &io)) return io;
-        if (const uint8_t* c = card_at(addr, 4)) {
+        if (const uint8_t* c = readonly_at(addr, 4)) {
             uint32_t v;
             std::memcpy(&v, c, 4);
             return v;
@@ -641,7 +661,7 @@ struct RefBus final : armv4t::Bus {
     }
     void write8(uint32_t addr, uint8_t v) override {
         if (ds_io_write8(addr, v)) return;
-        if (card_at(addr, 1) != nullptr) {
+        if (readonly_at(addr, 1) != nullptr) {
             record_unmapped_io(addr);
             return;
         }
@@ -649,7 +669,7 @@ struct RefBus final : armv4t::Bus {
     }
     void write16(uint32_t addr, uint16_t v) override {
         if (ds_io_write16(addr, v)) return;
-        if (card_at(addr, 2) != nullptr) {
+        if (readonly_at(addr, 2) != nullptr) {
             record_unmapped_io(addr);
             return;
         }
@@ -657,7 +677,7 @@ struct RefBus final : armv4t::Bus {
     }
     void write32(uint32_t addr, uint32_t v) override {
         if (ds_io_write32(addr, v)) return;
-        if (card_at(addr, 4) != nullptr) {
+        if (readonly_at(addr, 4) != nullptr) {
             record_unmapped_io(addr);
             return;
         }
@@ -719,7 +739,7 @@ uint32_t g_busf_dtcm_limit = 0;
 uint32_t bus_read_u32_slow(uint32_t addr) {
     uint32_t io;
     if (ds_io_read32(addr, &io)) return io;
-    if (const uint8_t* c = card_at(addr, 4)) {
+    if (const uint8_t* c = readonly_at(addr, 4)) {
         uint32_t v;
         std::memcpy(&v, c, 4);
         return v;
@@ -729,7 +749,7 @@ uint32_t bus_read_u32_slow(uint32_t addr) {
 uint16_t bus_read_u16_slow(uint32_t addr) {
     uint16_t io;
     if (ds_io_read16(addr, &io)) return io;
-    if (const uint8_t* c = card_at(addr, 2)) {
+    if (const uint8_t* c = readonly_at(addr, 2)) {
         uint16_t v;
         std::memcpy(&v, c, 2);
         return v;
@@ -741,12 +761,12 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
 uint8_t bus_read_u8_slow(uint32_t addr) {
     uint8_t io;
     if (ds_io_read8(addr, &io)) return io;
-    if (const uint8_t* c = card_at(addr, 1)) return *c;
+    if (const uint8_t* c = readonly_at(addr, 1)) return *c;
     return *mem_at(g_mem.data(), addr);
 }
 void bus_write_u32_slow(uint32_t addr, uint32_t v) {
     if (ds_io_write32(addr, v)) return;
-    if (card_at(addr, 4) != nullptr) {
+    if (readonly_at(addr, 4) != nullptr) {
         record_unmapped_io(addr);
         return;
     }
@@ -754,7 +774,7 @@ void bus_write_u32_slow(uint32_t addr, uint32_t v) {
 }
 void bus_write_u16_slow(uint32_t addr, uint16_t v) {
     if (ds_io_write16(addr, v)) return;
-    if (card_at(addr, 2) != nullptr) {
+    if (readonly_at(addr, 2) != nullptr) {
         record_unmapped_io(addr);
         return;
     }
@@ -762,7 +782,7 @@ void bus_write_u16_slow(uint32_t addr, uint16_t v) {
 }
 void bus_write_u8_slow(uint32_t addr, uint8_t v) {
     if (ds_io_write8(addr, v)) return;
-    if (card_at(addr, 1) != nullptr) {
+    if (readonly_at(addr, 1) != nullptr) {
         record_unmapped_io(addr);
         return;
     }
@@ -1415,7 +1435,7 @@ int run_switch_checks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
@@ -1485,6 +1505,24 @@ int main(int argc, char** argv) {
             g_card_size = static_cast<uint32_t>(length);
             continue;
         }
+        if (std::strcmp(argv[i], "--bios9") == 0 && i + 1 < argc) {
+            // The owner's 4 KiB ARM9 BIOS, mapped read-only at 0xFFFF0000.
+            const char* path = argv[++i];
+            std::ifstream in(path, std::ios::binary);
+            if (!in) {
+                std::fprintf(stderr, "cannot open bios9 image: %s", path);
+                nl_err();
+                return 2;
+            }
+            g_bios9_image.assign(std::istreambuf_iterator<char>(in),
+                                 std::istreambuf_iterator<char>());
+            if (g_bios9_image.size() != kBio9Size) {
+                std::fprintf(stderr, "bad bios9 image size (want 4096): %s", path);
+                nl_err();
+                return 2;
+            }
+            continue;
+        }
         std::fprintf(stderr, "unknown option: %s", argv[i]);
         nl_err();
         return 2;
@@ -1521,6 +1559,13 @@ int main(int argc, char** argv) {
         std::printf("card: absent");
     } else {
         std::printf("card: header=0x08000000+%u", g_card_size);
+    }
+    nl_out();
+    // Same for the BIOS window (M2-221).
+    if (g_bios9_image.empty()) {
+        std::printf("bios9: absent");
+    } else {
+        std::printf("bios9: mapped=0xFFFF0000+%u", kBio9Size);
     }
     nl_out();
 
