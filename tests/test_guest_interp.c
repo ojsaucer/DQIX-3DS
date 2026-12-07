@@ -931,6 +931,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xE120F000u, "psr"},
         {0xE1031092u, "swap"},
         {0xEE000000u, "coprocessor"},
+        {0xEF00000Bu, "swi"},
         {0xE7F000F0u, "media"},
         {0xE1A05F10u, "register-shift"}, /* MOV r5,r0,LSL r15 */
         {0xE79100C0u, "load-store-register-offset"}, /* odd shift amount */
@@ -1072,7 +1073,7 @@ TEST_CASE(test_interp_names_are_locked) {
     CHECK_EQ_STR(dq_interp_class_name(DQ_INTERP_CLASS_BRANCH), "branch");
     CHECK_EQ_STR(dq_interp_class_name(DQ_INTERP_CLASS_LOAD_STORE),
                  "load-store");
-    CHECK_EQ_INT(DQ_INTERP_UNSUPPORTED_COUNT, 18);
+    CHECK_EQ_INT(DQ_INTERP_UNSUPPORTED_COUNT, 19);
     CHECK_EQ_STR(dq_interp_unsupported_name(
                      DQ_INTERP_UNSUPPORTED_EXTRA_LOAD_STORE),
                  "extra-load-store");

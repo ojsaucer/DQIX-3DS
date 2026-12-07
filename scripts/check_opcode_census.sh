@@ -85,7 +85,7 @@ expect() {
 
 expect "opcode-census: image=synthetic words=4 supported=2 refused=2 bus=0 swi=1"
 expect "opcode-census: refused class=undefined count=1"
-expect "opcode-census: refused class=coprocessor count=1"
+expect "opcode-census: refused class=swi count=1"
 expect "opcode-census: swi number=0x000012 count=1 at=0x02000008"
 expect "opcode-census: result=PASS"
 if ! grep -qF -- "opcode-census: limit=linear-sweep-includes-data" <<<"$out"; then

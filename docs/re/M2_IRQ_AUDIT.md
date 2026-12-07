@@ -74,7 +74,7 @@ log, and the interpreter has no SWI class.
 | G1 | Exception entry absent | M3 | Vector fetch, SPSR save, CPSR mode switch, LR_irq and PC load in one place; `dq_cpu_set_cpsr` already exists |
 | G2 | No interrupt source | M3 | Guest time that can set a pending bit, plus an IF setter (today IF is hardwired to 0) |
 | G3 | CPSR I/F ignored | M3 | Consult I/F at the single delivery point G1 adds |
-| G4 | SWI has no class; refused as `coprocessor` | **M2** | A named `swi` refusal (or handler table) with a fixture, so a SWI stop is not logged as CP15 traffic |
+| G4 | SWI has no class; refused as `coprocessor` | **M2** — closed 2026-12-07 | `DQ_INTERP_UNSUPPORTED_SWI` → `swi`, decoded before the space switch (`src/core/guest_interp.c`), with a refusal fixture in `tools/m2/interp_coverage.c` and a test entry `0xEF00000B`; an unmodelled service is still the runtime's named boundary, never CP15 traffic |
 | G5 | `runtime_exception_return` restores a mode nothing enters | M2 record / M3 | Pair it with G1, or mark it unreachable with an assert so it cannot mask a missing entry |
 | G6 | Real code uses forms the interpreter refuses | **M2** — half closed 2026-12-07 | Pre-indexed **immediate** writeback (`ldrb r5,[r3,#-1]!` at `0x0200099C`, 16 words) is implemented in `src/core/guest_interp.c` with tests for `STR r2,[r1,#4]!` and `LDRB r3,[r4,#-1]!`; the odd-shift register offset (`0x0200C204`, 9 words) stays the named `load-store-register-offset` refusal, because its bits 7-4 are shared with ARMv5TE media multiplies and disambiguating them is not evidence-backed |
 

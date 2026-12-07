@@ -78,7 +78,7 @@ expect() {
     fi
 }
 
-expect "interp-coverage: image=none covered=3 refused=18 fixtures=49"
+expect "interp-coverage: image=none covered=3 refused=19 fixtures=50"
 # The CP15 write path is covered beside the read path: a *test-configured*
 # recorder executes the DTCM configuration write and leaves the bus alone,
 # and with no recorder the same write must refuse exactly as today.
@@ -106,7 +106,7 @@ for class in multiply block-transfer psr swap coprocessor undefined thumb-mode \
              load-store-post-index load-store-writeback \
              load-store-unprivileged extra-load-store \
              extra-load-store-register-offset unaligned \
-             data-processing-opcode pc; do
+             data-processing-opcode pc swi; do
     # At least one fixture per refused class; the pinned summary line above
     # still counts every fixture, so an addition or a removal is caught.
     if ! grep -qE "^refused ${class} fixtures=[1-9][0-9]* failed=0$" <<<"$out"; then

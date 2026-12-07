@@ -46,6 +46,19 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M2-224 — G4: SWI has its own refusal class
+- Owner: interpreter. Status: **verified-host**.
+- The decoder now tests bits 27-24 for `1111` before the space switch and
+  refuses a SWI as `swi` (`DQ_INTERP_UNSUPPORTED_SWI`), so a SWI stop can no
+  longer be logged as CP15/coprocessor traffic. The runtime still dispatches
+  modelled services (`dq_bios_swi`) before the interpreter; an unmodelled one
+  keeps its named boundary.
+- Fixtures: refusal entry `0xEF00000B` in `tests/test_guest_interp.c`, a
+  `swi` class fixture in `tools/m2/interp_coverage.c`, and the coverage script's
+  pinned counts moved to `refused=19 fixtures=50`.
+- Checks: `make -f Makefile.host test` 274,697 checks / 0 failures;
+  `check_interp_coverage.sh` PASS.
+
 ### M2-223 — G6: pre-indexed immediate writeback implemented
 - Owner: interpreter. Status: **verified-host** (unit tests and the host gates).
 - `LDR/STR r,[r,#±off]!` now executes: the transfer goes to the computed

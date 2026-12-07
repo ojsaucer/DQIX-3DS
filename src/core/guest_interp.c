@@ -83,6 +83,7 @@ const char *dq_interp_unsupported_name(dq_interp_unsupported which) {
     case DQ_INTERP_UNSUPPORTED_DATA_PROCESSING_OPCODE:
         return "data-processing-opcode";
     case DQ_INTERP_UNSUPPORTED_PC: return "pc";
+    case DQ_INTERP_UNSUPPORTED_SWI: return "swi";
     case DQ_INTERP_UNSUPPORTED_COUNT: break;
     }
     return "unknown";
@@ -1216,6 +1217,16 @@ dq_interp_result dq_interp_step(dq_interp *it) {
         cpu->r[15] = pc + 4u;
         it->executed++;
         return DQ_INTERP_OK;
+    }
+
+    /* SWI (bits 27-24 = 1111, cond already known not to be 1111) is a BIOS
+     * service call, not coprocessor traffic: the runtime dispatches services
+     * before the interpreter, so reaching one here is a named `swi` refusal
+     * instead of being logged as CP15 (M2's G4). */
+    if ((insn & 0x0F000000u) == 0x0F000000u) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_SWI),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
 
     /* BX is in the 000 space and the register-offset load/store form is in

@@ -68,9 +68,9 @@ class OpcodeCensusTests(unittest.TestCase):
         # The names come from dq_interp_unsupported_name, not from this tool:
         # a class renamed in the interpreter must show up here.
         self.assertIn("opcode-census: refused class=undefined count=1", self.out)
-        self.assertIn(
-            "opcode-census: refused class=coprocessor count=1", self.out
-        )
+        # G4: a SWI is refused under its own class now, not as coprocessor.
+        self.assertIn("opcode-census: refused class=swi count=1", self.out)
+        self.assertNotIn("refused class=coprocessor", self.out)
 
     def test_swi_is_counted_from_its_encoding(self) -> None:
         self.assertIn(

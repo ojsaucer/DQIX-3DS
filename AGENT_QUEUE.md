@@ -1793,20 +1793,20 @@ gates PASS.
 - Record: CTR-136.
 - Depends on: M2-141 (**done**). May run beside M2-145 (own files).
 
-## M2-188 — Name SWI as `swi`, not `coprocessor` (queued, M2)
-- Status: **queued**. Gap G4. `0xEF......` is refused through
-  `coprocessor()` and logged as `coprocessor`, so a SWI stop cannot be told
-  from a CP15 one. Add `DQ_INTERP_UNSUPPORTED_SWI` with the name `swi`, a
-  fixture in `interp_coverage`, and update the header prose; the class count
-  changes 18 -> 19, so `uncovered_classes` and the docs must move with it.
+## M2-188 — Name SWI as `swi`, not `coprocessor` (done 2026-12-07)
+- Status: **done** (recorded as M2-224). `DQ_INTERP_UNSUPPORTED_SWI` with the
+  name `swi`, decoded before the space switch; fixtures in `interp_coverage`
+  and `test_guest_interp`, and the pinned counts (18 -> 19 classes, 49 -> 50
+  fixtures) moved in `check_interp_coverage.sh`, `check_opcode_census.sh` and
+  the Python tests. `python-test` and `tool-gates` PASS.
 
-## M2-189 — Decide the two refused load/store forms on real code (queued, M2)
-- Status: **queued**. Gap G6, measured at `0x0200099C`
-  (`ldrb r5,[r3,#-1]!`, 16 words, `load-store-writeback`) and `0x0200C204`
-  (`ldrb r1,[r0,lr,lsr #15]`, 9 words, `load-store-register-offset`). Either
-  implement them (pre-indexed immediate writeback; odd-shift register offset)
-  with fixtures, or record why refusing is correct — the executed prefix never
-  reaches either, so this is a decision with a measurement, not a guess.
+## M2-189 — Decide the two refused load/store forms on real code (done 2026-12-07)
+- Status: **done** (recorded as M2-223). Pre-indexed **immediate** writeback at
+  `0x0200099C` (`ldrb r5,[r3,#-1]!`, 16 words) is implemented with tests; the
+  odd-shift register offset at `0x0200C204` (`ldrb r1,[r0,lr,lsr #15]`, 9 words)
+  stays a named `load-store-register-offset` refusal because bits 7-4 are shared
+  with ARMv5TE media multiplies and the encoding cannot be told apart from the
+  image alone. The reset gate is unchanged at 601,346 instructions.
 
 ## M2-173 — M2 exits at the IPC boundary (done)
 - Status: **done** — owner chose Option A; recorded as **ADR-015**. Peer,

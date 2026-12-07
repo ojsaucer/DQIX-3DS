@@ -231,6 +231,8 @@ static const fix k_fixtures[] = {
     {FIX_REFUSED, "load-store-writeback", "STRH r1,[r1]! (base as data)",
      0xE1E110B2u, ARM_CPSR, BASE, DATA_ADDR, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
      0u, 0u},
+    {FIX_REFUSED, "swi", "SWI 0x0B (a BIOS service, not coprocessor traffic)",
+     0xEF00000Bu, ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "extra-load-store", "extra load/store register form",
      0xE1800090u, ARM_CPSR, BASE, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u},
     {FIX_REFUSED, "extra-load-store-register-offset",

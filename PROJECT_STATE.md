@@ -1020,7 +1020,10 @@ closes the question: there is no exception entry anywhere, IF is hardwired to
 0, TIMER0/VCOUNT never advance, and the I/F bits are read by nothing — so the
 controller is modelled storage feeding a delivery path that does not exist,
 which is M3's under ADR-015. Six named gaps are recorded; G4 (SWI naming) and
-G6 (the two refused forms) are M2's own and queued as M2-188/M2-189.
+G6 (the two refused forms) were M2's own and are closed: SWI now refuses as
+`swi` (M2-224), pre-indexed immediate writeback executes (M2-223), and the
+odd-shift register offset stays refused by name because its encoding shares
+bits with ARMv5TE media multiplies.
 
 Newest (2026-12-06, CTR-163): the `image="${1:-…}"` bug had three more
 instances. `check_m2_reset.sh` documented `--arm9` but used it for half its

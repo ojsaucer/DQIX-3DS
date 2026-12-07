@@ -85,7 +85,7 @@ class InterpCoverageTests(unittest.TestCase):
         self.assertEqual(set(self.covered_enums), set(self.covered))
         self.assertEqual(set(self.refused_enums), set(self.refused))
         self.assertEqual(len(self.covered), 3)
-        self.assertEqual(len(self.refused), 18)
+        self.assertEqual(len(self.refused), 19)
 
     def test_tool_passes_and_covers_every_class(self) -> None:
         self.assertEqual(self.status, 0, self.out)
