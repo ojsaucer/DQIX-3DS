@@ -368,7 +368,21 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-06, CTR-179/180 — ITCM fixed, CP15 split):
+Newest (2026-12-06, CTR-181 — display I/O and CP15 installed):
+
+- **The reset path reaches 598,175 guest instructions** (from 597,960) and every
+  comparison passes. The stop was a DISPCNT readback (`0x04000000` at
+  `0x020C38A0`), now modelled from GBATEK's documented display block (readback of
+  writes, VCOUNT 0, DISPSTAT enable bits with status clear); everything else in
+  the I/O page stays refused.
+- **Guest CP15 is live**: installed at runtime init and in the harness, which
+  exposed missing `extern "C"` guards in the two new headers. One test assertion
+  changed because the MRC now executes instead of faulting; the refusal contract
+  is still covered by the CP15 model tests.
+- **No unmapped I/O remains**; the run now ends on a sentinel dispatch at
+  `r15=0x020CAD24` (`sentinel=1`), which is the next boundary to follow.
+
+Older (2026-12-06, CTR-179/180 — ITCM fixed, CP15 split):
 
 - **The reset path reaches 597,960 guest instructions and passes every
   comparison** (from 585,648). The ITCM divergence was not a codegen bug: the

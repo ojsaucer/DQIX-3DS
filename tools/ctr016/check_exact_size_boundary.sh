@@ -471,6 +471,11 @@ run_host_variant() {
     # The harness models TIMER/IE/IF with the runtime's own module, so the
     # comparison uses the implementation the port ships, not a copy.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/guest_irq.c" -o "$WORK/guest_irq$suffix.o"
+    # Same for the guest CP15 model: the bank resolves CP15 through the
+    # runtime registry, so the harness installs the model the port ships.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/cp15_guest.c" -o "$WORK/cp15_guest$suffix.o"
+    # ... and the resolver registry it installs into.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/cp15.c" -o "$WORK/cp15_core$suffix.o"
     "$HOST_CXX" "${cxxflags[@]}" \
         "$REPO_ROOT/tools/ctr016/harness.cpp" \
         "${core_cxx[@]}" \
@@ -479,7 +484,7 @@ run_host_variant() {
         "${itcm_objects[@]}" \
         "$WORK/runtime_shim$suffix.o" \
         "$WORK/guest_irq$suffix.o" \
-        -o "$WORK/harness$suffix"
+        "$WORK/cp15_guest$suffix.o" "$WORK/cp15_core$suffix.o" -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"
     local -a itcm_args=()

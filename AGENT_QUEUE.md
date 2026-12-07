@@ -15,7 +15,15 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-196 (next, replaces the ITCM note below): the run now stops on display I/O.**
+**M2-197 (next): the run now ends on its own sentinel at 0x020CAD24.**
+After modelling display I/O and installing guest CP15 the reset path reaches
+598,175 instructions with no unmapped I/O left, and dispatches to
+`r15=0x020CAD24` with `sentinel=1`. Follow that boundary: identify the function
+that reached it, why the sentinel (rather than a modelled device) is the
+boundary, and what the runtime should do at it. Then re-run the gate and take
+up the guest instruction-rate measurement (M2-195).
+
+**M2-196 (done, CTR-181): display I/O modelled, CP15 installed.**
 `unmapped io: addr=0x04000000 pc=0x020C38A4` after 597,960 instructions. The
 next task is modelling the display I/O registers the game touches at that
 boundary (evidence: the instruction at the stop PC and its register use), then

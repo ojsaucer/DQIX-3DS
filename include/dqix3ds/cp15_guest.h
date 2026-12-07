@@ -45,6 +45,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
 #include "dqix3ds/cp15.h"
 
 /* Documented NDS9 constants (GBATEK "ARM CP15 ID Codes" / DeSmuME cp15 init).
@@ -115,4 +120,7 @@ bool dq_guest_cp15_dtcm_enabled(const dq_guest_cp15 *cp15);
 bool dq_guest_cp15_itcm_enabled(const dq_guest_cp15 *cp15);
 bool dq_guest_cp15_big_endian(const dq_guest_cp15 *cp15);
 
+#ifdef __cplusplus
+}
+#endif
 #endif /* DQIX3DS_CP15_GUEST_H */

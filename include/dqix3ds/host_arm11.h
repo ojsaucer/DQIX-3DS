@@ -22,6 +22,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+
 typedef struct dq_host_arm11_config {
     unsigned clock_mhz;    /* requested ARM11 clock, e.g. 268 or 804 */
     bool caches_enabled;   /* host cache policy for the port's own code */
@@ -51,4 +56,7 @@ bool dq_host_arm11_apply(const dq_host_arm11_config *config);
 unsigned dq_host_arm11_apply_count(void);
 void dq_host_arm11_reset_count(void);
 
+#ifdef __cplusplus
+}
+#endif
 #endif /* DQIX3DS_HOST_ARM11_H */

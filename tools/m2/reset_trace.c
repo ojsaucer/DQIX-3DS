@@ -77,6 +77,7 @@
 #include "dqix3ds/cp15.h"
 #include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/game_runtime.h"
+#include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/itcm_bank.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/memory.h"
@@ -592,6 +593,9 @@ static int prepare(void) {
         fprintf(stderr, "error: game runtime init failed\n");
         return 0;
     }
+    /* The runtime installs the guest ARM946E-S model at init; this tool
+     * injects its own test resolver for the trace, so take the registry back. */
+    dq_guest_cp15_uninstall();
     if (!dq_cp15_register(&k_resolver)) {
         fprintf(stderr, "error: could not register the test resolver\n");
         return 0;

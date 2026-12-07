@@ -1,4 +1,5 @@
 #include "dqix3ds/game_runtime.h"
+#include "dqix3ds/cp15_guest.h"
 
 #include <string.h>
 
@@ -51,6 +52,12 @@ bool dq_game_runtime_init(void) {
                                   sizeof g_game_itcm, DQ_GAME_ITCM_BASE)) {
         return false;
     }
+    /* The guest talks to an ARM946E-S CP15. The model is the guest's register
+     * file; it never touches the physical ARM11 configuration. */
+    static dq_guest_cp15 s_guest_cp15;
+    dq_guest_cp15_init(&s_guest_cp15);
+    dq_guest_cp15_install(&s_guest_cp15);
+
     dq_ds_io_init(&g_game_io);
     if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
         return false;

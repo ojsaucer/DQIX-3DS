@@ -5,6 +5,44 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-181 — Display I/O modelled and guest CP15 installed; reset path reaches 598,175
+- Owner: harness/execution (workstream: remove blockers). Status:
+  **verified-host**.
+- The stop was a plain display readback, not a status poll: `0x020C38A0`
+  loads `mov lr,#0x04000000; ldr ip,[lr]` (DISPCNT, 32-bit) and `0x020C38A4`
+  extracts bits 16-17 into two RAM fields.
+- Modelled in `tools/ctr016/harness.cpp`, from GBATEK's DS display I/O: the
+  documented block `0x04000000..0x0400005F` (DISPCNT, BGxCNT, BGxHOFS/VOFS,
+  affine parameters, reference points, windows, blend/mosaic) reads back what
+  was last written; VCOUNT reads 0 and ignores writes; DISPSTAT keeps its enable
+  bits and returns status bits clear, because this run never advances raster
+  time. Everything else in the 4 KiB I/O page stays recorded as unmapped rather
+  than fabricated.
+- `dq_guest_cp15` is now installed at runtime init (`src/core/game_runtime.c`)
+  and in the harness fixture, with `cp15_guest.c`/`cp15.c` linked into the host
+  comparison. Installing it exposed a real header bug: `cp15_guest.h` and
+  `host_arm11.h` lacked `extern "C"` guards, so the C++ harness produced mangled
+  undefined symbols; both are guarded now.
+- Result: 597,960 -> **598,175 guest instructions**, `insns=PASS
+  (598175/598175)` and every other comparison PASS (coordinator read the gate log
+  directly). There is **no unmapped I/O left** in the run; it now ends on a
+  **sentinel dispatch at `r15=0x020CAD24`** (`entries=578 ... sentinel=1`), which
+  is the next boundary.
+- Test-assertion change, justified and not a relaxation: `test_game_runtime.c`
+  previously expected a `coprocessor` fault at `0x0200081C` after 6 instructions;
+  the MRC now executes through the guest model and the run ends on the 64-step
+  budget instead. The CP15 refusal contract remains covered by
+  `tests/test_cp15_guest.c`. `tools/m2/reset_trace.c` and `reset_walk.c` release
+  the runtime's resolver before injecting their own test resolvers.
+- Coordinator-verified on the integrated tree: `make -f Makefile.host check`
+  exit 0, **274,208 checks, 0 failures**, Python **622 OK (16 skipped)**, records
+  gate PASS. An earlier run reported seven `test_m2_reset_walk` failures; that
+  was a transient state before the tool fix, and the module is green both
+  standalone (20 tests, 8 skipped) and in the full gate.
+- Next blocker: the `0x020CAD24` sentinel dispatch — the run now exits on its own
+  sentinel rather than an unmodelled device, so the next step is following that
+  boundary.
+
 ### CTR-180 — Guest ARM946E-S CP15 is modelled, and separated from the physical ARM11 (correction #2)
 - Owner: runtime core (workstream: CP15). Status: **verified-host**; the model
   is not installed at runtime yet.

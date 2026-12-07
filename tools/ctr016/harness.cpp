@@ -3,6 +3,7 @@
 // own direct C calls stay direct; no function address is hard-coded here.
 #include "runtime_arm.h"
 #include "dqix3ds/guest_irq.h"
+#include "dqix3ds/cp15_guest.h"
 #include "arm_decode.h"
 #include "interpreter.h"
 
@@ -133,6 +134,62 @@ bool g_unmapped_io = false;
 // The I/O handlers are consulted by the bus for every slow address (main
 // RAM, mirrors, VRAM, the I/O page), so they must only answer inside the
 // documented 4 KiB window; everything else keeps its ordinary mapping.
+// ARM9 display I/O, 0x04000000..0x0400005F (GBATEK "DS Display I/O").
+//
+// DISPCNT, BGxCNT, BGxHOFS/VOFS, the affine parameters, the reference-point
+// registers, the window registers and the blend/mosaic registers are read/write
+// and read back what was last written. VCOUNT is raster-driven and reads 0 here
+// because this run never advances time, and DISPSTAT's VBlank/HBlank/VCount
+// status bits are 0 for the same reason while its enable and VCount-setting bits
+// round-trip. Nothing else in the block is answered.
+uint32_t g_display[0x60u / 4u];
+void record_unmapped_io(uint32_t addr);
+
+bool display_read(uint32_t addr, uint32_t width, uint32_t *value) {
+    const uint32_t off = addr - 0x04000000u;
+    if (addr < 0x04000000u || off >= 0x60u) return false;
+    if (off == 6u) { *value = 0u; return true; }            // VCOUNT
+    if (off == 4u) {                                        // DISPSTAT
+        *value = (width == 4u) ? (g_display[1] & 0xFFFFu)
+                               : (g_display[1] & 0xFFFFu);
+        if (width == 4u) *value = g_display[1] & 0xFFFFu;   // VCOUNT half is 0
+        *value &= ~7u;                                      // status bits idle
+        return true;
+    }
+    if ((off & 1u) != 0u || off + width > 0x60u) {
+        record_unmapped_io(addr);
+        *value = 0u;
+        return true;
+    }
+    const uint32_t idx = off >> 2u;
+    const uint32_t sh = (off & 3u) * 8u;
+    if (width == 4u) *value = g_display[idx];
+    else if (width == 2u) *value = (g_display[idx] >> sh) & 0xFFFFu;
+    else *value = (g_display[idx] >> sh) & 0xFFu;
+    return true;
+}
+
+bool display_write(uint32_t addr, uint32_t width, uint32_t value) {
+    const uint32_t off = addr - 0x04000000u;
+    if (addr < 0x04000000u || off >= 0x60u) return false;
+    if (off == 6u) return true;                             // VCOUNT is read-only
+    if (off == 4u) {                                        // DISPSTAT
+        const uint32_t keep = g_display[1] & 0xFFFF0000u;
+        g_display[1] = keep | (value & 0xFFFFu);
+        return true;
+    }
+    if ((off & 1u) != 0u || off + width > 0x60u) {
+        record_unmapped_io(addr);
+        return true;
+    }
+    const uint32_t idx = off >> 2u;
+    const uint32_t sh = (off & 3u) * 8u;
+    const uint32_t mask = (width == 4u) ? 0xFFFFFFFFu
+                          : ((width == 2u) ? (0xFFFFu << sh) : (0xFFu << sh));
+    g_display[idx] = (g_display[idx] & ~mask) | ((value << sh) & mask);
+    return true;
+}
+
 bool in_io_window(uint32_t addr) {
     return (addr - 0x04000000u) < 0x1000u;
 }
@@ -165,6 +222,8 @@ bool irq_word(uint32_t addr, uint32_t *word, unsigned *shift) {
 
 bool ds_io_read16(uint32_t addr, uint16_t *value) {
     if (!in_io_window(addr)) return false;
+    uint32_t d16 = 0;
+    if (display_read(addr, 2u, &d16)) { *value = (uint16_t)d16; return true; }
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         const dq_guest_timer *t = &g_ds_io.irq.timers[index];
@@ -193,6 +252,7 @@ bool ds_io_read16(uint32_t addr, uint16_t *value) {
 
 bool ds_io_write16(uint32_t addr, uint16_t value) {
     if (!in_io_window(addr)) return false;
+    if (display_write(addr, 2u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         if (half == 0u)
@@ -223,6 +283,7 @@ bool ds_io_write16(uint32_t addr, uint16_t value) {
 
 bool ds_io_read32(uint32_t addr, uint32_t *value) {
     if (!in_io_window(addr)) return false;
+    if (display_read(addr, 4u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         const dq_guest_timer *t = &g_ds_io.irq.timers[index];
@@ -248,6 +309,7 @@ bool ds_io_read32(uint32_t addr, uint32_t *value) {
 
 bool ds_io_write32(uint32_t addr, uint32_t value) {
     if (!in_io_window(addr)) return false;
+    if (display_write(addr, 4u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         dq_guest_timer_write_counter(&g_ds_io.irq, index, (uint16_t)value);
@@ -270,7 +332,13 @@ bool ds_io_write32(uint32_t addr, uint32_t value) {
     return true;
 }
 
+// The generated bank resolves CP15 through the runtime's registry, so the
+// comparison must give it the same guest model the port installs.
+dq_guest_cp15 g_guest_cp15;
+
 void fixture(uint8_t* mem) {
+    dq_guest_cp15_init(&g_guest_cp15);
+    dq_guest_cp15_install(&g_guest_cp15);
     std::memset(mem, 0, kMainSize);
     static std::vector<uint8_t> image;
     if (image.empty()) {

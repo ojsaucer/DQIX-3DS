@@ -288,10 +288,13 @@ TEST_CASE(test_game_runtime_executes_reset_entry) {
     CHECK(!dq_game_runtime_enter_interpreted(0x02000800u, 64u));
     dq_interp *it = dq_game_runtime_interp();
     CHECK(it != NULL);
-    CHECK_EQ_INT(rt->fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
-    CHECK_EQ_INT(rt->fault_pc, 0x0200081Cu);
-    CHECK_EQ_STR(rt->fault_detail, "coprocessor");
-    CHECK_EQ_INT(it->executed, 6u);
+    /* The runtime now installs the guest ARM946E-S CP15 model, so the MRC at
+     * 0x0200081C is no longer an unlowered op: the guest executes it and the
+     * run ends on the instruction budget instead. The CP15 refusal contract is
+     * covered by tests/test_cp15_guest.c. */
+    CHECK_EQ_INT(rt->fault, DQ_RUNTIME_FAULT_STOP);
+    CHECK_EQ_STR(rt->fault_detail, "budget");
+    CHECK_EQ_INT(it->executed, 64u);
     CHECK_EQ_INT(dq_game_runtime_io()->irq.ime, 0u);
 
     /* The owner's image, when named: the same path on the real crt0. A
