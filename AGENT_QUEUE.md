@@ -92,14 +92,14 @@ latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
 instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
 and is corrected.
 
-**M2-222 (next): the retry loop waits for a gamecard completion flag.** SWI 3
-(`WaitByLoop`) is now modelled, which exposed `func_020d16b0.cpp:125`:
-`while (data_0211214c.unknown_0_ != true) WaitByLoop(1);` — the flag `0x0211214C`
-is never set because the gamecard transfer has no completion model, so the
-reference spins to the 2,000,000-step bound at `0x020D1848`. Model the
-`0x040001A0` command/status or its completion path. Do not special-case the
-loop, and do not retire the Thumb wrapper inside the harness (tried: the
-generated run ended at 601,348 instead of returning to its caller).
+**M2-222 (blocked by design, ADR-015): the last stop is the ARM7 IPC wait.** The
+path sends IPC command 0xD (`func_020d1564.cpp:10`) and waits on
+`data_0211214c` (`func_020d16b0.cpp:125`), which only the IPC command-0xD
+handler sets (`func_020d18a4.cpp:13-14`) from the FIFO-receive IRQ
+(`IPC.cpp:80,162-199`). M2 has no exception entry and no ARM7 peer, and ADR-015
+puts both in M3. Do not inject the flag, special-case the loop, or retire the
+Thumb wrapper in the harness (tried; reverted). The gate's 601,346-instruction
+stop at the `WaitByLoop` call is M2's boundary.
 
 **M2-221 (done, 2026-12-07): the harness maps the ARM9 BIOS.** `--bios9` maps
 the owner's 4 KiB `bios9.bin` at `0xFFFF0000` read-only (`bios9:

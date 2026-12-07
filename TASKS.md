@@ -46,28 +46,24 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
-### M2-222 — the retry loop waits for a gamecard completion flag
-- Owner: harness/runtime. Status: queued (next).
-- **SWI 3 (`WaitByLoop`) is modelled** (`DQ_BIOS_SWI_WAITBYLOOP`,
-  `src/core/guest_bios.c`; positive test in `tests/test_guest_bios.c`), so the
-  interpreter retires the wrapper instead of stopping on it. The loop's only
-  effect is elapsed time and the model does not advance time; that is recorded
-  in `include/dqix3ds/guest_bios.h`, not hidden.
-- Modelling it revealed the real blocker: `src/NitroSDK/Main/func_020d16b0.cpp:125`
-  is `while (data_0211214c.unknown_0_ != true) { WaitByLoop(1); }` — the path
-  waits for the gamecard transfer started at `func_020d1564` to complete by
-  setting `0x0211214C`. Nothing in the model sets that flag, so the reference
-  spins to the 2,000,000-step bound at `0x020D1848` (measured, gate run of
-  2026-12-07). The compared run therefore still stops at the wrapper entry
-  (601,346 instructions) and is unchanged.
-- Next: model the gamecard command/status the loop waits for (the `0x040001A0`
-  block or the completion path that writes `0x0211214C`), then let the loop
-  exit once and observe the next stop. Do not special-case the loop.
-- **Not** the fix: retiring the Thumb wrapper inside the harness. It was tried
-  and reverted: the generated side ended after 601,348 instructions with
-  `pc=0x02000466` while the reference spun to the bound, because a retired call
-  never dispatches the caller's return. That path needs a designed
-  dispatch-return, not a shortcut.
+### M2-222 — the last stop is the ARM7 IPC wait, which is M2's exit (ADR-015)
+- Owner: none inside M2. Status: **blocked by design** — ADR-015 puts the ARM7
+  peer, exception entry and interrupt sources in M3, and M2 "does not fabricate a
+  peer to move the stop".
+- Evidence gathered 2026-12-07: the path sends IPC command 0xD to the ARM7
+  (`src/NitroSDK/Main/func_020d1564.cpp:10`) and then waits at
+  `func_020d16b0.cpp:125` (`while (data_0211214c.unknown_0_ != true)
+  WaitByLoop(1);`). That flag is written only by the ARM9 IPC command-0xD
+  handler (`func_020d18a4.cpp:13-14`, installed by `func_020d15fc.cpp:34`), and
+  the handler runs only from the FIFO-receive IRQ (`IPC.cpp:80`, `:162-199`).
+  The model has no exception entry (`docs/re/M2_IRQ_AUDIT.md`) and no ARM7 peer
+  reply, so the flag cannot be set honestly.
+- The gate therefore stops at the `WaitByLoop` wrapper call (601,346
+  instructions on both sides), which is where M2's proof ends. The modelled SWI 3
+  is a BIOS service, not a fabricated peer, and stays.
+- Not the fix: injecting `0x0211214C`, special-casing the loop, or retiring the
+  Thumb wrapper inside the harness (tried and reverted: the generated run ended
+  at 601,348 with `pc=0x02000466` while the reference spun to the step bound).
 
 ### M2-221 — the harness maps the owner's ARM9 BIOS; the BIOS read passes
 - Owner: harness. Status: **verified-host**.
