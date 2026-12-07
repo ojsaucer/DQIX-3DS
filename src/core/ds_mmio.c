@@ -142,6 +142,33 @@ static void reg_dispcntsub_write(void *context, uint32_t address,
                                  width, value);
 }
 
+/* EXMEMCNT hands each external slot to the ARM9 or the ARM7.
+ * InitializeGamecardBusOwnership (0x020C6D7C) reads it at 0x020C6E00, sets bit
+ * 11 and writes it back, reads it again, sets bit 7 and writes it back
+ * (0x020C6E14..0x020C6E1C). The second read must see the first write, so the
+ * register stores what the ARM9 wrote; a read returns it with GBATEK 2.4.3's
+ * always-zero bits (8-10, 12) dropped. Bit 13 is documented "not used (always
+ * set ?)", so it is stored rather than invented. The stored value starts at 0
+ * because, like DISPCNT, this loader does not run the firmware that would
+ * have assigned the GBA slot to the ARM7 before hand-over - a model boundary,
+ * not a hardware claim. */
+static uint32_t reg_exmemcnt_read(void *context, uint32_t address,
+                                  unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    return block_read(io->exmemcnt & DQ_DS_EXMEMCNT_READ_MASK,
+                      DQ_DS_REG_EXMEMCNT, address, width);
+}
+
+static void reg_exmemcnt_write(void *context, uint32_t address, uint32_t value,
+                               unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    io->exmemcnt = block_write(io->exmemcnt, DQ_DS_REG_EXMEMCNT, address,
+                               width, value) &
+                   DQ_DS_EXMEMCNT_READ_MASK;
+}
+
 /* IE is the enabled-interrupt mask. guest_irq stores it and ANDs it with IF
  * under IME at the delivery point. */
 static uint32_t reg_ie_read(void *context, uint32_t address, unsigned width) {
@@ -233,6 +260,7 @@ static const ds_register_name DS_REGISTERS[] = {
     {DQ_DS_REG_DISPCNT, 4u, "DISPCNT"},
     {DQ_DS_REG_VCOUNT, 2u, "VCOUNT"},
     {DQ_DS_REG_TIMER0_COUNT, 4u, "TIMER0"},
+    {DQ_DS_REG_EXMEMCNT, 2u, "EXMEMCNT"},
     {DQ_DS_REG_IPCSYNC, 2u, "IPCSYNC"},
     {DQ_DS_REG_IPCFIFOCNT, 2u, "IPCFIFOCNT"},
     {DQ_DS_REG_IPCFIFOSEND, 4u, "IPCFIFOSEND"},
@@ -254,8 +282,8 @@ const char *dq_ds_io_register_name(uint32_t address) {
 }
 
 const char *dq_ds_io_named_list(void) {
-    return "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,IME,IE,IF,"
-           "DISPCNTSUB";
+    return "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,EXMEMCNT,IME,"
+           "IE,IF,DISPCNTSUB";
 }
 
 /* Nothing in the ARM9 I/O page is refused by name any more: every register the
@@ -311,6 +339,7 @@ unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
         {DQ_DS_REG_DISPCNTSUB, 4u, reg_dispcntsub_read, reg_dispcntsub_write,
          io},
         {DQ_DS_REG_IME, 4u, reg_ime_read, reg_ime_write, io},
+        {DQ_DS_REG_EXMEMCNT, 2u, reg_exmemcnt_read, reg_exmemcnt_write, io},
         {DQ_DS_REG_TIMER0_COUNT, 4u, reg_timer0_read, reg_timer0_write, io},
         {DQ_DS_REG_IE, 4u, reg_ie_read, reg_ie_write, io},
         {DQ_DS_REG_IF, 4u, reg_if_read, reg_if_write, io},

@@ -35,8 +35,8 @@ TEST_CASE(test_ds_io_reset_values) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
-    /* Seven documented registers plus the IPC block (M2-198). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 8);
+    /* Eight documented registers plus the IPC block (M2-198/M2-201). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 9);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -93,10 +93,12 @@ TEST_CASE(test_ds_io_dispcnt_is_stored_and_named) {
     CHECK(strcmp(dq_ds_io_register_name(0x04000007u), "VCOUNT") == 0);
     CHECK(strcmp(dq_ds_io_register_name(0x04000006u), "VCOUNT") == 0);
     CHECK(strcmp(dq_ds_io_register_name(0x04001000u), "DISPCNTSUB") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(0x04000204u), "EXMEMCNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(0x04000205u), "EXMEMCNT") == 0);
     CHECK(dq_ds_io_register_name(0x04000008u) == NULL);
     CHECK(strcmp(dq_ds_io_named_list(),
-                 "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,IME,IE,"
-                 "IF,DISPCNTSUB") == 0);
+                 "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,"
+                 "EXMEMCNT,IME,IE,IF,DISPCNTSUB") == 0);
 
     /* The IPC block is modelled now (M2-198), so nothing in this page is
      * refused by name any more. */
@@ -302,6 +304,9 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     CHECK(!dq_bus_read32(&bus, 0x0400020Cu, &word)); /* gap: IME..IE */
     CHECK(!dq_bus_read16(&bus, 0x04000008u, &half));
     CHECK(!dq_bus_read32(&bus, 0x04000104u, &word)); /* TIMER1 */
+    /* EXMEMCNT is a 16-bit register at 0x04000204: a word access would span the
+     * 0x04000206 gap, so the bus refuses it instead of composing two devices. */
+    CHECK(!dq_bus_read32(&bus, DQ_DS_REG_EXMEMCNT, &word));
     CHECK(!dq_bus_read32(&bus, 0x0400018Cu, &word)); /* past the IPC block */
     CHECK(!dq_bus_read32(&bus, 0x04000218u, &word)); /* past IF */
     CHECK(!dq_bus_write32(&bus, 0x040000B0u, 0u));   /* DMA */
@@ -313,7 +318,7 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     CHECK(!dq_bus_read8(&bus, DQ_DS_REG_DISPCNTSUB + 4u, &byte));
     /* Inside TIMER0's four bytes but not on a natural boundary. */
     CHECK(!dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT + 1u, &half));
-    CHECK_EQ_INT(bus.fault_count, faults + 11u);
+    CHECK_EQ_INT(bus.fault_count, faults + 12u);
 }
 
 TEST_CASE(test_ds_io_attach_rejects_second_block) {
@@ -328,6 +333,52 @@ TEST_CASE(test_ds_io_attach_rejects_second_block) {
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
     CHECK_EQ_INT(dq_ds_io_attach(NULL, &bus), 0);
     CHECK_EQ_INT(dq_ds_io_attach(&io, NULL), 0);
+}
+
+/* InitializeGamecardBusOwnership (0x020C6D7C) hands both external slots to the
+ * ARM7 with two read-modify-writes: bits 11 then 7. The second read has to see
+ * the first write, and GBATEK 2.4.3's always-zero bits must not survive. */
+TEST_CASE(test_ds_io_exmemcnt_stores_slot_rights) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    uint16_t half = 0xFFFFu;
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    CHECK_EQ_INT(half, 0u); /* no firmware ran: only the game's own writes */
+
+    /* The game's sequence, in its order: set bit 11, write, read, set bit 7. */
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    half |= 0x0800u;
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_EXMEMCNT, half));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    CHECK_EQ_INT(half, 0x0800u);
+    half |= 0x0080u;
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_EXMEMCNT, half));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    CHECK_EQ_INT(half, 0x0880u); /* both slots are the ARM7's */
+    CHECK_EQ_INT(io.exmemcnt, 0x0880u);
+
+    /* A full halfword write replaces the register. Bits 8-10 and 12 are
+     * documented always zero, so they never reach the stored value and the
+     * rest of that write is not merged over the old one. */
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_EXMEMCNT, 0xFFFFu));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    CHECK_EQ_INT(half, 0xE8FFu);
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_EXMEMCNT, 0x0700u));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    CHECK_EQ_INT(half, 0u);
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_EXMEMCNT, 0x1000u));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_EXMEMCNT, &half));
+    CHECK_EQ_INT(half, 0u);
+
+    /* Byte lanes compose the halfword, and a reserved bit is still dropped. */
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_EXMEMCNT, 0xE8FFu));
+    CHECK(dq_bus_write8(&bus, DQ_DS_REG_EXMEMCNT + 1u, 0x80u));
+    CHECK_EQ_INT(io.exmemcnt, 0x80FFu);
+    CHECK_EQ_INT(io.writes, 7u);
+    CHECK_EQ_INT(io.ignored_writes, 0u);
 }
 
 /* A timer overflow must reach the mmio readback and the delivery point. The
@@ -429,6 +480,7 @@ void test_ds_mmio_all(void) {
     test_ds_io_ime_masks_to_bit_zero();
     test_ds_io_vcount_reads_zero_and_ignores_writes();
     test_ds_io_timer0_stores_reload_and_control();
+    test_ds_io_exmemcnt_stores_slot_rights();
     test_ds_io_timer_overflow_reaches_if_and_delivery();
     test_ds_io_if_write_one_to_clear_through_mmio();
     test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i();

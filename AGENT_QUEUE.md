@@ -15,14 +15,27 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-201 (next): model EXMEMCNT (0x04000204).**
-The run stops reading EXMEMCNT after handing both slots to the ARM7 (`|= 0x800`,
-`|= 0x80`). Model it as documented (bit 7 GBA-slot and bit 11 NDS-slot access
-rights, all other bits preserved on read-back, main-RAM/ARM7-visible copy only
-changed by ARM9 writes), re-run the gate, and report the new stop. Also
+**M2-202 (next): seed `UnlockGamecardBusLock` (0x020C6EA4).**
+EXMEMCNT is modelled (CTR-189) and the run now stops on a **dispatch miss at
+`0x020C6EA4`** — `_Z21UnlockGamecardBusLocktP15GamecardBusLockPFvvEb` (ARM,
+0x74), reached from `WeakUnlockGamecardBusLock` (`0x020C6F18`, `bl` at
+`0x020C6E20`) and entered through `bx ip`, so the bank has no entry for it. Add
+it with its size and mode from the decomp symbols, re-run the gate, and report
+the new stop. Its body clears the lock's id (`strh 0` at +4), calls the
+IRQ-save/restore pair (`0x020C9728`/`0x020C973C` or `0x020C96FC`/`0x020C9710`),
+the user callback and `TryLockGamecardBusLock`; those direct calls are
+finder-discovered, so the dispatch entry is the seed that matters. Also
 outstanding: the gamecard lock's second id `0x7F` has no established purpose, and
 any path reaching `WaitByLoop` (`0x02000466`, `svc 3`) needs an explicit SWI
 service rather than a stub.
+
+**M2-201 (done, CTR-189): EXMEMCNT is modelled, and the stop moved to a function.**
+0x04000204 is a ninth I/O region: it stores what the ARM9 writes and returns it
+with GBATEK 2.4.3's always-zero bits (8-10, 12) dropped, bit 13 stored rather
+than invented, and starts at 0 because no firmware runs. The harness mirrors it,
+`device_census.MODELED` mirrors the table, and the region count is 9. The run
+goes **598,748 -> 598,759** (+11), all comparisons PASS, and stops on
+`UnlockGamecardBusLock` at `0x020C6EA4` — a dispatch miss, not a device.
 
 **M2-200 (done, CTR-187): 0x020C6D7C was `InitializeGamecardBusOwnership`.**
 The IPC handshake now completes and the run stops on a **function**, not a

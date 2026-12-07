@@ -2,6 +2,7 @@
 // runtime is resolved through the emitted NdsDispatchEntry table. The bank's
 // own direct C calls stay direct; no function address is hard-coded here.
 #include "runtime_arm.h"
+#include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/guest_irq.h"
 #include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
@@ -134,6 +135,10 @@ void mem_write32(uint32_t addr, uint32_t v) {
 struct DsIoFixture {
     dq_guest_irq irq;
     dq_ipc ipc;
+    /* EXMEMCNT (0x04000204): InitializeGamecardBusOwnership read-modify-writes
+     * bit 11 then bit 7, so a write is read back. Bits 8-10/12 are documented
+     * always zero; bit 13 is stored rather than invented. */
+    uint16_t exmemcnt;
 } g_ds_io;
 uint32_t g_unmapped_io_addr = 0;
 uint32_t g_unmapped_io_pc = 0;
@@ -243,6 +248,10 @@ bool ds_io_read16(uint32_t addr, uint16_t *value) {
         *value = 0u;
         return true;
     }
+    if (addr == 0x04000204u) {  // EXMEMCNT: slot access rights
+        *value = (uint16_t)(g_ds_io.exmemcnt & DQ_DS_EXMEMCNT_READ_MASK);
+        return true;
+    }
     if (addr == 0x04000208u) {  // IME
         *value = (uint16_t)(g_ds_io.irq.ime & 1u);
         return true;
@@ -269,6 +278,10 @@ bool ds_io_write16(uint32_t addr, uint16_t value) {
             dq_guest_timer_write_counter(&g_ds_io.irq, index, value);
         else if (half == 2u)
             dq_guest_timer_set_control(&g_ds_io.irq, index, value);
+        return true;
+    }
+    if (addr == 0x04000204u) {  // EXMEMCNT
+        g_ds_io.exmemcnt = (uint16_t)(value & DQ_DS_EXMEMCNT_READ_MASK);
         return true;
     }
     if (addr == 0x04000208u) {  // IME: bit 0 only
@@ -806,6 +819,7 @@ GenResult run_generated() {
     dq_guest_irq_init(&g_ds_io.irq);
     dq_ipc_init(&g_ds_io.ipc);
     dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
+    g_ds_io.exmemcnt = 0;
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     init_generated_bus();
@@ -863,6 +877,7 @@ RefResult run_reference() {
     dq_guest_irq_init(&g_ds_io.irq);
     dq_ipc_init(&g_ds_io.ipc);
     dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
+    g_ds_io.exmemcnt = 0;
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     RefBus bus;

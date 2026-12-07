@@ -5,6 +5,44 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-189 — EXMEMCNT modelled; the run stops on `UnlockGamecardBusLock`
+- Owner: CTR runtime / harness. Status: **verified-host**; links into the target
+  build.
+- Model: `0x04000204` EXMEMCNT is the ninth I/O region, 16-bit. It stores what
+  the ARM9 writes and returns it with GBATEK 2.4.3's always-zero bits (8-10, 12)
+  dropped; bit 13 is documented "not used (always set ?)", so it is stored as
+  written rather than invented as 1. It starts at 0 because, like DISPCNT, this
+  loader does not run the firmware that would have assigned the GBA slot to the
+  ARM7 before hand-over — a model boundary, not a hardware claim.
+- Evidence: `InitializeGamecardBusOwnership` (`0x020C6D7C`) reads it at
+  `0x020C6E00`, sets bit 11 and writes it (`0x020C6E0C`/`0x020C6E10`), reads it
+  again, sets bit 7 and writes it (`0x020C6E14`/`0x020C6E18`/`0x020C6E1C`). The
+  second read must see the first write, so a write is read back; the sequence
+  hands the NDS and GBA slots to the ARM7.
+- Harness: `DsIoFixture` mirrors the register at `0x04000204` (16-bit), and
+  `device_census.MODELED` mirrors `DS_REGISTERS` through the new table entry.
+- Tests: `test_ds_io_exmemcnt_stores_slot_rights` covers reset 0, the game's
+  exact read-modify-write to `0x0880`, a full halfword write replacing the
+  register (so reserved bits are dropped and the rest is the write's, not a
+  merge over the old value), byte-lane composition and the `0xE8FF` mask. The
+  region count is 9 (`test_game_runtime` 11 with VRAM), and a 32-bit access at
+  `0x04000204` is refused because it would span the `0x04000206` gap.
+- **Result: 598,748 -> 598,759 guest instructions** (+11), all comparisons
+  **PASS (598759/598759)**, `dispatch: entries=580 ... misses=0`, gate
+  **`CTR-016 exact-size boundary: PASS`**, derived stop `0x020C6EA4`.
+- **New stop: `UnlockGamecardBusLock`**
+  (`_Z21UnlockGamecardBusLocktP15GamecardBusLockPFvvEb`, ARM, `0x74`) at
+  `0x020C6EA4`, reached through the 0x10 veneer `WeakUnlockGamecardBusLock`
+  (`0x020C6F18`, `bl` at `0x020C6E20`) after the EXMEMCNT writes. It is a
+  **dispatch miss, not a device**: the veneer enters it with `bx ip`, so the
+  bank has no entry for the target. Seeding it is M2-202.
+- Correction made while writing the test: a full halfword write replaces
+  EXMEMCNT; the first draft asserted a merge over the old value and failed on
+  it, so the test now pins the replacement behaviour.
+- Coordinator-verified: `make -f Makefile.host check` exit 0, **274,342 checks,
+  0 failures**; Python **622 OK (16 skipped)**; `records-artifacts` PASS after
+  the artifact rows and `dist/SHA256SUMS` were refreshed.
+
 ### CTR-188 — The IRQ vector executes and the exception return restores state
 - Owner: CTR runtime (workstream: execution). Status: **verified-host**;
   links into the target build.

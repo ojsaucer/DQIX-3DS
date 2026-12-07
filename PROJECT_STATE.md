@@ -1,6 +1,6 @@
 # Project state
 
-Updated: 2026-12-05. Branch `main`, fresh local history starting at `593f9cb`;
+Updated: 2026-12-07. Branch `main`, fresh local history starting at `593f9cb`;
 the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
 deliberately not recreated. A private GitHub remote exists, but every CI job is
 blocked before it starts by an account billing lock (OA-003); further work
@@ -98,13 +98,13 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 212,564 B | current link, built 2026-12-06 with CTR-123…CTR-188 (guest timer/IRQ, CP15, the IPC model with its ARM7 sync peer, the executing guest step and IRQ-vector execution are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `7cb8bc994c184425921cbca78184c7b6ee80ee891b2e45a08f76d1a3eb92632d` (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
-| `dist/dqix3ds.cia` | 172,992 B | rebuilt 2026-12-06 with CTR-119's fix and the CTR-127…CTR-151 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `70463ee4d3d6b6cf901ff487062d787acd4a24d4147a7b954fcfa8b928a72af2` (the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
+| `dqix3ds.3dsx` | 212,768 B | current link, built 2026-12-07 with CTR-123…CTR-189 (guest timer/IRQ, CP15, the IPC model with its ARM7 sync peer, the executing guest step, IRQ-vector execution and EXMEMCNT are linked in); **card state unknown** (every upload since CTR-131 timed out); sha256 `15d2e86cc4c5361314bb4af934ca991b5ff4c3fd943cd53316c5538c15491da7`; that superseded the 212,564 B `7cb8bc99…` CTR-188 build (the earlier 200,552 B copy, `07b80790…`, carried CTR-119's fix but kept the CP15 refusal); it supersedes `dist/dqix3ds.3dsx` 189,400 B, which predated M2-128 (`f5e9dd4f…`); it carries the same-run trace writer (CTR-095) and the watchdog fix (CTR-092) |
+| `dist/dqix3ds.cia` | 176,576 B | rebuilt 2026-12-07 with the CTR-127…CTR-189 modules (with CTR-147/CTR-148); the build script now finds `makerom` itself (`C:/Users/johnn/tools/makerom`); version `0.1.0-m2`, build id `m2-2026-12-05.1`; built 2026-12-05 **two-step** (NCCH then CIA with `-content app.ncch:0:00000000` and a fixed test `-titlekey`), then normalized with the safe groups; title `0x000400000F093300`; sha256 `60bc46a088c95156980389df7d66b65e0d17db6f48bce71deb59400d8ddd6d37`; it superseded the 172,992 B `70463ee4…` package (CTR-151), and the 168,384 B `5332ed40…` package had CTR-119's fix but not the resolver; the 161,216 B package, `5e95f7f2…`, is the stale pre-M2-128 build); an earlier package was uploaded and round-trip verified, but **the card state for this build is unknown** — every upload since CTR-131 timed out, so it is not claimed to be installed; three builds normalize byte-identically, so the package is **reproducible and installable** (CTR-098; CTR-093's raw policy superseded). `scripts/build_cia.sh` fails if two builds differ (CTR-056 gate restored) |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 1,681,152 B | linked 2026-12-06 from the CTR-157 tree plus CTR-173/175/177/183…CTR-188 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `9224fa39d4be64fa4891e58ba956b1f6f3a183ef54b75422ff461f0a02c8f760`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,609,968 B `a7fa198a…` (CTR-156) |
+| `dqix3ds.elf` | 1,683,604 B | linked 2026-12-07 from the CTR-157 tree plus CTR-173/175/177/183…CTR-189 (build id `m2-2026-12-05.1`, version `0.1.0-m2`), sha256 `328d0e8ef7d3dd8b5094a8efac0d33b186b1b0be171acf8f1d71a8e187284d59`; 4 undefined symbols, all weak (`__register_frame_info`, `__deregister_frame_info`, `userAppInit`, `userAppExit`). It supersedes 1,681,152 B `9224fa39…` (CTR-188) and 1,609,968 B `a7fa198a…` (CTR-156) |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; it predates the CTR-061 touch mapping and M2-157, so it is **not** the current link (the smoke `.cia` beside it is the artifact that was installed once) |
-| `.text` / `.data` / `.bss` | 166,068 / 7,600 / 881,280 B | |
+| `.text` / `.data` / `.bss` | 189,244 / 7,600 / 5,176,672 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD (build `6f96167-dirty`, now carrying the CTR-061 touch mapping), sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; `dist/SHA256SUMS` lists all four build products and verifies; the New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
 
 The 2026-12-04 current-source link (plain `make` from Git Bash, with the
@@ -367,6 +367,29 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `dqix3ds.elf` 1,599,504 B `195eb57b…`, `dist/dqix3ds.cia` 172,992 B
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
+
+Newest (2026-12-07, CTR-189 — EXMEMCNT modelled, the stop reaches a function):
+
+- **The run reaches 598,759 instructions** (from 598,748), all comparisons PASS,
+  and the derived stop is **`0x020C6EA4` = `UnlockGamecardBusLock`** (ARM, 0x74,
+  `_Z21UnlockGamecardBusLocktP15GamecardBusLockPFvvEb`), entered through the
+  0x10 veneer `WeakUnlockGamecardBusLock` at `0x020C6F18` (`bl` at
+  `0x020C6E20`). It is a **dispatch miss, not a device**: the veneer arrives
+  with `bx ip`, so the bank has no entry for the target.
+- **EXMEMCNT (`0x04000204`) is the ninth I/O region**: 16-bit, it stores what
+  the ARM9 writes and returns it with GBATEK 2.4.3's always-zero bits (8-10,
+  12) dropped, keeps bit 13 (documented "always set ?") as written instead of
+  inventing it, and starts at 0 because no firmware runs. The evidence is the
+  game's own sequence at `0x020C6E00`/`0x020C6E0C`/`0x020C6E14` (bit 11 then
+  bit 7), whose second read must see the first write. The gate harness mirrors
+  the register and `device_census.MODELED` mirrors the table.
+- **Tests:** `test_ds_io_exmemcnt_stores_slot_rights` (reset 0, the exact
+  read-modify-write to `0x0880`, reserved bits dropped by a full halfword
+  write, byte-lane composition), region-count assertions 9/11, a 32-bit access
+  at `0x04000204` refused because it spans the `0x04000206` gap, and the census
+  mirror. Host **274,342 checks, 0 failures**, Python **622 OK (16 skipped)**.
+- **Artifacts** are rebuilt for this tree and recorded below; the CIA
+  reproduces byte-identically through `scripts/build_cia.sh`.
 
 Newest (2026-12-06, CTR-187/188 — gamecard ownership, executable IRQ vector):
 

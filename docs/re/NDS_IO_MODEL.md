@@ -5,7 +5,17 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA, frame or display effect is modeled.
 
-## Where the reset prefix now stops
+## Current stop (CTR-189, 2026-12-07)
+
+The reset path now executes **598,759** instructions and stops on a **dispatch
+miss at `0x020C6EA4`** — `UnlockGamecardBusLock` (`_Z21UnlockGamecardBusLocktP15GamecardBusLockPFvvEb`,
+ARM, 0x74), reached through the 0x10 veneer `WeakUnlockGamecardBusLock` at
+`0x020C6F18` (`bl` at `0x020C6E20`) after `InitializeGamecardBusOwnership` hands
+both slots to the ARM7. The stop is a **function the bank has no entry for** (the
+veneer enters it with `bx ip`), not an I/O device. The section below records the
+earlier IPC boundary at 598,325 and is kept as history.
+
+## Where the reset prefix stops after the IPC block (CTR-160 history)
 
 With the ITCM bank placed (`reset_walk --itcm`), the prefix executes **598,325**
 instructions and stops on a **2-byte write to `0x04000184` (IPCFIFOCNT)** at
@@ -59,7 +69,7 @@ runs until the caller's `--max-steps`. This is a disassembly reading, not a
 measurement; it is recorded so a later attempt to "just model the register as
 zero" does not expect the loop to fall out after five rounds.
 
-## Modeled registers (seven)
+## Modeled registers (eight registers plus the IPC block)
 
 | Address | Name | Width | Behaviour | Evidence |
 |---|---|---|---|---|
@@ -67,25 +77,21 @@ zero" does not expect the loop to fall out after five rounds.
 | `0x04001000` | DISPCNTSUB | 32-bit | stored and read back; starts at 0; `main` clears bit 16 (`0x02000CBC`–`0x02000CC4`, literal `0x020014F8` = `0x04001000`) | SDK header `NitroSDK/HWRegisters.h` |
 | `0x04000006` | VCOUNT | 16-bit | reads 0; writes counted and ignored | the crt0's wait-for-VBlank poll exits on its first read |
 | `0x04000100` | TIMER0 | 32-bit (counter + control) | reload and control stored, no divider, no ticking | `Initialize64BitTimer` `0x020C8C6C`, `GetCurrentTimestamp` `0x020C8D5C` |
+| `0x04000204` | EXMEMCNT | 16-bit | stored and read back; bits 8-10 and 12 read zero; bit 13 stored (documented "always set ?", so not invented); starts at 0 | GBATEK 2.4.3; `InitializeGamecardBusOwnership` `0x020C6D7C` reads at `0x020C6E00`, sets bit 11 (`0x020C6E0C`/`0x020C6E10`), then reads and sets bit 7 (`0x020C6E14`/`0x020C6E18`/`0x020C6E1C`) |
+| `0x04000180` | IPCSYNC, IPCFIFOCNT, IPCFIFOSEND | 2/2/4 bytes | one 12-byte region routed to `src/core/ipc.c`; the ARM7 handshake is an HLE peer enabled by the harness/runtime, not a fabricated nibble | reset path writes `0xC408` to IPCFIFOCNT (`0x020CAD78`) and polls IPCSYNC (`0x020CADA4`); the peer sequence is the game's own ARM7 firmware at `0x02386BF0`-`0x02386C18` (CTR-185) |
 | `0x04000208` | IME | 32-bit, bit 0 | bit 0 stored, other bits dropped | the crt0 writes the literal `0x04000000`; `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000210` | IE | 32-bit | mask stored, never delivered | `EnableSpecificInterrupts` `0x020C6CBC` |
 | `0x04000214` | IF | 32-bit | reads 0; a write is a write-1-to-clear acknowledge of nothing | `AcknowledgeSpecificInterrupts` `0x020C6D1C` |
 
-## Named but refused (three)
+## No named refusals remain
 
-These addresses have a name in the map and are **deliberately not modeled**.
-`dq_ds_io_refused_name` answers for them so a refusal prints a device name
-instead of `unmodeled`; they are still absent from the bus, so every access
-faults.
-
-| Address | Name | Why it is refused |
-|---|---|---|
-| `0x04000180` | IPCSYNC | the poll at `0x020CADA4` waits for the ARM7 peer's nibble; answering it is a timing claim |
-| `0x04000184` | IPCFIFOCNT | the stop itself (`0x020CAD78`); the FIFO's status bits describe a peer queue that does not exist |
-| `0x04000188` | IPCFIFOSEND | a send-FIFO port with no receiver |
+The IPC block moved from named-refused to modeled in M2-198, so
+`dq_ds_io_refused_name` now answers `NULL` for every address and the bus has no
+named-but-refused device in this page. An address that is not in the table above
+is **unnamed**, not a different device, and still faults.
 
 `IPCFIFORECV` (`0x04100000`) is the peer's receive port and lies outside this
-page, so it is not named here.
+page, so it is not modeled or named here.
 
 ## Why DISPCNT starts at zero
 

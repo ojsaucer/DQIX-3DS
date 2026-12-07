@@ -18,6 +18,7 @@
  * (0x02000CBC/0x02000CC0/0x02000CC4). The SDK header names it
  * (`#define DISPCNTSUB (*(volatile unsigned int*)0x04001000)`).
  *   0x04000006 VCOUNT          16-bit  reads 0, writes ignored (counted)
+ *   0x04000204 EXMEMCNT        16-bit  slot access rights; stored and read back
  *   0x04000208 IME             32-bit  bit 0; gates delivery (guest_irq)
  *   0x04000100 TIMER0 counter  16-bit  live counter; a write sets reload+counter
  *   0x04000102 TIMER0 control  16-bit  prescaler/cascade/IRQ-enable/start
@@ -47,6 +48,12 @@
  *   AcknowledgeSpecificInterrupts 0x020C6D1C: same IME window
  *     (0x020C6D24/0x020C6D28/0x020C6D3C), reads IF (0x020C6D2C) and writes
  *     the mask to IF (0x020C6D30) as a write-1-to-clear acknowledge.
+ *   InitializeGamecardBusOwnership 0x020C6D7C: `ldrh r3,[ip]` with ip =
+ *     0x04000204 (0x020C6E00), `orr r3,r3,#0x800` and `strh`
+ *     (0x020C6E0C/0x020C6E10), then `ldrh`, `orr r3,r3,#0x80` and `strh`
+ *     (0x020C6E14/0x020C6E18/0x020C6E1C) - the NDS and GBA slots handed to
+ *     the ARM7. The second read must see the first write, so EXMEMCNT stores
+ *     what the ARM9 wrote.
  *
  * Timer, IE, IME and IF state lives in `dq_guest_irq` (guest_irq.h), not in
  * this file: the register callbacks are a thin router over that module, so
@@ -118,6 +125,14 @@ extern "C" {
 #define DQ_DS_REG_DISPCNT 0x04000000u
 #define DQ_DS_REG_DISPCNTSUB 0x04001000u
 #define DQ_DS_REG_VCOUNT 0x04000006u
+/* GBATEK 2.4.3: bits 0-7 are GBA-slot timing and access right (bit 7:
+ * 0=ARM9, 1=ARM7), bit 11 is the NDS-slot access right, bits 8-10 and 12 are
+ * "not used (always zero)", bit 13 is "not used (always set ?)", bit 14 is
+ * the main-memory interface mode and bit 15 the access priority. The mask
+ * keeps every bit whose value is unambiguous and drops 8-10/12; bit 13 is
+ * stored rather than invented. */
+#define DQ_DS_REG_EXMEMCNT 0x04000204u
+#define DQ_DS_EXMEMCNT_READ_MASK 0xE8FFu
 #define DQ_DS_REG_IME 0x04000208u
 
 /* TIMER0 counter (+0) and control (+2). One 4-byte region covers both
@@ -138,11 +153,12 @@ extern "C" {
 #define DQ_DS_REG_IPC_SIZE 12u
 
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 8u
+#define DQ_DS_IO_REGION_COUNT 9u
 
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
+    uint32_t exmemcnt;   /* slot access rights; stored, reserved bits dropped */
 
     /* Timers, IE, IME and IF: the guest_irq module is the only store. */
     dq_guest_irq irq;
