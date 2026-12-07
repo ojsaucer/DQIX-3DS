@@ -5,9 +5,23 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
-The six most recent entries are below. Everything earlier — `CTR-189` and older,
+The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
+
+### M2-210 — CpuSet executes; the path leaves the BIOS thunk and enters a wait
+- Owner: runtime/harness. Status: **verified-host** (targeted run and full run).
+- `dq_bios_swi` (`src/core/guest_bios.c`) implements `swi 0x0B` CpuSet over a
+  caller-supplied bus: count in bits 0-20, 32-bit in bit 24, fill in bit 26,
+  units aligned down, count zero doing nothing. The path's call is
+  `func_020d12e4` with `r2=0x05000001` into `0x0211214C` (one zero word).
+- The emitter ends a function at its SWI, so a handled service resumes the same
+  bank entry at the return address and the thunk's `bx lr` executes for real.
+  Targeted run: 9/9 instructions, registers/cpsr/memory/dispatch/insns PASS.
+- With the call passed the path loops: `step limit: insns=2000000
+  pc=0x020CAE8C`, both sides identical, `completion=FAIL` (bound, not a stop).
+  The generated-side bound (M2-206) is now in `runtime_should_yield_slow()`.
+- Host 274,453 checks / 0 failures; Python 622 OK (16 skipped).
 
 ### CTR-195 — The THUMB BIOS thunk and its SWI boundary; the bus stops aliasing devices into RAM
 - Owner: harness/execution. Status: **verified-host**.

@@ -407,7 +407,31 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-07, M2-208 — VRAM bank control; the harness runs the port's register model):
+Newest (2026-12-07, M2-210 — the BIOS `CpuSet` call; the path continues into a wait):
+
+- **`swi 0x0B` is executed, not stopped at.** `dq_bios_swi`
+  (`src/core/guest_bios.c`, host-tested) runs CpuSet with the documented
+  control bits: count in bits 0-20, 32-bit in bit 24, fill in bit 26, copy or
+  fill through the guest bus. The call on the path is `func_020d12e4`:
+  `r0` = a zero word on its stack, `r1` = 0x0211214C, `r2` = 0x05000001
+  (fill, 32-bit, count 1) — one zero word written, and nothing else inferred.
+  An unmodelled `swi` still records the boundary and stops, as before.
+- **The thunk's `bx lr` executes too.** The emitter ends a function at its
+  SWI, leaving the following instruction unreachable in that body,
+  so `runtime_swi` resumes the same bank entry at the return address after a
+  handled service. Targeted run from the caller (`--start 0x020D12E4 --stop
+  0x020D1300`): **9/9 instructions**, registers, cpsr, memory, dispatch and
+  insns all PASS, against a reference that executes `swi` and `bx lr`.
+- **The next stop is a wait, and it is measured.** With the BIOS call passed,
+  the full path runs on and loops: `step limit: insns=2000000 pc=0x020CAE8C`,
+  both sides byte-identical (`2000000/2000000`, registers/cpsr/memory/insns
+  PASS), `completion=FAIL` because neither side reached a terminal stop. The
+  bound is M2-206's: a wait loop compiled into the bank cannot be bounded from
+  outside, so `runtime_should_yield_slow()` enforces the same 2,000,000- step
+  limit the reference uses and reports the polling PC.
+- Host **274,453 checks, 0 failures**; Python **622 OK (16 skipped)**.
+
+M2-208 (VRAM bank control; the harness runs the port's register model):
 
 - **The reset path reaches 599,595 instructions** (from 598,943), all
   comparisons PASS (599595/599595), 586 dispatch entries, `misses=0`, and the

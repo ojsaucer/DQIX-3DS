@@ -3,6 +3,7 @@
 // own direct C calls stay direct; no function address is hard-coded here.
 #include "runtime_arm.h"
 #include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/guest_bios.h"
 #include "dqix3ds/guest_irq.h"
 #include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
@@ -64,6 +65,9 @@ constexpr uint32_t kItcmSize = 0x8000u;
 // clears tens of kilobytes and walks the module table; this bound covers the
 // crt0 body up to its first external transfer many times over.
 constexpr unsigned kReferenceStepLimit = 2000000u;
+/* The generated side gets the same bound (M2-206): a wait loop in the bank
+ * cannot be bounded from outside, so runtime_should_yield_slow() enforces it. */
+constexpr unsigned kGeneratedStepLimit = kReferenceStepLimit;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
 
@@ -570,6 +574,9 @@ uint32_t g_runtime_deep_trace = 0;
 unsigned long long g_runtime_cycles = 0;
 unsigned long long g_nds_fast_limit = 0;
 unsigned char g_nds_unwinding = 0;
+/* Set when the generated run reaches kGeneratedStepLimit (a wait loop that
+ * never returns to the driver). */
+bool g_step_limit_hit = false;
 uint32_t g_last_data_addr[2]{};
 uint32_t g_last_code_pc[2]{};
 uint32_t g_memt_itcm_limit = 0;
@@ -646,7 +653,17 @@ bool runtime_should_yield_slow(void) {
      * bit 0 set (0x020001C1). Compare the same masked form the PC uses, or a
      * THUMB sub-boundary can never be reached and both sides run past it. */
     if (g_stop != 0u && pc == (g_stop & ~1u)) return true;
-    return g_unmapped_io && pc != g_unmapped_io_pc;
+    if (g_unmapped_io && pc != g_unmapped_io_pc) return true;
+    /* A wait loop compiled into the bank never returns to the driver, so it
+     * cannot be bounded from outside (M2-206). This is the bound the generated
+     * side cannot escape: the driver then reports a step limit with the
+     * polling PC instead of hanging. The reference uses the same number, so
+     * both sides still stop at the same instruction. */
+    if (g_insn_count[0] >= kGeneratedStepLimit) {
+        g_step_limit_hit = true;
+        return true;
+    }
+    return false;
 }
 bool runtime_slice_yield(void) { return false; }
 void runtime_clear_fast_limit(void) { g_nds_fast_limit = 0; }
@@ -818,11 +835,40 @@ void runtime_unimplemented_op(const char* op_name, uint32_t pc) {
     std::abort();
 }
 
-// The generated bank calls this for every SWI (`emit_swi` advances R15 to the
-// next instruction first, then returns). No recompiled BIOS exists in this
-// port, so record the call as a boundary and unwind instead of entering a
-// vector: the reference side does the same without its SVC frame.
+// BIOS services go through the guest bus so a service that writes a device
+// register still reaches the device model.
+static uint32_t bios_mem_read(void *, uint32_t addr, unsigned width) {
+    return width == 4u ? bus_read_u32_slow(addr) : bus_read_u16_slow(addr);
+}
+
+static void bios_mem_write(void *, uint32_t addr, unsigned width,
+                           uint32_t value) {
+    if (width == 4u)
+        bus_write_u32_slow(addr, value);
+    else
+        bus_write_u16_slow(addr, (uint16_t)value);
+}
+
+// The generated bank calls this for every SWI with R15 already advanced past
+// the instruction. A service the runtime models is executed here and the bank
+// continues; anything else stays a recorded boundary and unwinds, exactly as
+// before, so an unmodelled service is never guessed at.
 void runtime_swi(uint32_t swi_imm) {
+    dq_bios_mem mem{nullptr, bios_mem_read, bios_mem_write};
+    if (dq_bios_swi(swi_imm, g_cpu.R, &mem)) {
+        /* The emitter ends a function at its SWI, so the instruction after it
+         * (here the thunk's `bx lr`) is emitted but unreachable from that
+         * body. Hardware resumes at exactly that instruction once the service
+         * returns, so resume the same bank entry there: the remaining
+         * instruction executes for real (and is counted), the caller sees its
+         * own return address, and nothing is skipped or double-counted. */
+        const uint32_t resume = g_cpu.R[15] & ~1u;
+        const unsigned thumb = (g_cpu.cpsr & CPSR_T_BIT) ? 1u : 0u;
+        if (lookup_dispatch(resume, thumb)) {
+            call_generated_at(resume | thumb);
+        }
+        return;
+    }
     const uint32_t width = (g_cpu.cpsr & CPSR_T_BIT) ? 2u : 4u;
     const uint32_t next = g_cpu.R[15] & ~1u;
     record_service_boundary(swi_imm, next - width, next);
@@ -881,6 +927,7 @@ GenResult run_generated() {
     g_service_swi_pc = 0;
     g_service_next_pc = 0;
     g_nds_unwinding = 0;
+    g_step_limit_hit = false;
     init_generated_bus();
     fixture(g_mem.data());
 
@@ -970,12 +1017,19 @@ RefResult run_reference() {
                                            cpu.R[15])
             : armv4t::ArmDecoder::decode(word, cpu.R[15]);
         if (instr.op == armv4t::IrOp::SWI) {
-            // Same boundary the generated bank records in runtime_swi(): finish
-            // the instruction (R15 = next PC) and stop, without building a SVC
-            // frame the generated side never builds.
-            record_service_boundary(instr.swi_imm, instr.pc,
-                                    instr.pc + (thumb ? 2u : 4u));
-            cpu.R[15] = instr.pc + (thumb ? 2u : 4u);
+            // One implementation for both sides: the generated bank reaches
+            // the same service through runtime_swi().
+            dq_bios_mem mem{nullptr, bios_mem_read, bios_mem_write};
+            const uint32_t next = instr.pc + (thumb ? 2u : 4u);
+            if (dq_bios_swi(instr.swi_imm, cpu.R, &mem)) {
+                cpu.R[15] = next;
+                ++steps;
+                continue;
+            }
+            // Unmodelled: finish the instruction (R15 = next PC) and stop,
+            // without building a SVC frame the generated side never builds.
+            record_service_boundary(instr.swi_imm, instr.pc, next);
+            cpu.R[15] = next;
             ++steps;
             continue;
         }
@@ -1290,6 +1344,13 @@ int main(int argc, char** argv) {
         // what the gate feeds back as --stop for the comparing run.
         std::printf("service boundary: swi=0x%02X at=0x%08X pc=0x%08X",
                     g_service_swi, g_service_swi_pc, g_service_next_pc);
+        nl_out();
+    }
+    if (g_step_limit_hit) {
+        /* A wait with no bounded exit: name the bound and the polling PC so the
+         * stop is measured, not a hang. */
+        std::printf("step limit: insns=%u pc=0x%08X", g_insn_count[0],
+                    g_cpu.R[15] & ~1u);
         nl_out();
     }
     std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",
