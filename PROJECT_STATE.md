@@ -368,6 +368,24 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-07, CTR-190 — function seeds carry the run into the SDK init tree):
+
+- **The run reaches 598,941 instructions** (from 598,759), all comparisons PASS,
+  through three measured seeds, each verified by its own gate run:
+  `UnlockGamecardBusLock` (`0x020C6EA4`, +87, stop `func_020c84b4`),
+  `func_020c84b4` (`0x020C84B4`, +47, stop `func_020c8a2c`), then the seven
+  named init/CP15 helpers (`0x020C8A2C`, `0x020C8A34`,
+  `InitializeInterruptContextBlock_020c6ad4`, `0x020C6D48`, `0x020C8A3C`,
+  `0x020CAD00`, `0x020C9288`, +48).
+- The CP15 pair writes `cr6,cr1`/`cr6,cr2` (DTCM setup) and is served by the
+  existing guest CP15 model - the stop was a missing bank entry, not a device.
+- **New stop: `func_020c9bfc` (ARM, 0x10) at `0x020C9BFC`**, called from
+  `func_020cad00` at `0x020CAD08`; the run is inside the SDK init tree that
+  follows gamecard ownership. Next: seed that closure in one batch.
+- Seeds: 246 -> 255, every one with its decomp extent and mode. Host
+  **274,342 checks, 0 failures**, Python **622 OK (16 skipped)**; artifacts are
+  unchanged from CTR-189 (tooling-only change).
+
 Newest (2026-12-07, CTR-189 — EXMEMCNT modelled, the stop reaches a function):
 
 - **The run reaches 598,759 instructions** (from 598,748), all comparisons PASS,

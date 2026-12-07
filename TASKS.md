@@ -5,6 +5,39 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-190 — Three function seeds move the run into the SDK init sequence
+- Owner: harness/execution. Status: **verified-host**.
+- The stop after EXMEMCNT was a **function**, not a device, so this round
+  followed the standing rule (seed the function the stop lands on) three times,
+  each time re-running the gate:
+  1. `UnlockGamecardBusLock` (`_Z21UnlockGamecardBusLocktP15GamecardBusLockPFvvEb`,
+     ARM 0x74, `0x020C6EA4`) - reached through the 0x10 veneer
+     `WeakUnlockGamecardBusLock` (`0x020C6F18`) with `bx ip`. Result
+     **598,759 -> 598,846** (+87), stop `func_020c84b4`, entries 582.
+  2. `func_020c84b4` (ARM 0x6C) - the first call after
+     `InitializeGamecardBusOwnership` returns (`0x020C8378`). Result
+     **598,846 -> 598,893** (+47), stop `func_020c8a2c`, entries 584.
+  3. Seven named helpers in the same init sequence: `func_020c8a2c` (8,
+     `mcr p15,0,r0,cr6,cr1` DTCM setup) and `func_020c8a34` (8, `cr6,cr2`) -
+     served by the guest CP15 model, not a new device - plus
+     `InitializeInterruptContextBlock_020c6ad4` (0x18), `func_020c6d48` (0x34),
+     `func_020c8a3c` (0x70), `func_020cad00` (0x18) and `func_020c9288` (0x48),
+     the direct calls at `0x020C837C`-`0x020C838C`. Result **598,893 ->
+     598,941** (+48), stop `func_020c9bfc`, entries 584.
+- Every seed carries its decomp symbol extent and mode in
+  `arm9_reset_seeds.json` (246 -> 255 functions); no address was guessed, and
+  each new stop was the measured dispatch-miss target.
+- **New stop: `func_020c9bfc` (ARM, 0x10) at `0x020C9BFC`**, called from
+  `func_020cad00` at `0x020CAD08` with `r0=3`; its sibling call at
+  `0x020CAD10` targets `0x020C9F2C`. The run is now inside the SDK init tree
+  that follows gamecard ownership, so the next useful step is to seed that
+  closure in one batch rather than one function per gate run.
+- Coordinator-verified: three gate runs each ending
+  `CTR-016 exact-size boundary: PASS` with all comparisons PASS at
+  598,846 / 598,893 / 598,941; `make -f Makefile.host check` exit 0,
+  **274,342 checks, 0 failures**, Python **622 OK (16 skipped)**,
+  `records-artifacts: PASS`.
+
 ### CTR-189 — EXMEMCNT modelled; the run stops on `UnlockGamecardBusLock`
 - Owner: CTR runtime / harness. Status: **verified-host**; links into the target
   build.

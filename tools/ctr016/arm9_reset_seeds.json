@@ -1455,6 +1455,69 @@
       "reason": "weak binding thunk to the unlock primitive"
     },
     {
+      "name": "func_020c8a2c",
+      "addr": 34376236,
+      "size": 8,
+      "mode": "arm",
+      "reason": "stop at 598,893; `mcr p15,0,r0,cr6,cr1` DTCM setup, served by the guest CP15 model"
+    },
+    {
+      "name": "func_020c8a34",
+      "addr": 34376244,
+      "size": 8,
+      "mode": "arm",
+      "reason": "`mcr p15,0,r0,cr6,cr2` companion to func_020c8a2c; called with 0x023E0021 from func_020c84b4"
+    },
+    {
+      "name": "InitializeInterruptContextBlock_020c6ad4",
+      "addr": 34368212,
+      "size": 24,
+      "mode": "arm",
+      "reason": "direct call in the init sequence following gamecard ownership (0x020C837C)"
+    },
+    {
+      "name": "func_020c6d48",
+      "addr": 34368840,
+      "size": 52,
+      "mode": "arm",
+      "reason": "direct call in the init sequence following gamecard ownership (0x020C8380)"
+    },
+    {
+      "name": "func_020c8a3c",
+      "addr": 34376252,
+      "size": 112,
+      "mode": "arm",
+      "reason": "direct call in the init sequence following gamecard ownership (0x020C8384)"
+    },
+    {
+      "name": "func_020cad00",
+      "addr": 34385152,
+      "size": 24,
+      "mode": "arm",
+      "reason": "direct call in the init sequence following gamecard ownership (0x020C8388)"
+    },
+    {
+      "name": "func_020c9288",
+      "addr": 34378376,
+      "size": 72,
+      "mode": "arm",
+      "reason": "direct call in the init sequence following gamecard ownership (0x020C838C)"
+    },
+    {
+      "name": "func_020c84b4",
+      "addr": 34374836,
+      "size": 108,
+      "mode": "arm",
+      "reason": "stop at 598,846 (dispatch miss); called directly at 0x020C8378, the first call after InitializeGamecardBusOwnership returns"
+    },
+    {
+      "name": "UnlockGamecardBusLock",
+      "addr": 34369188,
+      "size": 116,
+      "mode": "arm",
+      "reason": "stop at 598,759 (dispatch miss through the weak thunk's bx ip); clears the lock id, saves/restores IRQ state around the callback (r3 nonzero selects the FIQ pair 0x020C9728/0x020C973C)"
+    },
+    {
       "name": "TryLockGamecardBusLock",
       "addr": 34369320,
       "size": 108,

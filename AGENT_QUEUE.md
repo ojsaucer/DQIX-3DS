@@ -15,19 +15,26 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-202 (next): seed `UnlockGamecardBusLock` (0x020C6EA4).**
-EXMEMCNT is modelled (CTR-189) and the run now stops on a **dispatch miss at
-`0x020C6EA4`** — `_Z21UnlockGamecardBusLocktP15GamecardBusLockPFvvEb` (ARM,
-0x74), reached from `WeakUnlockGamecardBusLock` (`0x020C6F18`, `bl` at
-`0x020C6E20`) and entered through `bx ip`, so the bank has no entry for it. Add
-it with its size and mode from the decomp symbols, re-run the gate, and report
-the new stop. Its body clears the lock's id (`strh 0` at +4), calls the
-IRQ-save/restore pair (`0x020C9728`/`0x020C973C` or `0x020C96FC`/`0x020C9710`),
-the user callback and `TryLockGamecardBusLock`; those direct calls are
-finder-discovered, so the dispatch entry is the seed that matters. Also
-outstanding: the gamecard lock's second id `0x7F` has no established purpose, and
-any path reaching `WaitByLoop` (`0x02000466`, `svc 3`) needs an explicit SWI
-service rather than a stub.
+**M2-203 (next): seed the SDK init closure in one batch.**
+The run is inside the init tree that follows gamecard ownership and now stops on
+`func_020c9bfc` (`0x020C9BFC`, ARM 0x10), called from `func_020cad00`. Seeding one
+function per gate run costs ~8 minutes each, so decode the direct `bl` targets
+from the named functions in that tree (root `func_020c8368`, entry of the
+sequence that calls `InitializeGamecardBusOwnership`), add every target that has
+a decomp symbol extent, and re-run once. Do not invent an extent: a target with
+no symbol stays a named refusal until its boundaries are established from the
+arm9 image. The new stop is the next objective, and the run should say whether it
+is a device or another missing bank entry.
+
+**M2-202 (done, CTR-190): the stop was a function, and three seeds advanced it.**
+EXMEMCNT modelling left a dispatch miss at `UnlockGamecardBusLock` (0x020C6EA4).
+Seeding it moved the run to `func_020c84b4` (0x020C84B4); seeding that moved it to
+`func_020c8a2c`; seeding that plus six named init/CP15 helpers moved it to
+`func_020c9bfc`. The run went **598,759 -> 598,846 -> 598,893 -> 598,941** (+182
+in total), every comparison PASS at each gate. Seeds 246 -> 255. Also outstanding:
+the gamecard lock's second id `0x7F` has no established purpose, and any path
+reaching `WaitByLoop` (`0x02000466`, `svc 3`) needs an explicit SWI service rather
+than a stub.
 
 **M2-201 (done, CTR-189): EXMEMCNT is modelled, and the stop moved to a function.**
 0x04000204 is a ninth I/O region: it stores what the ARM9 writes and returns it
