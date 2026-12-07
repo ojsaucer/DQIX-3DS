@@ -148,6 +148,14 @@ if [ -z "$STOP" ]; then
         's/^unmapped io: addr=0x[0-9A-Fa-f]* pc=0x\([0-9A-Fa-f][0-9A-Fa-f]*\).*/0x\1/p' \
         "$LOG" | head -n 1)
 fi
+if [ -z "$STOP" ]; then
+    # A BIOS SWI is a named service boundary: both sides stop at the
+    # instruction after it (the port has no recompiled BIOS), so that PC is the
+    # stop and the comparing run must use it.
+    STOP=$(sed -n \
+        's/^service boundary: swi=0x[0-9A-Fa-f]* at=0x[0-9A-Fa-f]* pc=0x\([0-9A-Fa-f][0-9A-Fa-f]*\).*/0x\1/p' \
+        "$LOG" | head -n 1)
+fi
 # The same run resolves the bank's runtime dispatch entries; the comparing
 # run must resolve the same count, so it is derived rather than asserted.
 ENTRIES=$(sed -n 's/.*dispatch:.*entries=\([0-9][0-9]*\).*/\1/p' \

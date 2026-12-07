@@ -15,20 +15,34 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-207 (next): the THUMB BIOS-call thunk in the module-header tail.**
-The gate now stops at `0x020001C0`, the two halfwords `0xDF0B 0x4770`
-(`swi 0x0B; bx lr`) that the SDK keeps in the last 64 bytes of the ARM9 header —
-the `CPUSet` BIOS wrapper. It is reached by `blx 0x020001C0` at `0x020D12FC` in
-the routine at `0x020D12E4`, which passes `sp` as the source, so the call copies
-the stack through BIOS `CPUSet`. The thunk has no decomp symbol, so it is not in
-the seeds; the ARM9 bank config only takes symbol extents. Next: declare the
-header thunk as a constant code extent (its bytes are fixed in the image), teach
-the reference harness to decode and step THUMB state (it currently decodes ARM
-only, which is why the derived odd stop exposed the comparison bug fixed in
-CTR-194), and give the BIOS `swi 0x0B` a named service boundary on both sides
-(`runtime_swi` is already the generated bank's hook, and the harness does not
-define it yet). Stop at or on the SWI only with the effect modelled; do not
-return a fabricated copy result.
+**M2-208 (next): the VRAM bank-control block at `0x04000240`.**
+The honest reset path now stops at `unmapped io: addr=0x04000247 pc=0x020C9C04`
+(after 598,943 agreed instructions): a byte write to `VRAMCNT_H`, the last of the
+four bank-control bytes `0x04000240..0x04000247`, in the same video-init stretch
+that read-modify-writes `DISPCNT_SUB` (`0x02000CB8..0x02000CC4`). Neither the
+port (`ds_mmio.c` attaches no region there) nor the harness models it. Next:
+add the 8 control bytes as one stored, read-back region in `ds_mmio.c` (the same
+shape as EXMEMCNT: the value is kept, no bank mapping, no display effect
+claimed) and route the harness through that model rather than a second copy;
+then re-derive the stop. Do not model LCDC/mapping behaviour, and do not read
+back a mapped address as if banks had been assigned.
+
+**M2-207 (done, CTR-195): the THUMB BIOS-call thunk and the SWI boundary.**
+`thunk_020001c0` is declared as a constant 4-byte THUMB extent (seeds 311 -> 312,
+finder `arm=311 thumb=1`); the reference harness decodes in the CPU's state
+(`ThumbDecoder` when `cpu.thumb`), and a BIOS `swi` is a named service boundary
+on both sides (`runtime_swi()` now exists in the harness): it records
+`swi=0x0B at=0x020001C0`, advances R15 by 2 and stops, with no SVC frame and no
+copy result. Verified in a targeted run from the caller: `--start 0x020D12E4
+--stop 0x020001C2` -> 8/8 instructions, all comparisons PASS.
+The same round removed a false bus model: the harness masked every address onto
+main RAM, so the palette clear at `0x05000000` zeroed the cartridge header (and
+the thunk), `DISPCNT_SUB` aliased to `0x02001000` and the `VRAMCNT_H` byte to
+`0x02000247`. Palette/OAM now come from the port's `dq_ds_vram`, `DISPCNT_SUB`
+is a 4-byte read-back register, and an unmodelled address is recorded and stops
+the run instead of being aliased. Run: all comparisons PASS at 598,943
+instructions (not comparable with CTR-194's 599,594, which was measured under
+the aliasing bus).
 
 **M2-206 (queued, tool): bound the generated run so a wait is a reported stop.**
 The harness caps only the reference interpreter (2M steps); a wait loop compiled

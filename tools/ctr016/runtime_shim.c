@@ -13,7 +13,10 @@
  */
 #include "runtime_arm.h"
 
+#include <stdbool.h>
 #include <stdint.h>
+
+#include "dqix3ds/memory.h"
 
 /* Mode -> bank. User (0x10) and System (0x1F) share the user bank. */
 static unsigned mode_to_bank(uint32_t cpsr) {
@@ -161,4 +164,13 @@ void runtime_exception_return(uint32_t new_pc) {
     g_cpu.cpsr = spsr;
     bank_in(mode_to_bank(spsr));
     g_cpu.R[15] = new_pc;
+}
+
+/* The comparison harness maps palette RAM and OAM straight into the port's
+ * dq_ds_vram stores (harness.cpp mem_at), so it never builds the port's region
+ * bus and there is nothing for src/core/ds_vram.c's attach call to attach to. */
+bool dq_bus_attach_io(dq_bus *bus, const dq_bus_io_region *region) {
+    (void)bus;
+    (void)region;
+    return false;
 }

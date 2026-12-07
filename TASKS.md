@@ -5,6 +5,55 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-195 — The THUMB BIOS thunk and its SWI boundary; the bus stops aliasing devices into RAM
+- Owner: harness/execution. Status: **verified-host**.
+- Seeds 311 -> **312**: `thunk_020001c0` (`0x020001C0`, 4 bytes, mode `thumb`),
+  declared as a constant code extent because it has no decomp symbol. The finder
+  reports `arm=311 thumb=1`, and the emitted bank has the THUMB entry.
+- The reference harness now decodes in the CPU's state: it fetches a halfword and
+  uses `ThumbDecoder` when `cpu.thumb` is set. A BIOS `swi` is a **named service
+  boundary**, not something to execute: `runtime_swi()` (declared in
+  `runtime_arm.h`, previously undefined in the harness) records
+  `swi=0x0B at=0x020001C0`, sets R15 to the next PC and stops; the reference loop
+  records the same boundary and stops. No SVC frame is built on either side and
+  no copy result is invented. `tools/ctr016/check_reset_path.sh` derives `STOP`
+  from the `service boundary:` line when the miss run ends there.
+- Targeted verification (start at the caller, stop at the boundary):
+  `--start 0x020D12E4 --stop 0x020001C2` -> **8/8 instructions**, registers,
+  cpsr, memory, dispatch and completion all PASS, and
+  `service boundary: swi=0x0B at=0x020001C0 pc=0x020001C2`.
+- **A false bus model was found and removed.** The harness mapped every address
+  onto a 16 MiB main-RAM array (`(addr - 0x02000000) & 0xFFFFFF`), so device
+  writes landed in main RAM. Measured consequences on this path: the crt0's
+  1 KiB palette clear (`str` at `0x02000964`) to `0x05000000` aliased to offset
+  `0x000` and zeroed the cartridge header — including the thunk at
+  `0x020001C0`; the `DISPCNT_SUB` read-modify-write at `0x02000CB8..0x02000CC4`
+  aliased to `0x02001000`; and the `VRAMCNT_H` byte write at `0x020C9C04`
+  aliased to `0x02000247`. The reference therefore executed zeros while the bank
+  ran its compiled bytes.
+- Model: palette RAM and OAM come from the port's own `dq_ds_vram`
+  (`src/core/ds_vram.c`, 1 KiB each), `DISPCNT_SUB` is a 4-byte read-back
+  register (parity with `DQ_DS_REG_DISPCNTSUB` in `ds_mmio.c`), display device
+  state is reset before each side, and any address outside main RAM, ITCM,
+  palette, OAM and the I/O page is **recorded and stops the run** instead of
+  being aliased into main RAM. Palette/OAM also join the compared memory hash.
+- **Result: 598,943 guest instructions**, all comparisons
+  **PASS (598943/598943)**, 584 dispatch entries, `misses=0`, gate
+  **`CTR-016 exact-size boundary: PASS`**. New stop:
+  `unmapped io: addr=0x04000247 pc=0x020C9C04` — a byte write to `VRAMCNT_H`
+  in the video init, the first address the port does not model either.
+- Not comparable with CTR-194's 599,594: that number was measured under the
+  aliasing bus, which is now known to be false. The 651-instruction difference
+  is the length of the video-init stretch the old model walked through silently
+  corrupted memory.
+- Scope: `tools/ctr016/harness.cpp`, `tools/ctr016/runtime_shim.c`
+  (`dq_bus_attach_io` stub: the harness maps the palette/OAM stores directly and
+  never builds the port's region bus), `tools/ctr016/check_exact_size_boundary.sh`
+  (links `src/core/ds_vram.c`), `tools/ctr016/check_reset_path.sh`,
+  `tools/ctr016/arm9_reset_seeds.json` (312). No `src/` change, so the ELF and
+  both packages are unchanged.
+- Host: **274,374 checks, 0 failures**; `records-artifacts: PASS`.
+
 ### CTR-194 — The ARM7 registration transport is a shared-RAM write; the path leaves the wait
 - Owner: harness/execution. Status: **verified-host**.
 - Transport established, not assumed: the side-1 command mask the ARM9 polls is

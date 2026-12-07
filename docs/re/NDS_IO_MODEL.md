@@ -5,7 +5,36 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (CTR-194, 2026-12-07)
+## Current stop (CTR-195, 2026-12-07)
+
+The reset path executes **598,943** instructions and stops on
+`unmapped io: addr=0x04000247 pc=0x020C9C04` — a byte write to `VRAMCNT_H`, the
+last of the eight VRAM bank-control bytes at `0x04000240..0x04000247`, inside the
+video-init stretch that also read-modify-writes `DISPCNT_SUB`
+(`0x02000CB8..0x02000CC4`). Neither this model nor `ds_mmio.c` answers that
+block, so the run stops there instead of continuing on a guess.
+
+What changed in the model:
+
+- **`0x04001000` (`DISPCNT_SUB`, engine B) is answered.** Four bytes that read
+  back as written, matching `DQ_DS_REG_DISPCNTSUB` in `ds_mmio.c`. The crt0
+  reads it, clears bit 16 and writes it back; before this the address was not
+  in the answered window and stopped the run at `0x02000CC0`.
+- **An unmodelled address no longer aliases main RAM.** The harness used to map
+  every address with `(addr - 0x02000000) & 0xFFFFFF`, which put device writes
+  into main RAM. Measured: the 1 KiB palette clear at `0x05000000` (`str` at
+  `0x02000964`) zeroed the cartridge header including the THUMB thunk at
+  `0x020001C0`, `DISPCNT_SUB` aliased to `0x02001000`, and `0x04000247` aliased
+  to `0x02000247`. Palette RAM and OAM now come from the port's own
+  `dq_ds_vram` stores, and anything outside main RAM, ITCM, palette, OAM and the
+  I/O page is recorded and stops the run.
+- Display-register state (`0x04000000..0x0400005F` and `DISPCNT_SUB`) is reset
+  before each side of the comparison, and palette/OAM join the compared memory
+  hash.
+- The stop is therefore **earlier in the path but later in the boot**: the old
+  599,594 was measured with the corrupted aliasing bus and is not comparable.
+
+## Stop history: CTR-194 (2026-12-07)
 
 The reset path executes **599,594** instructions and stops on the **entry of the
 THUMB BIOS-call thunk at `0x020001C0`** — the first target outside both banks.

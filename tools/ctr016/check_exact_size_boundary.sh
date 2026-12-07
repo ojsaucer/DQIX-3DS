@@ -478,6 +478,10 @@ run_host_variant() {
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/cp15.c" -o "$WORK/cp15_core$suffix.o"
     # The IPC block has one model for the harness and the port (M2-198).
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/ipc.c" -o "$WORK/ipc$suffix.o"
+    # Palette RAM and OAM come from the port's own device model: the crt0 clears
+    # both before its first call, and a harness-only mirror of them onto main RAM
+    # zeroed the cartridge header instead.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/ds_vram.c" -o "$WORK/ds_vram$suffix.o"
     "$HOST_CXX" "${cxxflags[@]}" \
         "$REPO_ROOT/tools/ctr016/harness.cpp" \
         "${core_cxx[@]}" \
@@ -487,7 +491,8 @@ run_host_variant() {
         "$WORK/runtime_shim$suffix.o" \
         "$WORK/guest_irq$suffix.o" \
         "$WORK/cp15_guest$suffix.o" "$WORK/cp15_core$suffix.o" \
-        "$WORK/ipc$suffix.o" -o "$WORK/harness$suffix"
+        "$WORK/ipc$suffix.o" "$WORK/ds_vram$suffix.o" \
+        -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"
     local -a itcm_args=()

@@ -1943,6 +1943,13 @@
       "size": 84,
       "mode": "arm",
       "reason": "init closure from func_020c8368 (degree-1 tail; re-seeded once the ARM7 side-1 registration is modelled); 1 caller(s), 3 callee(s)"
+    },
+    {
+      "name": "thunk_020001c0",
+      "addr": 33554880,
+      "size": 4,
+      "mode": "thumb",
+      "reason": "module-header THUMB BIOS thunk 0xDF0B 0x4770 (swi 0x0B; bx lr) reached by blx at 0x020D12FC; no decomp symbol, constant bytes in the image"
     }
   ],
   "escapes": [

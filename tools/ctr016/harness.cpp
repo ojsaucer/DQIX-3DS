@@ -6,7 +6,9 @@
 #include "dqix3ds/guest_irq.h"
 #include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
+#include "dqix3ds/ds_vram.h"
 #include "arm_decode.h"
+#include "thumb_decode.h"
 #include "interpreter.h"
 
 #include <array>
@@ -96,11 +98,31 @@ std::vector<uint32_t> g_return_stack;
 void nl_out() { std::fputc(10, stdout); }
 void nl_err() { std::fputc(10, stderr); }
 
+// Palette RAM and OAM are the port's own dq_ds_vram stores (src/core/ds_vram.c),
+// not mirrors of main RAM. Masking 0x05000000 onto main RAM made the crt0's
+// 1 KiB palette clear zero the cartridge header, including the THUMB thunk at
+// 0x020001C0, so the reference ran zeros there while the bank ran its compiled
+// `swi 0x0B`.
+dq_ds_vram g_vram;
+uint8_t g_unmapped_scratch[8];
+
+void record_unmapped_io(uint32_t addr);
+
 uint8_t* mem_at(uint8_t* base, uint32_t addr) {
     // ITCM is a distinct 32 KiB region, not a mirror of main RAM.
     if ((addr - kItcmBase) < kItcmSize)
         return g_itcm_gen.data() + (addr - kItcmBase);
-    return base + ((addr - kMainBase) & (kMainSize - 1u));
+    // Main RAM and its mirrors, 0x02000000..0x02FFFFFF.
+    if ((addr - kMainBase) < kMainSize)
+        return base + (addr - kMainBase);
+    if ((addr - DQ_DS_PALETTE_BASE) < DQ_DS_VRAM_WINDOW)
+        return g_vram.palette + (addr - DQ_DS_PALETTE_BASE);
+    if ((addr - DQ_DS_OAM_BASE) < DQ_DS_VRAM_WINDOW)
+        return g_vram.oam + (addr - DQ_DS_OAM_BASE);
+    // No model for this region: record the address and let the run stop there
+    // instead of aliasing the access into main RAM.
+    record_unmapped_io(addr);
+    return g_unmapped_scratch;
 }
 
 // Restore the ITCM module image before each run, so the generated and the
@@ -148,6 +170,22 @@ uint32_t g_unmapped_io_addr = 0;
 uint32_t g_unmapped_io_pc = 0;
 bool g_unmapped_io = false;
 
+/* A BIOS SWI is a named service boundary, not something to execute: the port has
+ * no recompiled BIOS, so both sides stop at the instruction after the SWI and the
+ * gate records where. Same shape as an unmapped-device access. */
+bool g_service_boundary = false;
+uint32_t g_service_swi = 0;
+uint32_t g_service_swi_pc = 0;
+uint32_t g_service_next_pc = 0;
+
+void record_service_boundary(uint32_t swi_imm, uint32_t at, uint32_t next) {
+    if (g_service_boundary) return;
+    g_service_boundary = true;
+    g_service_swi = swi_imm;
+    g_service_swi_pc = at & ~1u;
+    g_service_next_pc = next & ~1u;
+}
+
 // The I/O handlers are consulted by the bus for every slow address (main
 // RAM, mirrors, VRAM, the I/O page), so they must only answer inside the
 // documented 4 KiB window; everything else keeps its ordinary mapping.
@@ -160,9 +198,27 @@ bool g_unmapped_io = false;
 // status bits are 0 for the same reason while its enable and VCount-setting bits
 // round-trip. Nothing else in the block is answered.
 uint32_t g_display[0x60u / 4u];
+// Engine B's DISPCNT at 0x04001000: 4 bytes that read back as written. The
+// crt0 reads it, clears bit 16 and writes it back (0x02000CB8..0x02000CC4);
+// the port models the same 4-byte register (DQ_DS_REG_DISPCNTSUB, ds_mmio.c).
+uint32_t g_dispcnt_sub;
 void record_unmapped_io(uint32_t addr);
 
+void display_fixture() {
+    std::memset(g_display, 0, sizeof g_display);
+    g_dispcnt_sub = 0;
+}
+
 bool display_read(uint32_t addr, uint32_t width, uint32_t *value) {
+    if (addr - DQ_DS_REG_DISPCNTSUB < 4u) {
+        const uint32_t sh = (addr - DQ_DS_REG_DISPCNTSUB) * 8u;
+        const uint32_t mask = (width == 4u)
+                                  ? 0xFFFFFFFFu
+                                  : ((width == 2u) ? (0xFFFFu << sh)
+                                                   : (0xFFu << sh));
+        *value = (g_dispcnt_sub >> sh) & mask;
+        return true;
+    }
     const uint32_t off = addr - 0x04000000u;
     if (addr < 0x04000000u || off >= 0x60u) return false;
     if (off == 6u) { *value = 0u; return true; }            // VCOUNT
@@ -187,6 +243,15 @@ bool display_read(uint32_t addr, uint32_t width, uint32_t *value) {
 }
 
 bool display_write(uint32_t addr, uint32_t width, uint32_t value) {
+    if (addr - DQ_DS_REG_DISPCNTSUB < 4u) {
+        const uint32_t sh = (addr - DQ_DS_REG_DISPCNTSUB) * 8u;
+        const uint32_t mask = (width == 4u)
+                                  ? 0xFFFFFFFFu
+                                  : ((width == 2u) ? (0xFFFFu << sh)
+                                                   : (0xFFu << sh));
+        g_dispcnt_sub = (g_dispcnt_sub & ~mask) | ((value << sh) & mask);
+        return true;
+    }
     const uint32_t off = addr - 0x04000000u;
     if (addr < 0x04000000u || off >= 0x60u) return false;
     if (off == 6u) return true;                             // VCOUNT is read-only
@@ -208,7 +273,11 @@ bool display_write(uint32_t addr, uint32_t width, uint32_t value) {
 }
 
 bool in_io_window(uint32_t addr) {
-    return (addr - 0x04000000u) < 0x1000u;
+    // The 4 KiB ARM9 I/O page, plus engine B's DISPCNT at 0x04001000: the one
+    // engine-B register the port models (DQ_DS_REG_DISPCNTSUB in ds_mmio.c) and
+    // the one the crt0 touches (read, clear bit 16, write back).
+    return (addr - 0x04000000u) < 0x1000u ||
+           (addr - DQ_DS_REG_DISPCNTSUB) < 4u;
 }
 
 void record_unmapped_io(uint32_t addr) {
@@ -425,6 +494,8 @@ bool ds_io_write32(uint32_t addr, uint32_t value) {
 dq_guest_cp15 g_guest_cp15;
 
 void fixture(uint8_t* mem) {
+    dq_ds_vram_init(&g_vram);
+    display_fixture();
     dq_guest_cp15_init(&g_guest_cp15);
     dq_guest_cp15_install(&g_guest_cp15);
     std::memset(mem, 0, kMainSize);
@@ -511,6 +582,23 @@ uint32_t fnv1a(const uint8_t* data, size_t n) {
     return h;
 }
 
+uint32_t fnv1a_mix(uint32_t h, const uint8_t* data, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        h ^= data[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+// Main RAM plus the device stores the port models outside it, so a comparison
+// covers every byte either side can change.
+uint32_t state_hash(const uint8_t* mem, size_t n) {
+    uint32_t h = fnv1a(mem, n);
+    h = fnv1a_mix(h, g_vram.palette, sizeof g_vram.palette);
+    h = fnv1a_mix(h, g_vram.oam, sizeof g_vram.oam);
+    return h;
+}
+
 uint32_t ref_cpsr(const armv4t::CPUState& c) {
     return (c.cpsr.n ? (1u << 31) : 0u) |
            (c.cpsr.z ? (1u << 30) : 0u) |
@@ -532,7 +620,14 @@ struct RefBus final : armv4t::Bus {
         // aliased main-RAM bytes while the generated bank ran the real ones.
         if ((addr - kItcmBase) < kItcmSize)
             return g_itcm_ref.data() + (addr - kItcmBase);
-        return mem->data() + ((addr - kMainBase) & (kMainSize - 1u));
+        if ((addr - kMainBase) < kMainSize)
+            return mem->data() + (addr - kMainBase);
+        if ((addr - DQ_DS_PALETTE_BASE) < DQ_DS_VRAM_WINDOW)
+            return g_vram.palette + (addr - DQ_DS_PALETTE_BASE);
+        if ((addr - DQ_DS_OAM_BASE) < DQ_DS_VRAM_WINDOW)
+            return g_vram.oam + (addr - DQ_DS_OAM_BASE);
+        record_unmapped_io(addr);
+        return g_unmapped_scratch;
     }
     uint8_t read8(uint32_t addr) override { return *at(addr); }
     uint16_t read16(uint32_t addr) override {
@@ -831,6 +926,17 @@ void runtime_unimplemented_op(const char* op_name, uint32_t pc) {
     std::abort();
 }
 
+// The generated bank calls this for every SWI (`emit_swi` advances R15 to the
+// next instruction first, then returns). No recompiled BIOS exists in this
+// port, so record the call as a boundary and unwind instead of entering a
+// vector: the reference side does the same without its SVC frame.
+void runtime_swi(uint32_t swi_imm) {
+    const uint32_t width = (g_cpu.cpsr & CPSR_T_BIT) ? 2u : 4u;
+    const uint32_t next = g_cpu.R[15] & ~1u;
+    record_service_boundary(swi_imm, next - width, next);
+    g_nds_unwinding = 1;
+}
+
 }  // extern "C"
 
 namespace {
@@ -881,6 +987,11 @@ GenResult run_generated() {
     std::memset(g_ds_io.dma, 0, sizeof g_ds_io.dma);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
+    g_service_boundary = false;
+    g_service_swi = 0;
+    g_service_swi_pc = 0;
+    g_service_next_pc = 0;
+    g_nds_unwinding = 0;
     init_generated_bus();
     fixture(g_mem.data());
 
@@ -889,9 +1000,10 @@ GenResult run_generated() {
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
     out.cpsr = g_cpu.cpsr;
-    out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
+    out.mem_hash = state_hash(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = (g_stats.sentinel_dispatches > 0 || g_unmapped_io ||
+                     g_service_boundary ||
                      (g_stop != 0u && (g_cpu.R[15] & ~1u) == (g_stop & ~1u))) &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
     return out;
@@ -922,7 +1034,7 @@ GenResult run_switch_generated(uint32_t selector) {
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
     out.cpsr = g_cpu.cpsr;
-    out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
+    out.mem_hash = state_hash(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = g_stats.sentinel_dispatches > 0 &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
@@ -940,6 +1052,10 @@ RefResult run_reference() {
     std::memset(g_ds_io.dma, 0, sizeof g_ds_io.dma);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
+    g_service_boundary = false;
+    g_service_swi = 0;
+    g_service_swi_pc = 0;
+    g_service_next_pc = 0;
     RefBus bus;
     bus.mem = &mem;
 
@@ -955,9 +1071,28 @@ RefResult run_reference() {
     unsigned steps = 0;
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&
            !(g_stop != 0u && (cpu.R[15] & ~1u) == (g_stop & ~1u)) &&
-           !g_unmapped_io && steps < kReferenceStepLimit) {
-        const uint32_t word = bus.read32(cpu.R[15]);
-        const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
+           !g_unmapped_io && !g_service_boundary &&
+           steps < kReferenceStepLimit) {
+        // Decode in the state the CPU is in: the path now enters a THUMB BIOS
+        // thunk, and decoding its halfwords as ARM words made the reference
+        // execute data.
+        const bool thumb = cpu.thumb;
+        const uint32_t word = thumb ? bus.read16(cpu.R[15])
+                                    : bus.read32(cpu.R[15]);
+        const auto instr = thumb
+            ? armv4t::ThumbDecoder::decode(static_cast<uint16_t>(word),
+                                           cpu.R[15])
+            : armv4t::ArmDecoder::decode(word, cpu.R[15]);
+        if (instr.op == armv4t::IrOp::SWI) {
+            // Same boundary the generated bank records in runtime_swi(): finish
+            // the instruction (R15 = next PC) and stop, without building a SVC
+            // frame the generated side never builds.
+            record_service_boundary(instr.swi_imm, instr.pc,
+                                    instr.pc + (thumb ? 2u : 4u));
+            cpu.R[15] = instr.pc + (thumb ? 2u : 4u);
+            ++steps;
+            continue;
+        }
         uint32_t cycles = 0;
         const auto res = armv4t::Interpreter::step(cpu, bus, instr, &cycles);
         if (res == armv4t::Interpreter::Result::Normal) {
@@ -976,12 +1111,12 @@ RefResult run_reference() {
     RefResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
     out.cpsr = ref_cpsr(cpu);
-    out.mem_hash = fnv1a(mem.data(), mem.size());
+    out.mem_hash = state_hash(mem.data(), mem.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u) ||
                     (g_stop != 0u &&
                      (cpu.R[15] & ~1u) == (g_stop & ~1u)) ||
-                    g_unmapped_io;
+                    g_unmapped_io || g_service_boundary;
     g_ref_mem = std::move(mem);
     return out;
 }
@@ -1007,7 +1142,7 @@ GenResult run_const_generated() {
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
     out.cpsr = g_cpu.cpsr;
-    out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
+    out.mem_hash = state_hash(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = g_stats.sentinel_dispatches > 0 &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
@@ -1049,7 +1184,7 @@ RefResult run_const_reference() {
     RefResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
     out.cpsr = ref_cpsr(cpu);
-    out.mem_hash = fnv1a(mem.data(), mem.size());
+    out.mem_hash = state_hash(mem.data(), mem.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
     g_ref_mem = std::move(mem);
@@ -1095,7 +1230,7 @@ RefResult run_switch_reference(uint32_t selector) {
     RefResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = cpu.R[i];
     out.cpsr = ref_cpsr(cpu);
-    out.mem_hash = fnv1a(mem.data(), mem.size());
+    out.mem_hash = state_hash(mem.data(), mem.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u);
     g_ref_mem = std::move(mem);
@@ -1262,6 +1397,13 @@ int main(int argc, char** argv) {
     if (g_unmapped_io) {
         std::printf("unmapped io: addr=0x%08X pc=0x%08X", g_unmapped_io_addr,
                     g_unmapped_io_pc);
+        nl_out();
+    }
+    if (g_service_boundary) {
+        // swi=/at= name the service; pc= is where both sides stop, which is
+        // what the gate feeds back as --stop for the comparing run.
+        std::printf("service boundary: swi=0x%02X at=0x%08X pc=0x%08X",
+                    g_service_swi, g_service_swi_pc, g_service_next_pc);
         nl_out();
     }
     std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",

@@ -368,6 +368,31 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-07, CTR-195 — the THUMB thunk and its SWI boundary; the bus stops aliasing devices into RAM):
+
+- **The reset path reaches 598,943 instructions**, all comparisons
+  PASS (598943/598943), 584 dispatch entries, `misses=0`, gate
+  **`CTR-016 exact-size boundary: PASS`**. Stop:
+  `unmapped io: addr=0x04000247 pc=0x020C9C04`, a byte write to `VRAMCNT_H`.
+- `thunk_020001c0` is a declared 4-byte THUMB code extent (seeds 311 -> 312,
+  finder `arm=311 thumb=1`); the reference decodes in the CPU's state and a BIOS
+  `swi` is a named service boundary on both sides (`runtime_swi()` filled in),
+  recorded as `swi=0x0B at=0x020001C0 pc=0x020001C2` with no SVC frame and no
+  fabricated copy result. Targeted run from the caller (`--start 0x020D12E4
+  --stop 0x020001C2`): 8/8 instructions, every comparison PASS.
+- The harness's bus was wrong and is fixed: every address was masked onto main
+  RAM, so the palette clear at `0x05000000` (`str` at `0x02000964`) zeroed the
+  cartridge header including the thunk, `DISPCNT_SUB` aliased to `0x02001000`
+  and the `VRAMCNT_H` byte to `0x02000247` — the reference ran zeros while the
+  bank ran compiled bytes. Palette/OAM now come from the port's `dq_ds_vram`,
+  `DISPCNT_SUB` is a 4-byte read-back register (port parity), device state is
+  reset per side, and an unmodelled address is recorded and stops the run.
+- The 651-instruction difference from CTR-194's 599,594 is the corrupted
+  video-init stretch; the older number was measured under the aliasing bus and
+  is not comparable.
+- Host **274,374 checks, 0 failures**; `records-artifacts: PASS`. No `src/`
+  change, so the ELF and both packages are unchanged.
+
 Newest (2026-12-07, CTR-194 — the ARM7 registration is a shared-RAM write; the wait completes):
 
 - **The reset path reaches 599,594 instructions** (from 599,500), all comparisons
