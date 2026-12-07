@@ -1,8 +1,9 @@
 /* BIOS service tests.
  *
- * The only service modelled so far is CpuSet (SWI 0x0B), and the contract is
- * the hardware's: count and width from the control word, fill reads one unit
- * and repeats it, copy moves count units, and an unmodelled service reports
+ * CpuSet (SWI 0x0B) and WaitByLoop (SWI 0x03) are modelled. The contract is the
+ * hardware's: count and width from the control word, fill reads one unit and
+ * repeats it, copy moves count units; WaitByLoop has no observable state, so it
+ * retires without touching a register or memory. An unmodelled service reports
  * false so the caller keeps its boundary stop instead of running a fabricated
  * result.
  */
@@ -118,6 +119,22 @@ TEST_CASE(test_bios_cpuset_copies_and_width) {
     CHECK_EQ_INT(ram.bytes[0x70u], 0);
 }
 
+TEST_CASE(test_bios_waitbyloop_retires_without_effects) {
+    test_ram ram;
+    memset(&ram, 0, sizeof ram);
+    const dq_bios_mem mem = ram_ops(&ram);
+    uint32_t regs[16] = {0};
+    regs[0] = 1;      /* start */
+    regs[1] = 0x1000; /* end */
+    regs[15] = 0x02000468u;
+
+    CHECK(dq_bios_swi(DQ_BIOS_SWI_WAITBYLOOP, regs, &mem));
+    CHECK_EQ_INT(regs[0], 1u);
+    CHECK_EQ_INT(regs[1], 0x1000u);
+    CHECK_EQ_INT(regs[15], 0x02000468u);
+    CHECK_EQ_INT(ram.bytes[0], 0);
+}
+
 TEST_CASE(test_bios_unmodelled_service_is_refused) {
     test_ram ram;
     memset(&ram, 0, sizeof ram);
@@ -142,5 +159,6 @@ void test_guest_bios_all(void);
 void test_guest_bios_all(void) {
     test_bios_cpuset_fills_32bit();
     test_bios_cpuset_copies_and_width();
+    test_bios_waitbyloop_retires_without_effects();
     test_bios_unmodelled_service_is_refused();
 }

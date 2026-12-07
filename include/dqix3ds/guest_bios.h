@@ -22,6 +22,14 @@
  * word is the zero the caller just stored at [sp]: the service writes one zero
  * word to 0x0211214C. Nothing else may be inferred from it.
  *
+ *   0x03 WaitByLoop start (R0), end (R1): the BIOS spins until the counter
+ *                  reaches the end value. The loop's only effect is elapsed
+ *                  time, which this model does not reproduce: the service
+ *                  retires immediately and changes no register or memory. The
+ *                  reset path calls it once per gamecard retry
+ *                  (`src/NitroSDK/Main/func_020d16b0.cpp:126`), so the delay it
+ *                  removes is a timing difference, not a state difference.
+ *
  * A service that is not modelled returns false, and the caller keeps its
  * boundary-stop behaviour: the run records where it stopped instead of
  * executing a fabricated result.
@@ -37,6 +45,7 @@ extern "C" {
 #endif
 
 #define DQ_BIOS_SWI_CPUSET 0x0Bu
+#define DQ_BIOS_SWI_WAITBYLOOP 0x03u
 
 /* CpuSet control bits (GBATEK). */
 #define DQ_BIOS_CPUSET_COUNT_MASK 0x001FFFFFu

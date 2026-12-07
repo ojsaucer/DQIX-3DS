@@ -432,6 +432,11 @@ pair walks, and the next card probe is named):
   Thumb, so that call is the derived stop (M2-222). Before the BIOS window it
   stopped one step earlier on the `0xFFFF0020` read, and before the whole-ROM
   window on the `0x0801FFFE` header read (M2-220 need).
+- **BIOS services:** CpuSet (0x0B) and WaitByLoop (0x03) are modelled in
+  `src/core/guest_bios.c` with unit tests; modelling WaitByLoop showed that the
+  wrapper's caller is a gamecard-completion retry loop
+  (`func_020d16b0.cpp:125`) waiting on `0x0211214C`, which nothing sets yet —
+  the next blocker (M2-222).
 - **A harness defect was found and fixed by the 315-seed run:** the generated
   bank's own `NdsBus` read/write methods did not consult the card window (only
   the interpreter bus and the DMA callbacks did). Generated reads of

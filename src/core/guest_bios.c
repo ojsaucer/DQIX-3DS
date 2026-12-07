@@ -44,6 +44,11 @@ bool dq_bios_swi(uint32_t number, uint32_t regs[16], const dq_bios_mem *mem) {
     case DQ_BIOS_SWI_CPUSET:
         cpuset(regs, mem);
         return true;
+    case DQ_BIOS_SWI_WAITBYLOOP:
+        /* R0 start, R1 end: the BIOS spins until they meet. Nothing the guest
+         * can observe changes, and this model does not advance time, so the
+         * service retires here. */
+        return true;
     default:
         /* Not modelled: the caller records the boundary instead of running a
          * fabricated service. */

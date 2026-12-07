@@ -92,13 +92,14 @@ latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
 instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
 and is corrected.
 
-**M2-222 (next): the first target outside the bank is a BIOS wrapper.** With
-card and BIOS mapped the gate passes at 601,346 instructions and stops at
-`0x02000466` = `WaitByLoop` (Thumb, `svc 3; bx lr`), called from
-`func_020d16b0` at `0x020D184C`. The wide bank decodes ARM only, so either
-recognise the wrapper addresses as SWI services (harness path that matches the
-interpreter) or decode Thumb in the bank; SWI 3 then needs a model in
-`dq_bios_swi`. Do not special-case the call site.
+**M2-222 (next): the retry loop waits for a gamecard completion flag.** SWI 3
+(`WaitByLoop`) is now modelled, which exposed `func_020d16b0.cpp:125`:
+`while (data_0211214c.unknown_0_ != true) WaitByLoop(1);` — the flag `0x0211214C`
+is never set because the gamecard transfer has no completion model, so the
+reference spins to the 2,000,000-step bound at `0x020D1848`. Model the
+`0x040001A0` command/status or its completion path. Do not special-case the
+loop, and do not retire the Thumb wrapper inside the harness (tried: the
+generated run ended at 601,348 instead of returning to its caller).
 
 **M2-221 (done, 2026-12-07): the harness maps the ARM9 BIOS.** `--bios9` maps
 the owner's 4 KiB `bios9.bin` at `0xFFFF0000` read-only (`bios9:
