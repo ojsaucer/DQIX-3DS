@@ -5,6 +5,60 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-186 — The step executes guest code
+- Owner: CTR runtime (workstream: execution). Status: **verified-host**;
+  links into the target build.
+- `dq_game_runtime_step` now runs three phases: if a registered bank owns the
+  current PC (mode from `CPSR.T`), execute one bounded generated slice at that PC
+  with an instruction budget of `guest_cycles` (at most one guest instruction per
+  requested cycle — an upper bound on work, not a timing claim), letting the
+  bank's `runtime_should_yield` end it earlier; then advance timers by the cycles
+  the bank actually ticked (`runtime_tick` accounting, falling back to the
+  requested cycles when it ticked none); then the existing delivery point, with
+  CPSR read after the slice.
+- A PC no bank owns executes nothing and records no fault, so frames before the
+  guest reaches banked code stay silent instead of filling the fault field.
+  `enter`/`enter_interpreted` keep their old semantics; `step_info` gained
+  `executed`, `insns`, `cycles`; the signature is unchanged so `src/ctr/main.c`
+  needed no edit.
+- New `test_game_runtime_step_executes`: synthetic bank retiring one instruction
+  and ticking 2 cycles each — `step(10)` reports 10 insns / 20 cycles; a 0xFFFF
+  reload timer overflows from the slice's cycles when only 2 were requested; an
+  unowned PC reports `executed=false`, 0 insns, 5 cycles, `fault=none`.
+- Honest limit: the step cannot run a handler or an exception return, so once an
+  IRQ is delivered with `PC=0x18` the next step finds no bank there and executes
+  nothing until a handler exists or the guest is banked past the vector.
+- Coordinator-verified on the integrated tree: `make -f Makefile.host check`
+  exit 0, **274,277 checks, 0 failures**, Python **622 OK (16 skipped)**.
+
+### CTR-185 — The ARM7 sync partner is in the game's own firmware; the handshake completes
+- Owner: IPC (workstream: execution boundary). Status: **verified-host**.
+- Evidence, from `build/tmp/extract-usa/arm7/arm7.bin` (load base `0x02380000`
+  per `arm7.yaml`): the ARM7's IPC init contains the exact counterpart of the
+  ARM9's wait —
+  `0x02386BF0 lsl r0,r5,#8` / `0x02386BF4 strh r0,[r8]` (send nibble r5, from 8)
+  / `0x02386BFC bl delay` / `0x02386C00 ldrh r0,[r8]` / `0x02386C04 and r0,#15` /
+  `0x02386C08 cmp r0,r5` / `0x02386C10 sub r5,#1` / `0x02386C18 bge`.
+  It writes a nibble unprompted and waits to read its own echo back; not
+  interrupt-driven at this point. **Coordinator re-disassembled and confirmed
+  this window instruction-for-instruction.**
+- Implemented `dq_ipc_enable_peer()` in `ipc.h`/`ipc.c` with those addresses
+  cited: the receive nibble reads the partner's current send value (starting at
+  8) and an echoed write advances it 8→7→…→0, ending at zero because the
+  firmware loop ends there. Disabled by default, so every existing test is
+  unchanged. `harness.cpp` now routes IPCSYNC/IPCFIFOCNT/IPCFIFOSEND in both the
+  16- and 32-bit paths and enables the peer at both fixtures.
+- **Result: 598,326 → 598,628 guest instructions** (+302), all comparisons
+  **PASS (598628/598628)**, `sentinel=1`, `misses=0`, gate verdict
+  `CTR-016 exact-size boundary: PASS` (coordinator re-ran it).
+- **New stop: `0x020C6D7C`, an unbanked function** (579 dispatch entries), not an
+  I/O refusal. The game now runs with **IE = `0x00040000`** — it has enabled the
+  IPC interrupt, which is exactly the ARM7-facing surface CTR-173 predicted.
+- New `tests/test_ipc.c` (5 cases) registered in the suite.
+- Known for later: the ARM7 has a second sync routine at `0x023907EC` that waits
+  for *received == 1* and then clears the sync register — a later handshake, to
+  model when execution reaches it.
+
 ### CTR-184 — Guest time is driven from the frame loop (the step now has a caller)
 - Owner: CTR runtime (workstream: execution). Status: **verified-host**;
   links into the target build.

@@ -61,6 +61,12 @@ typedef struct dq_ipc {
     uint32_t send_head;
     uint32_t send_count;
 
+    /* Optional sync partner, modelled from the game's own ARM7 firmware.
+     * Disabled by default so the bare ARM9-side model stays unchanged. */
+    bool peer_active;
+    uint8_t peer_send;        /* nibble the partner currently sends */
+    uint32_t peer_advances;   /* times the ARM9 echoed it and it stepped */
+
     /* Diagnostics: what the guest actually did. */
     uint32_t sync_writes;
     uint32_t control_writes;
@@ -71,6 +77,24 @@ typedef struct dq_ipc {
 } dq_ipc;
 
 void dq_ipc_init(dq_ipc *ipc);
+
+/* Enable the ARM7 sync partner the reset path waits for.
+ *
+ * Evidence (build/tmp/extract-usa/arm7/arm7.bin, loaded at 0x02380000 per
+ * arm7.yaml, arm-none-eabi-objdump -b binary -m arm):
+ *   0x02386bdc  mov  r5, #8        ; first nibble the ARM7 sends
+ *   0x02386bf0  lsl  r0, r5, #8
+ *   0x02386bf4  strh r0, [r8]      ; IPCSYNC = r5 << 8
+ *   0x02386bfc  bl   delay
+ *   0x02386c00  ldrh r0, [r8]      ; read IPCSYNC back
+ *   0x02386c04  and  r0, r0, #15
+ *   0x02386c08  cmp  r0, r5        ; expects the ARM9 to have echoed r5
+ *   0x02386c10  sub  r5, r5, #1
+ *   0x02386c18  bge  loop
+ * The ARM9 side (0x020CADA4..0x020CADEC) reads the nibble, echoes it, and
+ * waits for the received nibble to change, so one echo advances the partner
+ * by one and the wait ends on the next read. */
+void dq_ipc_enable_peer(dq_ipc *ipc);
 
 uint16_t dq_ipc_read_sync(const dq_ipc *ipc);
 void dq_ipc_write_sync(dq_ipc *ipc, uint16_t value);

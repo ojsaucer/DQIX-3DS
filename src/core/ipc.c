@@ -6,11 +6,20 @@ void dq_ipc_init(dq_ipc *ipc) {
     if (ipc) memset(ipc, 0, sizeof *ipc);
 }
 
+void dq_ipc_enable_peer(dq_ipc *ipc) {
+    if (!ipc) return;
+    /* The firmware's first send is 8: `mov r5,#8` at 0x02386bdc. */
+    ipc->peer_active = true;
+    ipc->peer_send = 8u;
+    ipc->peer_advances = 0u;
+}
+
 uint16_t dq_ipc_read_sync(const dq_ipc *ipc) {
     /* Only bits 0-3 are readable: the received nibble. With no ARM7 peer it is
-     * zero, which is what an idle bus reads on hardware. */
-    (void)ipc;
-    return 0u;
+     * zero, which is what an idle bus reads on hardware; with the firmware
+     * model enabled it is the nibble that partner is currently sending. */
+    if (!ipc) return 0u;
+    return ipc->peer_active ? (uint16_t)(ipc->peer_send & 0x0Fu) : 0u;
 }
 
 void dq_ipc_write_sync(dq_ipc *ipc, uint16_t value) {
@@ -19,6 +28,14 @@ void dq_ipc_write_sync(dq_ipc *ipc, uint16_t value) {
      * zero, so they are not stored; the other bits are reserved. */
     ipc->sync_send = (uint16_t)((value >> 8u) & 0x0Fu);
     ipc->sync_writes++;
+    /* The partner's loop advances only when it reads back the value it sent
+     * (0x02386c08), and it walks 8,7..0 (`mov r5,#8` / `sub r5,#1`). An echo
+     * of the current nibble is that acknowledgement. */
+    if (ipc->peer_active && ipc->sync_send == ipc->peer_send &&
+        ipc->peer_send > 0u) {
+        ipc->peer_send--;
+        ipc->peer_advances++;
+    }
 }
 
 uint16_t dq_ipc_read_control(const dq_ipc *ipc) {

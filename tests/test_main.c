@@ -25,6 +25,7 @@ void test_research_log_all(void);
 void test_report_digest_all(void);
 void test_trace_all(void);
 void test_guest_irq_all(void);
+void test_ipc_all(void);
 
 int main(void) {
     test_core_all();
@@ -49,6 +50,7 @@ int main(void) {
     test_report_digest_all();
     test_trace_all();
     test_guest_irq_all();
+    test_ipc_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

@@ -127,20 +127,49 @@ bool dq_game_runtime_enter(uint32_t pc);
  * it globally. */
 bool dq_game_runtime_enter_interpreted(uint32_t pc, uint32_t budget);
 
-/* One fixed step's outcome. `delivered` is true only when the IRQ entry was
- * actually taken; `source` is the IF bit that caused it and `vector` is
- * DQ_GUEST_IRQ_VECTOR, both zero when nothing was delivered. */
+/* One fixed step's outcome.
+ *
+ * `delivered` is true only when the IRQ entry was actually taken; `source` is
+ * the IF bit that caused it and `vector` is DQ_GUEST_IRQ_VECTOR, both zero
+ * when nothing was delivered.
+ *
+ * `executed` is true when the step ran at least one guest instruction through a
+ * registered bank; `insns` is how many retired in this step. `cycles` is the
+ * guest time this step advanced the timer/IRQ model by: the cycles the bank's
+ * own instructions ticked (`runtime_tick` accounting) when it reported any, and
+ * the caller's `guest_cycles` otherwise (a bank built without timing, or a step
+ * that executed nothing). It is therefore an accounting quantity, not a device
+ * timing claim. */
 typedef struct dq_game_runtime_step_info {
     bool delivered;
     uint32_t source;
     uint32_t vector;
+    bool executed;
+    uint32_t insns;
+    uint32_t cycles;
 } dq_game_runtime_step_info;
 
-/* Advances guest time by `guest_cycles` through the delivery point
- * (`dq_ds_io_step`) and, when the request is unmasked and CPSR.I is clear,
- * enters the ARM9 IRQ exception: SPSR_irq = CPSR, IRQ mode, LR_irq = the
- * instruction after the interrupted one (+4 ARM, +2 Thumb), CPSR = 0x92,
- * PC = 0x18. The current bank's SP/LR are saved by the mode switch.
+/* One fixed step, in this order:
+ *
+ *   1. If a registered bank owns the current PC (mode taken from CPSR.T) and
+ *      `guest_cycles` is non-zero, execute one bounded generated slice at that
+ *      PC. The slice's instruction budget is `guest_cycles`, i.e. at most one
+ *      guest instruction per requested cycle: an upper bound on a step's work,
+ *      not a claim about DS timing. The bank's own yield contract
+ *      (`runtime_should_yield`) ends the slice earlier.
+ *   2. Advance the timer/IRQ model by the cycles the slice actually ticked,
+ *      or by `guest_cycles` when the bank ticked none (see
+ *      `dq_game_runtime_step_info`).
+ *   3. When the request is unmasked and CPSR.I is clear, enter the ARM9 IRQ
+ *      exception: SPSR_irq = CPSR, IRQ mode, LR_irq = the instruction after the
+ *      interrupted one (+4 ARM, +2 Thumb), CPSR = 0x92, PC = 0x18. The current
+ *      bank's SP/LR are saved by the mode switch.
+ *
+ * A PC no bank owns executes nothing and records no fault, so a step before the
+ * guest reaches banked code is cheap and silent. Interpreter fallback is not
+ * used here on purpose: this translation unit must stay free of interpreter
+ * symbols (see reset_entry.c); a caller that wants the fallback asks for it
+ * explicitly.
  *
  * The entry does NOT acknowledge the source: hardware clears IF in the handler,
  * so the caller must call `dq_game_runtime_irq_acknowledge` (or run a real

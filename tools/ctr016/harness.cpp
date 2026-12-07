@@ -253,6 +253,8 @@ bool ds_io_read16(uint32_t addr, uint16_t *value) {
         *value = (uint16_t)(word >> shift);
         return true;
     }
+    if (addr == DQ_IPC_SYNC) { *value = dq_ipc_read_sync(&g_ds_io.ipc); return true; }
+    if (addr == DQ_IPC_CONTROL) { *value = dq_ipc_read_control(&g_ds_io.ipc); return true; }
     record_unmapped_io(addr);
     *value = 0u;
     return true;
@@ -271,6 +273,11 @@ bool ds_io_write16(uint32_t addr, uint16_t value) {
     }
     if (addr == 0x04000208u) {  // IME: bit 0 only
         dq_guest_irq_write_ime(&g_ds_io.irq, value & 1u);
+        return true;
+    }
+    if (addr == DQ_IPC_SYNC) { dq_ipc_write_sync(&g_ds_io.ipc, value); return true; }
+    if (addr == DQ_IPC_CONTROL) {
+        dq_ipc_write_control(&g_ds_io.ipc, value);
         return true;
     }
     uint32_t word = 0;
@@ -310,6 +317,12 @@ bool ds_io_read32(uint32_t addr, uint32_t *value) {
         *value = dq_guest_irq_read_if(&g_ds_io.irq);
         return true;
     }
+    if (addr == DQ_IPC_SYNC) {
+        *value = (uint32_t)dq_ipc_read_sync(&g_ds_io.ipc) |
+                 ((uint32_t)dq_ipc_read_control(&g_ds_io.ipc) << 16);
+        return true;
+    }
+    if (addr == DQ_IPC_SEND) { *value = 0u; return true; }  // write-only
     record_unmapped_io(addr);
     *value = 0u;
     return true;
@@ -336,6 +349,12 @@ bool ds_io_write32(uint32_t addr, uint32_t value) {
         dq_guest_irq_acknowledge(&g_ds_io.irq, value);
         return true;
     }
+    if (addr == DQ_IPC_SYNC) {
+        dq_ipc_write_sync(&g_ds_io.ipc, (uint16_t)(value & 0xFFFFu));
+        dq_ipc_write_control(&g_ds_io.ipc, (uint16_t)(value >> 16));
+        return true;
+    }
+    if (addr == DQ_IPC_SEND) { dq_ipc_write_send(&g_ds_io.ipc, value); return true; }
     record_unmapped_io(addr);
     return true;
 }
@@ -786,6 +805,7 @@ GenResult run_generated() {
     g_unmapped_io = false;
     dq_guest_irq_init(&g_ds_io.irq);
     dq_ipc_init(&g_ds_io.ipc);
+    dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     init_generated_bus();
@@ -842,6 +862,7 @@ RefResult run_reference() {
     g_unmapped_io = false;
     dq_guest_irq_init(&g_ds_io.irq);
     dq_ipc_init(&g_ds_io.ipc);
+    dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     RefBus bus;

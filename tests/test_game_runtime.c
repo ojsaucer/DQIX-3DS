@@ -7,6 +7,7 @@
 #include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/frame_clock.h"
 #include "dqix3ds/game_runtime.h"
+#include "dqix3ds/runtime_abi.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -363,7 +364,7 @@ TEST_CASE(test_game_runtime_irq_entry) {
     dq_guest_irq_write_ime(&io->irq, 1u);
     CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000400u));
 
-    dq_game_runtime_step_info info = {false, 0u, 0u};
+    dq_game_runtime_step_info info = {0};
     CHECK(dq_game_runtime_step(1u, &info));
     CHECK(!info.delivered);
     CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
@@ -394,7 +395,7 @@ TEST_CASE(test_game_runtime_irq_entry) {
     CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, 0u);
     CHECK(dq_cpu_set_cpsr(cpu, (cpu->cpsr & ~DQ_CPSR_MODE_MASK) |
                                   DQ_CPU_MODE_SUPERVISOR));
-    dq_game_runtime_step_info quiet = {true, 1u, 1u};
+    dq_game_runtime_step_info quiet = {0};
     CHECK(dq_game_runtime_step(16u, &quiet));
     CHECK(!quiet.delivered);
 
@@ -455,7 +456,7 @@ TEST_CASE(test_game_runtime_step_loop_contract) {
     uint32_t advanced = 0u;
     uint32_t delivered = 0u;
     for (uint32_t i = 0; i < steps; ++i) {
-        dq_game_runtime_step_info info = {false, 0u, 0u};
+        dq_game_runtime_step_info info = {0};
         if (dq_game_runtime_step(1u, &info)) {
             advanced++;
             if (info.delivered) {
@@ -476,7 +477,7 @@ TEST_CASE(test_game_runtime_step_loop_contract) {
     CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
     delivered = 0u;
     for (uint32_t i = 0; i < 4u; ++i) {
-        dq_game_runtime_step_info info = {false, 0u, 0u};
+        dq_game_runtime_step_info info = {0};
         CHECK(dq_game_runtime_step(1u, &info));
         if (info.delivered) {
             delivered++;
@@ -485,6 +486,76 @@ TEST_CASE(test_game_runtime_step_loop_contract) {
     CHECK_EQ_INT(delivered, 0u);
     CHECK_EQ_INT(dq_game_runtime_irq_entries(), 0u);
     CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
+}
+
+/* M2-199: a step retires generated instructions and advances guest time by what
+ * the bank ticked, not only by the requested cycles. The synthetic body retires
+ * instructions until the runtime's yield check stops it and ticks two cycles
+ * per instruction, so the accounting is observable. */
+static void step_body(void) {
+    while (!runtime_should_yield_slow()) {
+        runtime_insn_slow();
+        runtime_tick_slow(2u);
+    }
+}
+
+static bool step_lookup(void *context, uint32_t addr, unsigned thumb,
+                        void (**out_fn)(void)) {
+    (void)context;
+    if (addr == 0x02000010u && thumb == 0u) {
+        *out_fn = step_body;
+        return true;
+    }
+    return false;
+}
+
+static const dq_generated_bank g_step_bank = {
+    "step-synthetic", step_lookup, NULL, 1u,
+};
+
+TEST_CASE(test_game_runtime_step_executes) {
+    dq_ds_io *io = dq_game_runtime_io();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    CHECK(io != NULL);
+    CHECK(cpu != NULL);
+    CHECK(dq_game_runtime_reset());
+    CHECK(dq_game_runtime_register_bank(&g_step_bank));
+
+    /* The step retires exactly the requested allowance and reports the cycles
+     * the bank itself ticked. */
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000010u));
+    dq_game_runtime_step_info info = {0};
+    CHECK(dq_game_runtime_step(10u, &info));
+    CHECK(info.executed);
+    CHECK_EQ_INT(info.insns, 10u);
+    CHECK_EQ_INT(info.cycles, 20u);
+    CHECK(!info.delivered);
+    CHECK_EQ_INT(cpu->r[15], 0x02000010u);
+
+    /* The timer model sees the bank's cycles, not the requested ones. */
+    CHECK(dq_game_runtime_reset());
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000010u));
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+    CHECK(dq_game_runtime_step(2u, &info));
+    CHECK_EQ_INT(info.insns, 2u);
+    CHECK_EQ_INT(info.cycles, 4u);
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
+
+    /* A PC the bank does not own runs nothing, records no fault, and still
+     * advances the requested cycles. */
+    CHECK(dq_game_runtime_reset());
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000020u));
+    CHECK(dq_game_runtime_step(5u, &info));
+    CHECK(!info.executed);
+    CHECK_EQ_INT(info.insns, 0u);
+    CHECK_EQ_INT(info.cycles, 5u);
+    CHECK_EQ_INT(dq_game_runtime_state()->fault, DQ_RUNTIME_FAULT_NONE);
+
+    CHECK(dq_game_runtime_unregister_bank());
 }
 
 void test_game_runtime_all(void);
@@ -498,5 +569,6 @@ void test_game_runtime_all(void) {
     test_game_runtime_bank_and_entry();
     test_game_runtime_executes_reset_entry();
     test_game_runtime_irq_entry();
+    test_game_runtime_step_executes();
     test_game_runtime_step_loop_contract();
 }

@@ -1,5 +1,6 @@
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/cp15_guest.h"
+#include "dqix3ds/runtime_abi.h"
 
 #include <string.h>
 
@@ -159,11 +160,33 @@ static bool take_irq(void) {
     return true;
 }
 
+/* True when some registered bank resolves `addr` in `thumb` state. A step only
+ * enters generated code the bank actually owns: an unbanked PC is not a fault
+ * in this runtime, it is just nothing to run yet (the reset entry, an unloaded
+ * overlay), and recording a dispatch fault every frame would bury the real
+ * ones. */
+static bool bank_covers(const dq_runtime *rt, uint32_t addr, unsigned thumb) {
+    for (unsigned i = 0; i < rt->bank_count; ++i) {
+        const dq_generated_bank *bank = rt->banks[i];
+        if (!bank || !bank->lookup) {
+            continue;
+        }
+        void (*fn)(void) = NULL;
+        if (bank->lookup(bank->context, addr, thumb, &fn) && fn != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out) {
     if (out) {
         out->delivered = false;
         out->source = 0u;
         out->vector = 0u;
+        out->executed = false;
+        out->insns = 0u;
+        out->cycles = 0u;
     }
     if (!g_game_ready) {
         return false;
@@ -172,9 +195,41 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     if (!cpu) {
         return false;
     }
+
+    /* 1. One bounded generated slice, if the bank owns the current PC. The
+     *    budget is the instruction count the runtime has already retired plus
+     *    this step's allowance, because the bank's own yield check compares a
+     *    cumulative counter. */
+    uint32_t advanced = guest_cycles;
+    const uint32_t pc = cpu->r[15] & ~1u;
+    const unsigned thumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;
+    if (guest_cycles != 0u && bank_covers(&g_game_runtime, pc, thumb)) {
+        const uint32_t insn_before = (uint32_t)g_insn_count[0];
+        const uint64_t cycles_before = g_runtime_cycles;
+        dq_runtime_set_instruction_budget(&g_game_runtime,
+                                          insn_before + guest_cycles);
+        /* Exchange semantics from CPSR.T, not from R15 bit 0: the bank keeps
+         * the guest PC in R15 with the mode in CPSR. */
+        (void)dq_game_runtime_enter(thumb != 0u ? (pc | 1u) : pc);
+        const uint32_t retired = (uint32_t)g_insn_count[0] - insn_before;
+        const uint64_t ticked = g_runtime_cycles - cycles_before;
+        if (ticked != 0u) {
+            advanced = (uint32_t)ticked;
+        }
+        if (out) {
+            out->executed = retired != 0u;
+            out->insns = retired;
+        }
+    }
+    if (out) {
+        out->cycles = advanced;
+    }
+
+    /* 2. Advance guest time by what elapsed, then 3. the delivery point. CPSR
+     *    is read after the slice because the slice may have changed it. */
     const bool cpsr_i = (cpu->cpsr & DQ_CPSR_I_BIT) != 0u;
     const dq_guest_irq_step_info info =
-        dq_ds_io_step(&g_game_io, guest_cycles, cpsr_i);
+        dq_ds_io_step(&g_game_io, advanced, cpsr_i);
     if (!info.deliverable || !take_irq()) {
         return true;
     }

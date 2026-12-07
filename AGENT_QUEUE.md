@@ -15,7 +15,15 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-199 (next): decide the ARM7 IPCSYNC peer from evidence.**
+**M2-200 (next): seed the unbanked function at 0x020C6D7C.**
+The IPC handshake now completes and the run stops on a **function**, not a
+refusal: `0x020C6D7C`, unbanked, with `IE = 0x00040000` set. Identify it from the
+decomp symbols, add it to `arm9_reset_seeds.json` with its size and mode, re-run
+the gate and report the new stop. When execution later reaches the second ARM7
+sync routine (`0x023907EC`, waits for received == 1 then clears IPCSYNC), model
+that handshake too.
+
+**M2-199 (done, CTR-185): the ARM7 sync peer came from the game's own firmware.**
 The IPC register model exists (CTR-183) but routing it hangs the gate at
 `0x020CADEC`: the game waits for a *changing received nibble*, so the ARM7
 service must supply the sync handshake, not just FIFO status. Establish what
