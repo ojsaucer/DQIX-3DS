@@ -65,6 +65,14 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   acknowledge IF (the dispatcher's job) or fetch through the vector.
 - `tests/test_guest_irq.c`: two cases (entry state + return to the caller's
   bank; one refusal per name). Unit suite 274,724 checks, 0 failures.
+- The reset gate now links the register file the primitive drives
+  (`tools/ctr016/check_exact_size_boundary.sh` compiles and links
+  `guest_cpu.c`); without it the host comparison failed at link time with three
+  undefined symbols, so the change was caught by the gate before it could
+  pass silently. Re-run: `PASS`, 601,346/601,346, every field `PASS`, both
+  runs. The gate also prints `irq: ie=0x00040000 if=0x00000000 ime=1`, i.e. no
+  request is pending at the boundary — nothing on the measured path would take
+  an interrupt even with the primitive wired.
 - Not claimed: no runtime calls the primitive, so no guest path is interrupted;
   the `func_01ff8000` dispatcher (clz, scheduler hand-off) and the BIOS return
   stub have not executed; no emulator or hardware evidence.

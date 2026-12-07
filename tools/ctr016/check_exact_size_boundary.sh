@@ -504,6 +504,8 @@ run_host_variant() {
     # The harness models TIMER/IE/IF with the runtime's own module, so the
     # comparison uses the implementation the port ships, not a copy.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/guest_irq.c" -o "$WORK/guest_irq$suffix.o"
+    # ... and the register file its entry primitive drives (M3-001).
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/guest_cpu.c" -o "$WORK/guest_cpu$suffix.o"
     # Same for the guest CP15 model: the bank resolves CP15 through the
     # runtime registry, so the harness installs the model the port ships.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/cp15_guest.c" -o "$WORK/cp15_guest$suffix.o"
@@ -530,7 +532,7 @@ run_host_variant() {
         "$WORK/arm9_block_dispatch$suffix.o" \
         "${itcm_objects[@]}" \
         "$WORK/runtime_shim$suffix.o" \
-        "$WORK/guest_irq$suffix.o" \
+        "$WORK/guest_irq$suffix.o" "$WORK/guest_cpu$suffix.o" \
         "$WORK/cp15_guest$suffix.o" "$WORK/cp15_core$suffix.o" \
         "$WORK/ipc$suffix.o" "$WORK/ds_vram$suffix.o" \
         "$WORK/ds_mmio$suffix.o" "$WORK/guest_bios$suffix.o" \
