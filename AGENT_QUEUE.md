@@ -31,17 +31,26 @@ their helper with an absolute `make` target that has no rule before the binary
 exists. The smoke packages and the linked `dqix3ds.elf` are tracked, and
 `.gitattributes` pins the manifest to LF and marks the packages binary.
 
-**M2-208 (next): the VRAM bank-control block at `0x04000240`.**
-The honest reset path now stops at `unmapped io: addr=0x04000247 pc=0x020C9C04`
-(after 598,943 agreed instructions): a byte write to `VRAMCNT_H`, the last of the
-four bank-control bytes `0x04000240..0x04000247`, in the same video-init stretch
-that read-modify-writes `DISPCNT_SUB` (`0x02000CB8..0x02000CC4`). Neither the
-port (`ds_mmio.c` attaches no region there) nor the harness models it. Next:
-add the 8 control bytes as one stored, read-back region in `ds_mmio.c` (the same
-shape as EXMEMCNT: the value is kept, no bank mapping, no display effect
-claimed) and route the harness through that model rather than a second copy;
-then re-derive the stop. Do not model LCDC/mapping behaviour, and do not read
-back a mapped address as if banks had been assigned.
+**M2-208 (done, 2026-12-07): VRAM bank control, and one register model for
+both sides.** `VRAMCNT_A..H` is one 8-byte, stored/read-back region in
+`ds_mmio.c` (no bank mapping, no address redirection); `dq_ds_io_read/write`
+expose the same handler table `dq_ds_io_attach` gives the runtime bus, and the
+CTR-016 harness answers every byte, halfword and word through it — its own
+timer/IME/IE/IF/IPC/DMA/EXMEMCNT copies are deleted. The run passes the write
+that used to stop it: **599,595 instructions**, all comparisons PASS
+(`599595/599595`), 586 dispatch entries, `misses=0`, stop
+`service boundary: swi=0x0B at=0x020001C0 pc=0x020001C2`. I/O regions 10 -> 11
+(`io=13`), bus table 12 -> 16 slots. Two defects fell out of the consolidation:
+byte stores never reached the device model (they went to main RAM or the
+unmapped scratch), and the `speedup_enabled` comparison in `src/ctr/sys.c`
+accepted an unchanged rate — the exact signature of a failed speedup request.
+
+**M2-210 (next): the BIOS SWI service at `0x020001C0`.** The guest now reaches
+its BIOS thunk and issues `swi 0x0B`; the run stops there because a BIOS SWI is
+a named service boundary, not recompiled code. Next: decide the service (HLE
+that specific SWI with the decomp's own semantics, or model the BIOS vector
+entry) and continue the path, under the same rule as the IPC block — implement
+what the call actually needs, never a fabricated return.
 
 **M2-207 (done, CTR-195): the THUMB BIOS-call thunk and the SWI boundary.**
 `thunk_020001c0` is declared as a constant 4-byte THUMB extent (seeds 311 -> 312,

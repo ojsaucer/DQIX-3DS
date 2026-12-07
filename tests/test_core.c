@@ -200,6 +200,20 @@ TEST_CASE(test_timing) {
     CHECK_EQ_INT(dq_timing_on_time_ratio_bp(&empty), 0);
 }
 
+/* The New 3DS speedup check: the same fixed workload must finish in two thirds
+ * of the ticks or fewer. Ratio 1.0 (a request that silently did nothing) and
+ * any slowdown are rejected; the measured 268->804 transition is about 0.37. */
+TEST_CASE(test_timing_speedup_gain) {
+    CHECK(dq_timing_speedup_gain_ok(1000u, 666u));   /* 1.50x */
+    CHECK(dq_timing_speedup_gain_ok(1000u, 370u));   /* 2.70x */
+    CHECK(dq_timing_speedup_gain_ok(3u, 2u));        /* 1.50x, small */
+    CHECK(!dq_timing_speedup_gain_ok(1000u, 667u));  /* 1.499x */
+    CHECK(!dq_timing_speedup_gain_ok(1000u, 1000u)); /* no gain */
+    CHECK(!dq_timing_speedup_gain_ok(1000u, 1200u)); /* slower */
+    CHECK(!dq_timing_speedup_gain_ok(0u, 10u));      /* no measurement */
+    CHECK(!dq_timing_speedup_gain_ok(10u, 0u));
+}
+
 TEST_CASE(test_diag_ring) {
     dq_diag diag;
     dq_diag_init(&diag);
@@ -285,6 +299,7 @@ void test_core_all(void) {
     test_json_document();
     test_hashes();
     test_timing();
+    test_timing_speedup_gain();
     test_diag_ring();
     test_framebuffer_mapping();
     test_framebuffer_blit();

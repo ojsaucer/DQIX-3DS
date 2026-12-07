@@ -478,6 +478,11 @@ run_host_variant() {
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/cp15.c" -o "$WORK/cp15_core$suffix.o"
     # The IPC block has one model for the harness and the port (M2-198).
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/ipc.c" -o "$WORK/ipc$suffix.o"
+    # The register file is the port's model (M2-208): every register ds_mmio
+    # answers — DISPCNT, DISPCNTSUB, VCOUNT, TIMER0, EXMEMCNT, the DMA block,
+    # IME/IE/IF, the IPC block and VRAMCNT_A..H — is answered here by the same
+    # handlers, so the gate cannot pass against a sibling copy of the model.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/ds_mmio.c" -o "$WORK/ds_mmio$suffix.o"
     # Palette RAM and OAM come from the port's own device model: the crt0 clears
     # both before its first call, and a harness-only mirror of them onto main RAM
     # zeroed the cartridge header instead.
@@ -492,6 +497,7 @@ run_host_variant() {
         "$WORK/guest_irq$suffix.o" \
         "$WORK/cp15_guest$suffix.o" "$WORK/cp15_core$suffix.o" \
         "$WORK/ipc$suffix.o" "$WORK/ds_vram$suffix.o" \
+        "$WORK/ds_mmio$suffix.o" \
         -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"

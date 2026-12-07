@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+bool dq_timing_speedup_gain_ok(uint32_t before, uint32_t after) {
+    return before != 0u && after != 0u &&
+           (uint64_t)after * 3u <= (uint64_t)before * 2u;
+}
+
 void dq_timing_init(dq_timing *timing, uint32_t budget_us) {
     if (!timing) {
         return;

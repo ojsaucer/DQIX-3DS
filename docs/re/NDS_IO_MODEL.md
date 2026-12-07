@@ -5,16 +5,23 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (CTR-195, 2026-12-07)
+## Current stop (M2-208, 2026-12-07)
 
-The reset path executes **598,943** instructions and stops on
-`unmapped io: addr=0x04000247 pc=0x020C9C04` — a byte write to `VRAMCNT_H`, the
-last of the eight VRAM bank-control bytes at `0x04000240..0x04000247`, inside the
-video-init stretch that also read-modify-writes `DISPCNT_SUB`
-(`0x02000CB8..0x02000CC4`). Neither this model nor `ds_mmio.c` answers that
-block, so the run stops there instead of continuing on a guess.
+The reset path executes **599,595** instructions and stops on
+`service boundary: swi=0x0B at=0x020001C0 pc=0x020001C2` — the THUMB BIOS-call
+thunk. Both sides agree (`registers`, `cpsr`, `memory`, `dispatch`,
+`completion`, `insns` all PASS at 599595/599595, 586 dispatch entries,
+`misses=0`), so the next blocker is the service the SWI represents, not a
+device.
 
-What changed in the model:
+`VRAMCNT_A..H` (`0x04000240..0x04000247`) is now modeled: eight one-byte
+bank-control registers that store what the ARM9 writes and read it back
+(`DQ_DS_REG_VRAMCNT` in `ds_mmio.c`). No bank is mapped, no address is
+redirected and no display effect is claimed. The write that used to stop the
+run is the video init's `strb` of `VRAMCNT_H` at `0x020C9C04`
+(`r1=0x04000247`).
+
+What that work changed in the model:
 
 - **`0x04001000` (`DISPCNT_SUB`, engine B) is answered.** Four bytes that read
   back as written, matching `DQ_DS_REG_DISPCNTSUB` in `ds_mmio.c`. The crt0
@@ -28,9 +35,19 @@ What changed in the model:
   to `0x02000247`. Palette RAM and OAM now come from the port's own
   `dq_ds_vram` stores, and anything outside main RAM, ITCM, palette, OAM and the
   I/O page is recorded and stops the run.
-- Display-register state (`0x04000000..0x0400005F` and `DISPCNT_SUB`) is reset
-  before each side of the comparison, and palette/OAM join the compared memory
-  hash.
+- **Byte lanes go through the device model.** `bus_read_u8_slow`,
+  `bus_write_u8_slow` and the reference bus's `read8`/`write8` used to touch
+  main RAM (or the unmapped scratch) directly, so a `strb` to any modeled
+  register — including `VRAMCNT_H` — never reached `ds_mmio`. They now call
+  `ds_io_read8`/`ds_io_write8`, which try the port's model first, then the
+  harness's wider display window, and only then record the address.
+- **The harness answers through the port's register table.** `ds_io_read*` and
+  `ds_io_write*` call `dq_ds_io_read/write` (the same handler table
+  `dq_ds_io_attach` hands the runtime bus) before their own fallback, and the
+  duplicated timer/IME/IE/IF/IPC/DMA/EXMEMCNT code is gone. The two sides of
+  the comparison now exercise one implementation.
+- Display-register state (`0x04000000..0x0400005F`) is reset before each side
+  of the comparison, and palette/OAM join the compared memory hash.
 - The stop is therefore **earlier in the path but later in the boot**: the old
   599,594 was measured with the corrupted aliasing bus and is not comparable.
 

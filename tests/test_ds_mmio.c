@@ -35,9 +35,9 @@ TEST_CASE(test_ds_io_reset_values) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
-    /* Nine documented registers, the IPC block, and the DMA block
-     * (M2-198/M2-201/M2-204). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 10);
+    /* Nine documented registers, the IPC block, the DMA block and the eight
+     * VRAM bank-control bytes (M2-198/M2-201/M2-204/M2-208). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 11);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -99,7 +99,12 @@ TEST_CASE(test_ds_io_dispcnt_is_stored_and_named) {
     CHECK(dq_ds_io_register_name(0x04000008u) == NULL);
     CHECK(strcmp(dq_ds_io_named_list(),
                  "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,"
-                 "EXMEMCNT,IME,IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3") == 0);
+                 "EXMEMCNT,IME,IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3,"
+                 "VRAMCNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_VRAMCNT), "VRAMCNT") == 0);
+    CHECK(strcmp(dq_ds_io_register_name(DQ_DS_REG_VRAMCNT + 7u), "VRAMCNT") ==
+          0);
+    CHECK(dq_ds_io_register_name(DQ_DS_REG_VRAMCNT + 8u) == NULL);
 
     /* The IPC block is modelled now (M2-198), so nothing in this page is
      * refused by name any more. */
@@ -320,6 +325,47 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     /* Inside TIMER0's four bytes but not on a natural boundary. */
     CHECK(!dq_bus_read16(&bus, DQ_DS_REG_TIMER0_COUNT + 1u, &half));
     CHECK_EQ_INT(bus.fault_count, faults + 12u);
+}
+
+/* VRAMCNT_A..H is the block the reset path's video init reaches right after
+ * DISPCNTSUB: it writes VRAMCNT_H with a single byte (0x020C9C04). The model
+ * keeps each byte, leaves its neighbours alone, and a wider lane reads the
+ * same bytes back; it does not map a bank or redirect an address. */
+TEST_CASE(test_ds_io_vramcnt_stores_bytes) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+    CHECK_EQ_INT(bus.fault_count, 0);
+
+    CHECK(dq_bus_write8(&bus, DQ_DS_REG_VRAMCNT + 0u, 0x81u));
+    CHECK(dq_bus_write8(&bus, DQ_DS_REG_VRAMCNT + 7u, 0x82u));
+    uint8_t byte = 0xFFu;
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_VRAMCNT + 7u, &byte));
+    CHECK_EQ_INT(byte, 0x82);
+    CHECK(dq_bus_read8(&bus, DQ_DS_REG_VRAMCNT + 6u, &byte));
+    CHECK_EQ_INT(byte, 0x00);
+    uint32_t word = 0xFFFFFFFFu;
+    CHECK(dq_bus_read32(&bus, DQ_DS_REG_VRAMCNT + 4u, &word));
+    CHECK_EQ_INT(word, 0x82000000u);
+    uint16_t half16 = 0;
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_VRAMCNT + 2u, 0x1234u));
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_VRAMCNT + 2u, &half16));
+    CHECK_EQ_INT(half16, 0x1234);
+    CHECK_EQ_INT(bus.fault_count, 0);
+
+    /* The same handlers through the bus-free entry point the CTR-016 harness
+     * uses, including the address just past the block. */
+    CHECK(dq_ds_io_write(&io, DQ_DS_REG_VRAMCNT + 7u, 1u, 0x83u));
+    word = 0;
+    CHECK(dq_ds_io_read(&io, DQ_DS_REG_VRAMCNT + 7u, 1u, &word));
+    CHECK_EQ_INT(word, 0x83u);
+    CHECK(dq_ds_io_read(&io, DQ_DS_REG_VRAMCNT + 4u, 4u, &word));
+    CHECK_EQ_INT(word >> 24, 0x83u);
+    CHECK(!dq_ds_io_read(&io, DQ_DS_REG_VRAMCNT + 8u, 1u, &word));
+    CHECK(!dq_ds_io_write(&io, DQ_DS_REG_VRAMCNT + 8u, 1u, 0u));
+    CHECK(!dq_ds_io_read(&io, 0x04000300u, 4u, &word));
+    CHECK(!dq_ds_io_write(NULL, DQ_DS_REG_VRAMCNT, 1u, 0u));
 }
 
 TEST_CASE(test_ds_io_attach_rejects_second_block) {
@@ -545,5 +591,6 @@ void test_ds_mmio_all(void) {
     test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i();
     test_ds_io_interrupt_masks_stored_but_never_fire();
     test_ds_io_unmapped_offsets_fault();
+    test_ds_io_vramcnt_stores_bytes();
     test_ds_io_attach_rejects_second_block();
 }

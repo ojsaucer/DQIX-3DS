@@ -25,6 +25,7 @@
  *   0x04000102 TIMER0 control  16-bit  prescaler/cascade/IRQ-enable/start
  *   0x04000210 IE              32-bit  enabled mask (guest_irq)
  *   0x04000214 IF              32-bit  pending bits; writes are write-1-to-clear
+ *   0x04000240 VRAMCNT_A..H     8 bytes stored and read back (VRAMCNT_H)
  *
  * Evidence for the four added registers (local USA image, disassembly):
  *
@@ -145,6 +146,14 @@ extern "C" {
 #define DQ_DS_REG_IE 0x04000210u
 #define DQ_DS_REG_IF 0x04000214u
 
+/* VRAM bank control, 0x04000240..0x04000247 (VRAMCNT_A..H). The video init the
+ * reset path reaches after DISPCNTSUB writes VRAMCNT_H as a single byte at
+ * 0x020C9C04; the eight bytes are one block that stores what the ARM9 writes
+ * and reads it back. No bank is mapped, no address is redirected and no
+ * display effect is modeled, so a read returns only what the game wrote. */
+#define DQ_DS_REG_VRAMCNT 0x04000240u
+#define DQ_DS_VRAMCNT_SIZE 8u
+
 /* The DMA block: four channels, 12 bytes each (SAD +0, DAD +4, CNT_L +8,
  * CNT_H +10). ResetDMAChannel (0x020C9F2C) is the evidence: it reads CNT_H
  * (0x020C9F4C `ldrh r2,[r1,#0xB0]`), clears 0x3A00 and 0x8000 and writes the
@@ -172,13 +181,14 @@ extern "C" {
 #define DQ_DS_REG_IPC_SIZE 12u
 
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 10u
+#define DQ_DS_IO_REGION_COUNT 11u
 
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
     uint32_t exmemcnt;   /* slot access rights; stored, reserved bits dropped */
     uint8_t dma_regs[DQ_DS_DMA_SIZE]; /* channels 0-3; stored, no transfer */
+    uint32_t vramcnt[DQ_DS_VRAMCNT_SIZE / 4u]; /* banks A-H; stored, no mapping */
 
     /* Timers, IE, IME and IF: the guest_irq module is the only store. */
     dq_guest_irq irq;
@@ -222,6 +232,18 @@ dq_guest_irq_step_info dq_ds_io_step(dq_ds_io *io, uint32_t guest_cycles,
  * whole block must compare against DQ_DS_IO_REGION_COUNT rather than treating
  * any non-zero value as success. */
 unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus);
+
+/* The same register handlers the attached regions call, reachable without a
+ * dq_bus. A host consumer that maps the I/O page itself (the CTR-016 harness)
+ * routes an access here first, so there is one implementation of every
+ * register's behaviour rather than a second copy beside this file. Returns
+ * false when the address is not a modeled register; `value` is untouched then
+ * and the caller decides what an unmodeled access means. `width` is 1, 2 or 4
+ * and must be naturally aligned, exactly as the bus requires. */
+bool dq_ds_io_read(dq_ds_io *io, uint32_t address, unsigned width,
+                   uint32_t *value);
+bool dq_ds_io_write(dq_ds_io *io, uint32_t address, unsigned width,
+                    uint32_t value);
 
 /* The name of the modeled register at `address`, or NULL when that address is
  * not modeled. A host tool prints this so a refusal names the address instead

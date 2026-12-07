@@ -1,5 +1,7 @@
 #include "dqix3ds/ctr/sys.h"
 
+#include "dqix3ds/timing.h"
+
 #include <3ds.h>
 #include <errno.h>
 #include <stdio.h>
@@ -125,11 +127,13 @@ void dq_env_probe(dq_env *env) {
         osSetSpeedupEnable(true);
         (void)measure_work_ticks(DQ_SPEEDUP_WORK_ITERS);
         const uint32_t after = measure_work_ticks(DQ_SPEEDUP_WORK_ITERS);
-        /* Require at least a 1.5x work-rate gain; clock-noise alone cannot get
-         * there, and a silent failure leaves the ratio near 1. */
-        env->speedup_enabled =
-            before != 0 && after != 0 &&
-            (uint64_t)after * 2u < (uint64_t)before * 3u;
+        /* Require at least a 1.5x work-rate gain: the same work must finish in
+         * two thirds of the ticks or fewer. A silent failure leaves the ratio
+         * near 1.0 and is rejected, while a real speedup lands near 1/2.7.
+         * The predicate is host-tested (dq_timing_speedup_gain_ok): the
+         * earlier inline comparison accepted an unchanged rate, which is
+         * exactly what a failed request looks like. */
+        env->speedup_enabled = dq_timing_speedup_gain_ok(before, after);
     }
     env->cpu_mhz_nominal =
         env->is_new3ds && env->speedup_enabled ? 804u : 268u;

@@ -407,7 +407,34 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-07, CTR-195 — the THUMB thunk and its SWI boundary; the bus stops aliasing devices into RAM):
+Newest (2026-12-07, M2-208 — VRAM bank control; the harness runs the port's register model):
+
+- **The reset path reaches 599,595 instructions** (from 598,943), all
+  comparisons PASS (599595/599595), 586 dispatch entries, `misses=0`, and the
+  stop is now `service boundary: swi=0x0B at=0x020001C0 pc=0x020001C2` — the
+  THUMB BIOS-call thunk — instead of `unmapped io: addr=0x04000247`.
+- `VRAMCNT_A..H` (`0x04000240..0x04000247`) is one 8-byte, stored/read-back
+  region in `ds_mmio.c` (`DQ_DS_REG_VRAMCNT`): no bank mapping, no address
+  redirection, no display effect. I/O regions 10 -> 11 (`io=13` with VRAM);
+  `DQ_BUS_MAX_IO_REGIONS` 12 -> 16 so the runtime bus can hold 11 + 2 windows.
+- **One register implementation, not two.** `ds_mmio` grew
+  `dq_ds_io_read/write` (the same handler table `dq_ds_io_attach` gives the
+  bus), and the CTR-016 harness now routes every halfword/word *and byte*
+  access through it. The harness's own timer/IME/IE/IF/IPC/DMA/EXMEMCNT copies
+  are deleted; it keeps only what the port deliberately leaves out (engine A's
+  display page above DISPCNT, TIMER1-3). The byte lane was the actual blocker:
+  `strb` went straight to `mem_at`/scratch and never reached the model.
+- **The speedup verdict was inverted.** `src/ctr/sys.c` accepted "after < 1.5x
+  before", i.e. it passed an unchanged rate — exactly what a silently failed
+  `osSetSpeedupEnable` produces — and would have passed a slowdown up to 1.5x.
+  The predicate is now `dq_timing_speedup_gain_ok` (`src/core/timing.c`,
+  host-tested): the same work must finish in two thirds of the ticks or fewer.
+- Host **274,412 checks, 0 failures**; Python **622 OK (16 skipped)**;
+  `records-artifacts: PASS`; all four tool gates PASS (`io=13`).
+- Records: `TASKS.md`'s completed section was 2,480 lines; the 70 entries older
+  than the six newest are archived verbatim in `docs/archive/TASKS_COMPLETED.md`.
+
+CTR-195 (the THUMB thunk and its SWI boundary; the bus stops aliasing devices into RAM):
 
 - **The reset path reaches 598,943 instructions**, all comparisons
   PASS (598943/598943), 584 dispatch entries, `misses=0`, gate

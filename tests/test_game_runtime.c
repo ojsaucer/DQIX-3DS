@@ -82,8 +82,9 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
     CHECK_EQ_INT(bus->io_count,
                  (int)(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT));
-    /* Ten I/O regions (DMA added in M2-204) plus two VRAM windows. */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 12);
+    /* Eleven I/O regions (DMA in M2-204, VRAMCNT in M2-208) plus two VRAM
+     * windows. */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 13);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);

@@ -291,6 +291,32 @@ static void reg_ipc_write(void *context, uint32_t address, uint32_t value,
     if (off == 8u) dq_ipc_write_send(&io->ipc, value);
 }
 
+/* VRAMCNT_A..H: eight one-byte bank-control registers at 0x04000240..47.
+ * The video init after DISPCNTSUB writes VRAMCNT_H as a byte (0x020C9C04), and
+ * this model stores what was written so a later read sees it. Nothing reads
+ * these bits back here and no bank mapping is implied: a value of 0x82 does
+ * not make VRAM appear at 0x06000000 in this runtime. Widths 1, 2 and 4 are
+ * all lane writes into the same 8-byte block, the way the bus would deliver
+ * them to real hardware. */
+static uint32_t reg_vramcnt_read(void *context, uint32_t address,
+                                 unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    const uint32_t index = (address - DQ_DS_REG_VRAMCNT) >> 2u;
+    const uint32_t base = DQ_DS_REG_VRAMCNT + (index << 2u);
+    return block_read(io->vramcnt[index], base, address, width);
+}
+
+static void reg_vramcnt_write(void *context, uint32_t address, uint32_t value,
+                              unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    const uint32_t index = (address - DQ_DS_REG_VRAMCNT) >> 2u;
+    const uint32_t base = DQ_DS_REG_VRAMCNT + (index << 2u);
+    io->vramcnt[index] =
+        block_write(io->vramcnt[index], base, address, width, value);
+}
+
 typedef struct ds_register_name {
     uint32_t address;
     uint32_t size;
@@ -301,6 +327,7 @@ typedef struct ds_register_name {
  * region width the bus was given: VCOUNT is two bytes, so a name lookup at
  * 0x04000008 must not answer "VCOUNT". */
 static const ds_register_name DS_REGISTERS[] = {
+    {DQ_DS_REG_VRAMCNT, DQ_DS_VRAMCNT_SIZE, "VRAMCNT"},
     {DQ_DS_REG_DISPCNT, 4u, "DISPCNT"},
     {DQ_DS_REG_VCOUNT, 2u, "VCOUNT"},
     {DQ_DS_REG_DMA0, 12u, "DMA0"},
@@ -331,7 +358,7 @@ const char *dq_ds_io_register_name(uint32_t address) {
 
 const char *dq_ds_io_named_list(void) {
     return "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,EXMEMCNT,IME,"
-           "IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3";
+           "IE,IF,DISPCNTSUB,DMA0,DMA1,DMA2,DMA3,VRAMCNT";
 }
 
 /* Nothing in the ARM9 I/O page is refused by name any more: every register the
@@ -376,10 +403,11 @@ dq_guest_irq_step_info dq_ds_io_step(dq_ds_io *io, uint32_t guest_cycles,
     return info;
 }
 
-unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
-    if (!io || !bus) {
-        return 0;
-    }
+/* The one region table. `dq_ds_io_attach` hands it to the bus, and
+ * `dq_ds_io_read/write` dispatch through the same entries, so a host consumer
+ * that owns its own I/O page cannot drift from the attached model. */
+static unsigned build_regions(dq_ds_io *io,
+                              dq_bus_io_region *out) {
     const dq_bus_io_region regions[DQ_DS_IO_REGION_COUNT] = {
         {DQ_DS_REG_IPCSYNC, DQ_DS_REG_IPC_SIZE, reg_ipc_read, reg_ipc_write, io},
         {DQ_DS_REG_DISPCNT, 4u, reg_dispcnt_read, reg_dispcnt_write, io},
@@ -392,10 +420,63 @@ unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
         {DQ_DS_REG_IE, 4u, reg_ie_read, reg_ie_write, io},
         {DQ_DS_REG_IF, 4u, reg_if_read, reg_if_write, io},
         {DQ_DS_REG_DMA0, DQ_DS_DMA_SIZE, reg_dma_read, reg_dma_write, io},
+        {DQ_DS_REG_VRAMCNT, DQ_DS_VRAMCNT_SIZE, reg_vramcnt_read,
+         reg_vramcnt_write, io},
     };
+    memcpy(out, regions, sizeof regions);
+    return DQ_DS_IO_REGION_COUNT;
+}
 
+static const dq_bus_io_region *region_for(dq_ds_io *io, uint32_t address,
+                                          dq_bus_io_region *scratch) {
+    const unsigned count = build_regions(io, scratch);
+    for (unsigned i = 0; i < count; i++) {
+        if (address >= scratch[i].base &&
+            address < scratch[i].base + scratch[i].size) {
+            return &scratch[i];
+        }
+    }
+    return NULL;
+}
+
+bool dq_ds_io_read(dq_ds_io *io, uint32_t address, unsigned width,
+                   uint32_t *value) {
+    if (!io || !value) {
+        return false;
+    }
+    dq_bus_io_region scratch[DQ_DS_IO_REGION_COUNT];
+    const dq_bus_io_region *region = region_for(io, address, scratch);
+    if (!region || !region->read ||
+        (width != 1u && width != 2u && width != 4u)) {
+        return false;
+    }
+    *value = region->read(region->context, address, width);
+    return true;
+}
+
+bool dq_ds_io_write(dq_ds_io *io, uint32_t address, unsigned width,
+                    uint32_t value) {
+    if (!io) {
+        return false;
+    }
+    dq_bus_io_region scratch[DQ_DS_IO_REGION_COUNT];
+    const dq_bus_io_region *region = region_for(io, address, scratch);
+    if (!region || !region->write ||
+        (width != 1u && width != 2u && width != 4u)) {
+        return false;
+    }
+    region->write(region->context, address, value, width);
+    return true;
+}
+
+unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
+    if (!io || !bus) {
+        return 0;
+    }
+    dq_bus_io_region regions[DQ_DS_IO_REGION_COUNT];
+    const unsigned count = build_regions(io, regions);
     unsigned attached = 0;
-    for (unsigned i = 0; i < DQ_DS_IO_REGION_COUNT; i++) {
+    for (unsigned i = 0; i < count; i++) {
         if (!dq_bus_attach_io(bus, &regions[i])) {
             break;
         }

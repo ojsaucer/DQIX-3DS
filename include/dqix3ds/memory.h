@@ -32,7 +32,7 @@ extern "C" {
 /* The runtime attaches 9 regions (7 DS I/O registers + 2 VRAM blocks), so the
  * table must hold at least that: a full table makes an attach fail, and a
  * failed attach is a named refusal, never a silent drop. */
-#define DQ_BUS_MAX_IO_REGIONS 12
+#define DQ_BUS_MAX_IO_REGIONS 16
 #define DQ_BUS_MAX_RAM_ALIASES 4
 #define DQ_BUS_MAX_RAM_WINDOWS 2
 

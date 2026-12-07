@@ -29,6 +29,13 @@ void dq_timing_init(dq_timing *timing, uint32_t budget_us);
 void dq_timing_add(dq_timing *timing, uint32_t frame_us);
 void dq_timing_reset(dq_timing *timing);
 
+/* True when the same fixed workload finished in two thirds of the ticks or
+ * fewer, i.e. at least a 1.5x work-rate gain (804 vs 268 MHz lands near 0.37).
+ * A zero count is not a measurement and is rejected; an unchanged rate is 1.0
+ * and is rejected too, which is what a silently failed speedup request looks
+ * like. The products are 64-bit so the comparison cannot overflow. */
+bool dq_timing_speedup_gain_ok(uint32_t before, uint32_t after);
+
 /* Percentile in microseconds from the histogram, p in [0,100]. */
 uint32_t dq_timing_percentile_us(const dq_timing *timing, uint32_t p);
 uint32_t dq_timing_mean_us(const dq_timing *timing);

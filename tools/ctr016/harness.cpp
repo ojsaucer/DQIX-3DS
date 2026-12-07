@@ -155,16 +155,12 @@ void mem_write32(uint32_t addr, uint32_t v) {
 // here: the runtime's fixed-step loop owns time, so both sides of the
 // comparison see the same write-driven register state.
 struct DsIoFixture {
-    dq_guest_irq irq;
-    dq_ipc ipc;
-    /* EXMEMCNT (0x04000204): InitializeGamecardBusOwnership read-modify-writes
-     * bit 11 then bit 7, so a write is read back. Bits 8-10/12 are documented
-     * always zero; bit 13 is stored rather than invented. */
-    uint16_t exmemcnt;
-    /* The DMA block (0x040000B0..0x040000DF): four 12-byte channels, stored
-     * byte for byte. ResetDMAChannel reads CNT_H and clears bits, then zeroes
-     * SAD/DAD/CNT_L; no transfer runs, so no memory moves. */
-    uint8_t dma[DQ_DS_DMA_SIZE];
+    /* The port's register model (src/core/ds_mmio.c). Every register it models —
+     * DISPCNT, DISPCNTSUB, VCOUNT, TIMER0, EXMEMCNT, the DMA block, IME/IE/IF,
+     * the IPC block and VRAMCNT_A..H — is answered by dq_ds_io_read/write over
+     * this one object, so the gate and the runtime cannot drift apart. The
+     * harness keeps no second copy of any register. */
+    dq_ds_io regs;
 } g_ds_io;
 uint32_t g_unmapped_io_addr = 0;
 uint32_t g_unmapped_io_pc = 0;
@@ -198,27 +194,13 @@ void record_service_boundary(uint32_t swi_imm, uint32_t at, uint32_t next) {
 // status bits are 0 for the same reason while its enable and VCount-setting bits
 // round-trip. Nothing else in the block is answered.
 uint32_t g_display[0x60u / 4u];
-// Engine B's DISPCNT at 0x04001000: 4 bytes that read back as written. The
-// crt0 reads it, clears bit 16 and writes it back (0x02000CB8..0x02000CC4);
-// the port models the same 4-byte register (DQ_DS_REG_DISPCNTSUB, ds_mmio.c).
-uint32_t g_dispcnt_sub;
 void record_unmapped_io(uint32_t addr);
 
 void display_fixture() {
     std::memset(g_display, 0, sizeof g_display);
-    g_dispcnt_sub = 0;
 }
 
 bool display_read(uint32_t addr, uint32_t width, uint32_t *value) {
-    if (addr - DQ_DS_REG_DISPCNTSUB < 4u) {
-        const uint32_t sh = (addr - DQ_DS_REG_DISPCNTSUB) * 8u;
-        const uint32_t mask = (width == 4u)
-                                  ? 0xFFFFFFFFu
-                                  : ((width == 2u) ? (0xFFFFu << sh)
-                                                   : (0xFFu << sh));
-        *value = (g_dispcnt_sub >> sh) & mask;
-        return true;
-    }
     const uint32_t off = addr - 0x04000000u;
     if (addr < 0x04000000u || off >= 0x60u) return false;
     if (off == 6u) { *value = 0u; return true; }            // VCOUNT
@@ -243,15 +225,6 @@ bool display_read(uint32_t addr, uint32_t width, uint32_t *value) {
 }
 
 bool display_write(uint32_t addr, uint32_t width, uint32_t value) {
-    if (addr - DQ_DS_REG_DISPCNTSUB < 4u) {
-        const uint32_t sh = (addr - DQ_DS_REG_DISPCNTSUB) * 8u;
-        const uint32_t mask = (width == 4u)
-                                  ? 0xFFFFFFFFu
-                                  : ((width == 2u) ? (0xFFFFu << sh)
-                                                   : (0xFFu << sh));
-        g_dispcnt_sub = (g_dispcnt_sub & ~mask) | ((value << sh) & mask);
-        return true;
-    }
     const uint32_t off = addr - 0x04000000u;
     if (addr < 0x04000000u || off >= 0x60u) return false;
     if (off == 6u) return true;                             // VCOUNT is read-only
@@ -288,80 +261,39 @@ void record_unmapped_io(uint32_t addr) {
     }
 }
 
-// The DMA block: 48 bytes from 0x040000B0, laid out as four 12-byte channels.
-bool dma_reg(uint32_t addr, uint32_t *off) {
-    const uint32_t o = addr - DQ_DS_REG_DMA0;
-    if (o >= DQ_DS_DMA_SIZE) return false;
-    *off = o;
-    return true;
-}
-
-uint32_t dma_read_bytes(uint32_t off, unsigned width) {
-    uint32_t v = 0;
-    for (unsigned i = 0; i < width; ++i)
-        v |= static_cast<uint32_t>(g_ds_io.dma[off + i]) << (8u * i);
-    return v;
-}
-
-void dma_write_bytes(uint32_t off, unsigned width, uint32_t value) {
-    for (unsigned i = 0; i < width; ++i)
-        g_ds_io.dma[off + i] = static_cast<uint8_t>(value >> (8u * i));
-}
-
-// TIMER0-3 occupy 0x04000100..0x0400010F as two 16-bit halves each.
+// TIMER1-3 are the second to fourth 16-bit timer pairs, 0x04000104..0x0400010F.
+// TIMER0 (0x04000100..103) is the port's own register and is answered below by
+// the port's model; this fallback widens the window without copying it.
 bool timer_reg(uint32_t addr, unsigned *index, unsigned *half) {
     const uint32_t off = addr - 0x04000100u;
-    if (off >= 4u * DQ_GUEST_TIMER_COUNT) return false;
+    if (off < 4u || off >= 4u * DQ_GUEST_TIMER_COUNT) return false;
     *index = off >> 2u;
     *half = off & 3u;
     return true;
 }
 
-// IE (0x04000210) and IF (0x04000214) are 32-bit words with 16-bit halves.
-bool irq_word(uint32_t addr, uint32_t *word, unsigned *shift) {
-    if (addr < 0x04000210u || addr >= 0x04000218u) return false;
-    *shift = ((addr - 0x04000210u) & 2u) * 8u;
-    *word = (addr < 0x04000214u) ? g_ds_io.irq.ie
-                                 : dq_guest_irq_read_if(&g_ds_io.irq);
-    return true;
-}
-
+// The register layer is the port's model: dq_ds_io_read/write is the same
+// handler table the runtime attaches to its bus (M2-208), so a register this
+// gate sees behaves exactly as it does in the runtime and there is no sibling
+// copy to drift. The harness answers only what that model leaves out on purpose
+// — engine A's remaining display registers (0x04000004..0x0400005F, above) and
+// TIMER1-3 — and records everything else as an unmodeled address, as before.
 bool ds_io_read16(uint32_t addr, uint16_t *value) {
     if (!in_io_window(addr)) return false;
+    uint32_t v32 = 0;
+    if (dq_ds_io_read(&g_ds_io.regs, addr, 2u, &v32)) {
+        *value = (uint16_t)v32;
+        return true;
+    }
     uint32_t d16 = 0;
     if (display_read(addr, 2u, &d16)) { *value = (uint16_t)d16; return true; }
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
-        const dq_guest_timer *t = &g_ds_io.irq.timers[index];
+        const dq_guest_timer *t = &g_ds_io.regs.irq.timers[index];
         *value = (half == 2u) ? t->control
                               : (half == 0u ? t->counter : 0u);
         return true;
     }
-    if (addr == 0x04000006u) {  // VCOUNT
-        *value = 0u;
-        return true;
-    }
-    if (addr == 0x04000204u) {  // EXMEMCNT: slot access rights
-        *value = (uint16_t)(g_ds_io.exmemcnt & DQ_DS_EXMEMCNT_READ_MASK);
-        return true;
-    }
-    uint32_t dma_off = 0;
-    if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
-        *value = (uint16_t)dma_read_bytes(dma_off, 2u);
-        return true;
-    }
-    if (addr == 0x04000208u) {  // IME
-        *value = (uint16_t)(g_ds_io.irq.ime & 1u);
-        return true;
-    }
-    uint32_t word = 0;
-    unsigned shift = 0;
-    if (irq_word(addr, &word, &shift)) {
-        *value = (uint16_t)(word >> shift);
-        return true;
-    }
-    if (addr == DQ_IPC_SYNC) { *value = dq_ipc_read_sync(&g_ds_io.ipc); return true; }
-    if (addr == DQ_IPC_CONTROL) { *value = dq_ipc_read_control(&g_ds_io.ipc); return true; }
     record_unmapped_io(addr);
     *value = 0u;
     return true;
@@ -369,81 +301,54 @@ bool ds_io_read16(uint32_t addr, uint16_t *value) {
 
 bool ds_io_write16(uint32_t addr, uint16_t value) {
     if (!in_io_window(addr)) return false;
+    if (dq_ds_io_write(&g_ds_io.regs, addr, 2u, value)) return true;
     if (display_write(addr, 2u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         if (half == 0u)
-            dq_guest_timer_write_counter(&g_ds_io.irq, index, value);
+            dq_guest_timer_write_counter(&g_ds_io.regs.irq, index, value);
         else if (half == 2u)
-            dq_guest_timer_set_control(&g_ds_io.irq, index, value);
-        return true;
-    }
-    if (addr == 0x04000204u) {  // EXMEMCNT
-        g_ds_io.exmemcnt = (uint16_t)(value & DQ_DS_EXMEMCNT_READ_MASK);
-        return true;
-    }
-    {
-        uint32_t dma_off = 0;
-        if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
-            dma_write_bytes(dma_off, 2u, value);
-            return true;
-        }
-    }
-    if (addr == 0x04000208u) {  // IME: bit 0 only
-        dq_guest_irq_write_ime(&g_ds_io.irq, value & 1u);
-        return true;
-    }
-    if (addr == DQ_IPC_SYNC) { dq_ipc_write_sync(&g_ds_io.ipc, value); return true; }
-    if (addr == DQ_IPC_CONTROL) {
-        dq_ipc_write_control(&g_ds_io.ipc, value);
-        return true;
-    }
-    uint32_t word = 0;
-    unsigned shift = 0;
-    if (irq_word(addr, &word, &shift)) {
-        if (addr < 0x04000214u) {
-            const uint32_t mask = 0xFFFFu << shift;
-            dq_guest_irq_write_ie(&g_ds_io.irq,
-                                  (word & ~mask) | ((uint32_t)value << shift));
-        } else {
-            dq_guest_irq_acknowledge(&g_ds_io.irq, (uint32_t)value << shift);
-        }
+            dq_guest_timer_set_control(&g_ds_io.regs.irq, index, value);
         return true;
     }
     record_unmapped_io(addr);
     return true;
 }
 
+// Byte lanes existed only as a raw RAM access until M2-208: a `strb` into the
+// I/O page (the video init's VRAMCNT_H write at 0x020C9C04 is one) went to
+// mem_at() and the device model never saw it. Bytes now take the same route as
+// halves and words.
+bool ds_io_read8(uint32_t addr, uint8_t *value) {
+    if (!in_io_window(addr)) return false;
+    uint32_t v32 = 0;
+    if (dq_ds_io_read(&g_ds_io.regs, addr, 1u, &v32)) {
+        *value = (uint8_t)v32;
+        return true;
+    }
+    uint32_t d8 = 0;
+    if (display_read(addr, 1u, &d8)) { *value = (uint8_t)d8; return true; }
+    record_unmapped_io(addr);
+    *value = 0u;
+    return true;
+}
+
+bool ds_io_write8(uint32_t addr, uint8_t value) {
+    if (!in_io_window(addr)) return false;
+    if (dq_ds_io_write(&g_ds_io.regs, addr, 1u, value)) return true;
+    if (display_write(addr, 1u, value)) return true;
+    record_unmapped_io(addr);
+    return true;
+}
+
 bool ds_io_read32(uint32_t addr, uint32_t *value) {
     if (!in_io_window(addr)) return false;
+    if (dq_ds_io_read(&g_ds_io.regs, addr, 4u, value)) return true;
     if (display_read(addr, 4u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
-        const dq_guest_timer *t = &g_ds_io.irq.timers[index];
+        const dq_guest_timer *t = &g_ds_io.regs.irq.timers[index];
         *value = (uint32_t)t->counter | ((uint32_t)t->control << 16);
-        return true;
-    }
-    if (addr == 0x04000208u) {  // IME
-        *value = g_ds_io.irq.ime & 1u;
-        return true;
-    }
-    if (addr == 0x04000210u) {  // IE
-        *value = g_ds_io.irq.ie;
-        return true;
-    }
-    if (addr == 0x04000214u) {  // IF
-        *value = dq_guest_irq_read_if(&g_ds_io.irq);
-        return true;
-    }
-    if (addr == DQ_IPC_SYNC) {
-        *value = (uint32_t)dq_ipc_read_sync(&g_ds_io.ipc) |
-                 ((uint32_t)dq_ipc_read_control(&g_ds_io.ipc) << 16);
-        return true;
-    }
-    if (addr == DQ_IPC_SEND) { *value = 0u; return true; }  // write-only
-    uint32_t dma_off = 0;
-    if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
-        *value = dma_read_bytes(dma_off, 4u);
         return true;
     }
     record_unmapped_io(addr);
@@ -453,37 +358,14 @@ bool ds_io_read32(uint32_t addr, uint32_t *value) {
 
 bool ds_io_write32(uint32_t addr, uint32_t value) {
     if (!in_io_window(addr)) return false;
+    if (dq_ds_io_write(&g_ds_io.regs, addr, 4u, value)) return true;
     if (display_write(addr, 4u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
-        dq_guest_timer_write_counter(&g_ds_io.irq, index, (uint16_t)value);
-        dq_guest_timer_set_control(&g_ds_io.irq, index, (uint16_t)(value >> 16));
+        dq_guest_timer_write_counter(&g_ds_io.regs.irq, index, (uint16_t)value);
+        dq_guest_timer_set_control(&g_ds_io.regs.irq, index,
+                                   (uint16_t)(value >> 16));
         return true;
-    }
-    if (addr == 0x04000208u) {  // IME: bit 0 only
-        dq_guest_irq_write_ime(&g_ds_io.irq, value & 1u);
-        return true;
-    }
-    if (addr == 0x04000210u) {  // IE
-        dq_guest_irq_write_ie(&g_ds_io.irq, value);
-        return true;
-    }
-    if (addr == 0x04000214u) {  // IF: write-1-to-clear
-        dq_guest_irq_acknowledge(&g_ds_io.irq, value);
-        return true;
-    }
-    if (addr == DQ_IPC_SYNC) {
-        dq_ipc_write_sync(&g_ds_io.ipc, (uint16_t)(value & 0xFFFFu));
-        dq_ipc_write_control(&g_ds_io.ipc, (uint16_t)(value >> 16));
-        return true;
-    }
-    if (addr == DQ_IPC_SEND) { dq_ipc_write_send(&g_ds_io.ipc, value); return true; }
-    {
-        uint32_t dma_off = 0;
-        if (dma_reg(addr, &dma_off)) {  // DMA block: stored, no transfer
-            dma_write_bytes(dma_off, 4u, value);
-            return true;
-        }
     }
     record_unmapped_io(addr);
     return true;
@@ -629,7 +511,11 @@ struct RefBus final : armv4t::Bus {
         record_unmapped_io(addr);
         return g_unmapped_scratch;
     }
-    uint8_t read8(uint32_t addr) override { return *at(addr); }
+    uint8_t read8(uint32_t addr) override {
+        uint8_t io;
+        if (ds_io_read8(addr, &io)) return io;
+        return *at(addr);
+    }
     uint16_t read16(uint32_t addr) override {
         uint16_t io;
         if (ds_io_read16(addr, &io)) return io;
@@ -644,7 +530,10 @@ struct RefBus final : armv4t::Bus {
         std::memcpy(&v, at(addr), 4);
         return v;
     }
-    void write8(uint32_t addr, uint8_t v) override { *at(addr) = v; }
+    void write8(uint32_t addr, uint8_t v) override {
+        if (ds_io_write8(addr, v)) return;
+        *at(addr) = v;
+    }
     void write16(uint32_t addr, uint16_t v) override {
         if (ds_io_write16(addr, v)) return;
         std::memcpy(at(addr), &v, 2);
@@ -716,6 +605,8 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
     return v;
 }
 uint8_t bus_read_u8_slow(uint32_t addr) {
+    uint8_t io;
+    if (ds_io_read8(addr, &io)) return io;
     return *mem_at(g_mem.data(), addr);
 }
 void bus_write_u32_slow(uint32_t addr, uint32_t v) {
@@ -727,6 +618,7 @@ void bus_write_u16_slow(uint32_t addr, uint16_t v) {
     std::memcpy(mem_at(g_mem.data(), addr), &v, 2);
 }
 void bus_write_u8_slow(uint32_t addr, uint8_t v) {
+    if (ds_io_write8(addr, v)) return;
     *mem_at(g_mem.data(), addr) = v;
 }
 
@@ -980,11 +872,8 @@ GenResult run_generated() {
     g_return_stack.clear();
     g_stats = {};
     g_unmapped_io = false;
-    dq_guest_irq_init(&g_ds_io.irq);
-    dq_ipc_init(&g_ds_io.ipc);
-    dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
-    g_ds_io.exmemcnt = 0;
-    std::memset(g_ds_io.dma, 0, sizeof g_ds_io.dma);
+    dq_ds_io_init(&g_ds_io.regs);
+    dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     g_service_boundary = false;
@@ -1045,11 +934,8 @@ RefResult run_reference() {
     std::vector<uint8_t> mem(kMainSize);
     fixture(mem.data());
     g_unmapped_io = false;
-    dq_guest_irq_init(&g_ds_io.irq);
-    dq_ipc_init(&g_ds_io.ipc);
-    dq_ipc_enable_peer(&g_ds_io.ipc);  // the reset path waits for this handshake
-    g_ds_io.exmemcnt = 0;
-    std::memset(g_ds_io.dma, 0, sizeof g_ds_io.dma);
+    dq_ds_io_init(&g_ds_io.regs);
+    dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     g_service_boundary = false;
@@ -1407,8 +1293,8 @@ int main(int argc, char** argv) {
         nl_out();
     }
     std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",
-                g_ds_io.irq.ie, dq_guest_irq_read_if(&g_ds_io.irq),
-                g_ds_io.irq.ime, g_ds_io.irq.timers[0].counter);
+                g_ds_io.regs.irq.ie, dq_guest_irq_read_if(&g_ds_io.regs.irq),
+                g_ds_io.regs.irq.ime, g_ds_io.regs.irq.timers[0].counter);
     nl_err();
     std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",
