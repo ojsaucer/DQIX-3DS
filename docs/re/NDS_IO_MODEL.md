@@ -5,29 +5,83 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (CTR-193, 2026-12-07)
+## Current stop (CTR-194, 2026-12-07)
 
-The reset path executes **599,500** instructions and stops on the **entry of
-`func_020c983c` (`0x020C983C`, 0x54)**, called by the init root `func_020c8368`
-at `0x020C8398`. That function is a hardware wait (see below), so it is kept
-outside the bank: entering it would loop forever inside compiled code, while
-stopping at its entry keeps the gate comparable. Every earlier function stop
-(`UnlockGamecardBusLock` 0x020C6EA4, `func_020c84b4` 0x020C84B4,
-`func_020c9bfc` 0x020C9BFC, `func_020c9a54` 0x020C9A54) was closed by seeding the
-closure by call-graph degree (CTR-190/191) and its degree-1 tail (CTR-193); the
-DMA0CNT_H device boundary was closed in CTR-192.
+The reset path executes **599,594** instructions and stops on the **entry of the
+THUMB BIOS-call thunk at `0x020001C0`** — the first target outside both banks.
+The thunk is the two halfwords `0xDF0B 0x4770` (`swi 0x0B; bx lr`), i.e. the
+ARM9 `CPUSet` BIOS wrapper the SDK keeps in the tail of the module header. It is
+reached by `blx 0x020001C0` at `0x020D12FC` inside the routine at `0x020D12E4`:
 
-The wait itself: `func_020c983c` writes `1` to the halfword at `0x0211166A`,
-calls `InitializeInterProcessorCommunication` (`0x020CAD18`), then polls
-`IsIPCCommandHandlerRegistered(0x0C, IPC side 1)` at `0x020C9864` with constant
-arguments until the answer is non-zero. The ARM9 cannot answer it: its setter
-`SetArm9IPCCommandHandler` (`0x020CAE24`) writes the handler table at
-`0x021116A8` and the side-0 mask at `0x027FFF88`, while the query reads the
-side-1 mask at `0x027FFF8C`. The ARM7 image has the twin routine
-(`0x02386B80`/`0x02386C48`) with its tables in ARM7 WRAM (`0x0380918C`), so side
-1 is the ARM7 service's state and its transport must be modelled before the
-function can run (M2-205). The section below records the earlier IPC boundary at
-598,325 and is kept as history.
+```
+20d12e4: push  {r3, lr}
+20d12e8: ldr   r1, [pc, #0x20]
+20d12ec: mov   r3, #0
+20d12f0: ldr   r2, [pc, #0x1c]
+20d12f4: add   r0, sp, #0
+20d12f8: str   r3, [sp]
+20d12fc: blx   #0x20001c0        @ -> 0x020001C0, THUMB (0xFAFCBBAF, sign-extended imm24)
+20d1300: bl    #0x20c7080
+```
+
+Encoding note: `blx <imm>` is ARMv5T, not ARMv4T; the encoding at `0x020D12FC`
+sets cond `1111`, `101`, H=0, so the target is `PC+8+(sign_extend(imm24)<<2)` =
+`0x020001C0`. The thunk is outside the seeds because it has no decomp symbol;
+its bytes are constant in the image, so it is a declared code extent rather
+than a symbol. The section below records the earlier IPC boundaries at 599,500
+and 598,325 and is kept as history.
+
+### The IPC registration wait now completes (M2-205)
+
+CTR-193 stopped at `func_020c983c` (`0x020C983C`) because it polls
+`IsIPCCommandHandlerRegistered(0x0C, IPC side 1)` forever. The transport is
+**not** an IPC FIFO message: it is a plain **shared-main-RAM write by the ARM7**.
+Measured from the two images:
+
+- ARM9 `IsIPCCommandHandlerRegistered` (`0x020CAE70`) computes
+  `base + side*4 + 0x388` with `base` from pool `0x020CAE90` = `0x027FFC00`, so
+  side 1 is `0x027FFF8C`. Its setter `SetArm9IPCCommandHandler` (`0x020CAE24`)
+  writes table `0x021116A8` and the **side-0** mask `0x027FFF88`
+  (`str r1,[r3,#0x388]` at `0x020CAE5C`), and
+  `InitializeInterProcessorCommunication` clears side 0 only
+  (`str r2,[r0,#0x388]` at `0x020CAD54`). **No instruction in the ARM9 image
+  mentions offset `0x38C`** (a word-at-a-time capstone sweep of all 994,912
+  bytes), so the ARM9 never writes the side-1 mask.
+- ARM7 (loaded at `0x02380000`): its twin initialiser clears the side-1 mask with
+  `str r2,[r0,#0x38C]` at `0x02386B80` (pool `0x02386C30` = `0x027FFC00`) and
+  zeroes its own table `0x0380918C`; its setter at `0x02386C48` stores into that
+  table and sets/clears bit `id` of `[0x027FFC00+0x38C]` (`str r1,[r3,#0x38C]`
+  at `0x02386C80`); and its boot routine `0x023865FC` does `mov r0,#0xC`
+  (`0x02386618`) then `bl 0x02386C48` (`0x02386620`). So the ARM7 registers
+  command `0x0C` itself, and the ARM9 sees it by reading the shared word.
+
+The model therefore supplies exactly that word and nothing else:
+`DQ_IPC_SHARED_BLOCK`/`DQ_IPC_SIDE_MASK1_ADDR` and
+`dq_ipc_peer_command_mask()` (`include/dqix3ds/ipc.h`, `src/core/ipc.c`) return
+`1u << 0x0C`; the gate fixture writes it into guest RAM before either side runs,
+and `dq_game_runtime_init`/`_reset` write it into the runtime's guest window
+(`src/core/game_runtime.c`). No handler table is fabricated: the ARM9 still
+writes its own table and side-0 bit, and only the documented side-1 bit is
+supplied.
+
+### The derived THUMB stop (harness fix)
+
+The gate derives its stop from the dispatch miss unchanged, so a THUMB target
+arrives as an odd address (`0x020001C1`). The harness compared a PC masked with
+`& ~1u` against that unmasked value in five places (`runtime_should_yield_slow`,
+`call_generated_at`, `run_generated`'s completion, the reference loop and
+`run_reference`'s completion), so the odd stop could never match: the reference
+ran past `0x020001C0`, decoded the THUMB halfwords as ARM data and wandered to
+`0x02000408`, while the generated side reported the miss and stopped. All five
+now compare `(pc & ~1u) == (g_stop & ~1u)`. That is a stop-comparison fix, not a
+gate relaxation: the comparing run now ends at the same instruction on both
+sides, `599594/599594`, registers/CPSR/memory/dispatch **PASS**.
+
+Earlier function stops (`UnlockGamecardBusLock` 0x020C6EA4, `func_020c84b4`
+0x020C84B4, `func_020c9bfc` 0x020C9BFC, `func_020c9a54` 0x020C9A54) were closed by
+seeding the closure by call-graph degree (CTR-190/191) and its degree-1 tail
+(CTR-193); the DMA0CNT_H device boundary was closed in CTR-192, and the IPC
+registration wait in CTR-194.
 
 ## Where the reset prefix stops after the IPC block (CTR-160 history)
 

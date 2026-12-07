@@ -469,6 +469,13 @@ void fixture(uint8_t* mem) {
         put16(kRecords + i * 24, static_cast<uint16_t>(i + 1));
         put32(kRecords + i * 24 + 4, 0x10u * static_cast<uint32_t>(i + 1));
     }
+    /* The side-1 command mask is shared main RAM, not an IPC register. The
+     * ARM7's boot registration (0x02386618 `mov r0,#0xC`, 0x02386620
+     * `bl SetArm7IPCCommandHandler`, setter 0x02386C48..0x02386C80) ors bit 12
+     * into [0x027FFC00+0x38C]; the ARM9 polls that word at 0x020C986C. Both
+     * sides of the comparison start from this same fixture, so the write is
+     * made here rather than by either run. */
+    put32(DQ_IPC_SIDE_MASK1_ADDR, dq_ipc_peer_command_mask());
     reset_itcm();
 }
 
@@ -648,7 +655,10 @@ void runtime_tick_slow(uint32_t cycles) { g_runtime_cycles += cycles; }
 // at the instruction right after it, on both sides.
 bool runtime_should_yield_slow(void) {
     const uint32_t pc = g_cpu.R[15] & ~1u;
-    if (g_stop != 0u && pc == g_stop) return true;
+    /* g_stop arrives from the dispatch miss unchanged, so a THUMB target keeps
+     * bit 0 set (0x020001C1). Compare the same masked form the PC uses, or a
+     * THUMB sub-boundary can never be reached and both sides run past it. */
+    if (g_stop != 0u && pc == (g_stop & ~1u)) return true;
     return g_unmapped_io && pc != g_unmapped_io_pc;
 }
 bool runtime_slice_yield(void) { return false; }
@@ -756,7 +766,7 @@ static void call_generated_at(uint32_t pc) {
     }
     const unsigned thumb = pc & 1u;
     const uint32_t addr = pc & ~1u;
-    if (g_stop != 0u && addr == g_stop) {
+    if (g_stop != 0u && addr == (g_stop & ~1u)) {
         ++g_stats.sentinel_dispatches;
         return;
     }
@@ -882,7 +892,7 @@ GenResult run_generated() {
     out.mem_hash = fnv1a(g_mem.data(), g_mem.size());
     out.insn_count = static_cast<unsigned>(g_insn_count[0]);
     out.completed = (g_stats.sentinel_dispatches > 0 || g_unmapped_io ||
-                     (g_stop != 0u && (g_cpu.R[15] & ~1u) == g_stop)) &&
+                     (g_stop != 0u && (g_cpu.R[15] & ~1u) == (g_stop & ~1u))) &&
                     g_stats.bad_entries == 0 && g_stats.dispatch_misses == 0;
     return out;
 }
@@ -944,7 +954,7 @@ RefResult run_reference() {
 
     unsigned steps = 0;
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&
-           !(g_stop != 0u && (cpu.R[15] & ~1u) == g_stop) &&
+           !(g_stop != 0u && (cpu.R[15] & ~1u) == (g_stop & ~1u)) &&
            !g_unmapped_io && steps < kReferenceStepLimit) {
         const uint32_t word = bus.read32(cpu.R[15]);
         const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
@@ -969,7 +979,8 @@ RefResult run_reference() {
     out.mem_hash = fnv1a(mem.data(), mem.size());
     out.steps = steps;
     out.completed = (cpu.R[15] & ~1u) == (kSentinel & ~1u) ||
-                    (g_stop != 0u && (cpu.R[15] & ~1u) == g_stop) ||
+                    (g_stop != 0u &&
+                     (cpu.R[15] & ~1u) == (g_stop & ~1u)) ||
                     g_unmapped_io;
     g_ref_mem = std::move(mem);
     return out;

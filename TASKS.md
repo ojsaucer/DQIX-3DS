@@ -5,6 +5,41 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-194 — The ARM7 registration transport is a shared-RAM write; the path leaves the wait
+- Owner: harness/execution. Status: **verified-host**.
+- Transport established, not assumed: the side-1 command mask the ARM9 polls is
+  `0x027FFF8C` = `0x027FFC00 + 0x38C` (`IsIPCCommandHandlerRegistered`,
+  `0x020CAE70`, computes `base + side*4 + 0x388` with base from pool
+  `0x020CAE90`). A word-at-a-time sweep of the whole ARM9 image finds **no
+  instruction with offset `0x38C`**, so the ARM9 never writes it; the ARM7 does,
+  in shared main RAM: `str r1,[r3,#0x38C]` at `0x02386C80` (setter
+  `0x02386C48`, table `0x0380918C`), cleared at `0x02386B80`,
+  and the ARM7's boot routine `0x023865FC` registers command `0x0C` itself
+  (`mov r0,#0xC` at `0x02386618`, `bl 0x02386C48` at `0x02386620`). No FIFO
+  message is involved for the registration bit.
+- Model: `DQ_IPC_SHARED_BLOCK`, `DQ_IPC_SIDE_MASK1_ADDR`,
+  `DQ_IPC_PEER_COMMAND` and `dq_ipc_peer_command_mask()` (`1u << 0x0C`); the gate
+  fixture writes the word into guest RAM, and `dq_game_runtime_init`/`_reset`
+  write it into the runtime window. No handler table is fabricated and the ARM9
+  still writes its own side-0 bit.
+- Harness fix: the derived stop for a THUMB target is odd (`0x020001C1`) and
+  five comparisons masked the PC but not `g_stop`, so the reference ran past it,
+  decoded THUMB bytes as ARM and wandered to `0x02000408`. All five now compare
+  `(pc & ~1u) == (g_stop & ~1u)`.
+- **Result: 599,500 -> 599,594 guest instructions** (+94), all comparisons
+  **PASS (599594/599594)**, gate **`CTR-016 exact-size boundary: PASS`**,
+  derived stop `0x020001C1` with 585 dispatch entries, `misses=0`.
+- New stop: the **THUMB BIOS-call thunk at `0x020001C0`** (`0xDF0B 0x4770` =
+  `swi 0x0B; bx lr`, the `CPUSet` wrapper in the module-header tail), reached by
+  `blx 0x020001C0` at `0x020D12FC` in the routine at `0x020D12E4`. It has no
+  decomp symbol, so it is outside the seeds; banking it and modelling the BIOS
+  service also needs THUMB-state decoding in the reference loop (M2-206).
+- Scope: `include/dqix3ds/ipc.h`, `src/core/ipc.c`, `src/core/game_runtime.c`,
+  `tests/test_ipc.c` (new `test_ipc_peer_registration_is_shared_ram_side1_bit_c`),
+  `tools/ctr016/harness.cpp`, `tools/ctr016/arm9_reset_seeds.json` (311 seeds).
+- Host: **274,374 checks, 0 failures**; Python **622 OK (16 skipped)**;
+  `records-artifacts: PASS`.
+
 ### CTR-193 — The closure tail runs; the path stops at the IPC registration wait
 - Owner: harness/execution. Status: **verified-host**.
 - Seeds 297 -> **310**: the 13 remaining degree-1 closure functions plus

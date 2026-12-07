@@ -43,6 +43,36 @@ extern "C" {
 
 #define DQ_IPC_FIFO_DEPTH 16u
 
+/* Shared IPC control block in main RAM (0x02000000-0x023FFFFF), the one part
+ * of the handshake that is *not* a register: both CPUs address it directly.
+ *
+ *   +0x388  side-0 command-handler mask, 0x027FFF88
+ *   +0x38C  side-1 command-handler mask, 0x027FFF8C
+ *
+ * ARM9 evidence (arm9.bin): `SetArm9IPCCommandHandler` at 0x020CAE24 stores the
+ * handler into table 0x021116A8 and sets/clears bit `id` of [0x027FFC00+0x388]
+ * (pool 0x020CAE6C = 0x027FFC00, `str r1,[r3,#0x388]` at 0x020CAE5C);
+ * `IsIPCCommandHandlerRegistered` at 0x020CAE70 computes
+ * `base + side*4 + 0x388` (pool 0x020CAE90), which is +0x38C for side 1.
+ * No instruction in the ARM9 image mentions 0x38C, so the ARM9 never writes
+ * the side-1 mask itself.
+ *
+ * ARM7 evidence (arm7.bin at 0x02380000): its twin initialiser clears
+ * [0x027FFC00+0x38C] (`str r2,[r0,#0x38c]` at 0x02386B80, pool
+ * 0x02386C30 = 0x027FFC00) and zeroes its own table 0x0380918C; its
+ * setter 0x02386C48 stores into that table and sets/clears bit `id` of
+ * [0x027FFC00+0x38C] (`str r1,[r3,#0x38c]` at 0x02386C80, pool 0x02386C94);
+ * and 0x023865FC does `mov r0,#0xC` (0x02386618) then
+ * `bl SetArm7IPCCommandHandler` (0x02386620). So the transport for the mask is
+ * a plain shared-RAM write by the ARM7, not a FIFO message. */
+#define DQ_IPC_SHARED_BLOCK 0x027FFC00u
+#define DQ_IPC_SIDE_MASK0_ADDR (DQ_IPC_SHARED_BLOCK + 0x388u)
+#define DQ_IPC_SIDE_MASK1_ADDR (DQ_IPC_SHARED_BLOCK + 0x38Cu)
+
+/* The command the ARM7 registers at boot, and therefore bit 12 of the side-1
+ * mask; the ARM9 waits on exactly this id in func_020c983c (0x020C9860). */
+#define DQ_IPC_PEER_COMMAND 0x0Cu
+
 /* IPCFIFOCNT bits. */
 #define DQ_IPC_CNT_SEND_EMPTY 0x0001u
 #define DQ_IPC_CNT_SEND_FULL 0x0002u
@@ -95,6 +125,13 @@ void dq_ipc_init(dq_ipc *ipc);
  * waits for the received nibble to change, so one echo advances the partner
  * by one and the wait ends on the next read. */
 void dq_ipc_enable_peer(dq_ipc *ipc);
+
+/* The side-1 mask word the ARM7 peer's boot registration leaves at
+ * DQ_IPC_SIDE_MASK1_ADDR: bit DQ_IPC_PEER_COMMAND set, everything else clear.
+ * The block itself is ordinary main RAM, so a caller copies this value into
+ * guest memory (the harness fixture; the runtime's guest window). Transcribed
+ * from 0x023865FC/0x02386618-0x02386620, not inferred from a passing poll. */
+uint32_t dq_ipc_peer_command_mask(void);
 
 uint16_t dq_ipc_read_sync(const dq_ipc *ipc);
 void dq_ipc_write_sync(dq_ipc *ipc, uint16_t value);

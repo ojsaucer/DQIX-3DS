@@ -75,10 +75,33 @@ TEST_CASE(test_ipc_peer_does_not_touch_control) {
     CHECK_EQ_INT(dq_ipc_read_control(&ipc), before);
 }
 
+/* The side-1 registration is a shared-main-RAM word, not an IPC register.
+ *
+ * ARM9 side: `IsIPCCommandHandlerRegistered(id, side)` (0x020CAE70) reads
+ * `[0x027FFC00 + side*4 + 0x388]`, i.e. 0x027FFF8C for side 1. ARM7 side:
+ * 0x023865FC does `mov r0,#0xC` then `bl SetArm7IPCCommandHandler`, whose
+ * setter (0x02386C80) sets that bit with `str r1,[r3,#0x38c]`, r3 from pool
+ * 0x02386C94 = 0x027FFC00. The model supplies exactly that word.
+ */
+TEST_CASE(test_ipc_peer_registration_is_shared_ram_side1_bit_c) {
+    CHECK_EQ_INT(DQ_IPC_SHARED_BLOCK, 0x027FFC00u);
+    CHECK_EQ_INT(DQ_IPC_SIDE_MASK0_ADDR, 0x027FFF88u);
+    CHECK_EQ_INT(DQ_IPC_SIDE_MASK1_ADDR, 0x027FFF8Cu);
+    CHECK_EQ_INT(dq_ipc_peer_command_mask(), 1u << 0x0Cu);
+
+    /* Side 0 stays clear: the ARM9 writes that mask itself, and its own
+     * initialiser clears it (0x020CAD54). Claiming side-0 bits here would
+     * hide a missing ARM9 registration. */
+    CHECK_EQ_INT(dq_ipc_peer_command_mask() & 1u, 0u);
+    /* The bit the ARM9 polls for is the one the ARM7 registers. */
+    CHECK_EQ_INT(dq_ipc_peer_command_mask() & (1u << 0x0Cu), 1u << 0x0Cu);
+}
+
 void test_ipc_all(void) {
     test_ipc_peer_disabled_reads_zero();
     test_ipc_peer_starts_at_eight();
     test_ipc_peer_advances_only_on_matching_echo();
     test_ipc_peer_walks_down_to_zero_and_stops();
     test_ipc_peer_does_not_touch_control();
+    test_ipc_peer_registration_is_shared_ram_side1_bit_c();
 }

@@ -1936,6 +1936,13 @@
       "size": 20,
       "mode": "arm",
       "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "func_020c983c",
+      "addr": 34379836,
+      "size": 84,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail; re-seeded once the ARM7 side-1 registration is modelled); 1 caller(s), 3 callee(s)"
     }
   ],
   "escapes": [

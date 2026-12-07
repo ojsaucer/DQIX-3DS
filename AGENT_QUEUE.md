@@ -9,33 +9,45 @@ architectural corrections, in order, with current status:
 | --- | --- | --- |
 | 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.4, 2.28x over the worst-case 12.0** (CTR-174); PC-passing variants are fast but semantically broken. The real gate is `27.4 x guest IPS`, which needs a running scene |
 | 2 | Guest ARM946E-S CP15 vs physical ARM11 | **Split implemented-host** (CTR-180): guest register file in `cp15_guest.c`, physical side in `host_arm11.c`; not installed yet. Console values still need OA-019 |
-| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE** (CTR-173). IPC block modelled (CTR-183); the ARM7 sync peer itself is now the evidence-gated next step |
+| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE** (CTR-173). IPC block modelled (CTR-183); the ARM7's command-0x0C registration is now supplied as the shared-RAM word it really is (CTR-194) |
 | 4 | Guest scheduling, timers, interrupt delivery | **Wired, step and G1 entry implemented-host** (CTR-175/177); `dq_game_runtime_step` exists and is tested. Missing: a caller (no guest fixed-step loop driving the bank) |
 | 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-205 (next): the ARM7 peer's IPC command-handler registration.**
-The gate now stops at `0x020C983C` (`func_020c983c`), whose body spins at
-`0x020C9864` until `IsIPCCommandHandlerRegistered(0x0C, IPC side 1)` is non-zero;
-the function is withheld from the bank so the stop stays comparable. Measured
-bookkeeping (CTR-193): `SetArm9IPCCommandHandler` (`0x020CAE24`) writes the
-handler table at `0x021116A8` and the side-0 bitmask at `0x027FFF88`;
-`IsIPCCommandHandlerRegistered` (`0x020CAE70`) reads side 1 at `0x027FFF8C`; the
-ARM7 image has the twin routine at `0x02386B80`/`0x02386C48` with its tables in
-ARM7 WRAM (`0x0380918C`). Next: establish which transport sets the ARM9's
-side-1 mask (an ARM7 FIFO message handled by the ARM9's IPC receive path, or a
-shared-memory write the ARM9 can see) before writing any peer behaviour. Do not
-fabricate a registered-handler table or make the poll return true; re-seed
-`func_020c983c` only once its wait can actually complete.
+**M2-207 (next): the THUMB BIOS-call thunk in the module-header tail.**
+The gate now stops at `0x020001C0`, the two halfwords `0xDF0B 0x4770`
+(`swi 0x0B; bx lr`) that the SDK keeps in the last 64 bytes of the ARM9 header —
+the `CPUSet` BIOS wrapper. It is reached by `blx 0x020001C0` at `0x020D12FC` in
+the routine at `0x020D12E4`, which passes `sp` as the source, so the call copies
+the stack through BIOS `CPUSet`. The thunk has no decomp symbol, so it is not in
+the seeds; the ARM9 bank config only takes symbol extents. Next: declare the
+header thunk as a constant code extent (its bytes are fixed in the image), teach
+the reference harness to decode and step THUMB state (it currently decodes ARM
+only, which is why the derived odd stop exposed the comparison bug fixed in
+CTR-194), and give the BIOS `swi 0x0B` a named service boundary on both sides
+(`runtime_swi` is already the generated bank's hook, and the harness does not
+define it yet). Stop at or on the SWI only with the effect modelled; do not
+return a fabricated copy result.
 
-**M2-206 (next, tool): bound the generated run so a wait is a reported stop.**
+**M2-206 (queued, tool): bound the generated run so a wait is a reported stop.**
 The harness caps only the reference interpreter (2M steps); a wait loop compiled
 into the bank never returns to that driver, so the gate hung for 13 minutes of
 CPU instead of reporting. Add a bound the generated side cannot escape and a
 distinct verdict (for example `step-limit`/`wait` with the polling PC), so a
 future hardware wait becomes a measured boundary. Keep the two sides comparable
-under the same bound.
+under the same bound. CTR-194's stop-comparison fix (`g_stop & ~1u`) is
+adjacent but separate: it makes an odd THUMB stop reachable, it does not bound
+the run.
+
+**M2-205 (done, CTR-194): the ARM7 registration transport is a shared-RAM write.**
+The ARM9 never writes the side-1 mask (no instruction in the image uses offset
+`0x38C`); the ARM7 writes it directly in shared main RAM — `str r1,[r3,#0x38C]`
+at `0x02386C80` (setter `0x02386C48`), cleared at `0x02386B80`, and `0x023865FC`
+registers command `0x0C` at `0x02386618`-`0x02386620`. Modelled as
+`dq_ipc_peer_command_mask()` (`1u << 0x0C`) written by the fixture and the
+runtime; `func_020c983c` re-seeded (seeds 310 -> 311). Run **599,500 -> 599,594**,
+PASS, and the path left the wait.
 
 **M2-204 (done, CTR-192): the DMA block is modelled.**
 `0x040000B0`-`0x040000DF` is one 48-byte region, stored and read back with no

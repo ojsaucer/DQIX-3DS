@@ -6,6 +6,7 @@
 
 #include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/ds_vram.h"
+#include "dqix3ds/ipc.h"
 
 /* The generated-code ABI object. The symbol name is load-bearing: a generated
  * bank declares `extern ArmCpuState g_cpu;` (C++ linkage for a C symbol of the
@@ -67,6 +68,16 @@ bool dq_game_runtime_init(void) {
     if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {
         return false;
     }
+    /* There is no ARM7 in this port, but the ARM7's IPC command-handler
+     * registration is not a register: it is a shared main-RAM write
+     * (0x02386618/0x02386620 -> 0x02386C80, bit 0x0C of 0x027FFF8C). Without
+     * it the guest's `func_020c983c` spins forever at 0x020C9864. Supplying
+     * only that documented word keeps the guest's own side-0 bookkeeping its
+     * business; see include/dqix3ds/ipc.h for the instruction evidence. */
+    if (!dq_bus_write32(&g_game_bus, DQ_IPC_SIDE_MASK1_ADDR,
+                        dq_ipc_peer_command_mask())) {
+        return false;
+    }
     if (!dq_cpu_init(&g_cpu)) {
         return false;
     }
@@ -93,6 +104,13 @@ bool dq_game_runtime_reset(void) {
     dq_runtime_reset(&g_game_runtime);
     dq_ds_io_init(&g_game_io);
     dq_ds_vram_init(&g_game_vram);
+    /* Re-apply the peer's registration word after a reset, for the same reason
+     * init writes it: the mask lives in guest RAM, which a reset does not
+     * otherwise clear. */
+    if (!dq_bus_write32(&g_game_bus, DQ_IPC_SIDE_MASK1_ADDR,
+                        dq_ipc_peer_command_mask())) {
+        return false;
+    }
     g_irq_entries = 0u;
     return dq_cpu_is_initialized(&g_cpu);
 }
