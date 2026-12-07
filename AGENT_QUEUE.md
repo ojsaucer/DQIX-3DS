@@ -15,7 +15,16 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-200 (next): seed the unbanked function at 0x020C6D7C.**
+**M2-201 (next): model EXMEMCNT (0x04000204).**
+The run stops reading EXMEMCNT after handing both slots to the ARM7 (`|= 0x800`,
+`|= 0x80`). Model it as documented (bit 7 GBA-slot and bit 11 NDS-slot access
+rights, all other bits preserved on read-back, main-RAM/ARM7-visible copy only
+changed by ARM9 writes), re-run the gate, and report the new stop. Also
+outstanding: the gamecard lock's second id `0x7F` has no established purpose, and
+any path reaching `WaitByLoop` (`0x02000466`, `svc 3`) needs an explicit SWI
+service rather than a stub.
+
+**M2-200 (done, CTR-187): 0x020C6D7C was `InitializeGamecardBusOwnership`.**
 The IPC handshake now completes and the run stops on a **function**, not a
 refusal: `0x020C6D7C`, unbanked, with `IE = 0x00040000` set. Identify it from the
 decomp symbols, add it to `arm9_reset_seeds.json` with its size and mode, re-run

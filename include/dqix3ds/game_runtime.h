@@ -133,6 +133,12 @@ bool dq_game_runtime_enter_interpreted(uint32_t pc, uint32_t budget);
  * the IF bit that caused it and `vector` is DQ_GUEST_IRQ_VECTOR, both zero
  * when nothing was delivered.
  *
+ * `vector_unbanked` is true when the guest is sitting on the IRQ vector
+ * (PC = 0x18 in IRQ mode) and no registered bank covers it, so the handler
+ * cannot run. That is a named state, not a silent no-op: it is exactly what a
+ * missing vector table looks like, and a caller that wants handler execution
+ * must bank the vector or load the guest's own table there.
+ *
  * `executed` is true when the step ran at least one guest instruction through a
  * registered bank; `insns` is how many retired in this step. `cycles` is the
  * guest time this step advanced the timer/IRQ model by: the cycles the bank's
@@ -145,6 +151,7 @@ typedef struct dq_game_runtime_step_info {
     uint32_t source;
     uint32_t vector;
     bool executed;
+    bool vector_unbanked;
     uint32_t insns;
     uint32_t cycles;
 } dq_game_runtime_step_info;
@@ -170,6 +177,15 @@ typedef struct dq_game_runtime_step_info {
  * used here on purpose: this translation unit must stay free of interpreter
  * symbols (see reset_entry.c); a caller that wants the fallback asks for it
  * explicitly.
+ *
+ * The IRQ vector is executable like any other address: when step 3 has taken the
+ * entry, the next step finds PC = 0x18 in IRQ mode and runs whatever bank
+ * covers it — the guest's own vector table, never a hand-written handler. The
+ * architectural return (`SUBS PC, LR, #4`, i.e. the bank's
+ * `runtime_exception_return(lr - 4)`) restores CPSR from SPSR_irq, swaps the
+ * Supervisor bank back and resumes at the interrupted instruction; nothing in
+ * this module forces that, it is the instruction doing its job. If no bank
+ * covers 0x18, the step reports `vector_unbanked` instead of silently idling.
  *
  * The entry does NOT acknowledge the source: hardware clears IF in the handler,
  * so the caller must call `dq_game_runtime_irq_acknowledge` (or run a real

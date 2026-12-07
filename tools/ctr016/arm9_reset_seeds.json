@@ -1425,6 +1425,69 @@
       "addr": 34385188,
       "size": 256,
       "mode": "arm"
+    },
+    {
+      "name": "InitializeGamecardBusOwnership",
+      "addr": 34368892,
+      "size": 204,
+      "mode": "arm",
+      "reason": "stop at 598,628; sets 0x021112DC, locks the gamecard bus, clears 0x027FFFB0..0x027FFFE8, sets EXMEMCNT bits 0x800/0x80"
+    },
+    {
+      "name": "LockGamecardBusLock",
+      "addr": 34369096,
+      "size": 76,
+      "mode": "arm",
+      "reason": "gamecard bus lock retry loop (svc WaitByLoop between attempts)"
+    },
+    {
+      "name": "WeakLockGamecardBusLock",
+      "addr": 34369172,
+      "size": 16,
+      "mode": "arm",
+      "reason": "weak binding thunk to LockGamecardBusLock"
+    },
+    {
+      "name": "WeakUnlockGamecardBusLock",
+      "addr": 34369304,
+      "size": 16,
+      "mode": "arm",
+      "reason": "weak binding thunk to the unlock primitive"
+    },
+    {
+      "name": "TryLockGamecardBusLock",
+      "addr": 34369320,
+      "size": 108,
+      "mode": "arm",
+      "reason": "IRQ save, try-lock, callback, IRQ restore"
+    },
+    {
+      "name": "DisableIRQAndFIQInterrupts",
+      "addr": 34379560,
+      "size": 20,
+      "mode": "arm",
+      "reason": "IRQ+FIQ state save for the lock"
+    },
+    {
+      "name": "SetIRQAndFIQInterruptState",
+      "addr": 34379580,
+      "size": 24,
+      "mode": "arm",
+      "reason": "IRQ+FIQ state restore for the lock"
+    },
+    {
+      "name": "func_020ca7e0",
+      "addr": 34383840,
+      "size": 8,
+      "mode": "arm",
+      "reason": "try-lock primitive used by TryLockGamecardBusLock"
+    },
+    {
+      "name": "func_020ca3ec",
+      "addr": 34382828,
+      "size": 28,
+      "mode": "arm",
+      "reason": "word fill clearing 0x027FFFC0..0x027FFFE8"
     }
   ],
   "escapes": [

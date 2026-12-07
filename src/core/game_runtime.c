@@ -185,6 +185,7 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
         out->source = 0u;
         out->vector = 0u;
         out->executed = false;
+        out->vector_unbanked = false;
         out->insns = 0u;
         out->cycles = 0u;
     }
@@ -203,7 +204,15 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     uint32_t advanced = guest_cycles;
     const uint32_t pc = cpu->r[15] & ~1u;
     const unsigned thumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;
-    if (guest_cycles != 0u && bank_covers(&g_game_runtime, pc, thumb)) {
+    const bool covered = bank_covers(&g_game_runtime, pc, thumb);
+    if (!covered && out && pc == DQ_GUEST_IRQ_VECTOR && thumb == 0u &&
+        (cpu->cpsr & DQ_CPSR_MODE_MASK) == (uint32_t)DQ_CPU_MODE_IRQ) {
+        /* The entry put the guest on the IRQ vector and nothing can run it.
+         * Silence here would look like "the handler ran and did nothing";
+         * name it instead (header: vector_unbanked). */
+        out->vector_unbanked = true;
+    }
+    if (guest_cycles != 0u && covered) {
         const uint32_t insn_before = (uint32_t)g_insn_count[0];
         const uint64_t cycles_before = g_runtime_cycles;
         dq_runtime_set_instruction_budget(&g_game_runtime,

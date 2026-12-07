@@ -558,6 +558,121 @@ TEST_CASE(test_game_runtime_step_executes) {
     CHECK(dq_game_runtime_unregister_bank());
 }
 
+/* M2-200: the IRQ vector is executable and the exception return is the guest's
+ * own instruction, not the runtime's. The handler below acks the way a real one
+ * would and returns with `SUBS PC, LR, #4` — `runtime_exception_return(lr - 4)`
+ * — because that is how the emitted bank lowers the exception-return form. The
+ * entry wrote LR = interrupted + 4, so the subtraction resumes at the
+ * interrupted instruction and SPSR_irq restores the pre-entry CPSR exactly. */
+static unsigned g_irq_handler_runs;
+
+static void irq_handler_body(void) {
+    g_irq_handler_runs++;
+    dq_game_runtime_irq_acknowledge(DQ_GUEST_IF_TIMER0);
+    runtime_insn_slow();
+    runtime_exception_return(dq_game_runtime_cpu()->r[14] - 4u);
+}
+
+/* The interrupted body: one retired instruction and two ticked cycles, so the
+ * timer wraps inside the slice. */
+static void irq_main_body(void) {
+    runtime_insn_slow();
+    runtime_tick_slow(2u);
+}
+
+static bool irq_lookup(void *context, uint32_t addr, unsigned thumb,
+                       void (**out_fn)(void)) {
+    (void)context;
+    if (thumb != 0u) {
+        return false;
+    }
+    if (addr == DQ_GUEST_IRQ_VECTOR) {
+        *out_fn = irq_handler_body;
+        return true;
+    }
+    if (addr == 0x02000200u) {
+        *out_fn = irq_main_body;
+        return true;
+    }
+    return false;
+}
+
+static const dq_generated_bank g_irq_bank = {
+    "irq-synthetic", irq_lookup, NULL, 1u,
+};
+
+TEST_CASE(test_game_runtime_irq_vector_and_return) {
+    dq_ds_io *io = dq_game_runtime_io();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    CHECK(io != NULL);
+    CHECK(cpu != NULL);
+    /* The runtime is process-wide and earlier cases leave their synthetic bank
+     * registered; start from no bank so the vector-coverage case below tests
+     * this bank alone. */
+    for (unsigned i = 0; i < 8u && dq_game_runtime_state()->bank_count != 0u;
+         ++i) {
+        CHECK(dq_game_runtime_unregister_bank());
+    }
+    CHECK(dq_game_runtime_reset());
+    CHECK(dq_game_runtime_register_bank(&g_irq_bank));
+
+    /* Supervisor body at 0x02000200, unmasked timer that wraps in its slice. */
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_cpu_set_reg(cpu, 13u, 0x023E4000u)); /* Supervisor SP */
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000200u));
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+    const uint32_t supervisor_cpsr = cpu->cpsr;
+
+    g_irq_handler_runs = 0u;
+    dq_game_runtime_step_info info = {0};
+    CHECK(dq_game_runtime_step(2u, &info));
+    CHECK(info.executed);
+    CHECK(info.delivered);
+    CHECK(!info.vector_unbanked);
+    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[14], 0x02000204u);
+    CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_IRQ);
+
+    /* Stop the timer first: a still-running 0xFFFF reload would wrap again
+     * during the handler step's cycle advance and re-deliver before the return
+     * could be observed. */
+    dq_guest_timer_set_control(&io->irq, 0u, 0u);
+
+    /* The vector step runs the handler, which acknowledges and returns. */
+    CHECK(dq_game_runtime_step(4u, &info));
+    CHECK(info.executed);
+    CHECK(!info.vector_unbanked);
+    CHECK_EQ_INT(g_irq_handler_runs, 1u);
+    CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_SUPERVISOR);
+    CHECK_EQ_INT(cpu->cpsr, supervisor_cpsr); /* SPSR_irq restored exactly */
+    CHECK_EQ_INT(cpu->cpsr & DQ_CPSR_I_BIT, 0u);
+    CHECK_EQ_INT(cpu->r[15], 0x02000200u); /* interrupted instruction */
+    CHECK_EQ_INT(cpu->r[13], 0x023E4000u); /* Supervisor bank swapped back */
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, 0u);
+
+    /* Because I really was restored, a fresh request is delivered again. */
+    io->irq.iflags |= DQ_GUEST_IF_TIMER0;
+    CHECK(dq_game_runtime_step(0u, &info));
+    CHECK(info.delivered);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 2u);
+    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+
+    /* An unbanked vector is a named state, not a silent no-op: this bank owns
+     * the interrupted body but not the vector. */
+    CHECK(dq_game_runtime_unregister_bank());
+    CHECK(dq_game_runtime_register_bank(&g_step_bank));
+    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK(dq_game_runtime_step(2u, &info));
+    CHECK(!info.executed);
+    CHECK(info.vector_unbanked);
+    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+
+    CHECK(dq_game_runtime_unregister_bank());
+}
+
 void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
@@ -571,4 +686,5 @@ void test_game_runtime_all(void) {
     test_game_runtime_irq_entry();
     test_game_runtime_step_executes();
     test_game_runtime_step_loop_contract();
+    test_game_runtime_irq_vector_and_return();
 }

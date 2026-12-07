@@ -5,6 +5,64 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-188 — The IRQ vector executes and the exception return restores state
+- Owner: CTR runtime (workstream: execution). Status: **verified-host**;
+  links into the target build.
+- What was missing: the G1 entry set `PC=0x18` and `CPSR.I`, but no bank owned the
+  vector, so every later step silently executed nothing and `I` stayed set
+  forever. The return mechanism (`runtime_exception_return`, `dq_cpu_set_cpsr`
+  bank swap, `banked_spsr`) already existed in the emitted-code ABI — nothing
+  could reach it.
+- Now the vector is executable like any other address: the guest's own
+  `SUBS PC, LR, #4` lowers to `runtime_exception_return(lr - 4)`, restoring CPSR
+  from `SPSR_irq` and PC from `LR_irq`, with `r13_irq`/`r14_irq`/`SPSR_irq` as
+  separate storage. When PC is `0x18` in IRQ mode and no bank covers it, the step
+  reports the named `vector_unbanked` state instead of idling silently.
+  `enter`/`enter_interpreted` semantics unchanged.
+- Test `test_game_runtime_irq_vector_and_return`: handler acknowledges IF and
+  returns; asserts CPSR restored **exactly** to the pre-entry Supervisor value
+  (mode 0x13, I clear), PC resumed at the interrupted instruction, Supervisor SP
+  came back with the bank swap, and a **second** IRQ is delivered afterwards —
+  which is the proof that I was really restored. A second phase swaps in a bank
+  without the vector and asserts `vector_unbanked` with nothing executed.
+- Harness limit, stated plainly: the DS vector at `0x18` lives in DTCM, which the
+  reset harness does not map (it maps main RAM, the mirror, ITCM and I/O) and no
+  generated bank covers it, so this path is host-tested only until a DTCM window
+  and a vector-table seed exist.
+- Coordinator-verified: `make` exit 0, `make -f Makefile.host check` exit 0
+  after the artifact rows were refreshed, **274,314 checks, 0 failures**, Python
+  **OK (16 skipped)**.
+
+### CTR-187 — Gamecard bus ownership seeded; the run stops on EXMEMCNT
+- Owner: harness/execution. Status: **verified-host**.
+- `0x020C6D7C` is `InitializeGamecardBusOwnership` (ARM, 0xCC; decomp
+  `_Z30InitializeGamecardBusOwnershipv`). It is one-time-gated by the word at
+  `0x021112DC`, clears `0x027FFFF0` and takes the gamecard bus lock, polls
+  `0x027FFFF6` while calling the Thumb `WaitByLoop` thunk (`svc 3`), fills
+  `0x027FFFB0..0x027FFFE8`, then **read-modify-writes `0x04000204` twice**
+  (`|= 0x800`, `|= 0x80`) and releases/takes the lock again.
+- Seeds added (237 -> 246, all ARM): `InitializeGamecardBusOwnership`
+  `0x020C6D7C`/0xCC, `LockGamecardBusLock` `0x020C6E48`/0x4C,
+  `WeakLockGamecardBusLock` `0x020C6E94`/0x10, `WeakUnlockGamecardBusLock`
+  `0x020C6F18`/0x10, `TryLockGamecardBusLock` `0x020C6F28`/0x6C,
+  `DisableIRQAndFIQInterrupts` `0x020C9728`/0x14,
+  `SetIRQAndFIQInterruptState` `0x020C973C`/0x18, `func_020ca7e0`
+  `0x020CA7E0`/0x8, `func_020ca3ec` `0x020CA3EC`/0x1C.
+- Two honest corrections: the gate rejected duplicate seeds for
+  `DisableIRQInterrupts`/`SetIRQInterruptState` (already present under mangled
+  names), so the duplicates were dropped; and seeding `WaitByLoop`
+  (`0x02000466`, Thumb, `svc 3`) made the emitter require an undefined
+  `runtime_swi` hook — the seed was **withdrawn** rather than stubbing a BIOS SWI
+  with no evidence.
+- **Result: 598,628 -> 598,748 guest instructions** (+120), all comparisons
+  **PASS (598748/598748)**, gate **`CTR-016 exact-size boundary: PASS`**
+  (coordinator re-ran it).
+- **New stop: `unmapped io: addr=0x04000204 pc=0x020C6E04` — EXMEMCNT**, the
+  halfword read at `0x020C6E00`. Per GBATEK §2.4.3 bits 7/11 are the GBA-slot and
+  NDS-slot access rights (0 = ARM9, 1 = ARM7), so the game hands **both the cart
+  slot and the GBA slot to the ARM7** — consistent with the function's name and
+  with the ARM7 peer modelled in CTR-185. Not modelled yet, deliberately.
+
 ### CTR-186 — The step executes guest code
 - Owner: CTR runtime (workstream: execution). Status: **verified-host**;
   links into the target build.
