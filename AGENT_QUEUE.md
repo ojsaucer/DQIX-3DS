@@ -15,6 +15,22 @@ architectural corrections, in order, with current status:
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
+**M2-209 (done, 2026-12-07): the GitHub backup restores to a passing suite.**
+A fresh clone of `origin` (`7636155`) rebuilt and re-checked in a temp folder:
+index identical to this working copy (328 entries), `git fsck --full --strict`
+clean, no dirty or untracked path, then **274,374 checks / 0 failures** and
+**622 tests OK (29 skipped)**, `records-artifacts: PASS`, and
+`sha256sum -c dist/SHA256SUMS` 4/4 OK — after the two documented external steps
+(the four pinned devkitPro checkouts and the pinned ndsrecomp checkout with its
+submodules). The recipe and the boundary (game image, `references/`, `build/`
+stay local) are in `PROJECT_STATE.md` under "Backup and restore".
+The proof found and fixed three clone-only defects: the two M2 smoke packages
+were named by the records and `dist/SHA256SUMS` but git-ignored; the manifest
+came back CRLF under a Windows `core.autocrlf` checkout; and four tests built
+their helper with an absolute `make` target that has no rule before the binary
+exists. The smoke packages and the linked `dqix3ds.elf` are tracked, and
+`.gitattributes` pins the manifest to LF and marks the packages binary.
+
 **M2-208 (next): the VRAM bank-control block at `0x04000240`.**
 The honest reset path now stops at `unmapped io: addr=0x04000247 pc=0x020C9C04`
 (after 598,943 agreed instructions): a byte write to `VRAMCNT_H`, the last of the

@@ -10,6 +10,42 @@ whether it should stay public). Every CI job is blocked before it starts by an
 account billing lock (OA-003). A preview install page was deployed earlier from
 the hosted workspace (see "What exists").
 
+## Backup and restore (verified 2026-12-07)
+
+`origin` holds `main` and is the backup. A fresh clone from it was built and
+checked in a temp folder: `git ls-files -s` matches this working copy's index
+exactly (328 entries), `git fsck --full --strict` is clean, the checkout has no
+dirty or untracked path, and after the two documented external steps
+`make -f Makefile.host check` passes — **274,374 checks, 0 failures** and
+**622 tests OK (29 skipped)** — with `scripts/check_records_artifacts.sh` PASS
+and `sha256sum -c dist/SHA256SUMS` 4/4 OK (`dqix3ds.elf` restores as
+`d584f55f…`, the recorded link).
+
+```bash
+git clone https://github.com/ojsaucer/DQIX-3DS.git dqix3ds && cd dqix3ds
+bash scripts/bootstrap_references.sh
+git clone --recurse-submodules https://github.com/mstan/ndsrecomp.git references/ndsrecomp
+git -C references/ndsrecomp checkout 60f6652e815a5b07e5ba63457ec951e65ffcb75d
+git -C references/ndsrecomp submodule update --init --recursive
+make -f Makefile.host check
+```
+
+`references/` is third-party code and is never committed (`REFERENCES.md` pins
+it), so those two checkouts are the only inputs a clone must fetch. The game
+image the CTR-016 gate plays is the owner's ROM-derived `arm9.bin` and stays
+local by contract, so that gate is not runnable from a clone alone — by design.
+`build/`, `roms/`, `savs/` and three regenerated metadata files (`build-id.txt`,
+`dist/update.json`, `site/public/update.json`) are local in the same way.
+
+Three restore defects this proof found, now fixed: the two M2 smoke packages
+were named by the records and the checksum manifest but git-ignored, so the
+records gate failed in a clone; `dist/SHA256SUMS` came back CRLF under a Windows
+`core.autocrlf` checkout and broke `sha256sum -c`; and four tests built their
+helper with an absolute `make` target, which has no rule until the binary
+already exists. The packages and the linked `dqix3ds.elf` are tracked now,
+`.gitattributes` pins the manifest to LF and marks the packages binary, and the
+tests build a repo-relative target.
+
 ## Environment
 
 Local rows were measured here this session; the toolchain and network rows
