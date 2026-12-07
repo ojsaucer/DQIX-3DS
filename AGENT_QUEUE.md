@@ -92,14 +92,19 @@ latched and seeded `0x01`, `HALTCNT` write-only at `+1`), with the same seed in
 instructions, `sentinel=1`. The earlier label `POWCNT2` in the records was wrong
 and is corrected.
 
-**M2-220 (next): the card window is too small for what the guest probes.** With
-`--card`, the reset path reads the header, walks the GBA-bus release pair and
-stops at `0x020D13F4` on `unmapped io: addr=0x0801FFFE` — a card probe outside
-the 0x200-byte header window. Both sides stop there and read zero, so the
-prefix (600,154 instructions) is valid but the probe is refused. Widen the
-read-only window to the ROM's real extent (268,435,456 B for the USA image),
-re-run the gate, and only then decide whether the target needs a generated card
-bank (the runtime still maps no card). Do not invent bytes.
+**M2-221 (next): the reset path now reads the ARM9 BIOS.** With the whole ROM
+mapped (`--card`, M2-220) the gate passes at 600,262 instructions and ends on
+`unmapped io: addr=0xFFFF0020 pc=0x020CA41C`: `func_020ca408`'s copy loop reads a
+word from the BIOS region. Map the owner's `roms/bios9.bin` (4,096 B) read-only
+at `0xFFFF0000` in the harness, exactly like the card; the target still needs
+HLE for the same access. Do not invent BIOS bytes or commit the file.
+
+**M2-220 (done, 2026-12-07): the card window is the whole ROM, and the header
+check passes.** `--card` maps the owner's ROM at `0x08000000` and reports
+`card: header=0x08000000+268435456`. `func_020d135c`'s validity check reads
+`*(u16*)0x0801FFFE` on its non-DSi path, so the 0x200-byte window was the
+defect. Gate: 600,262 instructions both sides, 601 entries, `misses=0`,
+`dma: transfers=1 units=32 refusals=1`; stop moved to `0xFFFF0020`.
 
 **M2-219 (done, 2026-12-07): the release half of the GBA-bus pair, and a harness
 defect it exposed.** `_Z21InternalReleaseGBABust` (0x020C6F94) -> stop

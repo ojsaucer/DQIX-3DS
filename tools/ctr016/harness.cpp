@@ -58,12 +58,15 @@ constexpr uint32_t kSentinel = 0xDEADBEEFu;
 // from the same module image. `--itcm` seeds it, exactly as the loader would.
 constexpr uint32_t kItcmBase = 0x01FF8000u;
 constexpr uint32_t kItcmSize = 0x8000u;
-// The card header the game reads after the GBA-bus ownership callback (M2-218):
-// func_020d16b0 DMAs 64 bytes from 0x08000080 into main RAM. The window is the
-// first 0x200 bytes of the owner's ROM, supplied with --card at run time and
-// never tracked; without it the address stays unmapped and the DMA is refused.
+// The card the game reads after the GBA-bus ownership callback (M2-218):
+// func_020d16b0 DMAs 64 bytes from 0x08000080 into main RAM, and
+// func_020d135c then validates the header, reading the halfword at
+// 0x0801FFFE on its non-DSi path (M2-220). The window is therefore the
+// owner's whole ROM, supplied with --card at run time and never tracked;
+// without it the address stays unmapped and the DMA is refused.
 constexpr uint32_t kCardBase = 0x08000000u;
-constexpr uint32_t kCardSize = 0x200u;
+// A shorter file than the header cannot answer even the DMA in M2-218.
+constexpr uint32_t kCardHeaderSize = 0x200u;
 // The reset path clears tens of kilobytes word by word (thousands of
 // instructions) before its first external call, so the wide bank's 1000-step
 // bound is too small for a --start/--stop comparison.
@@ -85,6 +88,7 @@ std::array<uint8_t, kItcmSize> g_itcm_gen{};
 std::array<uint8_t, kItcmSize> g_itcm_ref{};
 std::vector<uint8_t> g_itcm_image;
 std::vector<uint8_t> g_card_image;
+uint32_t g_card_size = 0;
 std::array<uint8_t, kMainSize> g_written{};
 std::array<uint32_t, kMainSize / 4096> g_gen{};
 std::vector<uint8_t> g_ref_mem;
@@ -119,13 +123,13 @@ uint8_t g_unmapped_scratch[8];
 
 void record_unmapped_io(uint32_t addr);
 
-// Read-only card window: the ROM header bytes, or nullptr when no --card was
-// given or the access falls outside the 0x200-byte header. Writes never reach
-// this pointer; the bus records them instead of aliasing them into main RAM.
+// Read-only card window: the ROM bytes, or nullptr when no --card was given or
+// the access falls outside the file. Writes never reach this pointer; the bus
+// records them instead of aliasing them into main RAM.
 const uint8_t* card_at(uint32_t addr, unsigned width) {
     if (g_card_image.empty()) return nullptr;
     const uint32_t off = addr - kCardBase;
-    if (off >= kCardSize || width > kCardSize - off) return nullptr;
+    if (off >= g_card_size || width > g_card_size - off) return nullptr;
     return g_card_image.data() + off;
 }
 
@@ -1454,22 +1458,31 @@ int main(int argc, char** argv) {
             continue;
         }
         if (std::strcmp(argv[i], "--card") == 0 && i + 1 < argc) {
-            // Only the first 0x200-byte header is kept: that is the window the
-            // run reads, and the rest of the card is never touched.
+            // The whole ROM is mapped: M2-220's header check reads the halfword
+            // at 0x0801FFFE, which a 0x200-byte window cannot answer.
             const char* path = argv[++i];
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
             if (!in) {
                 std::fprintf(stderr, "cannot open card image: %s", path);
                 nl_err();
                 return 2;
             }
-            g_card_image.assign(kCardSize, 0);
-            in.read(reinterpret_cast<char*>(g_card_image.data()), kCardSize);
-            if (in.gcount() != static_cast<std::streamsize>(kCardSize)) {
-                std::fprintf(stderr, "card image shorter than the 0x200-byte header: %s", path);
+            const std::streamoff length = in.tellg();
+            if (length < static_cast<std::streamoff>(kCardHeaderSize) ||
+                length > static_cast<std::streamoff>(UINT32_MAX)) {
+                std::fprintf(stderr, "bad card image size: %s", path);
                 nl_err();
                 return 2;
             }
+            in.seekg(0, std::ios::beg);
+            g_card_image.resize(static_cast<size_t>(length));
+            in.read(reinterpret_cast<char*>(g_card_image.data()), length);
+            if (in.gcount() != length) {
+                std::fprintf(stderr, "short read from card image: %s", path);
+                nl_err();
+                return 2;
+            }
+            g_card_size = static_cast<uint32_t>(length);
             continue;
         }
         std::fprintf(stderr, "unknown option: %s", argv[i]);
@@ -1501,9 +1514,14 @@ int main(int argc, char** argv) {
                     g_ds_io.regs.dma_refusals);
         nl_out();
     }
-    // Say whether the read-only header window was supplied, so a run without
-    // --card cannot be mistaken for one in which the card read succeeded.
-    std::printf("card: %s", g_card_image.empty() ? "absent" : "header=0x08000000+0x200");
+    // Say whether the read-only card window was supplied and how much of the
+    // ROM it covers, so a run without --card cannot be mistaken for one in
+    // which the card read succeeded.
+    if (g_card_image.empty()) {
+        std::printf("card: absent");
+    } else {
+        std::printf("card: header=0x08000000+%u", g_card_size);
+    }
     nl_out();
 
     bool regs = gen.cpsr == ref.cpsr;

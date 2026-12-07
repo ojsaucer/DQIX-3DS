@@ -36,30 +36,45 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   `func_ov025_021e2c34`, `021e4868` and `021e6f44` (a `symbols` query found the
   first and no symbol exists at the slot addresses).
 - Measured cost: 24.5–29.0 s per semantic query (clangd loads 13.5k shards per
-  process), 0.6–3.5 s for the rg-backed `files`/`text`/`constants`. Adopted
-  because one semantic call replaces several file reads or ad-hoc disassembly,
-  not because it lowers per-query latency.
+  process), 0.6–3.5 s for the rg-backed `files`/`text`/`constants`.
+- **Three-task with/without comparison** (`docs/tools/DQ9_CODE_INTEL.md`):
+  callers of `SetGameSpeed` — rg 1 call/1.3 s vs server 1 call/27.6 s, equal
+  accuracy; readers of `Object3D::animationTime_` — rg 1 call/1.2 s/23 uses vs
+  server 2 calls/44.2 s/22 uses (it missed
+  `ov009_021853a0.cpp:2687`); fields of `GetInstance`'s record — server 1 call
+  vs rg 2 calls, both 30 fields. Only the third improved, so the tool is kept as
+  a **conditional aid** (types/returns, declaration-vs-use), not as a general
+  replacement for `rg`; AGENTS.md was corrected accordingly.
 
-### M2-220 — the card window must cover what the guest probes, not just `0x200`
+### M2-221 — the reset path's next stop is a BIOS read at `0xFFFF0020`
 - Owner: harness. Status: queued (next).
-- With the header window the reset path now reaches `0x020D13F4` and ends on
-  `unmapped io: addr=0x0801FFFE` — the guest reads the card at `0x0801FFFE`,
-  which the 0x200-byte header window does not cover, so both sides stop there
-  and read zero. The compared prefix (600,154 instructions) is valid; the
-  probe itself is refused.
-- Next: size the read-only card window to the ROM file's real extent (the USA
-  image is 268,435,456 B) and re-run the gate. Do not fabricate the bytes: the
-  file is the owner's, read at run time and never tracked.
-- **What the probe is (found with `dq9-code`, `symbols func_020d135c`):**
-  `src/NitroSDK/Main/func_020d135c.cpp:47` is the card-header validity check.
-  It compares the mirrored header at `0x027FFC30` with the card at `0x08000000`;
-  when the header byte at `0xB2` is not `0x96` it compares the mirrored halfword
-  with `*(u16*)0x0801FFFE` — the end of the 128 KiB header window — and sets a
-  failure flag on a mismatch. So the probe is a real 128 KiB-window read, not a
-  stray access, and the window must cover it.
-- The runtime still has no card window; on target this probe has no source yet,
-  so the port cannot pass it without a decision about a generated card bank
-  (`docs/BANK_BUILD.md` pattern) or an in-app refusal.
+- After M2-220 the gate passes at **600,262 instructions on both sides** and
+  ends on `unmapped io: addr=0xFFFF0020 pc=0x020CA41C` (final
+  `pc=0x020CA41C lr=0x020D1820 r0=0xFFFF0024 r1=0x02112184`). `func_020ca408`
+  (`0x020CA408`, size `0x28`) is a 32-bit copy loop; its `ldmia r0!, {r2}` at
+  `0x020CA418` reads the word at `0xFFFF0020`, the ARM9 BIOS region the harness
+  does not map.
+- The owner has `roms/bios9.bin` (4,096 B), so the harness can map it read-only
+  at `0xFFFF0000` exactly as `--card` maps the ROM — a local firmware file, never
+  tracked. The target still has no BIOS image and must HLE the access instead.
+
+### M2-220 — the card window is the whole ROM; the header validity check passes
+- Owner: harness. Status: **verified-host**.
+- `--card` now maps the owner's whole ROM read-only at `0x08000000`
+  (`card: header=0x08000000+268435456`) instead of the first 0x200 bytes, and
+  reports the mapped size in the `card:` line. A file shorter than the 0x200
+  header or a short read is still a usage error.
+- **Why (found with `dq9-code`):** `src/NitroSDK/Main/func_020d135c.cpp:47` is
+  the card-header validity check. It compares the mirror at `0x027FFC30` with
+  `0x08000000`, and when `header[0xB2] != 0x96` it compares the mirrored
+  halfword with `*(u16*)0x0801FFFE` — the end of a 128 KiB header window, which
+  a 0x200-byte window cannot answer. The check is real, so the window was
+  widened rather than the address special-cased.
+- Gate: exit 0, `PASS` at 600,262 instructions on both sides, 315 seeds, 601
+  dispatch entries, `misses=0`, `dma: transfers=1 units=32 refusals=1`; the stop
+  moved from `0x020D13F4` (a refused `0x0801FFFE` read) to `0xFFFF0020` (M2-221).
+- The runtime still maps no card; the target needs a generated card bank
+  (`docs/BANK_BUILD.md` pattern) or an explicit refusal.
 
 ### M2-219 — the release half of the GBA-bus pair; 315 seeds; a harness defect fixed
 - Owner: harness. Status: **verified-host** for the seed work and the fix; the

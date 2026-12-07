@@ -5,43 +5,41 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 no IRQ exception entry, no frame or display effect, and no VBlank/HBlank/special
 DMA is modeled. Immediate-start memory-to-memory DMA is retired (see the DMA row
-below); the DMA interrupt is not raised. A read-only 0x200-byte card header
-window can be supplied by the host tools (`--card`); the runtime does not map
-the card, so nothing here claims a card bus.
+below); the DMA interrupt is not raised. The owner's ROM can be mapped read-only
+by the host tools (`--card`); the runtime does not map the card, so nothing
+here claims a card bus and no ROM byte is tracked.
 
-## Current stop (M2-219, 2026-12-07)
+## Current stop (M2-220, 2026-12-07)
 
-With the owner's ROM header supplied as a read-only card window (`--card`), the
-reset path **reads the header, walks the GBA-bus release pair and stops on the
-next card probe**, not on the DMA:
+With the owner's ROM supplied as a read-only card window (`--card`), the reset
+path **reads the header, passes the header validity check and stops on a BIOS
+read**:
 
-- With 314 seeds (adding `_Z21InternalReleaseGBABust`, `0x020C6F94`), the gate
-  passes at **599,935 instructions on both sides** and derives the next stop
-  `0x020C6FF8` = `_Z18MarkGBABusReleasedv` (`UnlockGamecardBusLock` passes it as
-  the `r2` callback; `misses=0`, every comparison PASS).
-- With 315 seeds it passes at **600,154 instructions on both sides**: 598
+- The window is the **whole ROM** (`card: header=0x08000000+268435456`), not the
+  0x200-byte header as in M2-218. `func_020d135c` (`src/NitroSDK/Main/
+  func_020d135c.cpp:47`) validates the header against the mirror at `0x027FFC30`
+  and, on its non-DSi path (`header[0xB2] != 0x96`), compares the mirrored
+  halfword with `*(u16*)0x0801FFFE` — the end of a 128 KiB header window. A
+  0x200-byte window cannot answer that read.
+- The gate passes at **600,262 instructions on both sides** (315 seeds, 601
   dispatch entries, `misses=0`, registers/cpsr/memory/dispatch/completion/insns
-  all PASS, `dma: transfers=1 units=32 refusals=1`,
-  `card: header=0x08000000+0x200`, final state
-  `pc=0x020D13F4 lr=0x020D13B8 r0=0`. The run ends on
-  `unmapped io: addr=0x0801FFFE pc=0x020D13F4`: the guest probes the card at
-  `0x0801FFFE`, outside the 0x200-byte header window, so _both_ sides stop
-  there and read zero. That probe is M2-220 (map the window to the ROM's real
-  extent).
+  all PASS, `dma: transfers=1 units=32 refusals=1`), final state
+  `pc=0x020CA41C lr=0x020D1820 r0=0xFFFF0024 r1=0x02112184`.
+- The run ends on `unmapped io: addr=0xFFFF0020 pc=0x020CA41C`:
+  `func_020ca408` (`0x020CA408`, size `0x28`) is a 32-bit copy loop and its
+  `ldmia r0!, {r2}` at `0x020CA418` reads the word at `0xFFFF0020` — the ARM9
+  BIOS region, which the harness does not map. `r0` advanced to `0xFFFF0024`.
+  That is **M2-221**: map the owner's 4 KiB `bios9.bin` read-only at
+  `0xFFFF0000` for the harness (never tracked; the target still needs HLE).
 
 A derived stop is a boundary, not the end of boot: the compared prefix now
-runs through the header read and the bus release instead of waiting inside the
-DMA.
+covers the header, the GBA-bus release pair and the header validity check.
 
-**Harness defect found and fixed by the 315-seed run.** The generated bank's
-own memory interface (the `NdsBus` read/write methods in `harness.cpp`) did not
-consult the card window, while the interpreter's bus did. Generated reads of
-the header therefore returned zero: the sides diverged at `0x020D13F4`
-(`600,154` vs `600,146` instructions, `gen r0=0` vs `ref r0=0x08000000`,
-`cpsr 0x80000010` vs `0x60000010`) and the gate exited 1. The interface now
-serves card reads and refuses card writes like the interpreter path, and the
-twin matches again. The first 315-seed run's failure was this defect, not a
-card-model or seed mistake.
+**What the header check does (M2-220).** When the byte at `0xB2` is not `0x96`
+(not a DSi header) the check compares the mirrored header halfword with
+`*(u16*)0x0801FFFE`; any mismatch sets `0x027FFC35` bit 0 and returns 0. This is
+a real 128 KiB-window read, not a stray access, so the window was widened rather
+than the address special-cased.
 
 The transfer is `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
 `0x020D1760` in `func_020d16b0`: 64 bytes of the cartridge header,
@@ -49,11 +47,7 @@ The transfer is `DMAMemcpySynchronous16Bit(1, 0x08000080, 0x02112200, 0x40)` at
 reserved bytes between them (GBATEK, *DS Cartridge Header*, read 2026-12-07).
 The Nintendo logo starts at `0x0C0` and is not in the copied range. The bytes
 come from the local ROM file at run time; no ROM byte is tracked, and a missing
-or short image is a usage error rather than a fabricated zero.
-
-The `refusals=1` is one further DMA enable the model still refuses (the window
-is the 0x200-byte header, and only immediate-start transfers retire). It does
-not block this run, which reaches the stop above.
+or short image is a usage error.
 
 **Without `--card` the previous behaviour is unchanged** (the negative control,
 M2-217): the window is unmapped, the DMA is refused, and the run ends in the

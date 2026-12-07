@@ -421,11 +421,15 @@ pair walks, and the next card probe is named):
   to `_Z18MarkGBABusReleasedv` (`0x020C6FF8`, 315 seeds), the `r2` callback of
   the seeded `UnlockGamecardBusLock`.
 - **Measured:** 314 seeds — 599,935 instructions both sides, 593 entries, every
-  comparison PASS. 315 seeds — **600,154 instructions both sides**, 598
-  dispatch entries, `misses=0`, registers/cpsr/memory/dispatch/completion/insns
-  PASS, final `pc=0x020D13F4 lr=0x020D13B8 r0=0`, `card: header=0x08000000+0x200`.
-  The run ends on `unmapped io: addr=0x0801FFFE` — the guest probes the card
-  outside the 0x200 window, so both sides stop there and read zero (M2-220).
+  comparison PASS. 315 seeds with the whole ROM mapped (`--card`, M2-220) —
+  **600,262 instructions both sides**, 601 dispatch entries, `misses=0`,
+  registers/cpsr/memory/dispatch/completion/insns PASS, final
+  `pc=0x020CA41C lr=0x020D1820 r0=0xFFFF0024 r1=0x02112184`,
+  `card: header=0x08000000+268435456`. The run ends on
+  `unmapped io: addr=0xFFFF0020` — `func_020ca408`'s 32-bit copy loop reads the
+  ARM9 BIOS, which the harness does not map (M2-221). The earlier 0x200-byte
+  window stopped at `0x0801FFFE`; `func_020d135c` is the header validity check
+  that reads it, so the window is now the ROM's real extent.
 - **A harness defect was found and fixed by the 315-seed run:** the generated
   bank's own `NdsBus` read/write methods did not consult the card window (only
   the interpreter bus and the DMA callbacks did). Generated reads of
@@ -452,8 +456,11 @@ pair walks, and the next card probe is named):
   Linux-compressed shards. Capabilities, limits and the Phase-4 cross-check are
   in `docs/tools/DQ9_CODE_INTEL.md`; usage rules in AGENTS.md. It answers source
   semantics only — addresses, boundaries and field offsets still come from
-  `config/usa/arm9/symbols.txt` and the image. Measured 24.5–29 s per semantic
-  query, hence used as a semantic first step rather than a text-search
+  `config/usa/arm9/symbols.txt` and the image. A three-task with/without
+  measurement found an improvement in one (structured return-record fields,
+  1 call vs 2) and none in the other two (rg was 21x faster on the caller
+  lookup and both faster and complete on the field-reference scan, where the
+  server missed one use), so it is a conditional aid, not a search
   replacement. Nothing from `.tools/` is committed or linked into the app.
 - **Still unverified:** the runtime maps no card; no target or emulator run was
   performed; the derived stop is a matched prefix boundary, not boot completion.

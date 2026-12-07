@@ -129,20 +129,36 @@ Measured on this host, one query per process, ready USA index:
 | `constants` | 3.5 s | 1 |
 
 The ~27 s is clangd loading 13,517 shards at startup; the CLI has no warm
-daemon and this project does not modify it. Consequences for use:
+daemon and this project does not modify it.
 
-- For a **single name lookup** a plain `rg` is faster; the server's value is
-  semantic (overloads, declaration/definition split, call hierarchy, types).
-- For a **question that would otherwise need several file reads or an
-  ad-hoc disassembly script** (references of a field, callers of a virtual
-  method, return types and their fields) one server call replaces several
-  tool calls and much of the context those reads would consume.
-- Batch related semantic questions in one reasoning step rather than asking
-  the same question twice; the per-process startup is the dominant cost.
+### With/without on three representative tasks
 
-Adoption verdict: **keep**, used as a semantic first step before broad
-`rg`/objdump work, with `rg`/`symbols.txt` as the fallback for text and
-addresses.
+Each task was solved both ways against the same USA tree on 2026-12-07, counting
+assistant tool calls to reach the answer (a search counts once, each file read
+counts once) and bytes of output consumed.
+
+| Task | Without the server | With `dq9-code` |
+|---|---|---|
+| **T1.** Which functions call `GameState::SetGameSpeed`, and in which module? | `rg -n SetGameSpeed`: **1 call, 1.3 s, 758 B**, 6 lines — 4 call sites in 3 functions plus the definition and declaration | `calls GameTime.cpp 25 17`: **1 call, 27.6 s**, 3 caller functions with 4 sites, no declaration noise |
+| **T2.** Which code reads `Object3D::animationTime_`? | `rg -n animationTime_`: **1 call, 1.2 s, 2,913 B**, 24 lines — 23 uses plus the declaration | `symbols` + `references --exclude-declaration`: **2 calls, 44.2 s, 3,405 B**, 22 uses |
+| **T3.** What fields does the object returned by `GameState::GetInstance` have? | `rg` the class, then read the header: **2 calls, ~3 s, ~2 KB**, 30 fields across two reads (the class spans more than one screen) | `returns 'GameState::GetInstance*'`: **1 call, 24.2 s, 3,050 B**, 30 fields with file/line/column |
+
+Accuracy check, T2: the server returned 22 of the 23 real uses. The missing one
+is `src/Combat/Overlay_9/ov009_021853a0.cpp:2687`
+(`var3->SetCurrentAnimationTime(var2->animationTime_)`), a translation unit
+clangd did not resolve for that access. T1 matched `rg` exactly (3 functions,
+4 sites); T3 matched the header exactly.
+
+Result: **one of the three tasks improved** (T3: one call instead of two, with
+exact field locations, at 8x the latency). T1 tied on calls and was 21x slower;
+T2 was both slower and one reference short. So the server does not deliver a
+general efficiency win on this workload, and it must not be presented as one.
+
+Adoption verdict: **installed and kept as a conditional aid**, used when the
+question is about types/return records or declaration-versus-use resolution and
+the answer needs locations rather than text. For name, field and constant scans
+`rg` stays the primary tool, and every server result that feeds a code change is
+checked against `rg` or `symbols.txt`.
 
 First application (same day): the reset gate's stop at `unmapped io:
 addr=0x0801FFFE` was named by one query (`symbols func_020d135c`) plus reading
@@ -151,7 +167,9 @@ check: it compares the mirrored header at `0x027FFC30` with `0x08000000`, and
 for a non-DSi header byte (`0xB2 != 0x96`) compares the mirrored halfword with
 `*(u16*)0x0801FFFE`, setting a failure flag on mismatch. That is a genuine
 128 KiB-window read, so M2-220's fix is to size the window to the ROM, not to
-special-case the address.
+special-case the address. That fix was then implemented and verified in the
+same batch: the window is now the whole ROM, the gate passes at 600,262
+instructions on both sides, and the stop moved on to `0xFFFF0020` (M2-221).
 
 ## Security and licensing notes
 
