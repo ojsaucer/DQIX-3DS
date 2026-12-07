@@ -46,6 +46,29 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M3-001 — IRQ install site measured; entry primitive with masked-case fixtures
+- Owner: coordinator. Status: **verified-host** (host unit suite only). M3 cycle 1
+  of OA-023 option 1; the IPC peer is deliberately untouched.
+- The game installs the handler pointer at `Entry+0xF4..0x104`
+  (`0x020008F4`–`0x02000904`): DTCM base `0x027E0000` from literal `0x02000930`,
+  `+0x3FC0 +0x3C` = `0x027E3FFC`, then `str` of literal `0x01FF8000`
+  (`0x02000948`, `func_01ff8000`, the ITCM dispatcher). Both literals read from
+  the owner's `arm9.bin`; the field is `DTCMData.interruptJumpAddress` in the
+  decomp's `DTCM.h`; the reset walk's `reset alias 0x027E3FFC->0x023E3FFC
+  value=0x01FF8000 ok` is the same write seen from the guest side. `Entry` is
+  the reset gate's start, so the pointer is set on the measured path.
+- `dq_guest_irq_enter()` (`src/core/guest_irq.c`) performs G1's entry at a
+  caller-chosen instruction boundary: SPSR_irq = interrupted CPSR, LR_irq = PC
+  + 4, mode 0x12 with I set and T clear, PC = the handler the caller read from
+  `0x027E3FFC` (`DQ_GUEST_IRQ_HANDLER_PTR`). It refuses by name — `masked-cpsr-i`,
+  `masked-ime`, `masked-ie`, `no-handler`, `invalid-state` — and does not
+  acknowledge IF (the dispatcher's job) or fetch through the vector.
+- `tests/test_guest_irq.c`: two cases (entry state + return to the caller's
+  bank; one refusal per name). Unit suite 274,724 checks, 0 failures.
+- Not claimed: no runtime calls the primitive, so no guest path is interrupted;
+  the `func_01ff8000` dispatcher (clz, scheduler hand-off) and the BIOS return
+  stub have not executed; no emulator or hardware evidence.
+
 ### M2-226 — M2 closure evidence: every image-backed gate re-run
 - Owner: coordinator. Status: **verified-host** (all four gates, USA image).
 - After M2-223/M2-224, every gate that takes the owner's image was re-run and

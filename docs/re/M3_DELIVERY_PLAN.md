@@ -1,8 +1,9 @@
 # M3 delivery layer — plan (not started)
 
-Status: **queued**, scope decision in `OWNER_ACTIONS.md` OA-023. This document
-records what is known and what the first cycle must prove; nothing here is
-implemented, and no emulator or hardware result exists.
+Status: **in progress**, first cycle (OA-023 option 1, chosen by the owner
+2026-12-07). Steps 1 and 2 of the first cycle are done at `verified-host`: the
+install site is measured and the entry primitive has its fixtures. The peer
+(step 3) is untouched. No emulator or hardware result exists.
 
 ## Why M2 stops where it does
 
@@ -40,19 +41,50 @@ Disassembly of the owner's local `roms/bios9.bin` (never tracked):
   and returns with `subs pc, lr, #4`.
 
 So a modelled entry can be exact: save CPSR/PC, switch to IRQ mode, jump to
-`*(uint32_t*)0x027E3FFC`. Whether the game has installed that pointer by the
-time the reset path reaches the IPC wait is **not yet measured** — that is the
-first thing the cycle must check, because an entry to an unset pointer would be
-an invented behaviour.
+`*(uint32_t*)0x027E3FFC`.
+
+## Where the game installs the pointer (measured)
+
+`Entry` (`0x02000800`, `src/Combat/Main/func_02000800.s`) writes it before any
+reset-path work that can wait:
+
+```
+0x020008F4  ldr  r1, [pc, #52]   ; r1 = 0x027E0000   (literal at 0x02000930)
+0x020008F8  add  r1, r1, #0x3FC0
+0x020008FC  add  r1, r1, #0x3C   ; r1 = 0x027E3FFC  (DTCM + 0x3FFC)
+0x02000900  ldr  r0, [pc, #64]   ; r0 = 0x01FF8000   (literal at 0x02000948)
+0x02000904  str  r0, [r1]        ; interruptJumpAddress = 0x01FF8000
+```
+
+Both literals were read from the owner's `arm9.bin`; the destination field is
+named `interruptJumpAddress // holds 0x01ff8000` in the decomp's `DTCM.h`, and
+`0x01FF8000` is `func_01ff8000`, the ITCM interrupt dispatcher (`ldr r1,[IE];
+ands r1,[IF];` then `ldr r0,[DTCM + n*4]; bx r0`, acknowledging IF first).
+`Entry` is where the reset gate starts, so the pointer is set on the measured
+path; the reset walk's `reset alias 0x027E3FFC->0x023E3FFC value=0x01FF8000 ok`
+line is the same write observed from the guest side.
+
+An entry therefore has a real handler to reach — but the dispatcher itself
+(`func_01ff8000`/`func_01ff8068`) executes `clz` and the scheduler hand-off,
+which nothing on the current path has exercised. The entry primitive is
+delivered and verified; running the dispatcher is the next cycle's problem and
+is not claimed here.
 
 ## First cycle's scope (option 1 of OA-023)
 
-1. Locate where the game writes `0x027E3FFC` (or the vector table it copies) in
-   the reset path; record it or record that it is not set.
-2. Add one delivery point: at an instruction boundary, if `IME & IE & IF` and
-   CPSR I is clear, perform the entry above; add a host fixture for mode switch,
-   SPSR, LR and return (`subs pc, lr, #4`).
-3. Only then model the peer: a table of ARM9→ARM7 commands whose replies the
+1. **Done** — the write is `Entry+0xF4..0x104` (`0x02000904`), value
+   `0x01FF8000`, measured above.
+2. **Primitive done, wiring not done** — `dq_guest_irq_enter()`
+   (`src/core/guest_irq.c`, declared in `include/dqix3ds/guest_irq.h`) performs
+   the entry and refuses by name: `masked-cpsr-i`, `masked-ime`, `masked-ie`,
+   `no-handler`, `invalid-state`. It takes the handler address from the caller
+   (the runtime reads `0x027E3FFC`), acknowledges nothing, and does not fetch
+   through `0x00000018`. Fixtures: mode 0x12, I set, T clear, SPSR = old CPSR,
+   LR_irq = PC + 4, PC = handler, caller's SP/LR bank intact on return, IF still
+   pending, plus one refusal case per name. **No runtime or harness calls it
+   yet**, so no guest path takes an interrupt; the return path (`subs pc, lr, #4`
+   through the BIOS stub) is not executed by any test either.
+3. Only after that wiring, model the peer: a table of ARM9→ARM7 commands whose replies the
    harness (and, later, the runtime) enqueue, starting with `0xD` → argument
    low six bits `= 1`, delivered as a FIFO-receive IRQ.
 
@@ -62,8 +94,9 @@ an invented behaviour.
   continuing past 601,346 rather than stopping at the wrapper.
 - No flag, register or memory value is injected without a decoded producer in
   the image: every modelled reply cites the handler that would produce it.
-- A host fixture covers entry, return and the masked cases (I set, IF clear,
-  IME clear).
+- A host fixture covers entry and the masked cases (I set, IF clear, IME
+  clear) — satisfied; the return fixture needs the dispatcher path and is
+  deferred to the wiring cycle.
 - The gate prints the new stop; the old stop stays pinned in the records.
 
 ## Rejected

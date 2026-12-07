@@ -155,3 +155,56 @@ dq_guest_irq_step_info dq_guest_irq_step(dq_guest_irq *irq,
     info.deliverable = info.pending != 0u && !cpsr_i;
     return info;
 }
+
+const char *dq_guest_irq_entry_name(dq_guest_irq_entry_result result) {
+    switch (result) {
+    case DQ_GUEST_IRQ_ENTERED:
+        return "entered";
+    case DQ_GUEST_IRQ_MASKED_CPSR_I:
+        return "masked-cpsr-i";
+    case DQ_GUEST_IRQ_MASKED_IME:
+        return "masked-ime";
+    case DQ_GUEST_IRQ_MASKED_IE:
+        return "masked-ie";
+    case DQ_GUEST_IRQ_REFUSED_NO_HANDLER:
+        return "no-handler";
+    case DQ_GUEST_IRQ_REFUSED_STATE:
+        return "invalid-state";
+    }
+    return "unknown";
+}
+
+dq_guest_irq_entry_result dq_guest_irq_enter(dq_guest_irq *irq,
+                                             dq_guest_cpu *cpu,
+                                             uint32_t interrupted_pc,
+                                             uint32_t handler) {
+    if (irq == NULL || !dq_cpu_is_initialized(cpu)) {
+        return DQ_GUEST_IRQ_REFUSED_STATE;
+    }
+    if ((cpu->cpsr & DQ_CPSR_I_BIT) != 0u) {
+        return DQ_GUEST_IRQ_MASKED_CPSR_I;
+    }
+    if ((irq->ime & 1u) == 0u) {
+        return DQ_GUEST_IRQ_MASKED_IME;
+    }
+    if ((irq->ie & irq->iflags) == 0u) {
+        return DQ_GUEST_IRQ_MASKED_IE;
+    }
+    if (handler == 0u) {
+        return DQ_GUEST_IRQ_REFUSED_NO_HANDLER;
+    }
+
+    const uint32_t saved_cpsr = cpu->cpsr;
+    const dq_cpu_bank bank = dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ);
+    /* The mode switch moves R13/R14 into their banks, so LR_irq and SPSR_irq
+     * are written first: after it they are the live registers. */
+    cpu->banked_lr[bank] = interrupted_pc + 4u;
+    cpu->banked_spsr[bank] = saved_cpsr;
+    if (!dq_cpu_set_mode(cpu, DQ_CPU_MODE_IRQ)) {
+        return DQ_GUEST_IRQ_REFUSED_STATE;
+    }
+    cpu->cpsr |= DQ_CPSR_I_BIT;
+    cpu->cpsr &= ~DQ_CPSR_T_BIT;
+    cpu->r[15] = handler;
+    return DQ_GUEST_IRQ_ENTERED;
+}

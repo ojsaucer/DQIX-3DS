@@ -809,9 +809,11 @@ Marked resolved only when evidence exists in the repository.
 - **Do not:** paste save bytes, the ROM or a savestate into the chat or a tracked
   file, and do not upload either to the public backup remote.
 
-## OA-023 — Choose the M3 scope (open)
+## OA-023 — Choose the M3 scope (answered: option 1)
 
-- **ID / status:** OA-023 / **open** (raised 2026-12-07).
+- **ID / status:** OA-023 / **answered 2026-12-07 — option 1**, start M3
+  delivery; the IRQ entry primitive and its fixtures precede the IPC peer
+  (recorded as M3-001).
 - **Why it needs you:** ADR-015 deliberately ended M2 at the IPC boundary and
   assigned the ARM7 peer, exception entry, interrupt sources and guest timing to
   M3. That is a scope decision, not an engineering one, so no agent may start it

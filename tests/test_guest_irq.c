@@ -14,6 +14,86 @@
 
 #include <stdint.h>
 
+TEST_CASE(test_guest_irq_entry_builds_the_exception_state) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_cpu cpu;
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x1Fu; /* System mode, I clear */
+    cpu.r[13] = 0x027E1000u;
+    cpu.r[14] = 0x02000FF0u; /* the caller's LR must survive in its bank */
+
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+
+    CHECK_EQ_STR(dq_guest_irq_entry_name(DQ_GUEST_IRQ_MASKED_IE), "masked-ie");
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_ENTERED);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_IRQ);
+    CHECK(cpu.cpsr & DQ_CPSR_I_BIT);
+    CHECK((cpu.cpsr & DQ_CPSR_T_BIT) == 0u);
+    CHECK_EQ_INT(cpu.r[15], 0x01FF8000u);
+
+    uint32_t spsr = 0;
+    CHECK(dq_cpu_get_spsr(&cpu, DQ_CPU_MODE_IRQ, &spsr));
+    CHECK_EQ_INT(spsr, 0x1Fu);
+    CHECK_EQ_INT(cpu.r[14], 0x02001004u);
+    /* IF is the dispatcher's to acknowledge: entry leaves it pending. */
+    CHECK_EQ_INT(dq_guest_irq_read_if(&irq), DQ_GUEST_IF_TIMER0);
+
+    /* Returning to the caller's mode restores its own LR/SP bank. */
+    CHECK(dq_cpu_set_mode(&cpu, DQ_CPU_MODE_SYSTEM));
+    CHECK_EQ_INT(cpu.r[14], 0x02000FF0u);
+    CHECK_EQ_INT(cpu.r[13], 0x027E1000u);
+}
+
+TEST_CASE(test_guest_irq_entry_is_masked) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_cpu cpu;
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x1Fu;
+
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+
+    /* CPSR I set. */
+    cpu.cpsr = 0x1Fu | DQ_CPSR_I_BIT;
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_MASKED_CPSR_I);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, 0x1Fu);
+    CHECK_EQ_INT(cpu.r[15], 0u);
+
+    /* IME clear. */
+    cpu.cpsr = 0x1Fu;
+    irq.ime = 0u;
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_MASKED_IME);
+    CHECK_EQ_INT(cpu.r[15], 0u);
+
+    /* IE and IF do not intersect. */
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER1;
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_MASKED_IE);
+    CHECK_EQ_INT(cpu.r[15], 0u);
+
+    /* The guest has not installed a trampoline address. */
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0u),
+                 DQ_GUEST_IRQ_REFUSED_NO_HANDLER);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, 0x1Fu);
+
+    /* No CPU / no model. */
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, NULL, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_REFUSED_STATE);
+    CHECK_EQ_INT(dq_guest_irq_enter(NULL, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_REFUSED_STATE);
+    CHECK_EQ_INT(DQ_GUEST_IRQ_HANDLER_PTR, 0x027E3FFCu);
+}
+
 TEST_CASE(test_guest_irq_reset_values) {
     dq_guest_irq irq;
     dq_guest_irq_init(&irq);
@@ -242,6 +322,8 @@ TEST_CASE(test_guest_timer_out_of_range_index_is_ignored) {
 }
 
 void test_guest_irq_all(void) {
+    test_guest_irq_entry_builds_the_exception_state();
+    test_guest_irq_entry_is_masked();
     test_guest_irq_reset_values();
     test_guest_timer_start_edge_loads_reload();
     test_guest_timer_prescaler();

@@ -56,6 +56,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "dqix3ds/guest_cpu.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -66,6 +68,12 @@ extern "C" {
  * they are here so the model and the entry code share one definition. */
 #define DQ_GUEST_IRQ_VECTOR 0x00000018u
 #define DQ_GUEST_IRQ_ENTRY_CPSR 0x00000092u
+
+/* Where the guest installs the address the BIOS IRQ trampoline calls: the word
+ * at DTCM + 0x3FFC (`DTCMData.interruptJumpAddress`, 0x027E3FFC; the crt0
+ * stores 0x01FF8000 there, the ITCM interrupt dispatcher func_01ff8000). The
+ * caller reads it; the model never assumes a value. */
+#define DQ_GUEST_IRQ_HANDLER_PTR 0x027E3FFCu
 
 /* IE/IF bit assignment (GBATEK, "DS Interrupts"). Only the timer bits are
  * raised by this module today. */
@@ -143,6 +151,35 @@ uint32_t dq_guest_irq_pending(const dq_guest_irq *irq);
 uint32_t dq_guest_irq_next(const dq_guest_irq *irq);
 dq_guest_irq_step_info dq_guest_irq_step(dq_guest_irq *irq,
                                         uint32_t guest_cycles, bool cpsr_i);
+
+/* Exception entry (M2_IRQ_AUDIT G1). `handler` is what the caller read from
+ * DQ_GUEST_IRQ_HANDLER_PTR; the decision order is the documented one: the
+ * CPU's I bit, then IME, then IE & IF, then a handler must exist.
+ *
+ * On DQ_GUEST_IRQ_ENTERED the state is exactly what the hardware builds before
+ * the handler runs: SPSR_irq = the interrupted CPSR, LR_irq = the address of
+ * the instruction after the interrupted one plus 4 (ARM9), CPSR mode 0x12 with
+ * I set and T clear, PC = handler. The active bank is saved by the mode switch,
+ * and IF is NOT acknowledged here: the dispatcher writes IF, as the game's
+ * code does.
+ *
+ * Nothing else is modelled: no vector fetch through 0x00000018 (the caller
+ * decides where the trampoline lands), no FIQ bank, no timing. */
+typedef enum dq_guest_irq_entry_result {
+    DQ_GUEST_IRQ_ENTERED = 0,
+    DQ_GUEST_IRQ_MASKED_CPSR_I,      /* CPSR I set: the CPU masks it */
+    DQ_GUEST_IRQ_MASKED_IME,         /* IME bit 0 clear */
+    DQ_GUEST_IRQ_MASKED_IE,          /* IE & IF has no bit */
+    DQ_GUEST_IRQ_REFUSED_NO_HANDLER, /* handler address is 0: no trampoline */
+    DQ_GUEST_IRQ_REFUSED_STATE       /* NULL irq, or invalid CPU state */
+} dq_guest_irq_entry_result;
+
+const char *dq_guest_irq_entry_name(dq_guest_irq_entry_result result);
+
+dq_guest_irq_entry_result dq_guest_irq_enter(dq_guest_irq *irq,
+                                             dq_guest_cpu *cpu,
+                                             uint32_t interrupted_pc,
+                                             uint32_t handler);
 
 #ifdef __cplusplus
 }
