@@ -45,6 +45,13 @@ constexpr uint32_t kSwitchValues = 0x02112000u;
 constexpr uint32_t kSwitchIndex = 12u;
 constexpr uint32_t kConstStart = 0x0208D540u;
 constexpr uint32_t kSentinel = 0xDEADBEEFu;
+// The loader copies the ITCM module to 0x01FF8000 and the game branches into
+// it during the reset path. The harness keeps that 32 KiB in its own array:
+// without this the address aliased into main RAM by the mirror mask, so the
+// interpreter executed different bytes from the ITCM bank the recompiler built
+// from the same module image. `--itcm` seeds it, exactly as the loader would.
+constexpr uint32_t kItcmBase = 0x01FF8000u;
+constexpr uint32_t kItcmSize = 0x8000u;
 // The reset path clears tens of kilobytes word by word (thousands of
 // instructions) before its first external call, so the wide bank's 1000-step
 // bound is too small for a --start/--stop comparison.
@@ -56,6 +63,8 @@ const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
 
 std::array<uint8_t, kMainSize> g_mem{};
+std::array<uint8_t, kItcmSize> g_itcm_mem{};
+std::vector<uint8_t> g_itcm_image;
 std::array<uint8_t, kMainSize> g_written{};
 std::array<uint32_t, kMainSize / 4096> g_gen{};
 std::vector<uint8_t> g_ref_mem;
@@ -81,7 +90,20 @@ void nl_out() { std::fputc(10, stdout); }
 void nl_err() { std::fputc(10, stderr); }
 
 uint8_t* mem_at(uint8_t* base, uint32_t addr) {
+    // ITCM is a distinct 32 KiB region, not a mirror of main RAM.
+    if ((addr - kItcmBase) < kItcmSize)
+        return g_itcm_mem.data() + (addr - kItcmBase);
     return base + ((addr - kMainBase) & (kMainSize - 1u));
+}
+
+// Restore the ITCM module image before each run, so the generated and the
+// reference side both start from what the loader placed there.
+void reset_itcm() {
+    g_itcm_mem.fill(0);
+    if (!g_itcm_image.empty()) {
+        const size_t n = g_itcm_image.size() < kItcmSize ? g_itcm_image.size() : kItcmSize;
+        std::memcpy(g_itcm_mem.data(), g_itcm_image.data(), n);
+    }
 }
 
 uint32_t mem_read32(uint32_t addr) {
@@ -291,6 +313,7 @@ void fixture(uint8_t* mem) {
         put16(kRecords + i * 24, static_cast<uint16_t>(i + 1));
         put32(kRecords + i * 24 + 4, 0x10u * static_cast<uint32_t>(i + 1));
     }
+    reset_itcm();
 }
 
 void switch_fixture(uint8_t* mem) {
@@ -341,6 +364,11 @@ struct RefBus final : armv4t::Bus {
     std::vector<uint8_t>* mem = nullptr;
 
     uint8_t* at(uint32_t addr) {
+        // Same mapping as mem_at(): ITCM is its own region, not a main-RAM
+        // mirror. Without this the interpreter fetched ITCM code from the
+        // aliased main-RAM bytes while the generated bank ran the real ones.
+        if ((addr - kItcmBase) < kItcmSize)
+            return g_itcm_mem.data() + (addr - kItcmBase);
         return mem->data() + ((addr - kMainBase) & (kMainSize - 1u));
     }
     uint8_t read8(uint32_t addr) override { return *at(addr); }
@@ -982,7 +1010,7 @@ int run_switch_checks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
@@ -1006,6 +1034,22 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--stop") == 0 && i + 1 < argc) {
             g_stop = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+            continue;
+        }
+        if (std::strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
+            std::ifstream in(argv[++i], std::ios::binary);
+            if (!in) {
+                std::fprintf(stderr, "cannot open ITCM image: %s", argv[i]);
+                nl_err();
+                return 2;
+            }
+            g_itcm_image.assign(std::istreambuf_iterator<char>(in),
+                                std::istreambuf_iterator<char>());
+            if (g_itcm_image.empty() || g_itcm_image.size() > kItcmSize) {
+                std::fprintf(stderr, "bad ITCM image: %s", argv[i]);
+                nl_err();
+                return 2;
+            }
             continue;
         }
         std::fprintf(stderr, "unknown option: %s", argv[i]);

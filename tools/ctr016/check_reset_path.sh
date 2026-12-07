@@ -9,7 +9,8 @@
 # both sides at that derived address so the whole reset path is compared.
 #
 # Usage:
-#   DQIX_ARM9_BIN=/path/to/arm9.bin tools/ctr016/check_reset_path.sh [options]
+#   tools/ctr016/check_reset_path.sh --arm9 /path/to/arm9.bin [--itcm /path/to/itcm.bin]
+#   (also accepted through DQIX_ARM9_BIN / DQIX_ITCM_BIN)
 #
 # Options are passed through to check_exact_size_boundary.sh (e.g. --keep).
 # --stop is not accepted: the stop is derived from the dispatch miss.
@@ -28,14 +29,38 @@ SEEDS="$REPO_ROOT/tools/ctr016/arm9_reset_seeds.json"
 CONFIG="$REPO_ROOT/build/ctr016-reset/arm9_reset.toml"
 ENTRY=0x02000800
 
-for option in "$@"; do
-    case "$option" in
+# Paths may be given as options as well as through the environment; the
+# environment is not reliably inherited by every runner this gate is started
+# from, and a silently empty value reads as a missing image.
+PASSTHROUGH=()
+while [ "$#" -gt 0 ]; do
+    case "$1" in
         --stop | --stop=*)
-            printf 'error: --stop is derived from the dispatch miss; do not pass it\n' >&2
+            printf 'error: --stop is derived from the dispatch miss; do not pass it
+' >&2
             exit 2
+            ;;
+        --arm9)
+            [ "$#" -ge 2 ] || { printf 'error: --arm9 needs a path
+' >&2; exit 2; }
+            DQIX_ARM9_BIN=$2
+            shift 2
+            ;;
+        --itcm)
+            [ "$#" -ge 2 ] || { printf 'error: --itcm needs a path
+' >&2; exit 2; }
+            DQIX_ITCM_BIN=$2
+            shift 2
+            ;;
+        --arm9=*) DQIX_ARM9_BIN=${1#*=}; shift ;;
+        --itcm=*) DQIX_ITCM_BIN=${1#*=}; shift ;;
+        *)
+            PASSTHROUGH+=("$1")
+            shift
             ;;
     esac
 done
+set -- "${PASSTHROUGH[@]}"
 
 if [ -z "${DQIX_ARM9_BIN:-}" ]; then
     printf 'error: DQIX_ARM9_BIN must point at the decompressed ARM9 image\n' >&2
@@ -69,6 +94,7 @@ EOF
 run_gate() {
     bash "$REPO_ROOT/tools/ctr016/check_exact_size_boundary.sh" \
         --config "$CONFIG" \
+        --arm9 "$DQIX_ARM9_BIN" \
         --expected-functions "$EXPECTED_FUNCTIONS" \
         --no-32 \
         --start "$ENTRY" \

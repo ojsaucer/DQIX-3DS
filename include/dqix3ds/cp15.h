@@ -81,8 +81,12 @@ const dq_cp15_resolver *dq_cp15_resolver_get(void);
  * input too.
  *
  * Why this exists: with the read resolver installed the reset walk executes 15
- * instructions and then refuses on the DTCM configuration write
- * `mcr p15,0,r0,c6,c0,0` at `0x02000AD4` (CTR-126). The write's only effect is
+ * instructions and then refuses on the configuration write
+ * `mcr p15,0,r0,c6,c0,0` at `0x02000AD4` (CTR-126). (Correction, ARM DDI 0201
+ * Table 2-1: c6 is the protection-unit region base+size, not the DTCM. The
+ * DTCM lives at `c9,c1,0`. The address and encoding above are what the game
+ * executed; only the label "DTCM" was wrong. dqix3ds/cp15_guest.h models both
+ * correctly.) The write's only effect is
  * device configuration, and this port's memory map is fixed (one 4 MiB window),
  * so a handler records the write and changes nothing; applying a configuration
  * write is OA-019's job, exactly like the values the resolver returns.

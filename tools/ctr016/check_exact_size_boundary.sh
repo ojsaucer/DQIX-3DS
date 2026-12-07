@@ -482,7 +482,14 @@ run_host_variant() {
         -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"
-    if ! "$WORK/harness$suffix" "$ARM9" "${start_args[@]}" \
+    local -a itcm_args=()
+    if [ -n "$ITCM_BIN" ]; then
+        # The harness must hold the module bytes itself: the ITCM bank was
+        # built from this image, so without it the interpreter would execute
+        # whatever main-RAM mirror happened to sit at 0x01FF8000.
+        itcm_args=(--itcm "$ITCM_BIN")
+    fi
+    if ! "$WORK/harness$suffix" "$ARM9" "${start_args[@]}" "${itcm_args[@]}" \
             >"$output" 2>&1; then
         cat "$output"
         die "host harness failed ($suffix)"

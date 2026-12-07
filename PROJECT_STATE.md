@@ -368,7 +368,22 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
-Newest (2026-12-06, CTR-177/178 — runtime step and reset-path progress):
+Newest (2026-12-06, CTR-179/180 — ITCM fixed, CP15 split):
+
+- **The reset path reaches 597,960 guest instructions and passes every
+  comparison** (from 585,648). The ITCM divergence was not a codegen bug: the
+  harness aliased `0x01FF8000` into main RAM and never loaded `itcm.bin`, so the
+  generated side ran real ITCM code while the interpreter ran whatever bytes
+  happened to sit there. Fixed with a dedicated 32 KiB ITCM region and image.
+- **The next blocker is a device, not a divergence**: `unmapped io:
+  addr=0x04000000 pc=0x020C38A4` — the first display-I/O read past the boundary.
+- **Guest CP15 is now modelled and separated from the physical ARM11**: a guest
+  register file (`cp15_guest.c`) with round-trip and TCM semantics, and a
+  physical layer (`host_arm11.c`) no guest path can reach. Host suite
+  274,209 checks, 0 failures. Not installed at runtime init yet, and the reset
+  control/VINITHI plus physical clock/cache geometry still need console data.
+
+Older (2026-12-06, CTR-177/178 — runtime step and reset-path progress):
 
 - **The reset path now executes 585,648 guest instructions** (was 523,055,
   +12.0%) and no longer ends on an I/O read: the harness shares `dq_guest_irq`

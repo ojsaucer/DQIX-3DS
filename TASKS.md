@@ -5,6 +5,71 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-180 — Guest ARM946E-S CP15 is modelled, and separated from the physical ARM11 (correction #2)
+- Owner: runtime core (workstream: CP15). Status: **verified-host**; the model
+  is not installed at runtime yet.
+- Audit finding: there was no guest CP15 register file at all. `dq_cp15_*` was
+  only a resolver registry, so every access fell through to the named refusal
+  (`DQ_CP15_REFUSED`, detail `coprocessor`, which is what stops the reset path
+  at `0x02000AB0`). One comment conflated c6 (protection-unit region base+size)
+  with the DTCM configuration (c9,c1,0); corrected in place, the recorded
+  address/encoding left unchanged.
+- Added `include/dqix3ds/cp15_guest.h` + `src/core/cp15_guest.c`: a guest register
+  file (c0 identity, c1 control, c2/c3/c5, c6 protection regions, c9 lockdown and
+  TCM regions, c13 PID, c15 test) with round-trip semantics, TCM base/area/bytes
+  decoders over the documented `[31:12]`/`[5:1]` encoding, c1 field accessors, and
+  a resolver that installs into the existing registry. c0 identity reads are
+  guest-model constants (`0x41059461`, `0x0F0D2112`, `0x00140180`) explicitly
+  labelled as model values, not console readings.
+- Added `include/dqix3ds/host_arm11.h` + `src/core/host_arm11.c`: the physical
+  side behind an explicit ops table, unreachable from guest code. A test asserts
+  guest accesses leave `dq_host_arm11_apply_count()` at zero.
+- Still refused, by name: op1 != 0, registers c4/c8/c10-c12/c14 (Unpredictable per
+  the TRM), and per-register selector mismatches. Refusals never write `*value`.
+- `tests/test_cp15_guest.c` (8 cases): reset state and identity, control
+  round-trip including TCM-enable and big-endian bits, identity immutable under a
+  write, TCM decode with c6 proven not to move the DTCM, full map round-trip,
+  named refusals, registry install/uninstall, and the guest/host separation test.
+  Coordinator-verified: `make -f Makefile.host check` exit 0, **274,209 checks,
+  0 failures**; Python **622 OK (16 skipped)**; `scripts/check_arm.sh` passes.
+- Not done, deliberately: nothing calls `dq_guest_cp15_install()` yet (it lives in
+  `game_runtime.c` init, and installing it changes reset-path behaviour, so it is
+  the coordinator's call), and `src/ctr` does not implement `dq_host_arm11_ops`.
+  Values still needing the console: the reset control value / VINITHI actually
+  configured, and the physical ARM11 clock/cache geometry.
+
+### CTR-179 — The ITCM divergence was two harness defects, not codegen; reset path reaches 597,960
+- Owner: harness/execution (workstream: remove blockers). Status:
+  **verified-host**.
+- Root cause, both defects in the harness rather than in the recompiled code:
+  1. `mem_at()` and the interpreter's `RefBus::at()` both aliased the ITCM
+     range into main RAM (`base + ((addr - 0x02000000) & (kMainSize - 1))` maps
+     `0x01FF8000` to main-RAM offset `0xFF8000`), so the generated side executed
+     the real ITCM module compiled from `itcm.bin` while the interpreter fetched
+     whatever bytes sat in the aliased main RAM. That is exactly the observed
+     shape: same ARM9 prefix, immediate disagreement at `0x01FF8000`.
+  2. Nothing loaded `itcm.bin` into harness memory at all; the gate passed the
+     path only to the recompiler.
+- Fix: a dedicated 32 KiB ITCM region at `0x01FF8000` with its own image, loaded
+  from a new `--itcm PATH`; `mem_at()` and `RefBus::at()` route that range there;
+  `reset_itcm()` seeds it per run; the gate forwards `--itcm` to the harness.
+  `check_reset_path.sh` now accepts `--arm9 PATH` and `--itcm PATH` directly,
+  because exported environment is stripped for nested bash under this runner
+  (the cause of the earlier "must point at the decompressed ARM9 image").
+- Result through the official wrapper, coordinator-verified in the log: from
+  585,648 to **597,960 guest instructions**, `insns=PASS (597960/597960)` and
+  every other comparison PASS. Without `--itcm` the 585,648 result is unchanged
+  (no regression).
+- The run now ends on an unmodelled **display-I/O read**: `unmapped io:
+  addr=0x04000000 pc=0x020C38A4`. That is the next blocker, and it is a device
+  boundary rather than a code divergence.
+- Caveat recorded, not fixed: the ITCM array is shared by both runs (seeded per
+  run), so a guest write into ITCM during a run would not be isolated between the
+  generated and reference sides. No such write occurs on this path, but it needs
+  its own per-side copy before self-modifying ITCM code is compared.
+- Artifacts: `build/tmp/itcm194/{final.log,noitcm.log,run.sh}`,
+  `build/tmp/itcm_verify.log`.
+
 ### CTR-178 — The reset path now reaches ITCM (585,648 instructions), and linking ITCM exposes a divergence
 - Owner: harness/execution (workstream: remove blockers). Status:
   **verified-host**.
