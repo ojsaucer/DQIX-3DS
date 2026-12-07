@@ -66,7 +66,11 @@ class InterpCoverageTests(unittest.TestCase):
         env = dict(os.environ)
         env["PATH"] = host_path()
         subprocess.run(
-            ["make", "-s", "-f", "Makefile.host", str(BINARY)],
+            # A relative target, not the absolute path: a fresh clone has no
+            # build/host/interp_coverage yet, and the Makefile has no rule for
+            # an absolute target.
+            ["make", "-s", "-f", "Makefile.host",
+             BINARY.relative_to(ROOT).as_posix()],
             cwd=ROOT,
             env=env,
             check=True,

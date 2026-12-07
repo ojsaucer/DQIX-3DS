@@ -50,7 +50,10 @@ class ResetWalkTests(unittest.TestCase):
         # GCC on Windows inherits TMP/TEMP=C:\WINDOWS; give it the OS temp
         # folder without exporting TMP to the test itself.
         cls.build = subprocess.run(
-            ["make", "-s", "-f", "Makefile.host", str(BINARY)],
+            # Relative target: the Makefile rules are keyed on repo-relative
+            # paths, so an absolute one has no rule in a fresh clone.
+            ["make", "-s", "-f", "Makefile.host",
+             BINARY.relative_to(ROOT).as_posix()],
             cwd=ROOT,
             env=env,
             capture_output=True,

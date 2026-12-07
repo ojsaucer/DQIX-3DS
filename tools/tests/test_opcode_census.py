@@ -40,7 +40,10 @@ class OpcodeCensusTests(unittest.TestCase):
         env = dict(os.environ)
         env["PATH"] = host_path()
         build = subprocess.run(
-            ["make", "-s", "-f", "Makefile.host", str(BINARY)],
+            # Relative target: the Makefile rules are keyed on repo-relative
+            # paths, so an absolute one has no rule in a fresh clone.
+            ["make", "-s", "-f", "Makefile.host",
+             BINARY.relative_to(ROOT).as_posix()],
             cwd=ROOT,
             env=env,
             capture_output=True,

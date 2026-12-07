@@ -1,0 +1,8 @@
+# The checksum manifest is verified with `sha256sum -c` from a checkout, and a
+# Windows `core.autocrlf=true` checkout would otherwise append CR to every line
+# and make every entry unreadable (`'dqix3ds.3dsx\r': No such file`).
+dist/SHA256SUMS text eol=lf
+
+# Shipped packages are binary: never convert their line endings.
+*.3dsx binary
+*.cia binary
