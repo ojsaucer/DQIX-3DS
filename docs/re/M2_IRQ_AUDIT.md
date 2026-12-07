@@ -76,7 +76,7 @@ log, and the interpreter has no SWI class.
 | G3 | CPSR I/F ignored | M3 | Consult I/F at the single delivery point G1 adds |
 | G4 | SWI has no class; refused as `coprocessor` | **M2** | A named `swi` refusal (or handler table) with a fixture, so a SWI stop is not logged as CP15 traffic |
 | G5 | `runtime_exception_return` restores a mode nothing enters | M2 record / M3 | Pair it with G1, or mark it unreachable with an assert so it cannot mask a missing entry |
-| G6 | Real code uses forms the interpreter refuses | **M2** | Pre-indexed immediate writeback (`ldrb r5,[r3,#-1]!` at `0x0200099C`, 16 words) and an odd-shift register offset (`0x0200C204`, 9 words); implement or keep refusing by name — the choice is a task, not an assumption |
+| G6 | Real code uses forms the interpreter refuses | **M2** — half closed 2026-12-07 | Pre-indexed **immediate** writeback (`ldrb r5,[r3,#-1]!` at `0x0200099C`, 16 words) is implemented in `src/core/guest_interp.c` with tests for `STR r2,[r1,#4]!` and `LDRB r3,[r4,#-1]!`; the odd-shift register offset (`0x0200C204`, 9 words) stays the named `load-store-register-offset` refusal, because its bits 7-4 are shared with ARMv5TE media multiplies and disambiguating them is not evidence-backed |
 
 G4 and G6 are M2's own defects, found by the censuses. G1-G3 are the M3
 delivery layer; under ADR-015 they are out of M2's scope but now recorded so

@@ -46,6 +46,23 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M2-223 — G6: pre-indexed immediate writeback implemented
+- Owner: interpreter. Status: **verified-host** (unit tests and the host gates).
+- `LDR/STR r,[r,#±off]!` now executes: the transfer goes to the computed
+  address and the base is written back after it, with the ARMv5 rules the
+  register-offset form already used (a load into the base keeps the loaded
+  value; a store whose data register is the base is UNPREDICTABLE and refused;
+  a bus refusal leaves the base unwritten).
+- Evidence: `ldrb r5,[r3,#-1]!` at `0x0200099C` in the USA image (16 words in
+  that form) was refused as `load-store-writeback`; the class still exists for
+  the halfword/extra path (`STRH r1,[r1]!`), so the coverage fixture keeps a
+  refused case.
+- The odd-shift register offset at `0x0200C204` (9 words) stays a named
+  refusal: bits 7-4 are shared with ARMv5TE media multiplies, and guessing
+  which encoding the compiler emitted is not evidence.
+- Checks: `make -f Makefile.host test` 274,688 checks / 0 failures;
+  `tool-gates` PASS (interp-coverage, device-census, opcode-census, reset).
+
 ### M2-222 — the last stop is the ARM7 IPC wait, which is M2's exit (ADR-015)
 - Owner: none inside M2. Status: **blocked by design** — ADR-015 puts the ARM7
   peer, exception entry and interrupt sources in M3, and M2 "does not fabricate a

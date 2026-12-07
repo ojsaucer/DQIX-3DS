@@ -463,14 +463,37 @@ TEST_CASE(test_interp_load_store) {
     CHECK_EQ_INT(byte, 0x5Au);
     CHECK_EQ_INT(s_cpu.r[5], BASE + 0x100u);
 
-    /* Refusals: a pre-indexed writeback, the unprivileged LDRT/STRT form
+    /* Pre-indexed immediate writeback (M2 G6): `str r2,[r1,#4]!` stores at
+     * BASE+4 and leaves the base there, and `ldrb r3,[r4,#-1]!` is the reset
+     * path's own form at 0x0200099C. */
+    setup();
+    emit(0x820u, 0xE5A12004u);
+    s_cpu.r[15] = BASE + 0x820u;
+    s_cpu.r[1] = BASE + 0x200u;
+    s_cpu.r[2] = 0x5Au;
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[1], BASE + 0x204u);
+    CHECK(dq_bus_read32(&s_bus, BASE + 0x204u, &word));
+    CHECK_EQ_INT(word, 0x5Au);
+
+    setup();
+    emit(0x830u, 0xE5735001u);
+    s_cpu.r[15] = BASE + 0x830u;
+    s_cpu.r[3] = BASE + 0x305u;
+    CHECK(dq_bus_write8(&s_bus, BASE + 0x304u, 0x7Eu));
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[5], 0x7Eu);
+    CHECK_EQ_INT(s_cpu.r[3], BASE + 0x304u);
+
+    /* Refusals: the unprivileged LDRT/STRT form, a store whose data register
+     * is the base it also writes back, and a load into the PC.
      * (forced user-mode access, which this CPU and bus cannot model) and a
      * load into the PC (a branch, not a load). */
     const struct {
         uint32_t insn;
         const char *detail;
     } refused[] = {
-        {0xE5A12004u, "load-store-writeback"},    /* STR r2,[r1,#4]! */
+        {0xE1E110B2u, "load-store-writeback"},    /* STRH r1,[r1]! */
         {0xE4B15004u, "load-store-unprivileged"}, /* LDRT r5,[r1],#4 */
         {0xE490F004u, "pc"},                      /* LDR pc,[r0],#4 */
         {0xE79100C0u, "load-store-register-offset"}, /* ASR #1: media bits */
@@ -912,7 +935,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xE1A05F10u, "register-shift"}, /* MOV r5,r0,LSL r15 */
         {0xE79100C0u, "load-store-register-offset"}, /* odd shift amount */
         {0xE4B15004u, "load-store-unprivileged"},
-        {0xE5A12004u, "load-store-writeback"},
+        {0xE1E110B2u, "load-store-writeback"},
         {0xE1C12090u, "extra-load-store"},
         {0xE3B0F000u, "pc"}, /* MOVS pc,#0 (S with the PC) */
         {0xF7F000F0u, "undefined"},

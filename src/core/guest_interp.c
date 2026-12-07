@@ -518,11 +518,12 @@ static uint32_t shift_offset(uint32_t value, unsigned type, unsigned amount) {
  * bit 7 clear) with the offset shifted by an immediate and added or
  * subtracted.
  *
- * Implemented: pre-indexed without writeback (`LDR/STR r,[r,#±off]`) and
+ * Implemented: pre-indexed without writeback (`LDR/STR r,[r,#±off]`),
+ * pre-indexed **with writeback** in both flavours (`r,[r,#±off]!` and
+ * `r,[r,r]!`; M2's G6, the form `ldrb r5,[r3,#-1]!` at 0x0200099C uses), and
  * **post-indexed** with an immediate offset (`r,[r],#±off`, P=0 with W=0),
- * which always writes the base back after the transfer; for the register
- * offset, the pre-indexed **with writeback** form (`r,[r,r]!`) and the
- * post-indexed form with a register offset also execute. P=0 with W=1 is
+ * which always writes the base back after the transfer; the post-indexed form
+ * with a register offset also executes. P=0 with W=1 is
  * the unprivileged LDRT/STRT form (forced user-mode access), which this CPU
  * and bus have no privilege model for, so it is refused by name rather than
  * executed with a guessed privilege. A load into the base register wins
@@ -530,8 +531,7 @@ static uint32_t shift_offset(uint32_t value, unsigned type, unsigned amount) {
  * as base and a register offset of R15 are UNPREDICTABLE and refused as
  * `pc`, and a bus refusal leaves the base unwritten because no transfer
  * completed. The register offset's odd shift amounts stay the named
- * `load-store-register-offset` refusal (see `shift_offset`), and the
- * immediate form's pre-indexed writeback keeps its own named refusal. */
+ * `load-store-register-offset` refusal (see `shift_offset`). */
 static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc,
                                    bool register_offset) {
     dq_guest_cpu *cpu = it->cpu;
@@ -545,14 +545,6 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc,
     if (!pre && writeback) {
         return refuse(it, pc, dq_interp_unsupported_name(
                             DQ_INTERP_UNSUPPORTED_LOAD_STORE_UNPRIVILEGED),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
-    }
-    /* A pre-indexed writeback is implemented for the register offset (the
-     * common `STR r0,[r1,r2]!`); the immediate form keeps its named
-     * refusal so no existing behaviour moves. */
-    if (!register_offset && pre && writeback) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_LOAD_STORE_WRITEBACK),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
     if (rd == 15u) {
@@ -583,9 +575,10 @@ static dq_interp_result load_store(dq_interp *it, uint32_t insn, uint32_t pc,
     /* A writeback is the post-indexed form, or the pre-indexed form with
      * W set. */
     const bool writes_back = !pre || writeback;
-    if (register_offset && writes_back && !load && rd == rn) {
+    if (writes_back && !load && rd == rn) {
         /* Storing into the base it also writes back is UNPREDICTABLE on
-         * ARMv5; a load has a defined answer below (the loaded value). */
+         * ARMv5, for either offset form; a load has a defined answer below
+         * (the loaded value). */
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
