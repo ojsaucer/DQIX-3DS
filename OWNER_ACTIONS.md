@@ -808,3 +808,29 @@ Marked resolved only when evidence exists in the repository.
   measurement input only.
 - **Do not:** paste save bytes, the ROM or a savestate into the chat or a tracked
   file, and do not upload either to the public backup remote.
+
+## OA-023 — Choose the M3 scope (open)
+
+- **ID / status:** OA-023 / **open** (raised 2026-12-07).
+- **Why it needs you:** ADR-015 deliberately ended M2 at the IPC boundary and
+  assigned the ARM7 peer, exception entry, interrupt sources and guest timing to
+  M3. That is a scope decision, not an engineering one, so no agent may start it
+  on its own.
+- **What M2 now has** (all `verified-host`, none hardware): the reset path
+  compared to 601,346 instructions with the owner's ROM and BIOS mapped and both
+  sides identical; the interpreter ends its 1,048,576-instruction prefix at the
+  documented IPCSYNC poll (`0x020CADD8`); the whole-image census and the device
+  census both pass; G4 and G6 are closed.
+- **Options:**
+  1. **Start M3 delivery** (recommended if the goal is a running game): model
+     deterministic IRQ delivery (vector fetch, SPSR/LR_irq, CPSR switch) and an
+     ARM7 IPC peer for command `0xD`, then re-run the reset gate. Estimated
+     first cycle: the IRQ entry primitive plus its fixture; the peer follows.
+  2. **Run the current build on hardware first** (owner console, one CIA/3DSX
+     launch) to get the first `verified-hardware` data point before adding M3
+     scope.
+  3. **Neither yet** — prioritise presentation/performance work instead.
+- **Exact minimum step:** reply with the number (1, 2 or 3). Nothing else is
+  needed; no ROM or save is involved.
+- **Do not:** treat any emulator run as hardware evidence, or have an agent
+  fabricate the IPC reply to move the stop — ADR-015 forbids it.

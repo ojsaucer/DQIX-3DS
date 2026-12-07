@@ -46,6 +46,29 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M2-226 — M2 closure evidence: every image-backed gate re-run
+- Owner: coordinator. Status: **verified-host** (all four gates, USA image).
+- After M2-223/M2-224, every gate that takes the owner's image was re-run and
+  passed:
+  - reset gate (`check_reset_path.sh --card --bios9`): `PASS`, 601,346
+    instructions on both sides, 601 entries, stop at the `WaitByLoop` wrapper
+    (the IPC boundary).
+  - `check_interp_coverage.sh --arm9`: `census: ... budget=1048576
+    executed=1048576 fault_pc=0x020CADD8 end=stop` and `result=PASS` — the
+    interpreted prefix ends at the documented IPCSYNC poll.
+  - `check_opcode_census.sh --arm9`: `words=248728 refused=8502 bus=609
+    swi=950`, PASS (linear sweep; its counts are candidates, not a program
+    inventory).
+  - `check_device_census.sh --arm9`: `functions=491 touching=20 clean=471`,
+    PASS (lower bound; `clean` never means "runs without a device").
+- M2's completion criteria (`DECISIONS.md` ADR-015): every encoding on a
+  reachable path implemented or refused by name (interp coverage + census),
+  every device modelled or refused by name (device census + `NDS_IO_MODEL.md`),
+  the three stops pinned (reset-walk gates in `tool-gates`), and the boundary
+  documented with CTR-157 — all four are evidenced above.
+- The next stage (M3: peer, exception entry, interrupt sources, timing) is an
+  owner scope decision, raised as OA-023.
+
 ### M2-225 — whole-image census after G4/G6 (measured)
 - Owner: coordinator. Status: **verified-host** (tool gate, USA image).
 - `bash scripts/check_opcode_census.sh --arm9 build/tmp/extract-usa/arm9/arm9.bin`
