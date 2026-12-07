@@ -16,16 +16,18 @@ architectural corrections, in order, with current status:
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
 **M2-205 (next): the ARM7 peer's IPC command-handler registration.**
-With the closure tail seeded, the init root continues past `func_020c9a54` to
-`func_020c983c`, which spins at `0x020C9864` until
-`IsIPCCommandHandlerRegistered(0x0C, IPCSide 1)` is non-zero. That function first
-writes `1` to the halfword at `0x0211166A`, calls
-`InitializeInterProcessorCommunication` (`0x020CAD18`) and then polls; the
-registration is what the running ARM7 firmware sends over IPC. Build the peer's
-registration messages from the ARM7 sequence already identified at
-`0x02386BF0`-`0x02386C18` (CTR-185), and only then re-seed the 14 withheld tail
-functions. Do not fabricate a registered-handler table or make the poll return
-true: the ARM9's own registry must be written by the modelled messages.
+The gate now stops at `0x020C983C` (`func_020c983c`), whose body spins at
+`0x020C9864` until `IsIPCCommandHandlerRegistered(0x0C, IPC side 1)` is non-zero;
+the function is withheld from the bank so the stop stays comparable. Measured
+bookkeeping (CTR-193): `SetArm9IPCCommandHandler` (`0x020CAE24`) writes the
+handler table at `0x021116A8` and the side-0 bitmask at `0x027FFF88`;
+`IsIPCCommandHandlerRegistered` (`0x020CAE70`) reads side 1 at `0x027FFF8C`; the
+ARM7 image has the twin routine at `0x02386B80`/`0x02386C48` with its tables in
+ARM7 WRAM (`0x0380918C`). Next: establish which transport sets the ARM9's
+side-1 mask (an ARM7 FIFO message handled by the ARM9's IPC receive path, or a
+shared-memory write the ARM9 can see) before writing any peer behaviour. Do not
+fabricate a registered-handler table or make the poll return true; re-seed
+`func_020c983c` only once its wait can actually complete.
 
 **M2-206 (next, tool): bound the generated run so a wait is a reported stop.**
 The harness caps only the reference interpreter (2M steps); a wait loop compiled

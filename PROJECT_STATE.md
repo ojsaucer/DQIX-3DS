@@ -368,6 +368,22 @@ PASS, `ctr-build: PASS`, records ARTIFACTS PASS. The rebuilt set is
 `ebe98287…`, `dist/dqix3ds.3dsx` 207,092 B `502af318…`; the FTP server
 still did not answer.
 
+Newest (2026-12-07, CTR-193 — the closure tail runs; stop is the IPC registration wait):
+
+- **The reset path reaches 599,500 instructions** (from 599,018), all comparisons
+  PASS, derived stop `0x020C983C` (`func_020c983c`), 584 dispatch entries.
+- The 14 closure-tail functions are seeded; `func_020c983c` is deliberately
+  withheld so the run stops at the wait's entry instead of looping inside
+  compiled code. Entering it spins at `0x020C9864` on
+  `IsIPCCommandHandlerRegistered(0x0C, side 1)`, which only the ARM7 peer can
+  answer; an attempt that included it hung the gate for 13 minutes of CPU.
+- Registration bookkeeping measured from the image: the ARM9 setter writes the
+  handler table `0x021116A8` and the side-0 mask `0x027FFF88`; the query reads
+  the side-1 mask `0x027FFF8C`; the ARM7's twin routine keeps its tables in ARM7
+  WRAM (`0x0380918C`). The transport that sets side 1 is the next question.
+- Host **274,368 checks, 0 failures**; Python **622 OK (16 skipped)**; artifacts
+  unchanged (tooling/seeds only).
+
 Newest (2026-12-07, CTR-192 — DMA block modelled; stop is a function again):
 
 - **The reset path reaches 599,018 instructions** (from 598,960), all comparisons

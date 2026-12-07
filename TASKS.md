@@ -5,6 +5,35 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-193 — The closure tail runs; the path stops at the IPC registration wait
+- Owner: harness/execution. Status: **verified-host**.
+- Seeds 297 -> **310**: the 13 remaining degree-1 closure functions plus
+  `func_020c9a54` were added, and `func_020c983c` (`0x020C983C`, 0x54) was
+  **withheld**, so the run's first target outside the bank is the wait function
+  itself.
+- **Result: 599,018 -> 599,500 guest instructions** (+482), all comparisons
+  **PASS (599500/599500)**, gate **`CTR-016 exact-size boundary: PASS`**, derived
+  stop `0x020C983C` with 584 dispatch entries.
+- Why it stops there: entering `func_020c983c` runs a hardware wait. It writes 1
+  to the halfword at `0x0211166A`, calls `InitializeInterProcessorCommunication`
+  (`0x020CAD18`), then loops at `0x020C9864`..`0x020C9874` calling
+  `IsIPCCommandHandlerRegistered(0x0C, IPC side 1)` with constant arguments, so
+  nothing inside the loop can ever make it true. Nothing on the ARM9 side
+  registers handler 12 for side 1: `SetArm9IPCCommandHandler` (`0x020CAE24`)
+  writes the handler table at `0x021116A8` and the side-0 bitmask at
+  `0x027FFF88`, while the query reads the side-1 mask at `0x027FFF8C`. The ARM7
+  image carries the twin routine (`0x02386B80` / `0x02386C48`, tables in ARM7
+  WRAM at `0x0380918C`), so that bit is the ARM7 service's state, and modelling
+  the transport is the next objective (M2-205).
+- An earlier attempt that *included* `func_020c983c` hung the gate for 13
+  minutes of CPU inside compiled code (the wait loop never returns to the
+  driver, and only the reference side has a 2M-step bound). A reference-first
+  step-limit guard was prototyped and rejected: it destroys the dispatch-miss
+  discovery the gate uses to derive its stop. Stopping at the wait function's
+  entry keeps the measurement comparable and the run bounded without inventing
+  a peer.
+- Host: **274,368 checks, 0 failures**; Python **622 OK (16 skipped)**.
+
 ### CTR-192 — DMA block modelled; the run returns to a function boundary
 - Owner: harness core/harness. Status: **verified-host**.
 - Model: the reset path's first device after the init closure is the DMA block.

@@ -1686,13 +1686,6 @@
       "reason": "init closure from func_020c8368; 2 caller(s), 2 callee(s) in the decoded call graph"
     },
     {
-      "name": "func_020c983c",
-      "addr": 34379836,
-      "size": 84,
-      "mode": "arm",
-      "reason": "init closure from func_020c8368; 2 caller(s), 3 callee(s) in the decoded call graph"
-    },
-    {
       "name": "func_020ce270",
       "addr": 34398832,
       "size": 152,
@@ -1845,7 +1838,106 @@
       "size": 16,
       "mode": "arm",
       "reason": "init closure from func_020c8368; 40 caller(s), 2 callee(s) in the decoded call graph"
-    }  ],
+    },
+    {
+      "name": "_Z13ReleaseGBABust",
+      "addr": 34369460,
+      "size": 12,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z16TryAcquireGBABust",
+      "addr": 34369472,
+      "size": 32,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z12GetLockOwnerP15GamecardBusLock",
+      "addr": 34369656,
+      "size": 8,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z23GenerateUniqueContextIDv",
+      "addr": 34369956,
+      "size": 24,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z20GetFirstReadyContextv",
+      "addr": 34371960,
+      "size": 40,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z17SetContextEndProcP16ProcessorContextPFviE",
+      "addr": 34372776,
+      "size": 8,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "SaveContext",
+      "addr": 34372916,
+      "size": 76,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "func_020c8348",
+      "addr": 34374472,
+      "size": 32,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "func_020c8a18",
+      "addr": 34376216,
+      "size": 20,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "func_020c9a54",
+      "addr": 34380372,
+      "size": 52,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z30MarkCardReadManagerInitializedi",
+      "addr": 34406208,
+      "size": 16,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "_Z28GetLowLevelCartridgeReadProcv",
+      "addr": 34410292,
+      "size": 12,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "func_020d1344",
+      "addr": 34411332,
+      "size": 24,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    },
+    {
+      "name": "func_020d19e0",
+      "addr": 34413024,
+      "size": 20,
+      "mode": "arm",
+      "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+    }
+  ],
   "escapes": [
     {
       "name": "_fadd",

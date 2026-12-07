@@ -5,26 +5,29 @@ page, why each register is there, which addresses are named but refused, and
 what is left unnamed. It is a model contract, not a hardware claim: no timing,
 IRQ delivery, DMA transfer, frame or display effect is modeled.
 
-## Current stop (CTR-192, 2026-12-07)
+## Current stop (CTR-193, 2026-12-07)
 
-The reset path executes **599,018** instructions with the DMA block modeled and
-stops on a **function entry**: `0x020C9A54` (`func_020c9a54`, ARM, 0x34), called
-directly by the init root `func_020c8368` at `0x020C8390`. That function zeroes
-the SDK state word at `0x0211166C` and the nine-halfword table at `0x02111670`,
-then returns. Every earlier function stop (`UnlockGamecardBusLock` 0x020C6EA4,
-`func_020c84b4` 0x020C84B4, `func_020c9bfc` 0x020C9BFC) was closed by seeding the
-closure by call-graph degree (CTR-190/191), and the DMA0CNT_H device boundary by
-this round.
+The reset path executes **599,500** instructions and stops on the **entry of
+`func_020c983c` (`0x020C983C`, 0x54)**, called by the init root `func_020c8368`
+at `0x020C8398`. That function is a hardware wait (see below), so it is kept
+outside the bank: entering it would loop forever inside compiled code, while
+stopping at its entry keeps the gate comparable. Every earlier function stop
+(`UnlockGamecardBusLock` 0x020C6EA4, `func_020c84b4` 0x020C84B4,
+`func_020c9bfc` 0x020C9BFC, `func_020c9a54` 0x020C9A54) was closed by seeding the
+closure by call-graph degree (CTR-190/191) and its degree-1 tail (CTR-193); the
+DMA0CNT_H device boundary was closed in CTR-192.
 
-Seeding the rest of the closure does not advance past this point: the init root
-then calls `func_020c983c`, which polls `IsIPCCommandHandlerRegistered(0x0C,
-IPCSide 1)` in a loop at `0x020C9864` until IPC command handler 12 is registered.
-Nothing in the ARM9 image registers it there - that registration is the ARM7
-peer's message - so the run waits forever. The tail seeds are withheld until the
-peer's registration is modelled (M2-205); a gate that hangs cannot measure a
-boundary, and the harness has no bound on the generated side yet (M2-206). The
-section below records the earlier IPC boundary at 598,325 and is kept as
-history.
+The wait itself: `func_020c983c` writes `1` to the halfword at `0x0211166A`,
+calls `InitializeInterProcessorCommunication` (`0x020CAD18`), then polls
+`IsIPCCommandHandlerRegistered(0x0C, IPC side 1)` at `0x020C9864` with constant
+arguments until the answer is non-zero. The ARM9 cannot answer it: its setter
+`SetArm9IPCCommandHandler` (`0x020CAE24`) writes the handler table at
+`0x021116A8` and the side-0 mask at `0x027FFF88`, while the query reads the
+side-1 mask at `0x027FFF8C`. The ARM7 image has the twin routine
+(`0x02386B80`/`0x02386C48`) with its tables in ARM7 WRAM (`0x0380918C`), so side
+1 is the ARM7 service's state and its transport must be modelled before the
+function can run (M2-205). The section below records the earlier IPC boundary at
+598,325 and is kept as history.
 
 ## Where the reset prefix stops after the IPC block (CTR-160 history)
 
