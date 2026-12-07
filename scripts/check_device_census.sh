@@ -66,7 +66,7 @@ if [ "$fixture_status" -ne 0 ]; then
 fi
 for line in \
     "device-census: image=synthetic functions=3 touching=2 clean=1 distinct-devices=2" \
-    "device-census: function=0x02000000 name=fixture_ipc_literal at=0x02000000 device=0x04000180 named-refused=IPCSYNC" \
+    "device-census: function=0x02000000 name=fixture_ipc_literal at=0x02000000 device=0x04000180 modeled=IPCSYNC" \
     "device-census: function=0x02000020 name=fixture_dispcnt_mov at=0x02000020 device=0x04000000 modeled=DISPCNT" \
     "device-census: limit=pc-relative-literals-only runtime-computed-addresses-not-seen" \
     "device-census: result=PASS"; do
@@ -125,14 +125,14 @@ if [ "$functions" -ne $((touching + clean + skipped)) ]; then
     exit 1
 fi
 # The two registers the post-IPC path itself uses are named, and named as
-# refused: they are devices this model deliberately does not answer.
-if ! grep -qE -- '^device-census: device=0x04000180 named-refused=IPCSYNC functions=[0-9]+$' <<<"$real_out"; then
-    echo "error: the census did not name IPCSYNC as a refused device" >&2
+# modeled: M2-198 gave the IPC block a real model (CTR-198).
+if ! grep -qE -- '^device-census: device=0x04000180 modeled=IPCSYNC functions=[0-9]+$' <<<"$real_out"; then
+    echo "error: the census did not name IPCSYNC as a modeled device" >&2
     printf '%s\n' "$real_out" >&2
     exit 1
 fi
-if ! grep -qE -- '^device-census: device=0x04000184 named-refused=IPCFIFOCNT functions=[0-9]+$' <<<"$real_out"; then
-    echo "error: the census did not name IPCFIFOCNT as a refused device" >&2
+if ! grep -qE -- '^device-census: device=0x04000184 modeled=IPCFIFOCNT functions=[0-9]+$' <<<"$real_out"; then
+    echo "error: the census did not name IPCFIFOCNT as a modeled device" >&2
     printf '%s\n' "$real_out" >&2
     exit 1
 fi

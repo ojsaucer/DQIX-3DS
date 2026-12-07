@@ -54,19 +54,18 @@ MODELED = (
     (0x04000000, 4, "DISPCNT"),
     (0x04000006, 2, "VCOUNT"),
     (0x04000100, 4, "TIMER0"),
+    (0x04000180, 2, "IPCSYNC"),
+    (0x04000184, 2, "IPCFIFOCNT"),
+    (0x04000188, 4, "IPCFIFOSEND"),
     (0x04000208, 4, "IME"),
     (0x04000210, 4, "IE"),
     (0x04000214, 4, "IF"),
     (0x04001000, 4, "DISPCNTSUB"),
 )
 
-# Mirrors src/core/ds_mmio.c DS_REFUSED_REGISTERS: named by the map, refused by
-# the model. They stay unattached on purpose (M2-166).
-REFUSED = (
-    (0x04000180, 2, "IPCSYNC"),
-    (0x04000184, 2, "IPCFIFOCNT"),
-    (0x04000188, 4, "IPCFIFOSEND"),
-)
+# Mirrors src/core/ds_mmio.c DS_REFUSED_REGISTERS. The IPC block moved to
+# MODELED in M2-198, so nothing in this page is refused by name any more.
+REFUSED = ()
 
 DEVICE_LOW = 0x04000000
 DEVICE_HIGH = 0x05000000

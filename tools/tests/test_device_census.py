@@ -48,7 +48,7 @@ class FixtureTests(unittest.TestCase):
         )
         self.assertIn(
             "device-census: function=0x02000000 name=fixture_ipc_literal "
-            "at=0x02000000 device=0x04000180 named-refused=IPCSYNC",
+            "at=0x02000000 device=0x04000180 modeled=IPCSYNC",
             run.stdout,
         )
         self.assertIn(
@@ -99,7 +99,7 @@ class DecoderTests(unittest.TestCase):
             manifest.write_text(json.dumps(closure), encoding="utf-8")
             run = run_tool("--arm9", str(arm9), "--closure", str(manifest))
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("device=0x04000180 named-refused=IPCSYNC", run.stdout)
+        self.assertIn("device=0x04000180 modeled=IPCSYNC", run.stdout)
         self.assertIn("touching=1 clean=0", run.stdout)
 
     def test_a_literal_that_is_not_a_device_is_not_reported(self) -> None:
@@ -195,6 +195,10 @@ class TableMirrorTests(unittest.TestCase):
             body = re.search(
                 name + r"\[\]\s*=\s*\{(?P<body>.*?)\n\};", source, re.S
             )
+            if body is None and name == "DS_REFUSED_REGISTERS":
+                # Every register in this page is modeled now (M2-198), so the
+                # table is gone and the mirror must be empty.
+                return []
             self.assertIsNotNone(body, name)
             rows = []
             for entry in re.finditer(

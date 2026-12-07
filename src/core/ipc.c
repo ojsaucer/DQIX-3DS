@@ -1,0 +1,78 @@
+#include "dqix3ds/ipc.h"
+
+#include <string.h>
+
+void dq_ipc_init(dq_ipc *ipc) {
+    if (ipc) memset(ipc, 0, sizeof *ipc);
+}
+
+uint16_t dq_ipc_read_sync(const dq_ipc *ipc) {
+    /* Only bits 0-3 are readable: the received nibble. With no ARM7 peer it is
+     * zero, which is what an idle bus reads on hardware. */
+    (void)ipc;
+    return 0u;
+}
+
+void dq_ipc_write_sync(dq_ipc *ipc, uint16_t value) {
+    if (!ipc) return;
+    /* Bits 8-11 are the data to send. Bits 0-3 are read-only and read back as
+     * zero, so they are not stored; the other bits are reserved. */
+    ipc->sync_send = (uint16_t)((value >> 8u) & 0x0Fu);
+    ipc->sync_writes++;
+}
+
+uint16_t dq_ipc_read_control(const dq_ipc *ipc) {
+    if (!ipc) return 0u;
+    uint16_t v = (uint16_t)(ipc->control & (DQ_IPC_CNT_SEND_IRQ |
+                                            DQ_IPC_CNT_RECV_IRQ |
+                                            DQ_IPC_CNT_ENABLE));
+    /* Status bits, from the FIFO state this model actually has. */
+    if (ipc->send_count == 0u) v |= DQ_IPC_CNT_SEND_EMPTY;
+    if (ipc->send_count >= DQ_IPC_FIFO_DEPTH) v |= DQ_IPC_CNT_SEND_FULL;
+    v |= DQ_IPC_CNT_RECV_EMPTY; /* no peer, so nothing to receive */
+    return v;
+}
+
+void dq_ipc_write_control(dq_ipc *ipc, uint16_t value) {
+    if (!ipc) return;
+    ipc->control = (uint16_t)(value & (DQ_IPC_CNT_SEND_IRQ |
+                                       DQ_IPC_CNT_RECV_IRQ |
+                                       DQ_IPC_CNT_ENABLE));
+    if (value & DQ_IPC_CNT_SEND_CLEAR) {
+        /* Bit 3 empties the send FIFO; it is not stored and reads back 0. */
+        ipc->send_head = 0u;
+        ipc->send_count = 0u;
+        ipc->cleared_send++;
+    }
+    ipc->control_writes++;
+}
+
+bool dq_ipc_send_ready(const dq_ipc *ipc) {
+    return ipc && (ipc->control & DQ_IPC_CNT_ENABLE) != 0u &&
+           ipc->send_count < DQ_IPC_FIFO_DEPTH;
+}
+
+void dq_ipc_write_send(dq_ipc *ipc, uint32_t value) {
+    if (!ipc) return;
+    if (!dq_ipc_send_ready(ipc)) {
+        /* Hardware ignores a push while the FIFO is disabled or full. Counted
+         * so a run that depends on delivery is visible rather than silent. */
+        ipc->words_dropped_full++;
+        return;
+    }
+    ipc->send_fifo[(ipc->send_head + ipc->send_count) % DQ_IPC_FIFO_DEPTH] =
+        value;
+    ipc->send_count++;
+    ipc->words_sent++;
+}
+
+bool dq_ipc_read_recv(dq_ipc *ipc, uint32_t *value) {
+    if (!ipc) return false;
+    ipc->recv_reads++;
+    (void)value; /* never written: the FIFO is empty, there is no peer */
+    return false;
+}
+
+uint32_t dq_ipc_pending_sends(const dq_ipc *ipc) {
+    return ipc ? ipc->send_count : 0u;
+}

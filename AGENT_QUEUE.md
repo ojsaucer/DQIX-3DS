@@ -9,13 +9,21 @@ architectural corrections, in order, with current status:
 | --- | --- | --- |
 | 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.4, 2.28x over the worst-case 12.0** (CTR-174); PC-passing variants are fast but semantically broken. The real gate is `27.4 x guest IPS`, which needs a running scene |
 | 2 | Guest ARM946E-S CP15 vs physical ARM11 | **Split implemented-host** (CTR-180): guest register file in `cp15_guest.c`, physical side in `host_arm11.c`; not installed yet. Console values still need OA-019 |
-| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE replacement** (CTR-173), module `src/core/guest_irq.c` verified-host |
+| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE** (CTR-173). IPC block modelled (CTR-183); the ARM7 sync peer itself is now the evidence-gated next step |
 | 4 | Guest scheduling, timers, interrupt delivery | **Wired, step and G1 entry implemented-host** (CTR-175/177); `dq_game_runtime_step` exists and is tested. Missing: a caller (no guest fixed-step loop driving the bank) |
 | 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
 | 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
 | 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
 
-**M2-198 (next): the boundary is IPC, and it is the correction #3 surface.**
+**M2-199 (next): decide the ARM7 IPCSYNC peer from evidence.**
+The IPC register model exists (CTR-183) but routing it hangs the gate at
+`0x020CADEC`: the game waits for a *changing received nibble*, so the ARM7
+service must supply the sync handshake, not just FIFO status. Establish what
+NitroSDK's PXI init sends (or what an ARM7 firmware trace shows), implement it as
+an explicit HLE service with a cited source, then route IPC in the harness and
+report the new stop.
+
+**M2-198 (done, CTR-183): IPC block modelled, peer decision outstanding.**
 The run now executes 598,326 instructions and stops writing IPCFIFOCNT
 (`0x04000184`) inside `ZeroInitializeIPCCommandHandling` (`0x020CAD78`, then
 `bl 0x020C6D1C`). Model the IPC block per GBATEK (IPCSYNC, IPCFIFOCNT,

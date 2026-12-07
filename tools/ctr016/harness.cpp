@@ -3,6 +3,7 @@
 // own direct C calls stay direct; no function address is hard-coded here.
 #include "runtime_arm.h"
 #include "dqix3ds/guest_irq.h"
+#include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
 #include "arm_decode.h"
 #include "interpreter.h"
@@ -132,6 +133,7 @@ void mem_write32(uint32_t addr, uint32_t v) {
 // comparison see the same write-driven register state.
 struct DsIoFixture {
     dq_guest_irq irq;
+    dq_ipc ipc;
 } g_ds_io;
 uint32_t g_unmapped_io_addr = 0;
 uint32_t g_unmapped_io_pc = 0;
@@ -783,6 +785,7 @@ GenResult run_generated() {
     g_stats = {};
     g_unmapped_io = false;
     dq_guest_irq_init(&g_ds_io.irq);
+    dq_ipc_init(&g_ds_io.ipc);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     init_generated_bus();
@@ -838,6 +841,7 @@ RefResult run_reference() {
     fixture(mem.data());
     g_unmapped_io = false;
     dq_guest_irq_init(&g_ds_io.irq);
+    dq_ipc_init(&g_ds_io.ipc);
     g_unmapped_io_addr = 0;
     g_unmapped_io_pc = 0;
     RefBus bus;

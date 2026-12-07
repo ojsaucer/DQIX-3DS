@@ -5,6 +5,63 @@ verified-emulator, verified-hardware, accepted, rejected.
 
 ## Completed / verified this session
 
+### CTR-184 — Guest time is driven from the frame loop (the step now has a caller)
+- Owner: CTR runtime (workstream: execution). Status: **verified-host**;
+  links into the target build.
+- `src/ctr/main.c` consumes the frame clock's step count: each step calls
+  `dq_game_runtime_step` with `guest_cycles = 33513982 x step_ticks / tick_hz`
+  (the measured clock's rate, not a hard-coded cadence), guarded by
+  `dq_game_runtime_is_ready()` so the app still runs with no image. Deliveries
+  are counted and printed as `guest   steps N, irq entries M`.
+- Contract: **one clock step = one runtime advance**; the runtime owns timers
+  and the IRQ entry, the loop owns only how much guest time a step is worth. No
+  frame now passes with guest time frozen. No acknowledgement is issued — the
+  entry sets CPSR.I, so one IRQ is taken and further delivery stays masked until
+  a handler returns, which is the honest model while no guest execution engine
+  exists.
+- New test `test_game_runtime_step_loop_contract`: 3 clock steps produce 3
+  runtime advances and exactly one delivery; with IME clear, four steps deliver
+  nothing while IF accumulates; the runtime's entry count agrees.
+- Coordinator-verified on the integrated tree: `make` exit 0,
+  `dqix3ds.elf` 1,659,684 B, `dqix3ds.3dsx` 211,896 B; `make -f
+  Makefile.host check` exit 0, **274,229 checks, 0 failures**, Python **622 OK
+  (16 skipped)**; `records-artifacts` PASS after the artifact rows were
+  refreshed. (An earlier report of `reg_ipc_read`/`reg_ipc_write` undeclared was
+  a mid-flight read of the IPC workstream's file; the integrated build is
+  clean.)
+- Still missing for a real guest loop: the step advances timers and may take the
+  IRQ entry, but executes no guest instructions — there is no execution call
+  inside the step yet.
+
+### CTR-183 — IPC block modelled; the workload needs an IPCSYNC peer, which is a real HLE decision
+- Owner: runtime core (workstream: IPC). Status: **verified-host** for the model;
+  **not routed in the harness**, deliberately.
+- Evidence at the stop: `ZeroInitializeIPCCommandHandling` writes `0xC408` to
+  `0x04000184` (`0x020CAD78`), then starts a handshake on `0x04000180`
+  (`0x020CADA4`): reads the received nibble, echoes it (`lsl #8; strh`), then waits
+  at `0x020CADEC` until the received nibble differs from what it echoed, with an
+  inner counter that is reset by `movle r5, r1` at `0x020CADD8` and therefore
+  never fires.
+- Added `include/dqix3ds/ipc.h` + `src/core/ipc.c`: IPCSYNC (send nibble
+  write-only, receive nibble 0 with no peer), IPCFIFOCNT (documented status bits,
+  IRQ enables, enable, write-1 bit 3 clearing the send FIFO, bit 14 never
+  latched), IPCFIFOSEND into a 16-word counted FIFO, receive always empty. Wired
+  as the single source of truth in `ds_mmio` (new bus region) and into the host
+  build.
+- **The finding**: routing the harness to the model makes the reset gate never
+  terminate — it sits at `0x020CADEC` until the 3,000,000-step cap. Only a
+  *changing received nibble* ends that loop, i.e. an ARM7 sync partner. That is
+  not "answer the FIFO", so no value was invented to unblock it; the harness
+  keeps the IPC refusal and the gate still reports 598,326 instructions, all
+  comparisons PASS, same stop.
+- Tests updated to the new contract, none relaxed: `test_ds_mmio` asserts
+  IPCFIFOCNT `0xC408` reads back `0x8501`, IPCSYNC reads 0, and the region count
+  7->8; `test_game_runtime` region total 9->10; `check_m2_reset.sh` `io=9->10`;
+  the device census moves IPC from "named-refused" to "modeled".
+- Next step: decide the ARM7 IPCSYNC peer from evidence (NitroSDK `PXI` init or
+  an ARM7 firmware trace), add it as an explicit HLE service with a documented
+  source, and only then route IPC in the harness.
+
 ### CTR-182 — The 0x020CAD24 boundary was a missing function; the run now stops on IPC at 0x04000184
 - Owner: harness/execution (workstream: remove blockers). Status:
   **verified-host**.

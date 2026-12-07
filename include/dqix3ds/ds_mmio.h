@@ -105,6 +105,7 @@
 #include <stdint.h>
 
 #include "dqix3ds/guest_irq.h"
+#include "dqix3ds/ipc.h"
 #include "dqix3ds/memory.h"
 
 #ifdef __cplusplus
@@ -127,8 +128,17 @@ extern "C" {
 #define DQ_DS_REG_IE 0x04000210u
 #define DQ_DS_REG_IF 0x04000214u
 
+/* The ARM9 IPC block: IPCSYNC, IPCFIFOCNT, IPCFIFOSEND are contiguous.
+ * IPCFIFORECV lives at 0x04100000, outside this page. */
+/* Literal addresses: device_census.py reads these defines to mirror this
+ * file's tables, and it only understands hex literals. */
+#define DQ_DS_REG_IPCSYNC 0x04000180u
+#define DQ_DS_REG_IPCFIFOCNT 0x04000184u
+#define DQ_DS_REG_IPCFIFOSEND 0x04000188u
+#define DQ_DS_REG_IPC_SIZE 12u
+
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 7u
+#define DQ_DS_IO_REGION_COUNT 8u
 
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
@@ -136,6 +146,9 @@ typedef struct dq_ds_io {
 
     /* Timers, IE, IME and IF: the guest_irq module is the only store. */
     dq_guest_irq irq;
+
+    /* IPC: the ipc module is the only store (no ARM7 peer, CTR-173). */
+    dq_ipc ipc;
 
     /* Diagnostics: every access that reached a modeled register. */
     uint32_t reads;

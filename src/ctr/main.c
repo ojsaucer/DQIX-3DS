@@ -122,6 +122,11 @@ static void draw_overlay(dq_surface *surface, uint32_t frame,
 #define DQ_BOOT_ENTRY_PC 0x02000800u
 #define DQ_BOOT_INSN_BUDGET 1000u
 
+/* DS ARM9 core clock (33,513,982 Hz). Guest timers count these cycles, so one
+ * host simulation step advances guest time by this frequency scaled by the
+ * clock's step duration -- the step rate is measured, never assumed. */
+#define DQ_GUEST_CLOCK_HZ 33513982u
+
 /* Fills `out` and returns true only when the entry actually ran, so the report
  * carries the stop only for a run that attempted it. Every other path is a named
  * refusal on the console and leaves `out` untouched. */
@@ -326,6 +331,8 @@ int main(int argc, char **argv) {
 
     uint32_t frames = 0;
     uint32_t frames_drawn = 0;
+    uint32_t guest_steps = 0;
+    uint32_t guest_irq_entries = 0;
     bool aborted = false;
     uint64_t last = dq_sys_now_ticks();
 
@@ -349,6 +356,26 @@ int main(int argc, char **argv) {
         (void)alpha;
         if (steps > 0) {
             frames_drawn++;
+        }
+
+        /* Guest time never freezes while the app renders. The frame clock owns
+         * how many steps a frame produces; the runtime owns timer advance and
+         * IRQ delivery. There is no guest execution engine yet, so a step
+         * advances timers and may take the IRQ entry -- which masks further
+         * delivery until a handler returns -- and the frame records exactly what
+         * happened. The execution call goes here when the guest loop exists. */
+        if (steps > 0u && dq_game_runtime_is_ready()) {
+            const uint32_t guest_cycles = (uint32_t)(
+                ((uint64_t)DQ_GUEST_CLOCK_HZ * clock.step_ticks) / clock.tick_hz);
+            for (uint32_t i = 0; i < steps; ++i) {
+                dq_game_runtime_step_info step_info;
+                if (dq_game_runtime_step(guest_cycles, &step_info)) {
+                    guest_steps++;
+                    if (step_info.delivered) {
+                        guest_irq_entries++;
+                    }
+                }
+            }
         }
         if (frames > 0) {
             const uint64_t elapsed_us =
@@ -484,6 +511,8 @@ int main(int argc, char **argv) {
     char summary[128];
     dq_report_summary(summary, sizeof summary, &report);
     printf("%s\n", summary);
+    printf("guest   steps %u, irq entries %u\n", (unsigned)guest_steps,
+           (unsigned)guest_irq_entries);
     printf("frames drawn %u, sim steps %u, dropped %u\n",
            (unsigned)frames_drawn, (unsigned)(uint32_t)clock.total_steps,
            (unsigned)(uint32_t)clock.dropped_steps);

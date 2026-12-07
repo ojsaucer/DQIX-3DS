@@ -35,7 +35,8 @@ TEST_CASE(test_ds_io_reset_values) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 7);
+    /* Seven documented registers plus the IPC block (M2-198). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 8);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -94,28 +95,33 @@ TEST_CASE(test_ds_io_dispcnt_is_stored_and_named) {
     CHECK(strcmp(dq_ds_io_register_name(0x04001000u), "DISPCNTSUB") == 0);
     CHECK(dq_ds_io_register_name(0x04000008u) == NULL);
     CHECK(strcmp(dq_ds_io_named_list(),
-                 "DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB") == 0);
+                 "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,IME,IE,"
+                 "IF,DISPCNTSUB") == 0);
 
-    /* The IPC block is named by the map and refused by this model, so a
-     * refusal there reads as a named device rather than an unknown address.
-     * 0x04000184 is IPCFIFOCNT, not IPCSYNC: the walk stops on it. */
-    CHECK(strcmp(dq_ds_io_refused_name(0x04000180u), "IPCSYNC") == 0);
-    CHECK(strcmp(dq_ds_io_refused_name(0x04000184u), "IPCFIFOCNT") == 0);
-    CHECK(strcmp(dq_ds_io_refused_name(0x04000185u), "IPCFIFOCNT") == 0);
-    CHECK(strcmp(dq_ds_io_refused_name(0x04000188u), "IPCFIFOSEND") == 0);
-    /* Past the send FIFO's four bytes and before AUXSPICNT: unnamed. */
-    CHECK(dq_ds_io_refused_name(0x0400018Cu) == NULL);
-    /* A modeled register is never also reported as refused, and an unnamed
-     * address is never given a made-up name. */
-    CHECK(dq_ds_io_refused_name(0x04000000u) == NULL);
-    CHECK(dq_ds_io_refused_name(0x04000208u) == NULL);
+    /* The IPC block is modelled now (M2-198), so nothing in this page is
+     * refused by name any more. */
+    CHECK(dq_ds_io_refused_name(0x04000180u) == NULL);
+    CHECK(dq_ds_io_refused_name(0x04000184u) == NULL);
     CHECK(dq_ds_io_refused_name(0x04000400u) == NULL);
-    /* The refused block is not attached: its addresses still fault. */
+    /* IPCSYNC's received nibble is zero with no ARM7 peer; a send-nibble
+     * write does not change it. */
     const uint32_t faults = bus.fault_count;
     uint16_t half = 0;
-    CHECK(!dq_bus_write16(&bus, 0x04000184u, 0xC408u));
-    CHECK(!dq_bus_read16(&bus, 0x04000180u, &half));
-    CHECK_EQ_INT(bus.fault_count, faults + 2u);
+    CHECK(dq_bus_write16(&bus, 0x04000180u, 0x0000u));
+    CHECK(dq_bus_read16(&bus, 0x04000180u, &half));
+    CHECK_EQ_INT(half, 0u);
+    CHECK(dq_bus_write16(&bus, 0x04000180u, 0x0500u));
+    CHECK(dq_bus_read16(&bus, 0x04000180u, &half));
+    CHECK_EQ_INT(half, 0u);
+    /* The reset path's own sequence: 0xC408 to IPCFIFOCNT enables the FIFO
+     * (bit 15) and the receive-not-empty IRQ (bit 10), and bit 3 clears the
+     * send FIFO without reading back. Status: send empty (bit 0) and receive
+     * empty (bit 8), because there is no peer. */
+    CHECK(dq_bus_write16(&bus, 0x04000184u, 0xC408u));
+    CHECK(dq_bus_read16(&bus, 0x04000184u, &half));
+    CHECK_EQ_INT(half, 0x8501u);
+    /* Both accesses are modelled, so neither faulted. */
+    CHECK_EQ_INT(bus.fault_count, faults);
 }
 
 /* `main` (0x02000C9C) clears bit 16 of DISPCNTSUB right after it calls
@@ -296,7 +302,7 @@ TEST_CASE(test_ds_io_unmapped_offsets_fault) {
     CHECK(!dq_bus_read32(&bus, 0x0400020Cu, &word)); /* gap: IME..IE */
     CHECK(!dq_bus_read16(&bus, 0x04000008u, &half));
     CHECK(!dq_bus_read32(&bus, 0x04000104u, &word)); /* TIMER1 */
-    CHECK(!dq_bus_read32(&bus, 0x04000180u, &word)); /* IPCSYNC */
+    CHECK(!dq_bus_read32(&bus, 0x0400018Cu, &word)); /* past the IPC block */
     CHECK(!dq_bus_read32(&bus, 0x04000218u, &word)); /* past IF */
     CHECK(!dq_bus_write32(&bus, 0x040000B0u, 0u));   /* DMA */
     CHECK(!dq_bus_read32(&bus, 0x04000400u, &word)); /* sound */

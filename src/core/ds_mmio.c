@@ -178,6 +178,48 @@ static void reg_if_write(void *context, uint32_t address, uint32_t value,
         &io->irq, block_write(0u, DQ_DS_REG_IF, address, width, value));
 }
 
+/* IPC block: IPCSYNC (0x04000180), IPCFIFOCNT (0x04000184) and IPCFIFOSEND
+ * (0x04000188), contiguous. The `ipc` module owns every bit; this file only
+ * maps the bus contract (address + width) onto it, so the harness and the
+ * runtime cannot disagree about IPC. Evidence for the sequence: the reset path
+ * writes 0xC408 to 0x04000184 (`0x020CAD78`, `strh`) and then polls
+ * 0x04000180 (`0x020CADA4`, `ldrh r0,[r3]` / `ands lr, r0, #15`).
+ *
+ * A read of IPCFIFOSEND is not defined by GBATEK (the port is write-only), so
+ * it returns zero and is counted as an ordinary read; it is not given an
+ * invented "last sent" behaviour. */
+static uint32_t reg_ipc_read(void *context, uint32_t address, unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    const uint32_t off = address - DQ_DS_REG_IPCSYNC;
+    if (off == 0u) {
+        uint32_t v = dq_ipc_read_sync(&io->ipc);
+        if (width == 4u) v |= (uint32_t)dq_ipc_read_control(&io->ipc) << 16;
+        return v;
+    }
+    if (off == 4u) return dq_ipc_read_control(&io->ipc);
+    return 0u;
+}
+
+static void reg_ipc_write(void *context, uint32_t address, uint32_t value,
+                          unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    const uint32_t off = address - DQ_DS_REG_IPCSYNC;
+    if (off == 0u) {
+        dq_ipc_write_sync(&io->ipc, (uint16_t)value);
+        if (width == 4u) {
+            dq_ipc_write_control(&io->ipc, (uint16_t)(value >> 16));
+        }
+        return;
+    }
+    if (off == 4u) {
+        dq_ipc_write_control(&io->ipc, (uint16_t)value);
+        return;
+    }
+    if (off == 8u) dq_ipc_write_send(&io->ipc, value);
+}
+
 typedef struct ds_register_name {
     uint32_t address;
     uint32_t size;
@@ -191,6 +233,9 @@ static const ds_register_name DS_REGISTERS[] = {
     {DQ_DS_REG_DISPCNT, 4u, "DISPCNT"},
     {DQ_DS_REG_VCOUNT, 2u, "VCOUNT"},
     {DQ_DS_REG_TIMER0_COUNT, 4u, "TIMER0"},
+    {DQ_DS_REG_IPCSYNC, 2u, "IPCSYNC"},
+    {DQ_DS_REG_IPCFIFOCNT, 2u, "IPCFIFOCNT"},
+    {DQ_DS_REG_IPCFIFOSEND, 4u, "IPCFIFOSEND"},
     {DQ_DS_REG_IME, 4u, "IME"},
     {DQ_DS_REG_IE, 4u, "IE"},
     {DQ_DS_REG_IF, 4u, "IF"},
@@ -209,36 +254,17 @@ const char *dq_ds_io_register_name(uint32_t address) {
 }
 
 const char *dq_ds_io_named_list(void) {
-    return "DISPCNT,VCOUNT,TIMER0,IME,IE,IF,DISPCNTSUB";
+    return "IPCSYNC,IPCFIFOCNT,IPCFIFOSEND,DISPCNT,VCOUNT,TIMER0,IME,IE,IF,"
+           "DISPCNTSUB";
 }
 
-/* The IPC registers: named by the map, refused by this model. The evidence is
- * the reset path itself - ZeroInitializeIPCCommandHandling (0x020CAD24)
- * writes 0xC408 to the halfword at 0x04000184 (0x020CAD78) and then polls the
- * halfword at 0x04000180 for the peer's nibble (0x020CADA4 `ldrh r0,[r3]`,
- * `ands lr, r0, #15`). That is FIFO control followed by a synchronise read,
- * which is the map's IPCFIFOCNT then IPCSYNC - not IPCSYNC at 0x04000184.
- *
- * They stay unmodeled on purpose: the peer is a timing wait, so answering the
- * FIFO or the nibble would only move the stop into a poll that never gets an
- * answer. Naming them keeps the refusal honest without claiming the device.
- * 0x04000188 is the send FIFO (a write-only port); the receive port is at
- * 0x04100000, outside this page. */
-static const ds_register_name DS_REFUSED_REGISTERS[] = {
-    {0x04000180u, 2u, "IPCSYNC"},
-    {0x04000184u, 2u, "IPCFIFOCNT"},
-    {0x04000188u, 4u, "IPCFIFOSEND"},
-};
-
+/* Nothing in the ARM9 I/O page is refused by name any more: every register the
+ * map lists is modeled here or routed to a model (guest_irq for the timers and
+ * interrupt controller, ipc for the IPC block). The function stays so callers
+ * do not special-case the empty result, and a future unmodeled register can be
+ * added back without changing the API. */
 const char *dq_ds_io_refused_name(uint32_t address) {
-    for (unsigned i = 0;
-         i < sizeof DS_REFUSED_REGISTERS / sizeof DS_REFUSED_REGISTERS[0];
-         i++) {
-        const uint32_t base = DS_REFUSED_REGISTERS[i].address;
-        if (address >= base && address < base + DS_REFUSED_REGISTERS[i].size) {
-            return DS_REFUSED_REGISTERS[i].name;
-        }
-    }
+    (void)address;
     return NULL;
 }
 
@@ -246,6 +272,7 @@ void dq_ds_io_init(dq_ds_io *io) {
     if (io) {
         memset(io, 0, sizeof *io);
         dq_guest_irq_init(&io->irq);
+        dq_ipc_init(&io->ipc);
     }
 }
 
@@ -278,6 +305,7 @@ unsigned dq_ds_io_attach(dq_ds_io *io, dq_bus *bus) {
         return 0;
     }
     const dq_bus_io_region regions[DQ_DS_IO_REGION_COUNT] = {
+        {DQ_DS_REG_IPCSYNC, DQ_DS_REG_IPC_SIZE, reg_ipc_read, reg_ipc_write, io},
         {DQ_DS_REG_DISPCNT, 4u, reg_dispcnt_read, reg_dispcnt_write, io},
         {DQ_DS_REG_VCOUNT, 2u, reg_vcount_read, reg_vcount_write, io},
         {DQ_DS_REG_DISPCNTSUB, 4u, reg_dispcntsub_read, reg_dispcntsub_write,

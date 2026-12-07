@@ -77,7 +77,9 @@ expect() {
     fi
 }
 
-expect "mirrors=1 io=9"
+# io=10: eight I/O regions (the IPC block was modeled in M2-198) plus two
+# VRAM windows.
+expect "mirrors=1 io=10"
 expect "first_unmapped=none"
 expect "access ok=10 fault=0"
 expect "closure ok=15 fault=0"

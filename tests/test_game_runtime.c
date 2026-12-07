@@ -5,6 +5,7 @@
 #include "harness.h"
 
 #include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/frame_clock.h"
 #include "dqix3ds/game_runtime.h"
 
 #include <stddef.h>
@@ -80,7 +81,8 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
     CHECK_EQ_INT(bus->io_count,
                  (int)(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT));
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 9);
+    /* Eight I/O regions (IPC added in M2-198) plus two VRAM windows. */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 10);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
@@ -422,6 +424,69 @@ TEST_CASE(test_game_runtime_irq_entry) {
     CHECK((cpu->cpsr & DQ_CPSR_T_BIT) == 0u);
 }
 
+/* The CTR frame loop advances the frame clock, then calls
+ * dq_game_runtime_step once per step it produced, and reports the outcome.
+ * This locks that contract: N clock steps are N runtime advances; a delivery
+ * happens only for a pending, unmasked, I-clear source; and the entry's own
+ * I-set state prevents a second delivery until a handler returns. */
+TEST_CASE(test_game_runtime_step_loop_contract) {
+    dq_ds_io *io = dq_game_runtime_io();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    CHECK(io != NULL);
+    CHECK(cpu != NULL);
+    CHECK(dq_game_runtime_reset());
+
+    /* The loop's step count comes from the frame clock, so the two must agree
+     * on what one step is before the runtime is driven. */
+    dq_frame_clock clock;
+    CHECK(dq_frame_clock_init(&clock, 1000000u, 60u, 4u));
+    uint32_t alpha = 0u;
+    const uint32_t steps =
+        dq_frame_clock_advance(&clock, clock.step_ticks * 3u, &alpha);
+    CHECK_EQ_INT(steps, 3u);
+
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000800u));
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+
+    uint32_t advanced = 0u;
+    uint32_t delivered = 0u;
+    for (uint32_t i = 0; i < steps; ++i) {
+        dq_game_runtime_step_info info = {false, 0u, 0u};
+        if (dq_game_runtime_step(1u, &info)) {
+            advanced++;
+            if (info.delivered) {
+                delivered++;
+            }
+        }
+    }
+    CHECK_EQ_INT(advanced, steps);
+    CHECK_EQ_INT(delivered, 1u);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 1u);
+
+    /* IME clear: requests accumulate in IF but no step delivers. */
+    CHECK(dq_game_runtime_reset());
+    dq_guest_timer_set_reload(&io->irq, 0u, 0xFFFFu);
+    dq_guest_timer_set_control(&io->irq, 0u, DQ_TIMER_START | DQ_TIMER_IRQ);
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_TIMER0);
+    dq_guest_irq_write_ime(&io->irq, 0u);
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+    delivered = 0u;
+    for (uint32_t i = 0; i < 4u; ++i) {
+        dq_game_runtime_step_info info = {false, 0u, 0u};
+        CHECK(dq_game_runtime_step(1u, &info));
+        if (info.delivered) {
+            delivered++;
+        }
+    }
+    CHECK_EQ_INT(delivered, 0u);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 0u);
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_TIMER0, DQ_GUEST_IF_TIMER0);
+}
+
 void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
@@ -433,4 +498,5 @@ void test_game_runtime_all(void) {
     test_game_runtime_bank_and_entry();
     test_game_runtime_executes_reset_entry();
     test_game_runtime_irq_entry();
+    test_game_runtime_step_loop_contract();
 }
