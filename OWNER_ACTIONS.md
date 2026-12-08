@@ -906,6 +906,24 @@ Marked resolved only when evidence exists in the repository.
   frame (1 missed frame, 8 dropped steps). No further install is needed for
   this task; the ITCM bank is the next engineering step. Follow-up: OA-027.
 
+## OA-028 — Install the counted package and launch it once
+
+- **ID / status:** OA-028 / **open** (raised 2026-12-08).
+- **What you need to do:** install `/cias/dqix3ds-bank.cia` (FBI → SD → cias)
+  and launch DQIX-3DS once; let the 600-frame benchmark finish, then close it.
+  No photo is needed.
+  - Build stamp `1b6367d`; the console prints `dqix3ds build 1b6367d`.
+  - **This package embeds recompiled code generated from your ROM.** Keep it on
+    your console/card: do not share it, copy it to a public host, or commit it.
+- **What changed since OA-027:** the report now carries `guest.banks` (each
+  registered bank and how many dispatches it answered) and
+  `guest.dispatches`. Nothing about the guest workload changed, so the frame
+  numbers should match `046dd16`; the new keys are the point.
+- **What it answers:** whether both tables really executed (non-zero hits for
+  `arm9-reset` and `itcm-reset`), and instructions per block entry
+  (`insns / dispatches`) — the number that decides whether the next
+  optimisation belongs in the bank lookup or in the emitted code.
+
 ## OA-027 — Install the two-bank package and launch it once
 
 - **ID / status:** OA-027 / **done** (2026-12-08; report `046dd16` collected:

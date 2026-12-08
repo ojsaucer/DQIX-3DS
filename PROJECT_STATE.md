@@ -133,6 +133,33 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## What the emitted bank costs (2026-12-08, CTR-203)
+
+`tools/ctr016/check_emitted_bank_cost.sh` counts the per-instruction shape of
+an emitted bank. The paired bank behind the 2.0 MIPS measurement carries the
+stock scaffolding on all 10,125 of its guest instructions:
+
+| feature | call sites |
+|---|---:|
+| `++g_insn_count` (global counter) | 10,125 |
+| `runtime_should_yield()` check | 10,113 |
+| `g_insn_hook_armed` check | 10,125 |
+| PC store | 23,326 |
+| `nds_code_numc()` timing | 10,125 |
+| `runtime_mem_cycles` | 4,957 |
+| `runtime_tick` | 12,529 |
+
+Verdict `scaffolding`: the CTR-170/171 lean transforms (55.3, then 27.5 ARM
+instructions per guest instruction) were measured on a 27-function probe bank
+and were never carried into the emitter this project drives, so no shipped
+package has them. Separately, `rows_lookup` scans every row linearly (8,726
+ARM9, 1,399 ITCM) although the emitted table is address-sorted.
+
+The report now proves which banks ran: `guest.banks` counts dispatches per
+registered bank id, and `guest.dispatches` gives instructions per block entry,
+so the next measurement can size the lookup against the emitted code instead
+of guessing.
+
 ## Paired banks on hardware (2026-12-08, CTR-202)
 
 Report `046dd16` from the owner's new3ds_xl, launch `cia`, speedup on, 804 MHz:

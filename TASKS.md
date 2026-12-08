@@ -9,6 +9,58 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-203 — per-bank hit counters, and the answer on the optimisations: they are not in the build
+- Owner: runtime. Status: **verified-host** for the counters, the check script
+  and the tests; the report fields are **implemented-unverified** until the
+  package from OA-028 runs.
+- **Counters.** `dq_runtime` keeps `bank_hits[DQ_RUNTIME_MAX_BANKS]`, incremented
+  by the bank that resolved each dispatch and shifted with `banks` when a bank
+  is unregistered. The report emits them as `guest.banks` keyed by bank id
+  (`{"arm9-reset":N,"itcm-reset":M}`), so a linked table with 0 hits is
+  visible as "did not execute" rather than inferred. `guest.dispatches` was
+  added in the same pass: `insns / dispatches` gives instructions per block
+  entry, which is what decides whether the bank lookup or the emitted code
+  dominates the 0.499 µs.
+- **Verification of the earlier optimisation work (objective 5, first half).**
+  `tools/ctr016/check_emitted_bank_cost.sh` reads an emitted bank and counts
+  the per-instruction shape. For the paired bank in the package measured in
+  CTR-202 (10,125 emitted guest instructions across ARM9 + ITCM):
+
+  | per-instruction feature | call sites |
+  |---|---|
+  | `++g_insn_count` (global counter) | 10,125 |
+  | `runtime_should_yield()` check | 10,113 |
+  | `g_insn_hook_armed` check | 10,125 |
+  | PC store (`g_cpu.R[15] = …`) | 23,326 |
+  | `nds_code_numc()` timing | 10,125 |
+  | `runtime_mem_cycles` | 4,957 |
+  | `runtime_tick` call sites | 12,529 |
+  | block links / runtime dispatch | 590 / 48 |
+
+  Verdict: **scaffolding** — every instruction carries the counter, the yield
+  and hook checks, the code-timing call and the tick. That is the stock
+  emitter's shape, i.e. the configuration CTR-168/169 measured at ~192.8 ARM
+  instructions per guest instruction, **not** the lean bank of CTR-170 (55.3)
+  and not the locals transform (27.5). Those experiments were done on a
+  27-function probe bank and were never carried into the emitter this script
+  drives, so they are absent from every package shipped so far.
+- Second cost candidate found by reading the lookup: `smoke_bank.c`'s
+  `rows_lookup` is a **linear scan** over all rows (8,726 ARM9, 1,399 ITCM)
+  while the emitted table header documents a binary search over an
+  address-sorted array. Whether that matters depends on how often a dispatch
+  happens, which `guest.dispatches` now reports.
+- Tests: **276,093 checks / 0 failures**, including
+  `test_bank_hits_follow_unregister` (counters move with the ids) and report
+  assertions for `banks` present/absent and `dispatches`.
+- Package: build `1b6367d` (clean stamp), ELF 44,467,144 B;
+  `build/bank/cia/dqix3ds-bank.cia` 3,304,384 B, sha256 `d423b246…`, uploaded to
+  `/cias/dqix3ds-bank.cia` (FTP `226`, read-back identical). ROM-derived:
+  owner's card only.
+- Next, in this order: measure `insns/dispatches` from OA-028's report; make
+  the bank lookup binary-search the sorted rows; then port the CTR-170/171
+  transforms that survive the semantics check (counter in a local, timing
+  residue) into the emit path and re-measure on the same 600-frame workload.
+
 ### CTR-202 — the paired bank runs 2.46M instructions on hardware at 2.0 MIPS, cap-bound
 - Owner: runtime. Status: **verified-hardware** for the guest loop, the frame
   budget and the report fields (report `046dd16`, collected over FTP).
