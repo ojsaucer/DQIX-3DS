@@ -82,6 +82,20 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   CTR-170 stay `implemented-unverified`: `/3ds/dqix3ds/` holds no `sprite.spr`,
   so the sprite view has never run, whatever is installed. This is CTR-172's
   defect in a second dress: nothing the console writes names its own binary.
+- **Sprite input placed (same day).** `sdmc:/3ds/dqix3ds/sprite.spr` now holds
+  the owner's USA `data/ani/al_qu.spr` (494 B, decoded 24x24) so the opt-in view
+  has something to draw. The upload was verified by read-back (494 B, sha256
+  `3151196a…c1f2c9a4`); the asset itself lives on the card only, never in the
+  repository. A host build of the same decoder (`build/tmp/spr_hash.c` linking
+  `src/core/spr.c`) gives the value the console must print:
+  `rgba_fnv=0xA0AC41079DF7A2EB`. It also reproduces the three hashes already
+  recorded for CTR-170 — `arrow0.spr` `0x0451E86E6D1CEB03` (16x16),
+  `bagonmap.spr` `0xDE52706E58CBC262` (24x24), `al_qu.spr`
+  `0xA0AC41079DF7A2EB` — so the expected value is not a guess.
+  The view still writes nothing to disk: its verdict appears on the top console
+  and as the drawn sprite on the bottom screen, so reading it needs the owner's
+  eye or a photo. Making it write a small JSON beside the report is the change
+  that would let it be collected over FTP (offered, not done).
 - **Post-install run (same day).** After the owner installed the package and
   launched once, the reports were collected again: `dqix3ds-report.json`
   `48ae1a69…f3617b6c` (1178 B, archived as
