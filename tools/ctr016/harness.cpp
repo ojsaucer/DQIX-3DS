@@ -308,6 +308,16 @@ bool in_io_window(uint32_t addr) {
 
 /* Ring of the most recent guest PCs, filled only while --irq-entry is on, so a
  * stop at an impossible PC can be read back instead of guessed at (CTR-214). */
+/* Wall time of each half, so a code-generation change can be judged on the real
+ * workload instead of a synthetic loop (CTR-216). Host only: this is a harness
+ * timing, never a game or ARM11 measurement. */
+static long long harness_now_ns(void) {
+    struct timespec ts;
+    timespec_get(&ts, TIME_UTC);
+    return (long long)ts.tv_sec * 1000000000LL + (long long)ts.tv_nsec;
+}
+static long long g_gen_run_ns = 0;
+
 static uint32_t g_pc_ring[32];
 static unsigned g_pc_ring_at = 0;
 static unsigned g_pc_ring_count = 0;
@@ -1366,7 +1376,10 @@ GenResult run_generated() {
     fixture(g_mem.data());
     g_cpu.banked_sp[2] = guest_irq_stack_from_image();
 
+    const long long gen_t0 = harness_now_ns();
     call_generated_at(g_start);
+    const long long gen_t1 = harness_now_ns();
+    g_gen_run_ns = gen_t1 - gen_t0;
     /* A stop at an impossible PC is only explainable from the instructions that
      * led to it, so the ring is printed here, where the run has ended and the
      * ring still holds the last 32 (CTR-214). */
@@ -1834,6 +1847,9 @@ int main(int argc, char** argv) {
     const auto gen = run_generated();
     const auto ref = run_reference();
 
+    std::printf("generated_ms: %.3f (host harness wall time for the generated half)",
+                (double)g_gen_run_ns / 1e6);
+    nl_err();
     std::printf("generated: r0=0x%08X r1=0x%08X r13=0x%08X r14=0x%08X r15=0x%08X cpsr=0x%08X insns=%u mem=%08X",
                 gen.r[0], gen.r[1], gen.r[13], gen.r[14], gen.r[15],
                 gen.cpsr, gen.insn_count, gen.mem_hash);

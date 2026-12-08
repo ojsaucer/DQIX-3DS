@@ -1,0 +1,134 @@
+wrote C:/Users/johnn/Desktop/3ds-dq9/DQ9-Modern-3DS-main/build/ctr016-reset/arm9_reset.toml: 317 functions, ARM9 size 0xf2e60, bank arm9_block
+escape: _fadd 0x0200b9c4 -> 0x0200cab0 (branch to 0x0200CAB0 outside every banked extent; the startup trace never visits the target before the ITCM boundary, so the branch is not taken on the reset path but would leave labelled code)
+wrote C:/Users/johnn/Desktop/3ds-dq9/DQ9-Modern-3DS-main/build/ctr016-reset/itcm_reset.toml: 38 functions, ARM9 size 0x1740, bank arm9_block
+reset-path gate: derived stop 0x020CD594 and 612 dispatch entries from the miss run
+== CTR-016 exact-size boundary ==
+reference: 60f6652e815a5b07e5ba63457ec951e65ffcb75d
+core:      90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
+ARM9:      c7bd3a50bb95fcd0f4b8469d509718c549ffabc1
+patching file recompiler/finder/function_finder.cpp
+[nds_recompile config: C:/Users/johnn/Desktop/3ds-dq9/DQ9-Modern-3DS-main/build/ctr016-reset/arm9_reset.toml]
+  program:               DQ9 USA ARM9 CTR-016 wide bank (dq9_ydqe_ctr016_arm9_wide)
+  load_address:          0x02000000
+  size:                  0x000F2E60 (994912 bytes)
+  entry_pc:              0x02000800
+  authoritative entries: yes
+  identity sha1:         c7bd3a50bb95fcd0f4b8469d509718c549ffabc1 (verified)
+  entry_point entries:   317
+  data_range entries:    0
+  code_copy entries:     0
+  jump_table entries:    0
+  exclude_func entries:  0
+
+[finder] functions=317 (arm=316 thumb=1) indirect=459 undefined=5 auto_jump_tables=0 landing_pads=0
+[finder] indirect outcomes (non-return): resolved=27 known-unreachable=20 unknown=29 stored_ptr_seeds=13
+[finder] unreachable indirect targets by 64K region (undeclared alias candidates):
+    0x05F30000..0x05F40000  1 site(s)
+    0xFDF20000..0xFDF30000  2 site(s)
+    0xFDF30000..0xFDF40000  16 site(s)
+    0xFE000000..0xFE010000  1 site(s)
+
+[emit] bank 'arm9_block': 317 functions (1 body shard) -> C:/msys64/tmp/ctr016-exact.tTVKiF/gen/{arm9_block.c,arm9_block.h,arm9_block_dispatch.c}
+[emit] inline leaves: 35 eligible (<= 8 insns), 0 BL sites expanded
+[nds_recompile config: C:/Users/johnn/Desktop/3ds-dq9/DQ9-Modern-3DS-main/build/ctr016-reset/itcm_reset.toml]
+  program:               DQ9 USA ARM9 CTR-016 wide bank (dq9_ydqe_ctr016_arm9_wide)
+  load_address:          0x01FF8000
+  size:                  0x00001740 (5952 bytes)
+  entry_pc:              0x01FF8000
+  authoritative entries: yes
+  identity sha1:         d76b5a10d7768f41072b041efecfd205e5df96e2 (verified)
+  entry_point entries:   38
+  data_range entries:    0
+  code_copy entries:     0
+  jump_table entries:    0
+  exclude_func entries:  0
+
+[finder] functions=38 (arm=38 thumb=0) indirect=71 undefined=0 auto_jump_tables=0 landing_pads=2
+[finder] indirect outcomes (non-return): resolved=0 known-unreachable=12 unknown=13 stored_ptr_seeds=0
+[finder] unreachable indirect targets by 64K region (undeclared alias candidates):
+    0x020C0000..0x020D0000  2 site(s)
+    0xFE000000..0xFE010000  10 site(s)
+
+[emit] bank 'arm9_itcm': 38 functions (1 body shard) -> C:/msys64/tmp/ctr016-exact.tTVKiF/gen_itcm/{arm9_itcm.c,arm9_itcm.h,arm9_itcm_dispatch.c}
+[emit] inline leaves: 2 eligible (<= 8 insns), 0 BL sites expanded
+
+== host comparison ==
+
+
+
+generated_ms: 31.075 (host harness wall time for the generated half)generated: r0=0x0211141C r1=0x020CD594 r13=0x027E3AE8 r14=0x020C7D44 r15=0x020CD594 cpsr=0x80000010 insns=604710 mem=B6418CF1
+reference: r0=0x0211141C r1=0x020CD594 r13=0x027E3AE8 r14=0x020C7D44 r15=0x020CD594 cpsr=0x80000010 steps=604710 mem=B6418CF1
+dispatch: table=8805 entries=612 link=15 branch=0 fallthrough=0 exchange=595 sentinel=1 return_checks=4075 returns=4070 pushes=4082 bad=0 misses=0
+dma: transfers=1 units=32 refusals=1 refused=access at=0x00000000 w=0
+card: header=0x08000000+268435456
+bios9: mapped=0xFFFF0000+4096
+irq: ie=0x00040000 if=0x00000000 ime=0 entry=on irqs=1 t0=0x0000 gen_pc=0x020CAF0C gen_at=601327 ref_pc=0x020CAF0C ref_at=601327 sp=user:0x027E3AD0 svc:0x00000000 irq:0x027E3F7C sw_to_irq=0 refused=masked-imeipc: sent=1 taken=1 send=0 dropped=0compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS wait=n/a insns=PASS (604710/604710)
+
+== ARMv6K compile ==
+   text	   data	    bss	    dec	    hex	filename
+5518700	   4864	      0	5523564	 54486c	C:/msys64/tmp/ctr016-exact.tTVKiF/arm9_block_armv6k.o
+ 140884	      0	      0	 140884	  22654	C:/msys64/tmp/ctr016-exact.tTVKiF/arm9_block_dispatch_armv6k.o
+ 915888	   1024	      0	 916912	  dfdb0	C:/msys64/tmp/ctr016-exact.tTVKiF/arm9_itcm_armv6k.o
+  22388	      0	      0	  22388	   5774	C:/msys64/tmp/ctr016-exact.tTVKiF/arm9_itcm_dispatch_armv6k.o
+Attribute Section: aeabi
+File Attributes
+  Tag_CPU_name: "6K"
+  Tag_CPU_arch: v6K
+  Tag_ARM_ISA_use: Yes
+  Tag_THUMB_ISA_use: Thumb-1
+  Tag_ABI_PCS_wchar_t: 4
+  Tag_ABI_FP_denormal: Needed
+  Tag_ABI_FP_exceptions: Needed
+  Tag_ABI_FP_number_model: IEEE 754
+  Tag_ABI_align_needed: 8-byte
+  Tag_ABI_align_preserved: 8-byte, except leaf SP
+  Tag_ABI_enum_size: small
+  Tag_ABI_optimization_goals: Aggressive Speed
+  Tag_CPU_unaligned_access: v6
+Attribute Section: aeabi
+File Attributes
+  Tag_CPU_name: "6K"
+  Tag_CPU_arch: v6K
+  Tag_ARM_ISA_use: Yes
+  Tag_THUMB_ISA_use: Thumb-1
+  Tag_ABI_PCS_wchar_t: 4
+  Tag_ABI_FP_denormal: Needed
+  Tag_ABI_FP_exceptions: Needed
+  Tag_ABI_FP_number_model: IEEE 754
+  Tag_ABI_align_needed: 8-byte
+  Tag_ABI_align_preserved: 8-byte, except leaf SP
+  Tag_ABI_enum_size: small
+  Tag_ABI_optimization_goals: Aggressive Speed
+  Tag_CPU_unaligned_access: v6
+Attribute Section: aeabi
+File Attributes
+  Tag_CPU_name: "6K"
+  Tag_CPU_arch: v6K
+  Tag_ARM_ISA_use: Yes
+  Tag_THUMB_ISA_use: Thumb-1
+  Tag_ABI_PCS_wchar_t: 4
+  Tag_ABI_FP_denormal: Needed
+  Tag_ABI_FP_exceptions: Needed
+  Tag_ABI_FP_number_model: IEEE 754
+  Tag_ABI_align_needed: 8-byte
+  Tag_ABI_align_preserved: 8-byte, except leaf SP
+  Tag_ABI_enum_size: small
+  Tag_ABI_optimization_goals: Aggressive Speed
+  Tag_CPU_unaligned_access: v6
+Attribute Section: aeabi
+File Attributes
+  Tag_CPU_name: "6K"
+  Tag_CPU_arch: v6K
+  Tag_ARM_ISA_use: Yes
+  Tag_THUMB_ISA_use: Thumb-1
+  Tag_ABI_PCS_wchar_t: 4
+  Tag_ABI_FP_denormal: Needed
+  Tag_ABI_FP_exceptions: Needed
+  Tag_ABI_FP_number_model: IEEE 754
+  Tag_ABI_align_needed: 8-byte
+  Tag_ABI_align_preserved: 8-byte, except leaf SP
+  Tag_ABI_enum_size: small
+  Tag_ABI_optimization_goals: Aggressive Speed
+  Tag_CPU_unaligned_access: v6
+
+CTR-016 exact-size boundary: PASS

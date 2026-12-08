@@ -37,10 +37,18 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   static `return;` sites**, produced by ~54 emission templates in that one file.
   The flush is what makes the shape identical to the global one; skipping it
   would let a caller observe a stale count and move the interrupt boundary.
-  That is the change the next commit makes, in the tracked patch
-  (`tools/ctr016/patches/ndsrecomp-60f6652-exact-size-boundaries.patch`, whose
-  SHA-256 is pinned in `scripts/emit_target_bank.sh`), with the gate as proof
-  that the 604,710-instruction result and the `0x020CAF0C` boundary are unchanged.
+- **End-to-end ceiling measured, and the patch is deferred on the number.** The
+  harness now times the generated half (`generated_ms`, host wall time only):
+  **31.075 ms for 604,710 guest instructions = 51.4 ns per guest instruction**,
+  on the same run that still reports `registers/cpsr/memory/dispatch/completion/
+  insns` PASS at 604,710/604,710 and the `0x020CAF0C` boundary. The counter's
+  measured ceiling (0.9 ns of 51.4) is **~1.8%**, against a change that rewrites
+  every emitted return path in the recompiler for a benefit that cannot be
+  measured on ARM11 while OA-030 is blocked. Deferred as not worth the risk to
+  the verified bank; the counter is not the dominant cost, and the remaining
+  ~50 ns per instruction is dispatch/bus, which is where priority 5 should look
+  next. If a later profile shows the counter dominating, the design above is
+  the change to make, with this gate as the proof.
 
 ### CTR-215 — exception return modelled; the return half of acceptance criterion 1 is measured
 - Owner: runtime. Status: **verified-host**. Closes the return half of
