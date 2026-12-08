@@ -494,6 +494,39 @@ TEST_CASE(test_report_runtime_names_the_refusing_step) {
     CHECK(strstr(buffer, "\"runtime\"") == NULL);
 }
 
+/* CTR-248: the report must say whether a window is actually on the bus, since a
+ * present image the bus refused used to be indistinguishable from one that was
+ * never attached. */
+TEST_CASE(test_report_rom_attach_outcome) {
+    char buffer[4096];
+    dq_report report;
+    memset(&report, 0, sizeof report);
+    report.test_id = "unit";
+    report.workload = "ctr016-start";
+    report.result = "pass";
+    report.device.model = "new3ds";
+    report.device.launch = "cia";
+    report.device.display_mode = "dual-native";
+
+    dq_report_rom card;
+    memset(&card, 0, sizeof card);
+    card.present = true;
+    card.size = 0x1000u;
+    card.reads = 2u;
+    card.refused = 0u;
+    card.attached = false;
+    report.card = &card;
+
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer,
+                 "\"card\":{\"present\":true,\"size\":4096,\"reads\":2,"
+                 "\"refused\":0,\"attached\":false}") != NULL);
+
+    card.attached = true;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"attached\":true") != NULL);
+}
+
 void test_assets_all(void);
 void test_assets_all(void) {
     test_rom_parse();
@@ -506,4 +539,5 @@ void test_assets_all(void) {
     test_report_writer();
     test_report_smoke();
     test_report_runtime_names_the_refusing_step();
+    test_report_rom_attach_outcome();
 }

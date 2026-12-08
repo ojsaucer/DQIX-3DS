@@ -98,6 +98,9 @@ typedef struct dq_report_rom {
     uint32_t size;
     uint32_t reads;
     uint32_t refused;
+    /* Whether the window is actually on the bus (CTR-248). A present image the
+     * bus refused used to be indistinguishable from one that never attached. */
+    bool attached;
 } dq_report_rom;
 
 /* Why the guest runtime did or did not start (CTR-245). Every console run

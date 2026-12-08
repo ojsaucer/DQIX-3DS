@@ -330,6 +330,13 @@ int main(int argc, char **argv) {
     printf("runtime init=%s reset=%s ready=%u\n", rt_init_reason,
            rt_reset ? "ok" : (rt_ready ? "failed" : "skipped"),
            rt_ready ? 1u : 0u);
+    printf("windows card=%s bios9=%s\n",
+           s_card.present ? (dq_game_runtime_card_attached() ? "attached"
+                                                            : "refused")
+                          : "none",
+           s_bios9.present ? (dq_game_runtime_bios9_attached() ? "attached"
+                                                               : "refused")
+                           : "none");
 
     /* M2 smoke: one generated bank entry on the real ARM11, before the
      * presentation loop so it cannot disturb frame timing. A build without a
@@ -525,6 +532,9 @@ int main(int argc, char **argv) {
     card_report.size = card_stats.size;
     card_report.reads = card_stats.reads;
     card_report.refused = card_stats.refused;
+    /* Whether the window is really on the bus (CTR-248): a present image the
+     * bus refused used to look exactly like one that never attached. */
+    card_report.attached = dq_game_runtime_card_attached();
     report.card = &card_report;
 
     dq_report_rom bios_report;
@@ -534,6 +544,7 @@ int main(int argc, char **argv) {
     bios_report.size = bios_stats.size;
     bios_report.reads = bios_stats.reads;
     bios_report.refused = bios_stats.refused;
+    bios_report.attached = dq_game_runtime_bios9_attached();
     report.bios9 = &bios_report;
 
     dq_report_guest guest_report;
@@ -578,7 +589,9 @@ int main(int argc, char **argv) {
      * say whether init, registration or reset refused. */
     dq_report_runtime runtime_report;
     memset(&runtime_report, 0, sizeof runtime_report);
-    runtime_report.init = rt_init_reason;
+    /* The live reason, not the value captured before the smoke steps: a window
+     * registered after init can still refuse itself and must show here. */
+    runtime_report.init = dq_game_runtime_init_reason();
     runtime_report.register_bank =
         bank_ready ? "ok" : (rt_init ? "failed" : "skipped");
     runtime_report.reset = rt_reset ? "ok" : (rt_init ? "failed" : "skipped");

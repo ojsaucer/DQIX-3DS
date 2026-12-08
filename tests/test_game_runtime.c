@@ -115,9 +115,50 @@ TEST_CASE(test_game_runtime_card_window) {
     /* A write is refused: the image window is read-only. */
     CHECK(!dq_bus_write8(bus, DQ_ROM_CARD_BASE, 0x00u));
 
+    /* The attach result is now recorded (CTR-248), so "present" and "on the
+     * bus" are separately readable. */
+    CHECK(dq_game_runtime_card_attached());
+
     /* Registering clears the pointer the next init uses; the region already on
      * this bus stays (the bus has no detach), which is why the absence case is
      * proved at the module level with its own bus rather than here. */
+    dq_game_runtime_set_card(NULL);
+    CHECK(!dq_game_runtime_card_attached());
+}
+
+static uint32_t blocker_read(void *context, uint32_t address, unsigned width) {
+    (void)context;
+    (void)address;
+    (void)width;
+    return 0u;
+}
+
+/* CTR-248: a present window the bus refuses must name itself. Before this both
+ * attach results were discarded, so a lost card window read exactly like a
+ * window that was never opened. */
+TEST_CASE(test_game_runtime_names_a_refused_window) {
+    static const uint8_t image[0x40] = {0x40u};
+    dq_rom_window card;
+    dq_rom_window_init(&card);
+    CHECK(dq_rom_window_attach_memory(&card, DQ_ROM_CARD_BASE, image,
+                                      sizeof image));
+    CHECK(dq_game_runtime_init());
+
+    /* Fill the bus's I/O table away from every mapped block, then register the
+     * card: the attach has nowhere to go and must be reported as refused. */
+    dq_bus *bus = dq_game_runtime_bus();
+    while (bus->io_count < DQ_BUS_MAX_IO_REGIONS) {
+        dq_bus_io_region region;
+        memset(&region, 0, sizeof region);
+        region.base = 0x05000000u + bus->io_count * 0x100u;
+        region.size = 4u;
+        region.read = blocker_read;
+        CHECK(dq_bus_attach_io(bus, &region));
+    }
+    dq_game_runtime_set_card(&card);
+    CHECK(!dq_game_runtime_card_attached());
+    CHECK(strcmp(dq_game_runtime_init_reason(), "card-window") == 0);
+
     dq_game_runtime_set_card(NULL);
 }
 
@@ -724,4 +765,6 @@ void test_game_runtime_all(void) {
     test_game_runtime_step_executes();
     test_game_runtime_step_loop_contract();
     test_game_runtime_irq_vector_and_return();
+    /* Last: it fills the shared bus's I/O table to prove a refusal is named. */
+    test_game_runtime_names_a_refused_window();
 }

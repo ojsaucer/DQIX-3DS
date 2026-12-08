@@ -192,6 +192,7 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "size", report->card->size);
         dq_json_u32(&json, "reads", report->card->reads);
         dq_json_u32(&json, "refused", report->card->refused);
+        dq_json_bool(&json, "attached", report->card->attached);
         dq_json_obj_end(&json);
     }
     if (report->bios9 != NULL) {
@@ -200,6 +201,7 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "size", report->bios9->size);
         dq_json_u32(&json, "reads", report->bios9->reads);
         dq_json_u32(&json, "refused", report->bios9->refused);
+        dq_json_bool(&json, "attached", report->bios9->attached);
         dq_json_obj_end(&json);
     }
 

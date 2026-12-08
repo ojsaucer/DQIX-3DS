@@ -46,30 +46,58 @@ const char *dq_game_runtime_init_reason(void) {
  * carries the card window. Owned by the caller. */
 static dq_rom_window *s_card;
 static dq_rom_window *s_bios9;
+/* Attach outcomes (CTR-248). Both results used to be discarded, so a present
+ * window the bus refused read exactly like a window that was never opened —
+ * the same silence that hid the VRAM refusal until the report named it. */
+static bool s_card_attached;
+static bool s_bios9_attached;
 
-static void attach_registered_windows(void) {
-    if (s_card != NULL) {
-        (void)dq_rom_window_attach_bus(s_card, &g_game_bus);
+/* True when there was nothing to attach, so init can tell "no window" from
+ * "window refused". A refusal of a present window becomes the init reason
+ * ("card-window" / "bios9-window"), which the report already carries. */
+static bool attach_window(dq_rom_window *window, const char *name,
+                          bool *attached) {
+    *attached = false;
+    if (window == NULL) {
+        return true;
     }
-    if (s_bios9 != NULL) {
-        (void)dq_rom_window_attach_bus(s_bios9, &g_game_bus);
+    if (!dq_rom_window_attach_bus(window, &g_game_bus)) {
+        g_game_init_refused = name;
+        return false;
     }
+    *attached = true;
+    return true;
 }
+
+static bool attach_registered_windows(void) {
+    /* Both are attempted: one refusal must not hide the other's outcome. */
+    const bool card_ok = attach_window(s_card, "card-window", &s_card_attached);
+    const bool bios_ok =
+        attach_window(s_bios9, "bios9-window", &s_bios9_attached);
+    return card_ok && bios_ok;
+}
+
+bool dq_game_runtime_card_attached(void) { return s_card_attached; }
+
+bool dq_game_runtime_bios9_attached(void) { return s_bios9_attached; }
 
 void dq_game_runtime_set_card(dq_rom_window *card) {
     s_card = card;
+    s_card_attached = false;
     /* A caller may register after init (the console opens the ROM before the
      * first guest step but after system init), so attach to the bus that already
-     * exists instead of waiting for an init that will not happen again. */
+     * exists instead of waiting for an init that will not happen again. A
+     * refusal here still names itself, so an absent window says why. */
     if (card != NULL && g_game_ready) {
-        (void)dq_rom_window_attach_bus(card, &g_game_bus);
+        (void)attach_window(card, "card-window", &s_card_attached);
     }
 }
 
 void dq_game_runtime_set_bios9(dq_rom_window *bios9) {
     s_bios9 = bios9;
+    s_bios9_attached = false;
     if (bios9 != NULL && g_game_ready) {
-        (void)dq_rom_window_attach_bus(bios9, &g_game_bus);
+        (void)attach_window(bios9, "bios9-window", &s_bios9_attached);
     }
 }
 static uint32_t g_irq_entries; /* IRQ exceptions entered since init/reset */
@@ -174,9 +202,11 @@ bool dq_game_runtime_init(void) {
     /* The card and BIOS windows, when a caller registered them before init. The
      * reset path's card-header DMA is refused and the guest spins on the channel
      * without the card (CTR-205); with it, the same path runs on to the BIOS read
-     * at 0xFFFF0020 (CTR-207). A failed attach leaves that window absent, which is
-     * the same refusal as no image, never a silently zero-filled window. */
-    attach_registered_windows();
+     * at 0xFFFF0020 (CTR-207). A refused attach is a named init failure
+     * ("card-window" / "bios9-window"), never a silently zero-filled window. */
+    if (!attach_registered_windows()) {
+        return false;
+    }
     dq_ds_vram_init(&g_game_vram);
     if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {
         /* Both VRAM blocks or nothing: a half-attached pair grew the report's

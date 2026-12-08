@@ -255,6 +255,12 @@ dq_bus *dq_game_runtime_bus(void);
 struct dq_rom_window;
 void dq_game_runtime_set_card(struct dq_rom_window *card);
 void dq_game_runtime_set_bios9(struct dq_rom_window *bios9);
+
+/* Whether the registered window is on the bus. False covers both "no window
+ * registered" and "the bus refused it"; the report carries the same flag and
+ * `dq_game_runtime_init_reason()` names the refusal (CTR-248). */
+bool dq_game_runtime_card_attached(void);
+bool dq_game_runtime_bios9_attached(void);
 dq_guest_cpu *dq_game_runtime_cpu(void);
 dq_runtime *dq_game_runtime_state(void);
 
