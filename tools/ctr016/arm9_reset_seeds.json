@@ -4209,6 +4209,13 @@
       "addr": 34498804,
       "size": 56,
       "mode": "arm"
+    },
+    {
+      "name": "func_020ed6c8",
+      "addr": 34526920,
+      "size": 40,
+      "mode": "arm",
+      "reason": "last body of the depth-14 reset closure that was not banked; the closure is otherwise complete, so CTR-260 closes it rather than leaving one function unbanked: in the depth-14 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     }
   ],
   "escapes": [],

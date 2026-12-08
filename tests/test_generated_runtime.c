@@ -314,6 +314,16 @@ TEST_CASE(test_runtime_psr_and_coprocessor) {
     CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
     CHECK(dq_runtime_stopped(&rt));
 
+    /* CDP has no ARM-visible result and no modelled coprocessor: a banked one
+     * is code this runtime cannot run, so it fails visibly too. */
+    dq_runtime_reset(&rt);
+    CHECK(dq_runtime_enter(&rt, 0x02000010u));
+    cpu.r[15] = 0x02000010u;
+    runtime_coproc_cdp(15u, 0u, 7u, 10u, 0u);
+    CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_INT(rt.fault_pc, 0x02000010u);
+    CHECK(dq_runtime_stopped(&rt));
+
     /* Exception return restores CPSR from SPSR and sets PC. */
     dq_runtime_reset(&rt);
     CHECK(dq_runtime_enter(&rt, 0x02000010u));

@@ -35,6 +35,7 @@ import smoke  # noqa: E402
 
 MODEL_REL = Path("3ds") / "dqix3ds" / "model.nsbmd"
 NOTE_REL = Path("3ds") / "dqix3ds" / "model-view.txt"
+MESH_REL = Path("3ds") / "dqix3ds" / "model-mesh.txt"
 BG = (0x20, 0x20, 0x30)  # the view's clear colour, model_view.c
 
 
@@ -42,6 +43,28 @@ def top_screen(width, height, color, rows):
     """Azahar composites both screens; the top one is the upper half."""
     half = height // 2
     return width, half, color, rows[:half]
+
+
+def fraction_black(rows):
+    """Share of near-black pixels: the view's console before the 3D screen."""
+    black = total = 0
+    for row in rows:
+        for x in range(0, len(row) - 2, 3):
+            total += 1
+            if row[x] < 12 and row[x + 1] < 12 and row[x + 2] < 12:
+                black += 1
+    return (black / float(total)) if total else 0.0
+
+
+def fraction_white(rows):
+    """Share of pixels that are near-white: the frame before the GPU presents."""
+    white = total = 0
+    for row in rows:
+        for x in range(0, len(row) - 2, 3):
+            total += 1
+            if row[x] >= 250 and row[x + 1] >= 250 and row[x + 2] >= 250:
+                white += 1
+    return (white / float(total)) if total else 0.0
 
 
 def fraction_off(width, rows, colour):
@@ -64,6 +87,8 @@ def main(argv=None):
     parser.add_argument("--azahar", default=None)
     parser.add_argument("--wait", type=float, default=8.0,
                         help="seconds between launch and capture")
+    parser.add_argument("--mesh", type=int, default=-1,
+                        help="draw only this shape index (default: every one)")
     parser.add_argument("--keep-stage", action="store_true")
     args = parser.parse_args(argv)
 
@@ -86,6 +111,10 @@ def main(argv=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(stage, target)
     print("stage:    %s -> %s" % (stage.name, target))
+    selector = sdmc / MESH_REL
+    if args.mesh >= 0:
+        selector.write_text("%d\n" % args.mesh, encoding="ascii")
+        print("mesh:     the view draws only shape %d" % args.mesh)
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -116,7 +145,14 @@ def main(argv=None):
             # A capture taken while the app is still bringing up the display is
             # a real frame of the wrong moment, not evidence: wait for one that
             # shows something other than the clear colour.
-            if fraction_off(frame[0], frame[3][: frame[1] // 2], BG) > 0.001:
+            top_rows = frame[3][: frame[1] // 2]
+            # A white screen is the frame before the app presents anything, and
+            # it passes a plain "differs from the clear colour" test.
+            # Before the 3D view replaces it, the top screen is the text console:
+            # mostly black with white glyphs, and it also passes the test above.
+            if (fraction_white(top_rows) < 0.9
+                    and fraction_black(top_rows) < 0.5
+                    and fraction_off(frame[0], top_rows, BG) > 0.001):
                 break
             if time.time() > deadline:
                 break
@@ -155,6 +191,11 @@ def main(argv=None):
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        for path in (selector, sdmc / NOTE_REL):
+            try:
+                path.unlink()
+            except OSError:
+                pass
         if not args.keep_stage:
             try:
                 target.unlink()

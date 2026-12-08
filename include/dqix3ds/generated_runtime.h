@@ -245,6 +245,11 @@ void runtime_coproc_write(uint32_t cp_num, uint32_t op1, uint32_t crn,
                           uint32_t crm, uint32_t op2, uint32_t value);
 uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
                              uint32_t crm, uint32_t op2);
+/* CDP: the coprocessor acts and no ARM register changes, so nothing is
+ * returned. No CDP-capable coprocessor is modelled, so a banked CDP records
+ * DQ_RUNTIME_FAULT_UNIMPLEMENTED instead of being dropped. */
+void runtime_coproc_cdp(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                        uint32_t crm, uint32_t op2);
 void runtime_exception_return(uint32_t new_pc);
 
 /* MSR/MRS SPSR and LDM/STM-with-S. `mask` is the same byte selector as

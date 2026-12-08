@@ -11,6 +11,64 @@ The most recent entries are below, newest first. Everything older than
 work left behind. This file holds records, not status: the coverage figure and
 the frontier live in the latest entry and in `PROJECT_STATE.md`.
 
+### CTR-261 — All six shapes of a game model drawn, each with its own frame and its own texture
+- Owner: graphics. Status: **verified-emulator** for the six draws.
+- `model_view.c` used to decode shape 0 and skip five of `z077a_e2`'s six draw
+  commands. It now decodes **every shape the draw list names**, uploads **one
+  texture per material** from the model's own `TEX0` set, binds each command's
+  own material, and draws with that shape's vertex and index buffers. One shared
+  transform keeps the shapes in their real relative places.
+- **Per-shape evidence**, all from the same run of `dqix3ds-bank.3dsx` in Azahar;
+  `model-mesh.txt` selects one shape so each capture is that shape alone, fitted
+  to its own bounds:
+
+  | Mesh | Shape | Verts / indices | Vertex digest | Material | Texture | Palette | Texel digest | Top-screen share | Frame digest |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 0 | polygon0 | 98 / 174 | `0xB4AE539566532792` | 0 | `z028b_02` 32x64 | 1 | `0x6DAD3A9A36733095` | 4.38% | `fc2ec912918bc35e` |
+  | 1 | polygon1 | 70 / 108 | `0x98E2076AA2DB570F` | 1 | `z028b_00` 128x128 | 0 | `0x22D94EF3A4A7DA9C` | 1.07% | `0d1ec8bb4050b971` |
+  | 2 | polygon2 | 145 / 243 | `0x1D99FF1050B62643` | 2 | `z028b_00` 128x128 | 0 | `0x22D94EF3A4A7DA9C` | 3.06% | `f2c4215eed702ee1` |
+  | 3 | polygon3 | 92 / 150 | `0x0BF87A2A1929A61D` | 3 | `z028b_00` 128x128 | 0 | `0x22D94EF3A4A7DA9C` | 1.82% | `5a881f89d7ab5710` |
+  | 4 | polygon4 | 256 / 450 | `0x559FBD8928B6E4C8` | 4 | `z028b_00` 128x128 | 0 | `0x22D94EF3A4A7DA9C` | 3.66% | `547490880508d49b` |
+  | 5 | polygon5 | 48 / 84 | `0xEF36ACFDA6BB66A6` | 5 | `z028b_00` 128x128 | 0 | `0x22D94EF3A4A7DA9C` | 1.53% | `0e019979ed93dcc8` |
+
+- **Texture and palette per mesh:** the view reports what each material pairs
+  with, and the pairings differ — material 0 takes `z028b_02` with palette 1,
+  the other five all take `z028b_00` with palette 0, so their texel digest is
+  the same value five times. That is the model's own pairing data, not a
+  fallback: every material resolved through its `MAT0` texture list.
+- **Captures were made reliable, not lucky.** The first attempt read the text
+  console (the view prints before it draws) and the black/white frames that
+  precede presentation, and scored them as content. The captured frame must now
+  have fewer than half near-black pixels and fewer than 90% near-white ones, and
+  the capture is retried until it does. Shape 2 repeated the same frame digest
+  on a second run, so the value is stable for that shape.
+- **Not claimed:** hardware pixels, a frame per shape on the console, or any
+  timing. This is Azahar's GPU, and every frame is local only
+  (`build/azahar/mesh*.png`) because it is ROM-derived.
+
+### CTR-260 — The reset closure is now complete: the last unbanked body is in
+- Owner: bank coverage. Status: **verified-host** (emits, links, coverage
+  reproduces from the manifest at `HEAD`).
+- A depth-14 `--reachable` walk from `0x020CD5D4` now finds **one** candidate,
+  `0x020ED6C8+0x28`: everything else the reset entry can reach is already
+  banked. Seeded it, so the closure has no hole left.
+- **Coverage after the emit:** **636 ARM9 functions, 60,216 B = 6.052%** of the
+  994,912 B window, ITCM 38 functions / 5,596 B, **together 65,812 B = 6.615%**
+  — the figure `emitted_coverage.py` prints and the one carried in
+  `PROJECT_STATE.md`.
+- **The function needed a runtime slot.** Its body contains a `CDP`, which the
+  recompiler lowers to `runtime_coproc_cdp`; the CTR runtime never defined that
+  ABI entry, so the bank compiled and then failed to link
+  (`undefined reference to 'runtime_coproc_cdp'`). `src/core/generated_runtime.c`
+  now defines it with the file's own policy: no coprocessor with CDP side
+  effects is modelled, so it records `DQ_RUNTIME_FAULT_UNIMPLEMENTED` at the
+  current PC rather than dropping the instruction. Host tests grew by 4 checks
+  for it (276,854 → 276,858, 0 failures).
+- **What this changes:** growth can no longer come from walking the reset
+  closure deeper. The next batch needs a new root — a runtime frontier the
+  console reports, or a subsystem entry proven reachable from the guest — and
+  the records now say so instead of implying the old loop still has slack.
+
 ### CTR-259 — The console ran `dcc36de`: the bank stops at `0x020CD5D4`, and that leaf is banked
 - Owner: bank coverage / hardware. Status: **verified-hardware** (the report),
   **verified-host** for the new bank.
@@ -660,13 +718,13 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   mesh 0, so the five skipped commands are the next geometry step — and then the
   same figures over the whole `data/` tree (51 of 113 decoded models resolve a
   texture; the other 62 draw flat-colour materials with no pairing).
-- A device run of the **635-function** package: `dist/dqix3ds-bank.cia`
-  (5,453,760 B, sha256 `4fca38d5…`) was built but **not uploaded** — the
-  console's FTP server refused the connection at 15:00 (`curl 28`), so
-  `/cias/dqix3ds-bank.cia` still holds the 634-function package the console ran
-  as `dcc36de`. Upload again when the FTP answers, then install and launch.
-  `0x020CD5D4` is banked now, so the next report should name a new frontier
-  rather than the same one.
+- A device run of the **636-function** package: `dist/dqix3ds-bank.cia`
+  (5,456,832 B, sha256 `ffd7243e…`) was built but **not uploaded** — the FTP
+  refused the connection at the start (15:00) and the end (16:16) of the turn
+  (`curl 28`), so `/cias/dqix3ds-bank.cia` still holds the 634-function package
+  the console ran as `dcc36de`. Upload again when the FTP answers, then install
+  and launch. `0x020CD5D4` and the whole reset closure are banked now, so the
+  next report should name a frontier outside the closure.
 - The `65,712 B / 7.167%` coverage pair does not reproduce (CTR-259); the figures
   the tool prints now are the ones to quote.
 

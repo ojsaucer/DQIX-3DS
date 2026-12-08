@@ -10,17 +10,26 @@ whether it should stay public). Every CI job is blocked before it starts by an
 account billing lock (OA-003). A preview install page was deployed earlier from
 the hosted workspace (see "What exists").
 
-## Current position (2026-12-08, CTR-259)
+## Current position (2026-12-08, CTR-261)
 
 The single status line for the bank loop; everything else here is history.
 
-- **Shipped bank:** 635 ARM9 functions, **60,176 B = 6.048%** of the 994,912 B
+- **Shipped bank:** 636 ARM9 functions, **60,216 B = 6.052%** of the 994,912 B
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
-  **65,772 B = 6.611%**. Measured from the emitted TOML by
+  **65,812 B = 6.615%**. Measured from the emitted TOML by
   `tools/ctr016/emitted_coverage.py`, printed by the emit script itself
-  (CTR-251, CTR-256). The earlier `65,712 B / 7.167%` pair does not reproduce
-  against the manifest at `HEAD` (60,916 B declared, 60,176 B linked) and is
-  retired; the tool's output is the number carried forward (CTR-259).
+  (CTR-251, CTR-256), and it reproduces from `tools/ctr016/arm9_reset_seeds.json`
+  at `HEAD`. The older `65,712 B / 7.167%` pair did not reproduce and is retired
+  (CTR-259).
+- **The reset closure is complete** (CTR-260): a depth-14 reachable walk from
+  `0x020CD5D4` finds one body, `0x020ED6C8+0x28`, which is now banked. Further
+  coverage needs a new root — a runtime frontier from the console or a proven
+  subsystem entry — not a deeper walk of the same closure.
+- **Graphics (CTR-258, CTR-261):** all six shapes of `data/enemy/z077a_e2.chr`
+  are decoded and drawn, each with the texture and palette its own material
+  pairs with, and each with its own frame digest in Azahar (shape 0 takes
+  `z028b_02` palette 1; shapes 1-5 take `z028b_00` palette 0). `verified-emulator`,
+  not hardware.
 - **Last hardware report** `dcc36de`: the package shipped last turn, installed
   and run on the owner's New 3DS XL. Guest `itcm-reset`, `pc 0x020CD5D4`,
   `fault: dispatch` at the same address, 25 executed / 403,189 instructions /
@@ -35,7 +44,8 @@ The single status line for the bank loop; everything else here is history.
 - **Bank expansion is batched:** `tools/ctr016/seed_batch.py` takes the nearest
   reachable functions from the reset closure (`--reachable --from <frontier>`),
   refuses any overlap, and records a reason per function. One rebuild now buys
-  a subsystem, not a function.
+  a subsystem, not a function. The closure is now fully banked (CTR-260), so the
+  next batch needs a new root rather than a deeper walk.
 - **Interrupts (CTR-254):** production and the host harness now share one entry,
   `dq_guest_irq_enter`; the IRQ lands on the guest handler at `DTCM+0x3FFC` and
   the vector-table stub is gone. DTCM is modelled at `0x027E0000` with the
@@ -468,8 +478,8 @@ CTR-016 exact-size boundary: PASS
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; **local only, not distributed** (CTR-167): it was linked with `SMOKE_BANK`, so it contains recompiled code generated from the owner's ROM. It predates CTR-061 and M2-157, so it is not the current link |
 | `.text` / `.data` / `.bss` | 191,060 / 7,600 / 5,176,856 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD, sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; **local only, not distributed** (CTR-167, same reason as the 3DSX). The New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
-| `dist/dqix3ds-bank.3dsx` | 11,316,020 B | 635-function ARM9 bank link (CTR-259, build stamp `c1d7ce3-dirty`), sha256 `d066027066fc628a36276c5f99a6841977adee3486b143f1959a8c5f60150448`; the same link drew the textured model frame the Azahar capture records (CTR-258); **local only, not distributed** (CTR-167): it contains recompiled code generated from the owner's ROM |
-| `dist/dqix3ds-bank.cia` | 5,453,760 B | packaged from that link with `scripts/build_cia.sh dqix3ds-bank` on 2026-12-08, sha256 `4fca38d5e3cf4cc50076028605ab17b7fa73754c90340ae78db1916c17bc48a1`; **local only, not distributed** (same reason). The upload to `/cias/dqix3ds-bank.cia` failed: `curl (28) Could not connect to 10.0.0.194:5021` — the console's FTP server was down at 15:00, so the card still holds the 634-function package (`5,446,592 B`, `03e5a1b2…`) that the console ran as `dcc36de`
+| `dist/dqix3ds-bank.3dsx` | 11,320,424 B | 636-function ARM9 bank link (CTR-260/CTR-261, build stamp `f2f62ba-dirty`), sha256 `5b986a9d2f83bd1841eb12b5c0015940c573175c6d1e190be01f7689f67ec304`; the same link drew all six shapes of `z077a_e2` in Azahar (CTR-261); **local only, not distributed** (CTR-167): it contains recompiled code generated from the owner's ROM |
+| `dist/dqix3ds-bank.cia` | 5,456,832 B | packaged from that link with `scripts/build_cia.sh dqix3ds-bank` on 2026-12-08 16:16, sha256 `ffd7243ef55e2dda7b434191fcbd205489b834acf58c394c1ba77eb8de9d5e93`; **local only, not distributed** (same reason). Upload attempted at the start and the end of the turn and refused both times (`curl (28)`, the console's FTP was down at 15:00 and 16:16), so the card still holds the 634-function package (`5,446,592 B`, `03e5a1b2…`) that the console ran as `dcc36de` |
 
 The 2026-12-04 current-source link (plain `make` from Git Bash, with the
 calibrated touch mapping) was `dqix3ds.elf` 1,227,004 B with sha256

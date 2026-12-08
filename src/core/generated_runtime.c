@@ -605,6 +605,28 @@ uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
     return 0u;
 }
 
+/* CDP: a coprocessor performs the operation and no ARM register changes, so
+ * the recompiled call has no result to return. This runtime models no
+ * coprocessor with CDP side effects, and the DS's CP15 has no CDP form (cache
+ * maintenance is MCR/MRC, handled above), so a banked CDP means the guest is
+ * running code this runtime does not model: record the fault rather than drop
+ * it. The last body of the reset closure, `0x020ED6C8`, contains one — that is
+ * how this ABI slot came to be needed (CTR-260). */
+void runtime_coproc_cdp(uint32_t cp_num, uint32_t op1, uint32_t crn,
+                        uint32_t crm, uint32_t op2) {
+    (void)cp_num;
+    (void)op1;
+    (void)crn;
+    (void)crm;
+    (void)op2;
+    dq_runtime *rt = g_active_runtime;
+    if (rt == NULL) {
+        return;
+    }
+    record_fault(rt, DQ_RUNTIME_FAULT_UNIMPLEMENTED,
+                 rt->cpu ? rt->cpu->r[15] : 0u);
+}
+
 /* MSR/MRS SPSR and the LDM/STM-with-S user-register form (CTR-200). No bank
  * body reached these three until the exact-size boundary patch let an
  * authoritative seed decode past its first branch; their semantics are the
