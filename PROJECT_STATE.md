@@ -133,6 +133,16 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## Card window (2026-12-08, CTR-206)
+
+The runtime serves card reads from `0x08000000` out of a file the owner puts on
+the SD card (`/3ds/dqix3ds/rom.nds`), as a read-only bus region with counted
+reads and refusals. The package contains no game bytes; a missing file is an
+unmapped access, not zeroes. The report carries
+`card {present,size,reads,refused}`, so the next console run says whether the
+stall at the card-header DMA is gone. Host: 276,165 checks, 0 failures. Package
+`37d54f4`, sha256 `dce1904c…`, awaiting OA-030 (install + ROM on SD).
+
 ## The reset path completes (2026-12-08, CTR-205)
 
 With the card image mapped (`check_reset_path.sh --card …(USA).nds`) the ARM9 +

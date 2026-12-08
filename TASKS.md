@@ -9,6 +9,39 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-206 — a card window in the runtime and the console package
+- Owner: runtime. Status: **verified-host** for the module, the bus region and
+  the report field; **implemented-unverified** on hardware until OA-030 runs.
+- New `src/core/card_window.c` + `include/dqix3ds/card_window.h`: read-only
+  image at `DQ_CARD_BASE` (0x08000000), served from caller bytes (host) or a
+  file opened read-only (console), bounded and counted. Writes, addresses past
+  the image and an absent source are refusals that leave `*out` untouched, so a
+  missing card is an unmapped access, never zeroes.
+- Wired once, for every bus build: `dq_game_runtime_set_card()` stores the
+  window, `dq_game_runtime_init()` attaches it as a bus I/O region at 0x08000000
+  (read callback, no write callback), and a registration made after init
+  attaches to the bus that already exists. The console opens
+  `/3ds/dqix3ds/rom.nds` before any guest code and prints
+  `card    <bytes>` or `card    none`.
+- The report gains a `card` object (`present`, `size`, `reads`, `refused`) so a
+  card-DMA stall on hardware is distinguishable from any other stall without a
+  host run: with the file absent the first report reads `present:false` and a
+  nonzero `refused`.
+- **Nothing ROM-derived is stored or shipped**: the module holds a pointer or an
+  open file, the package contains no game bytes, and the ROM path is
+  `roms/`-ignored in the repository. On the console the file is the owner's own
+  copy on their own SD card.
+- Tests: **276,165 checks / 0 failures**, including `test_card_window`
+  (memory/file sources, unaligned reads, past-end and invalid-width refusals,
+  read-only bus region, missing file) and a runtime case that registers a card
+  before init and reads 0x08000000 through the game bus.
+- Two defects the tests caught in the first cut, both fixed: a second memory
+  source was silently accepted, and an invalid access width refused without
+  being counted.
+- Package: build `37d54f4` (clean stamp), `build/bank/cia/dqix3ds-bank.cia`
+  3,305,920 B, sha256 `dce1904c…`, uploaded to `/cias/dqix3ds-bank.cia` (FTP
+  `226`, read-back identical). Unverified on hardware: OA-030.
+
 ### CTR-205 — the reset path completes: the blocker was a card read, not the bank
 - Owner: runtime. Status: **verified-host** for the differential run; the card
   window does not exist on the console yet, so nothing here is a hardware result.

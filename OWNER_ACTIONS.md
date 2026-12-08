@@ -906,11 +906,36 @@ Marked resolved only when evidence exists in the repository.
   frame (1 missed frame, 8 dropped steps). No further install is needed for
   this task; the ITCM bank is the next engineering step. Follow-up: OA-027.
 
+## OA-030 — Put your ROM on the card and install one package
+
+- **ID / status:** OA-030 / **open** (raised 2026-12-08). **This is the only
+  install that matters now**; OA-029 is superseded by it.
+- **Why:** CTR-205 proved the guest's own DMA reads the ROM header at
+  `0x08000080` and then waits for it, so a build with no card spins there no
+  matter how much bank coverage it has. This package can serve those reads from
+  a file **you** put on the SD card. Nothing ROM-derived is inside the package.
+- **What you need to do (two steps, no photo):**
+  1. Copy your legally obtained USA ROM to the SD card as
+     `/3ds/dqix3ds/rom.nds` (the same `SD:/` root the app already reads
+     `3ds/dqix3ds/boot/arm9.bin` from). The name and path are fixed in this
+     build; a different name reads as "no card".
+  2. Install `/cias/dqix3ds-bank.cia` (FBI → SD → cias) and launch DQIX-3DS
+     once; let the 600-frame benchmark finish, then close it.
+- **What the console will print:** `card    268435456 bytes
+  (/3ds/dqix3ds/rom.nds)` when it found the file, or
+  `card    none (put the ROM at /3ds/dqix3ds/rom.nds)` when it did not.
+- **What the report adds:** `"card":{"present":true,"size":…,"reads":…,
+  "refused":…}` and, in `guest`, the PC/fault/`banks`/`dispatches` fields from
+  CTR-201/203. If `present` is true and `guest.insns` climbs past 600k without a
+  dispatch fault, the console is executing the same startup the host gate
+  already completes; if `refused` is nonzero, the addresses it names are the
+  next gap.
+
 ## OA-029 — Install the four-times-slice package and launch it once
 
-- **ID / status:** OA-029 / **open, hold** (raised 2026-12-08). Supersedes the
-  install in OA-028. **Wait for the card-window package (OA-030) before
-  installing:** CTR-205 proved the console build still spins in the DMA wait at
+- **ID / status:** OA-029 / **superseded by OA-030** (2026-12-08). Supersedes
+  the install in OA-028. **Do not install this one; OA-030's package carries
+  everything here plus the card window.** Why it was held: CTR-205 proved the console build still spins in the DMA wait at
   `0x020C9D58` because it has no card window, so this package would only report
   the same stall the last three did. The field values it would collect
   (`guest.banks`, `guest.dispatches`, the larger slice's frame numbers) will be
