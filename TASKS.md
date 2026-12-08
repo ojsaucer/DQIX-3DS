@@ -9,6 +9,38 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-220 — NSBTX texture metadata; the texel decoder is refused for a measured reason
+- Owner: assets/rendering. Status: **verified-host** for metadata, **blocked** for
+  texel decode (missing documented rule, named below). Priority 8.
+- `include/dqix3ds/nsbtx.h` + `src/core/nsbtx.c` read the documented TEX0 layout
+  (GBATEK, "DS Files - 3D Video BTX0 (.NSBTX Texture Data)"): BTX0 container or a
+  bare TEX0 chunk (as embedded in an NSBMD), the texture dictionary with 8-byte
+  entries (TEXIMAGE_PARAM format at bits 26-28, S/T sizes at 20-25, data offset
+  at 0-15 in 8-byte units), the palette dictionary with 4-byte entries
+  (PLTT_BASE in 8-byte units), the 16-byte names, and both data blocks.
+- **The texel decoder refuses, with a name, instead of guessing.** GBATEK
+  documents the bits inside a texel ("the 1st Texel is located in LSBs of 1st
+  byte") and the per-format texel size, but no source this project holds states
+  whether TEX0 texel rows are contiguous or stored in 8x8 blocks. One GBATEK
+  note that reads "straight Width*Height bitmap (without splitting into 8x8
+  sub-tiles)" is about a different format and cannot be generalised. So
+  `dq_nsbtx_decode_rgba8` returns `DQ_TEX_ERR_LAYOUT_UNDOCUMENTED` and leaves
+  the caller's buffer untouched, which the test asserts byte-for-byte.
+- `model_view.c` now resolves and prints the model's material texture
+  (name, size, format) from `sdmc:/3ds/dqix3ds/model.nsbtx` when it is staged,
+  and falls back to the supplied `.spr` for the draw — the stand-in is now the
+  fallback rather than the only route, and the console says which is in use.
+- Tests (`tests/test_nsbtx.c`) build their own BTX0: metadata happy path,
+  the decode refusal, malformed files (short, wrong stamp, wrong BOM, chunk
+  offset out of range, dictionary out of range), and a bare TEX0 chunk. Host
+  suite: **276,311 checks, 0 failures** (32 new). CTR build still links
+  (`make` -> `dqix3ds.elf`, `dqix3ds.3dsx`), still unrun on hardware.
+- **The measured blocker, precisely:** the texel memory arrangement for TEX0
+  (contiguous rows versus 8x8 blocks) is not documented in any source this
+  workspace holds. The next step is to establish it from a citable source (the
+  DS 3D VRAM/texture section of GBATEK or an equivalent), then decode formats
+  2/3/4/7 against synthetic fixtures whose bytes the test states.
+
 ### CTR-219 — PICA200 model draw: shader, citro3d path and the textured model view
 - Owner: rendering. Status: **implemented-unverified** (builds and links; not run
   on any console — hardware verification is blocked on OA-030). Priority 8,

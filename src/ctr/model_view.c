@@ -11,6 +11,7 @@
 #include "dqix3ds/ctr/model_view.h"
 
 #include "dqix3ds/nsbmd.h"
+#include "dqix3ds/nsbtx.h"
 #include "dqix3ds/spr.h"
 #include "dqix3ds/tex_upload.h"
 
@@ -24,6 +25,9 @@
 #include "model_shbin.h" /* picasso output: model_shbin[], model_shbin_size */
 
 #define DQ_MODEL_MAX_BYTES (8u * 1024u * 1024u)
+
+/* The model's own texture set, when the owner has staged one. */
+#define DQ_MODEL_VIEW_TEXTURE_SET_PATH "sdmc:/3ds/dqix3ds/model.nsbtx"
 
 typedef struct model_vertex {
     float position[3];
@@ -153,6 +157,32 @@ bool dq_model_view_run(void) {
     printf("model   shape '%s': %u vertices, %u indices (%u triangles)\n",
            model->shapes[0].name, mesh->vertex_count, mesh->index_count,
            mesh->index_count / 3u);
+
+    /* The model's own texture set. Its metadata is documented and read here;
+     * its texels are not decoded yet (the arrangement of texels in TEX0 memory
+     * is not documented in the sources this project holds), so this reports
+     * what it resolved and then falls back to the supplied sprite. */
+    size_t set_size = 0;
+    uint8_t *set_bytes = read_whole_file(DQ_MODEL_VIEW_TEXTURE_SET_PATH, &set_size);
+    if (set_bytes != NULL) {
+        dq_nsbtx set;
+        dq_nsbtx_error seterr = DQ_NSBTX_ERR_SHORT;
+        if (dq_nsbtx_parse(set_bytes, set_size, &set, &seterr)) {
+            printf("model   nsbtx: %u texture(s), %u palette(s)\n",
+                   set.texture_count, set.palette_count);
+            if (set.texture_count > 0u) {
+                const dq_nsbtx_texture *t = &set.textures[0];
+                printf("model   material texture '%s' %ux%u format %u, "
+                       "texels not decoded yet (layout undocumented)\n",
+                       t->name, (unsigned)t->width, (unsigned)t->height,
+                       (unsigned)t->format);
+            }
+        } else {
+            printf("model   nsbtx %s: %s\n", DQ_MODEL_VIEW_TEXTURE_SET_PATH,
+                   dq_nsbtx_error_name(seterr));
+        }
+        free(set_bytes);
+    }
 
     size_t tex_size = 0;
     uint8_t *tex_bytes = read_whole_file(DQ_MODEL_VIEW_TEXTURE_PATH, &tex_size);

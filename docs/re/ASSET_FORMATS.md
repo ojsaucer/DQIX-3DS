@@ -272,3 +272,33 @@ recorded here so the decoder is written from them rather than from memory:
   bits); `0x23 VTX_16` 2 (x | y<<16, then z, each s16 with 12 fractional bits);
   `0x24 VTX_10` 1 (three 10-bit signed, 6 fractional bits); `0x25 VTX_XY`,
   `0x26 VTX_XZ`, `0x27 VTX_YZ`, `0x28 VTX_DIFF` 1 each.
+
+### TEX0 / NSBTX (implemented metadata, decode blocked)
+
+GBATEK, "DS Files - 3D Video BTX0 (.NSBTX Texture Data)":
+
+```
+BTX0   0x00 "BTX0"; 0x04 u16 bom 0xFEFF; 0x06 u16 version; 0x08 u32 size;
+       0x0C u16 header size (0x10, excluding chunk offsets); 0x0E u16 chunks;
+       0x10 u32 TEX0 offset
+TEX0   0x00 "TEX0"; 0x04 u32 size; 0x0C u16 texture data size/8;
+       0x0E u16 texture dict offset; 0x14 u32 texture data offset;
+       0x1C u16 compressed size/12; 0x1E u16 compressed dict offset;
+       0x24/0x28 compressed 4x4 data/attr offsets; 0x30 u32 palette data size/8;
+       0x34 u32 palette dict offset; 0x38 u32 palette data offset
+tex entry (8 bytes)  u32 TEXIMAGE_PARAM: 0-15 data offset/8, 20-22 S-Size,
+                     23-25 T-Size, 26-28 format, 29 color0 transparent
+                     u32 width (bits 0-10), height (bits 11-21)
+pal entry (4 bytes)  u16 PLTT_BASE (offset/8), u16 unknown
+```
+
+Format numbers (GBATEK, "DS 3D Texture Formats"): 1 A3I5 (8bpp), 2 4-colour
+(2bpp), 3 16-colour (4bpp), 4 256-colour (8bpp), 5 4x4 compressed, 6 A5I3
+(8bpp), 7 direct 16bpp (bit0-4 R, 5-9 G, 10-14 B, 15 alpha).
+
+**Not documented in any source held here:** whether TEX0 texel rows are
+contiguous or arranged in 8x8 blocks. The bit order *inside* a texel is
+documented; the arrangement of texels in memory is not, and a GBATEK note about
+a different format ("straight Width*Height bitmap ... without splitting into 8x8
+sub-tiles") cannot be generalised. `dq_nsbtx_decode_rgba8` therefore refuses with
+`layout-undocumented` rather than drawing scrambled texels.
