@@ -459,6 +459,41 @@ TEST_CASE(test_report_smoke) {
     CHECK(strstr(buffer, "\"events\":{") != NULL);
 }
 
+/* CTR-245: the console report must name why the guest never started. The
+ * 08bf2e0 run simply had no `guest`, `smoke` or `entry` section, so the file
+ * could not say whether init, registration or reset refused. */
+TEST_CASE(test_report_runtime_names_the_refusing_step) {
+    char buffer[4096];
+    dq_report report;
+    memset(&report, 0, sizeof report);
+    report.test_id = "unit";
+    report.workload = "ctr016-start";
+    report.result = "pass";
+    report.device.model = "new3ds";
+    report.device.launch = "cia";
+    report.device.display_mode = "dual-native";
+
+    dq_report_runtime runtime;
+    memset(&runtime, 0, sizeof runtime);
+    runtime.init = "ds-io";
+    runtime.register_bank = "skipped";
+    runtime.reset = "skipped";
+    runtime.ready = false;
+    runtime.banks = 0u;
+    report.runtime = &runtime;
+
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer,
+                 "\"runtime\":{\"init\":\"ds-io\",\"register_bank\":"
+                 "\"skipped\",\"reset\":\"skipped\",\"ready\":false,"
+                 "\"banks\":0}") != NULL);
+
+    /* A document that never filled the object keeps the earlier bytes. */
+    report.runtime = NULL;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"runtime\"") == NULL);
+}
+
 void test_assets_all(void);
 void test_assets_all(void) {
     test_rom_parse();
@@ -470,4 +505,5 @@ void test_assets_all(void) {
     test_input_mapping_calibrated_touch();
     test_report_writer();
     test_report_smoke();
+    test_report_runtime_names_the_refusing_step();
 }

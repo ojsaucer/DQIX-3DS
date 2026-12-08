@@ -26,6 +26,14 @@ static dq_ds_io g_game_io;
 static dq_ds_vram g_game_vram;
 static dq_runtime g_game_runtime;
 static bool g_game_ready;
+/* Which init step refused, for the console report (CTR-245). Before this the
+ * document had no way to distinguish "init failed" from "no bank linked",
+ * because every dependent section is simply omitted. */
+static const char *g_game_init_refused;
+
+const char *dq_game_runtime_init_reason(void) {
+    return g_game_init_refused != NULL ? g_game_init_refused : "ok";
+}
 /* Registered before init so every bus build (including a reset-triggered one)
  * carries the card window. Owned by the caller. */
 static dq_rom_window *s_card;
@@ -108,6 +116,7 @@ bool dq_game_runtime_init(void) {
     if (g_game_ready) {
         return true;
     }
+    g_game_init_refused = NULL;
 
     /* A zeroed guest window is part of the reset contract: unmapped game bytes
      * must read as zero rather than as whatever the host heap held. */
@@ -119,14 +128,17 @@ bool dq_game_runtime_init(void) {
 
     if (!dq_bus_init(&g_game_bus, g_game_ram, sizeof g_game_ram,
                      DQ_GAME_RAM_BASE)) {
+        g_game_init_refused = "bus";
         return false;
     }
     if (!dq_bus_attach_ram_alias(&g_game_bus, DQ_GAME_RAM_MIRROR_0,
                                  (uint32_t)sizeof g_game_ram, 0u)) {
+        g_game_init_refused = "ram-alias";
         return false;
     }
     if (!dq_bus_attach_ram_window(&g_game_bus, g_game_itcm,
                                   sizeof g_game_itcm, DQ_GAME_ITCM_BASE)) {
+        g_game_init_refused = "itcm";
         return false;
     }
     /* The guest talks to an ARM946E-S CP15. The model is the guest's register
@@ -148,6 +160,7 @@ bool dq_game_runtime_init(void) {
     dq_ds_io_set_dma_memory(&g_game_io, game_dma_read, game_dma_write,
                             &g_game_bus);
     if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
+        g_game_init_refused = "ds-io";
         return false;
     }
     /* The card and BIOS windows, when a caller registered them before init. The
@@ -158,6 +171,7 @@ bool dq_game_runtime_init(void) {
     attach_registered_windows();
     dq_ds_vram_init(&g_game_vram);
     if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {
+        g_game_init_refused = "vram";
         return false;
     }
     /* There is no ARM7 in this port, but the ARM7's IPC command-handler
@@ -169,6 +183,7 @@ bool dq_game_runtime_init(void) {
      * for the instruction evidence. */
     if (!dq_bus_write32(&g_game_bus, DQ_IPC_SIDE_MASK1_ADDR,
                         dq_ipc_peer_command_mask())) {
+        g_game_init_refused = "ipc-mask";
         return false;
     }
     /* POSTFLG: the port jumps straight to the ARM9 entry the way a direct
@@ -178,15 +193,18 @@ bool dq_game_runtime_init(void) {
      * documentation and the melonDS/ndsrecomp direct-boot comparison. */
     dq_ds_io_set_postflag(&g_game_io, DQ_DS_POSTFLG_BOOT_COMPLETE);
     if (!dq_cpu_init(&g_cpu)) {
+        g_game_init_refused = "cpu";
         return false;
     }
     (void)dq_anim_speed_configure(&g_anim_speed, 0u, DQ_ANIM_SPEED_IDENTITY);
 
     dq_guest_cpu *cpu = dq_cpu_bind(&g_cpu);
     if (!cpu) {
+        g_game_init_refused = "bind";
         return false;
     }
     if (!dq_runtime_init(&g_game_runtime, cpu, &g_game_bus)) {
+        g_game_init_refused = "runtime";
         return false;
     }
     g_game_ready = true;

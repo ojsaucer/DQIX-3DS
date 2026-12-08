@@ -106,6 +106,12 @@ bool dq_game_runtime_init(void);
  * before that. */
 bool dq_game_runtime_is_ready(void);
 
+/* "ok" after a successful init, otherwise the init step that refused ("bus",
+ * "ram-alias", "itcm", "ds-io", "vram", "ipc-mask", "cpu", "bind",
+ * "runtime"). The console report carries this name so a run with no `guest`
+ * section says which call stopped it instead of leaving it to inference. */
+const char *dq_game_runtime_init_reason(void);
+
 /* Guest reset: Supervisor/ARM with IRQ/FIQ disabled, zeroed R0-R15, empty
  * call-return stack, cleared fault/stop state and counters, and the DS I/O
  * register file back at its reset values. Keeps the registered bank and does

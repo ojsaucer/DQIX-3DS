@@ -100,6 +100,19 @@ typedef struct dq_report_rom {
     uint32_t refused;
 } dq_report_rom;
 
+/* Why the guest runtime did or did not start (CTR-245). Every console run
+ * carries this object: on the build 08bf2e0 run the report simply had no
+ * `guest`, `smoke` or `entry` section, so the document could not say which
+ * call refused. `init` names the init step that failed (or "ok"), and the
+ * other two distinguish "never attempted" from "attempted and refused". */
+typedef struct dq_report_runtime {
+    const char *init;           /* "ok" or the failing step, e.g. "ds-io" */
+    const char *register_bank;  /* "ok", "failed" or "skipped" */
+    const char *reset;          /* "ok", "failed" or "skipped" */
+    bool ready;                 /* dq_game_runtime_is_ready() after start-up */
+    uint32_t banks;             /* registered banks the runtime holds */
+} dq_report_runtime;
+
 typedef struct dq_report {
     const char *test_id;
     const char *workload;
@@ -128,6 +141,9 @@ typedef struct dq_report {
     /* Optional: omitted when the run never looked for that image. */
     const dq_report_rom *card;
     const dq_report_rom *bios9;
+    /* Always filled by the console: the runtime's start-up outcome, so a
+     * document with no `guest` section still names its cause. */
+    const dq_report_runtime *runtime;
 } dq_report;
 
 /* Writes a complete JSON document. Returns false when the buffer was too small

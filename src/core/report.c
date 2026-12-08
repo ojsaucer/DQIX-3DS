@@ -171,6 +171,21 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_obj_end(&json);
     }
 
+    /* Start-up outcome of the guest runtime (CTR-245). Written always, so a
+     * run with no `guest` section explains itself instead of leaving the
+     * document silent about whether init, registration or reset refused. */
+    if (report->runtime != NULL) {
+        const dq_report_runtime *rt = report->runtime;
+        dq_json_obj_begin(&json, "runtime");
+        dq_json_str(&json, "init", rt->init != NULL ? rt->init : "unknown");
+        dq_json_str(&json, "register_bank",
+                    rt->register_bank != NULL ? rt->register_bank : "unknown");
+        dq_json_str(&json, "reset", rt->reset != NULL ? rt->reset : "unknown");
+        dq_json_bool(&json, "ready", rt->ready);
+        dq_json_u32(&json, "banks", rt->banks);
+        dq_json_obj_end(&json);
+    }
+
     if (report->card != NULL) {
         dq_json_obj_begin(&json, "card");
         dq_json_bool(&json, "present", report->card->present);

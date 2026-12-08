@@ -319,6 +319,18 @@ int main(int argc, char **argv) {
     }
     printf("assets  %u entries\n", (unsigned)asset_entries);
 
+    /* Runtime start-up outcomes (CTR-245). These are captured before any
+     * dependent step so the report can name the cause when the guest never
+     * runs: `dq_game_runtime_init` is idempotent, and the reset here is the
+     * same one the smoke and entry steps perform again afterwards. */
+    const bool rt_init = dq_game_runtime_init();
+    const char *rt_init_reason = dq_game_runtime_init_reason();
+    const bool rt_ready = dq_game_runtime_is_ready();
+    const bool rt_reset = rt_ready && dq_game_runtime_reset();
+    printf("runtime init=%s reset=%s ready=%u\n", rt_init_reason,
+           rt_reset ? "ok" : (rt_ready ? "failed" : "skipped"),
+           rt_ready ? 1u : 0u);
+
     /* M2 smoke: one generated bank entry on the real ARM11, before the
      * presentation loop so it cannot disturb frame timing. A build without a
      * linked bank reports "not-built" here and omits the report object. */
@@ -561,6 +573,18 @@ int main(int argc, char **argv) {
     guest_report.banks = bank_count > 0u ? s_banks : NULL;
     guest_report.bank_count = bank_count;
     report.guest = bank_id != NULL ? &guest_report : NULL;
+    /* Why the guest did or did not start (CTR-245). Always present: the
+     * 08bf2e0 run had no `guest`, `smoke` or `entry` section and so could not
+     * say whether init, registration or reset refused. */
+    dq_report_runtime runtime_report;
+    memset(&runtime_report, 0, sizeof runtime_report);
+    runtime_report.init = rt_init_reason;
+    runtime_report.register_bank =
+        bank_ready ? "ok" : (rt_init ? "failed" : "skipped");
+    runtime_report.reset = rt_reset ? "ok" : (rt_init ? "failed" : "skipped");
+    runtime_report.ready = dq_game_runtime_is_ready();
+    runtime_report.banks = bank_count;
+    report.runtime = &runtime_report;
     report.diag = &diag;
 
     /* M2 differential-gate state digests. They are computed after every
