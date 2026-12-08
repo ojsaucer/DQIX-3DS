@@ -66,7 +66,7 @@ TEST_CASE(test_ds_io_reset_values) {
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
     /* Nine documented registers, the IPC block, the DMA block and the eight
      * VRAM bank-control bytes (M2-198/M2-201/M2-204/M2-208). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 12);
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 13);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -776,9 +776,14 @@ TEST_CASE(test_ds_io_ipc_receive_raises_the_fifo_irq) {
     CHECK_EQ_INT(io.ipc.peer_words_taken, 1u);
     CHECK_EQ_INT(io.ipc.peer_replies, 1u);
 
+    /* The port is read by the guest through the bus at 0x04100000, not by
+     * calling the model (CTR-213): the address sits outside the 0x0400 page and
+     * used to be an `unmapped io` stop. */
     uint32_t received = 0u;
-    CHECK(dq_ipc_read_recv(&io.ipc, &received));
+    CHECK(dq_ds_io_read(&io, DQ_IPC_RECV, 4u, &received));
     CHECK_EQ_INT(received, DQ_IPC_PEER_REPLY_WORD);
+    CHECK(dq_ds_io_read(&io, DQ_IPC_RECV, 4u, &received));
+    CHECK_EQ_INT(received, 0u); /* empty FIFO reads zero, not a stale word */
     CHECK(!dq_ipc_read_recv(&io.ipc, &received));
 
     /* IF is the hardware latch; delivery still needs IE and IME. The reset

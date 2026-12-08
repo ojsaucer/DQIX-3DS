@@ -375,6 +375,22 @@ static uint32_t reg_ipc_read(void *context, uint32_t address, unsigned width) {
     return 0u;
 }
 
+/* IPCFIFORECV (0x04100000) is the receive port: the ARM9 reads it to pop one
+ * word the ARM7 sent. GBATEK defines it as 32-bit read-only; an empty FIFO
+ * returns the last value (zero here, since this port has no peer) and sets the
+ * empty bit in IPCFIFOCNT. Before CTR-213 the address was not routed at all, so
+ * the guest's own poll stopped the reset path as `unmapped io`. */
+static uint32_t reg_ipc_recv_read(void *context, uint32_t address,
+                                  unsigned width) {
+    (void)address;
+    (void)width;
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    uint32_t value = 0u;
+    (void)dq_ipc_read_recv(&io->ipc, &value);
+    return value;
+}
+
 static void reg_ipc_write(void *context, uint32_t address, uint32_t value,
                           unsigned width) {
     dq_ds_io *io = (dq_ds_io *)context;
@@ -483,6 +499,7 @@ static const ds_register_name DS_REGISTERS[] = {
     {DQ_DS_REG_IPCSYNC, 2u, "IPCSYNC"},
     {DQ_DS_REG_IPCFIFOCNT, 2u, "IPCFIFOCNT"},
     {DQ_DS_REG_IPCFIFOSEND, 4u, "IPCFIFOSEND"},
+    {DQ_IPC_RECV, 4u, "IPCFIFORECV"},
     {DQ_DS_REG_IME, 4u, "IME"},
     {DQ_DS_REG_IE, 4u, "IE"},
     {DQ_DS_REG_IF, 4u, "IF"},
@@ -584,6 +601,7 @@ static unsigned build_regions(dq_ds_io *io,
                               dq_bus_io_region *out) {
     const dq_bus_io_region regions[DQ_DS_IO_REGION_COUNT] = {
         {DQ_DS_REG_IPCSYNC, DQ_DS_REG_IPC_SIZE, reg_ipc_read, reg_ipc_write, io},
+        {DQ_IPC_RECV, 4u, reg_ipc_recv_read, NULL, io},
         {DQ_DS_REG_DISPCNT, 4u, reg_dispcnt_read, reg_dispcnt_write, io},
         {DQ_DS_REG_VCOUNT, 2u, reg_vcount_read, reg_vcount_write, io},
         {DQ_DS_REG_DISPCNTSUB, 4u, reg_dispcntsub_read, reg_dispcntsub_write,

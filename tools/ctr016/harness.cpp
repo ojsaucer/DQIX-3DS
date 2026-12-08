@@ -300,7 +300,10 @@ bool in_io_window(uint32_t addr) {
     // engine-B register the port models (DQ_DS_REG_DISPCNTSUB in ds_mmio.c) and
     // the one the crt0 touches (read, clear bit 16, write back).
     return (addr - 0x04000000u) < 0x1000u ||
-           (addr - DQ_DS_REG_DISPCNTSUB) < 4u;
+           (addr - DQ_DS_REG_DISPCNTSUB) < 4u ||
+           /* IPCFIFORECV sits at 0x04100000, outside the 4 KiB page, and the
+            * guest polls it from the interrupt handler (CTR-213). */
+           (addr - DQ_IPC_RECV) < 4u;
 }
 
 void record_unmapped_io(uint32_t addr) {

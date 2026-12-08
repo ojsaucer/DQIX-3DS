@@ -230,7 +230,9 @@ extern "C" {
 #define DQ_DS_REG_IPC_SIZE 12u
 
 /* One bus region per modeled register or register block. */
-#define DQ_DS_IO_REGION_COUNT 12u
+/* 13 with the IPC receive port at 0x04100000, which sits outside the 0x0400xxxx
+ * page and is a read-only pop of the FIFO (CTR-213). */
+#define DQ_DS_IO_REGION_COUNT 13u
 
 /* Guest memory for a DMA transfer. This block does not own memory, so whoever
  * owns the bus supplies these accessors: the production runtime points them at
