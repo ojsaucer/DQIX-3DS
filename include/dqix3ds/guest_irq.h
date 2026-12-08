@@ -220,6 +220,30 @@ dq_guest_irq_entry_result dq_guest_irq_enter(dq_guest_irq *irq,
                                              uint32_t interrupted_pc,
                                              uint32_t handler);
 
+/* Exception return: the half the BIOS owns and this model did not run (CTR-215).
+ *
+ * On hardware the guest's trampoline returns into the BIOS stub, which restores
+ * CPSR from SPSR_irq (mode, I, T and the flags) and the interrupted bank's
+ * R13/R14, then resumes at LR_irq. Entry here stores LR_irq = interrupted + 4
+ * and SPSR_irq = the interrupted CPSR, so "the guest reached LR_irq while still
+ * in IRQ mode" is exactly the moment that stub is due. Leaving it out was not a
+ * cosmetic gap: the interrupted function then ran in IRQ mode on the IRQ bank's
+ * SP, and its own `pop {r3,pc}` popped from the wrong stack and jumped to 0
+ * (measured on the reset path at 0x020CAF14).
+ *
+ * DQ_GUEST_IRQ_LEFT means the state is now the interrupted one: CPSR is exactly
+ * SPSR_irq, R13/R14 are the interrupted bank's, and R15 is LR_irq (the
+ * instruction after the interrupted one). Otherwise nothing is written. */
+typedef enum dq_guest_irq_leave_result {
+    DQ_GUEST_IRQ_LEFT = 0,
+    DQ_GUEST_IRQ_LEAVE_NOT_DUE, /* not in IRQ mode, or R15 != LR_irq */
+    DQ_GUEST_IRQ_LEAVE_REFUSED_STATE
+} dq_guest_irq_leave_result;
+
+const char *dq_guest_irq_leave_name(dq_guest_irq_leave_result result);
+
+dq_guest_irq_leave_result dq_guest_irq_leave(dq_guest_cpu *cpu);
+
 #ifdef __cplusplus
 }
 #endif

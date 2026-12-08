@@ -306,6 +306,12 @@ bool in_io_window(uint32_t addr) {
            (addr - DQ_IPC_RECV) < 4u;
 }
 
+/* Ring of the most recent guest PCs, filled only while --irq-entry is on, so a
+ * stop at an impossible PC can be read back instead of guessed at (CTR-214). */
+static uint32_t g_pc_ring[32];
+static unsigned g_pc_ring_at = 0;
+static unsigned g_pc_ring_count = 0;
+
 void record_unmapped_io(uint32_t addr) {
     if (!g_unmapped_io) {
         g_unmapped_io = true;
@@ -653,6 +659,34 @@ void ref_enter_irq(armv4t::CPUState& c, uint32_t return_pc, uint32_t handler) {
     c.R[15] = handler;
 }
 
+/* The reference's return half, built from the same SPSR entry saved (CTR-215).
+ * Without it the interpreter also kept running the interrupted function in IRQ
+ * mode, so both halves agreed on a wrong state (PC 0x00000000). */
+void ref_apply_cpsr(armv4t::CPUState& c, uint32_t spsr) {
+    c.cpsr.n = (spsr & (1u << 31)) != 0u;
+    c.cpsr.z = (spsr & (1u << 30)) != 0u;
+    c.cpsr.c = (spsr & (1u << 29)) != 0u;
+    c.cpsr.v = (spsr & (1u << 28)) != 0u;
+    c.cpsr.q = (spsr & (1u << 27)) != 0u;
+    c.cpsr.i = (spsr & (1u << 7)) != 0u;
+    c.cpsr.f = (spsr & (1u << 6)) != 0u;
+    c.cpsr.t = (spsr & (1u << 5)) != 0u;
+    c.cpsr.mode = (uint8_t)(spsr & 0x1Fu);
+    c.thumb = c.cpsr.t;
+}
+
+void ref_leave_irq(armv4t::CPUState& c) {
+    const uint32_t spsr = c.banked_spsr[armv4t::Bank_IRQ];
+    const unsigned target = ref_bank_for_mode(spsr);
+    const uint32_t return_pc = c.banked_lr[armv4t::Bank_IRQ];
+    c.banked_sp[armv4t::Bank_IRQ] = c.R[13];
+    c.banked_lr[armv4t::Bank_IRQ] = c.R[14];
+    ref_apply_cpsr(c, spsr);
+    c.R[13] = c.banked_sp[target];
+    c.R[14] = c.banked_lr[target];
+    c.R[15] = return_pc;
+}
+
 struct RefBus final : armv4t::Bus {
     std::vector<uint8_t>* mem = nullptr;
 
@@ -816,6 +850,7 @@ static unsigned g_irq_ref_steps = 0;
 /* Latched instruction boundary for the generated half (CTR-209): the PC of the
  * instruction that has not run, and its instruction count. */
 unsigned g_dbg_sw_to_irq = 0;
+unsigned g_dbg_irq_returns = 0;
 /* Last entry verdict, so a refusal is named in the report (CTR-210). */
 static dq_guest_irq_entry_result g_irq_verdict = DQ_GUEST_IRQ_ENTERED;
 static bool g_irq_yield = false;
@@ -920,13 +955,48 @@ void runtime_tick_slow(uint32_t cycles) { g_runtime_cycles += cycles; }
 // inside the bank must be honoured here. g_stop is the explicit
 // sub-boundary; an unmapped I/O access (documented device boundary) stops
 // at the instruction right after it, on both sides.
+static void pc_ring_push(uint32_t pc) {
+    g_pc_ring[g_pc_ring_at] = pc;
+    g_pc_ring_at = (g_pc_ring_at + 1u) % 32u;
+    if (g_pc_ring_count < 32u) ++g_pc_ring_count;
+}
+
+static void pc_ring_dump(const char *why) {
+    std::fprintf(stderr, "recent pcs (%s, oldest first):", why);
+    for (unsigned i = 0; i < g_pc_ring_count; ++i) {
+        const unsigned idx =
+            (g_pc_ring_at + 32u - g_pc_ring_count + i) % 32u;
+        std::fprintf(stderr, " 0x%08X", g_pc_ring[idx]);
+    }
+    nl_err();
+}
+
 bool runtime_should_yield_slow(void) {
+    /* Exception return (CTR-215): the guest's trampoline returns into the BIOS
+     * stub, which restores CPSR and the interrupted bank. When the guest reaches
+     * LR_irq while still in IRQ mode that stub is due; leaving it out made the
+     * interrupted function run in IRQ mode on the IRQ stack, where its own
+     * `pop {r3,pc}` at 0x020CAF14 popped a zero. */
+    if (g_irq_entry_enabled) {
+        dq_guest_cpu* cpu = dq_cpu_bind(&g_cpu);
+        if (cpu != nullptr &&
+            dq_guest_irq_leave(cpu) == DQ_GUEST_IRQ_LEFT) {
+            ++g_dbg_irq_returns;
+        }
+        pc_ring_push(g_cpu.R[15]);
+    }
     const uint32_t pc = g_cpu.R[15] & ~1u;
     /* g_stop arrives from the dispatch miss unchanged, so a THUMB target keeps
      * bit 0 set (0x020001C1). Compare the same masked form the PC uses, or a
      * THUMB sub-boundary can never be reached and both sides run past it. */
     if (g_stop != 0u && pc == (g_stop & ~1u)) return true;
-    if (g_unmapped_io && pc != g_unmapped_io_pc) return true;
+    if (g_unmapped_io && pc != g_unmapped_io_pc) {
+        if (g_irq_entry_enabled && g_pc_ring_count != 0u) {
+            pc_ring_dump("unmapped-io unwind");
+            g_pc_ring_count = 0u;
+        }
+        return true;
+    }
     /* Exception delivery (CTR-209): latch the boundary once, at the first
      * instruction where a request is deliverable, then keep yielding so every
      * enclosing body unwinds to the driver, which takes the exception. */
@@ -1072,6 +1142,9 @@ static void call_generated_at(uint32_t pc) {
         ++g_stats.dispatch_misses;
         std::fprintf(stderr, "dispatch miss: pc=0x%08X thumb=%u", pc, thumb);
         nl_err();
+        if (g_irq_entry_enabled && g_pc_ring_count != 0u) {
+            pc_ring_dump("dispatch miss");
+        }
         return;
     }
     ++g_stats.table_entries;
@@ -1294,6 +1367,12 @@ GenResult run_generated() {
     g_cpu.banked_sp[2] = guest_irq_stack_from_image();
 
     call_generated_at(g_start);
+    /* A stop at an impossible PC is only explainable from the instructions that
+     * led to it, so the ring is printed here, where the run has ended and the
+     * ring still holds the last 32 (CTR-214). */
+    if (g_irq_entry_enabled && g_unmapped_io && g_pc_ring_count != 0u) {
+        pc_ring_dump("run stop");
+    }
 
     GenResult out{};
     for (int i = 0; i < 16; ++i) out.r[i] = g_cpu.R[i];
@@ -1376,6 +1455,12 @@ RefResult run_reference() {
            !(g_stop != 0u && (cpu.R[15] & ~1u) == (g_stop & ~1u)) &&
            !g_unmapped_io && !g_service_boundary &&
            steps < kReferenceStepLimit) {
+        if (g_irq_entry_enabled && (cpu.cpsr.mode & 0x1Fu) == 0x12u &&
+            cpu.banked_lr[armv4t::Bank_IRQ] != 0u &&
+            (cpu.R[15] & ~1u) == (cpu.banked_lr[armv4t::Bank_IRQ] & ~1u)) {
+            ref_leave_irq(cpu);
+            continue;  // the stub is not an executed instruction either
+        }
         if (g_irq_entry_enabled && cpu.banked_sp[armv4t::Bank_IRQ] != 0u &&
             dq_guest_irq_deliverable(
                 &g_ds_io.regs.irq,

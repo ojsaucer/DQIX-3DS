@@ -200,6 +200,49 @@ const char *dq_guest_irq_entry_name(dq_guest_irq_entry_result result) {
     return "unknown";
 }
 
+const char *dq_guest_irq_leave_name(dq_guest_irq_leave_result result) {
+    switch (result) {
+    case DQ_GUEST_IRQ_LEFT:
+        return "left";
+    case DQ_GUEST_IRQ_LEAVE_NOT_DUE:
+        return "not-due";
+    case DQ_GUEST_IRQ_LEAVE_REFUSED_STATE:
+        return "invalid-state";
+    }
+    return "unknown";
+}
+
+dq_guest_irq_leave_result dq_guest_irq_leave(dq_guest_cpu *cpu) {
+    if (!dq_cpu_is_initialized(cpu)) {
+        return DQ_GUEST_IRQ_LEAVE_REFUSED_STATE;
+    }
+    if ((cpu->cpsr & DQ_CPSR_MODE_MASK) != (uint32_t)DQ_CPU_MODE_IRQ) {
+        return DQ_GUEST_IRQ_LEAVE_NOT_DUE;
+    }
+    const dq_cpu_bank bank = dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ);
+    const uint32_t lr = cpu->banked_lr[bank];
+    /* LR_irq is what entry wrote (interrupted + 4). The guest's trampoline
+     * returns to it, so reaching it is the return stub's cue. */
+    if (lr == 0u || (cpu->r[15] & ~1u) != (lr & ~1u)) {
+        return DQ_GUEST_IRQ_LEAVE_NOT_DUE;
+    }
+    const uint32_t spsr = cpu->banked_spsr[bank];
+    const uint32_t mode = spsr & DQ_CPSR_MODE_MASK;
+    /* An interrupted CPSR never had IRQ mode: refuse rather than "restore" a
+     * frame that entry could not have built. */
+    if (mode == (uint32_t)DQ_CPU_MODE_IRQ) {
+        return DQ_GUEST_IRQ_LEAVE_REFUSED_STATE;
+    }
+    /* The mode switch banks the live R13/R14 back into the IRQ bank and loads
+     * the interrupted bank's, which is the SP the interrupted code must see. */
+    if (!dq_cpu_set_mode(cpu, (dq_cpu_mode)mode)) {
+        return DQ_GUEST_IRQ_LEAVE_REFUSED_STATE;
+    }
+    cpu->cpsr = spsr;
+    cpu->r[15] = lr;
+    return DQ_GUEST_IRQ_LEFT;
+}
+
 uint32_t dq_guest_irq_stack_from_constants(uint32_t dtcm_base) {
     if (dtcm_base == 0u) {
         return 0u;

@@ -319,6 +319,12 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
         return false;
     }
 
+    /* The return half of the exception (CTR-215): the BIOS stub restores CPSR
+     * and the interrupted bank once the guest reaches LR_irq, which entry set to
+     * interrupted + 4. Without this the interrupted function ran in IRQ mode on
+     * the IRQ stack and its own `pop {pc}` popped a zero. */
+    (void)dq_guest_irq_leave(cpu);
+
     /* 1. One bounded generated slice, if the bank owns the current PC. The
      *    budget is the instruction count the runtime has already retired plus
      *    this step's allowance, because the bank's own yield check compares a

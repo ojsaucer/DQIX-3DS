@@ -51,6 +51,45 @@ TEST_CASE(test_guest_irq_entry_builds_the_exception_state) {
     CHECK_EQ_INT(cpu.r[13], 0x027E1000u);
 }
 
+/* CTR-215: the return half. Entry stores LR_irq = interrupted + 4, so the
+ * guest's trampoline returning there is the BIOS stub's cue: CPSR comes from
+ * SPSR_irq and R13/R14 from the interrupted bank. */
+TEST_CASE(test_guest_irq_leave_restores_the_interrupted_state) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    dq_guest_cpu cpu;
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x1Fu; /* System mode, I clear */
+    cpu.r[13] = 0x027E1000u;
+    cpu.r[14] = 0x02000FF0u;
+    cpu.banked_sp[DQ_CPU_BANK_IRQ] = 0x027E3F00u;
+
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_ENTERED);
+
+    /* Still inside the handler: nothing to restore yet. */
+    CHECK_EQ_INT(dq_guest_irq_leave(&cpu), DQ_GUEST_IRQ_LEAVE_NOT_DUE);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_IRQ);
+    CHECK_EQ_INT(cpu.r[13], 0x027E3F00u);
+
+    /* The trampoline returns to LR_irq: the stub's moment. */
+    cpu.r[15] = 0x02001004u;
+    CHECK_EQ_INT(dq_guest_irq_leave(&cpu), DQ_GUEST_IRQ_LEFT);
+    CHECK_EQ_INT(cpu.cpsr, 0x1Fu);
+    CHECK_EQ_INT(cpu.r[13], 0x027E1000u);
+    CHECK_EQ_INT(cpu.r[14], 0x02000FF0u);
+    CHECK_EQ_INT(cpu.r[15], 0x02001004u);
+    CHECK_EQ_STR(dq_guest_irq_leave_name(DQ_GUEST_IRQ_LEFT), "left");
+    CHECK_EQ_STR(dq_guest_irq_leave_name(DQ_GUEST_IRQ_LEAVE_NOT_DUE),
+                 "not-due");
+
+    /* The interrupted bank stays live: a second visit is not a return. */
+    CHECK_EQ_INT(dq_guest_irq_leave(&cpu), DQ_GUEST_IRQ_LEAVE_NOT_DUE);
+}
+
 TEST_CASE(test_guest_irq_entry_is_masked) {
     dq_guest_irq irq;
     dq_guest_irq_init(&irq);
@@ -371,6 +410,7 @@ TEST_CASE(test_guest_timer_out_of_range_index_is_ignored) {
 
 void test_guest_irq_all(void) {
     test_guest_irq_entry_builds_the_exception_state();
+    test_guest_irq_leave_restores_the_interrupted_state();
     test_guest_irq_entry_is_masked();
     test_guest_irq_deliverable_rule();
     test_guest_irq_stack_from_constants();
