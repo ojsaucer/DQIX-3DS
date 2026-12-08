@@ -72,6 +72,7 @@ def main():
         depth_limit = int(sys.argv[sys.argv.index("--depth") + 1])
     if "--out" in sys.argv:
         out_path = sys.argv[sys.argv.index("--out") + 1]
+    forward = "--forward" in sys.argv
 
     with open(image_path, "rb") as handle:
         image = handle.read()
@@ -92,6 +93,19 @@ def main():
         low = function["addr"]
         high = low + function["size"]
         for site, target in branches(image):
+            if forward:
+                # A callee: the branch lives in this function and lands in it.
+                if not (low <= site < high):
+                    continue
+                callee = containing(functions, target & 0xFFFFFFFC)
+                if callee is None:
+                    edges.append((function["name"], site, None))
+                    continue
+                edges.append((function["name"], site, callee["name"]))
+                if callee["addr"] not in chosen:
+                    chosen[callee["addr"]] = callee
+                    frontier.append((callee, depth + 1))
+                continue
             if not (low <= target < high) or (target & 0xFFFFFFFC) == 0:
                 continue
             caller = containing(functions, site)
@@ -106,12 +120,18 @@ def main():
     ordered = sorted(chosen.values(), key=lambda f: f["addr"])
     total = sum(f["size"] for f in ordered)
     print("root: %s (0x%08X, %d bytes)" % (root["name"], root["addr"], root["size"]))
-    print("call path: %d function(s) reached upward, %d bytes" % (len(ordered), total))
+    print("call path: %d function(s) reached %s, %d bytes"
+          % (len(ordered), "downward" if forward else "upward", total))
     for function in ordered:
         print("  0x%08X %-24s %5d bytes" % (function["addr"], function["name"], function["size"]))
     for target_name, site, caller_name in edges:
-        print("  call at 0x%08X reaches %s (from %s)"
-              % (site, target_name, caller_name or "no function (data or unmapped)"))
+        if forward:
+            # edges are (function, site, callee): the branch is in `function`.
+            print("  call at 0x%08X in %s lands in %s"
+                  % (site, target_name, caller_name or "no function (data or unmapped)"))
+        else:
+            print("  call at 0x%08X reaches %s (from %s)"
+                  % (site, target_name, caller_name or "no function (data or unmapped)"))
 
     # Refuse overlapping extents instead of silently merging them.
     for index, first in enumerate(ordered):
@@ -123,7 +143,8 @@ def main():
     if out_path:
         payload = {
             "source": ("references/dqix-decomp/config/usa/arm9/symbols.txt via "
-                       "tools/measure/call_path.py, walking up from 0x%08X" % start),
+                       "tools/measure/call_path.py, walking %s from 0x%08X"
+                       % ("down" if forward else "up", start)),
             "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
             "load_address": BASE,
             "size": len(image),

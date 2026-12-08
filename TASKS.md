@@ -2023,6 +2023,28 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-235 — The wait loop's forward path adds nothing, and that is the measurement
+- Owner: recompiler coverage (criterion 4). Status: **verified-host**, measured
+  dead end; coverage unchanged.
+- `tools/measure/call_path.py --forward` now walks callees instead of callers
+  (a branch inside a chosen function whose target resolves to a symbol), with
+  the same extent and overlap rules, and prints each edge as
+  `call at 0x… in <function> lands in <callee>`.
+- **Measured:** from `_Z25InterruptWaitLoopFunctionPv` (0x020C7C30), depth 2 and
+  depth 4 both give `3 function(s) reached downward, 48 bytes`:
+  `0x020C7C30` itself, `0x020C96E8 _Z19EnableIRQInterruptsv` (20 B) and
+  `0x020C9BF0 func_020c9bf0` (12 B), with edges at `0x020C7C34` and
+  `0x020C7C38`. All three are already in `arm9_state.toml`; the bank's 72 bytes
+  are those 48 plus the 24-byte harness entry.
+- **So the forward batch buys 0 new bytes, and that is a result:** the state's
+  own scenario cannot justify more coverage through BL — the loop calls exactly
+  two things and neither calls anything. Further bytes need a different
+  scenario, not a wider walk.
+- **Coverage stays at 72 bytes (0.00724%)**, unchanged and stated as such.
+- The timer block is closed as "cannot be located from this file alone without a
+  second source" (CTR-234); the scan's report stands and no further turns go to
+  that offset.
+
 ### CTR-234 — The state's own IE/IF cannot wake the wait loop, and that is measured
 - Owner: oracle (priority 10) + interrupt boundary (priority 4). Status:
   **verified-host**; the delivery gate refuses by name and the match is unchanged.
