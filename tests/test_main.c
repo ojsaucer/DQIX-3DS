@@ -38,6 +38,7 @@ void test_scene_all(void);
 void test_mln_state_all(void);
 void test_nsbmd_pairings_all(void);
 void test_nsbmd_draws_all(void);
+void test_oracle_all(void);
 
 int main(void) {
     test_core_all();
@@ -75,6 +76,7 @@ int main(void) {
     test_mln_state_all();
     test_nsbmd_pairings_all();
     test_nsbmd_draws_all();
+    test_oracle_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

@@ -1935,6 +1935,45 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 
 ## Next (unblocked)
 
+### CTR-228 — The priority-10 differential, with mismatches that say what they mean
+- Owner: oracle. Status: **verified-host** (module + tool + fixtures); the native
+  tuple that this compares has not been produced yet, and that is stated, not
+  hidden. Priority 10.
+- `include/dqix3ds/oracle.h` + `src/core/oracle.c`: `dq_oracle_compare()` takes a
+  parsed melonDS state and a native tuple `{pc, cpsr, ram_digest, ram_size,
+  has_ram}` and returns per-field `MATCH` / `MISMATCH` / `NOT_COMPARABLE` plus a
+  fixed meaning:
+  - pc differs -> "different execution point (pc differs): memory is not
+    comparable yet";
+  - cpsr differs -> "same pc, different cpsr (mode or flags): different
+    execution state";
+  - no native digest, or `ram_size` != 16 MiB -> "not comparable ... covers a
+    different extent", never "equal";
+  - digest differs -> "same execution point, different memory contents".
+  The comparison is never retuned to produce a match; the extent check exists so
+  a digest over other bytes cannot be reported as agreement.
+- `tools/measure/oracle_diff.c` (`make -f Makefile.host oracle-diff`) reads a
+  state read-only and compares a supplied tuple. Measured on the two existing
+  states with their own values:
+  `oracle_diff measure-scene.mln 0x020C9BFC 0x1F 0xF9F83E83 16777216` ->
+  `pc/cpsr/ram match`, "identical at this point". The same state against the
+  other state's digest `0xBDA7440E` -> `ram: MISMATCH`, "same execution point,
+  different memory contents". `throughput_state.mln` with `none` or with a
+  `ram_size` of 8,388,608 -> `ram: not comparable`, "different extent".
+- Fixtures (`tests/test_oracle.c`) build the synthetic state and assert all four
+  outcomes, including that a missing digest is `not comparable` and not a match.
+  Host suite **276,584 checks, 0 failures** (31 new).
+- **Measured blocker:** the native savestate format (`dq_savestate`) serializes
+  the 45 CPU words, the return stack and the active bank — deliberately not
+  guest RAM. So a native `pc`/`cpsr` tuple can be produced from a native blob
+  today (r[15] is word 15 of the CPU payload), but a native MainRAM digest has to
+  be computed by whatever owns the memory (the harness or the runtime), and this
+  module takes it as an input rather than inventing one. That is the remaining
+  half of the differential, and it is the next item.
+- Nothing here is gameplay, rendering or hardware evidence: it is a host-side
+  comparison of two state descriptions.
+
+
 ### CTR-227 — Per-material draws from the render command list; header field corrected
 - Owner: assets/rendering. Status: **verified-host** (fixtures) plus a measured
   survey; unrun on hardware. Priority 8 + 9.

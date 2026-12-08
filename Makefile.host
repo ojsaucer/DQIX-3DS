@@ -45,6 +45,7 @@ PROBE   := build/host/reset_probe
 MLNPROBE := build/host/mln_probe
 NSBTX_SURVEY := build/host/nsbtx_survey
 NSBMD_SURVEY := build/host/nsbmd_survey
+ORACLE_DIFF := build/host/oracle_diff
 BUDGET  := build/host/budget_probe
 
 .PHONY: all test clean fixtures python-test check reset-probe budget-probe \
@@ -87,6 +88,12 @@ $(NSBTX_SURVEY): $(CORE) tools/measure/nsbtx_survey.c
 
 $(NSBMD_SURVEY): $(CORE) tools/measure/nsbmd_survey.c
 	$(call link,$@,,$(CORE) tools/measure/nsbmd_survey.c)
+
+$(ORACLE_DIFF): $(CORE) tools/measure/oracle_diff.c
+	$(call link,$@,,$(CORE) tools/measure/oracle_diff.c)
+
+oracle-diff: $(ORACLE_DIFF)
+	$(call identity,$(ORACLE_DIFF))
 
 nsbmd-survey: $(NSBMD_SURVEY)
 	$(call identity,$(NSBMD_SURVEY))
