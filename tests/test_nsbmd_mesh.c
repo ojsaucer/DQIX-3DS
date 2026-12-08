@@ -64,7 +64,10 @@ static size_t build_bmd0_with_list(uint8_t *buf, const uint32_t *list,
     m[0x26] = 1u; /* polygons */
     m[0x28] = 1u; /* triangles */
 
-    uint8_t *s = buf + 0xA0u; /* model + 0x40 */
+    /* The shape dictionary (model+0x40). Its data entry is relative to the
+     * dictionary, as the cartridge's are (CTR-255), so the value 0x20 puts the
+     * shape record at 0xA0+0x20 = 0xC0. */
+    uint8_t *s = buf + 0xA0u;
     s[1] = 1u;
     s[4] = 8u;
     s[6] = 0x0Cu;
@@ -72,9 +75,16 @@ static size_t build_bmd0_with_list(uint8_t *buf, const uint32_t *list,
     s[0x0D] = 0u;
     s[0x0E] = 8u;
     s[0x0F] = 0u;
-    v = (uint32_t)(list_at - 0x60u); /* display list, from the model */
+    v = 0x20u; /* shape record, from the dictionary */
     memcpy(s + 0x10, &v, 4u);
     memcpy(s + 0x14, "shape", 5u);
+
+    /* The record: +0x08 display list offset from the record, +0x0C its size. */
+    uint8_t *record = s + 0x20u;
+    v = (uint32_t)(list_at - (0xA0u + 0x20u));
+    memcpy(record + 8u, &v, 4u);
+    v = (uint32_t)(list_words * 4u);
+    memcpy(record + 12u, &v, 4u);
 
     memcpy(buf + list_at, list, list_words * 4u);
     return size;
@@ -216,9 +226,101 @@ TEST_CASE(test_mesh_refuses_a_list_that_ends_mid_primitive) {
     CHECK_EQ_STR(dq_mesh_error_name(merr), "truncated");
 }
 
+/* MTX_SCALE takes three 1.19.12 axis scales and folds them into the positions
+ * after it; MTX_RESTORE drops them; VTX_DIFF adds its deltas to the current
+ * position. The parameter count is the measured one: three parameters walk all
+ * 51 shapes of the six `data/enemy/z077a_*` models to exactly their declared
+ * size (one or two leave 10 of them short). */
+TEST_CASE(test_mesh_applies_mtx_scale_then_restores) {
+    const uint32_t list[] = {
+        PACK4(0x1B, 0x40, 0x23, 0x00), /* MTX_SCALE, BEGIN, VTX_16 */
+        f12(2.0f), f12(2.0f), f12(2.0f), /* the three axis scales */
+        0u,                              /* BEGIN: separate triangles */
+        (f12(1.0f) | (f12(2.0f) << 16)), /* x, y */
+        f12(3.0f),                       /* z */
+        PACK4(0x23, 0x23, 0x14, 0x23), /* two more scaled, then MTX_RESTORE */
+        (f12(1.0f) | (f12(2.0f) << 16)), f12(3.0f),
+        (f12(1.0f) | (f12(2.0f) << 16)), f12(3.0f),
+        0u, /* MTX_RESTORE's stored matrix index */
+        (f12(1.0f) | (f12(2.0f) << 16)), /* after the restore: unstored size */
+        f12(3.0f),
+        PACK4(0x41, 0x00, 0x00, 0x00),
+        0u,
+    };
+    uint8_t buf[0x200];
+    const size_t size = build_bmd0_with_list(buf, list, sizeof list / 4u);
+    dq_nsbmd bmd;
+    dq_nsbmd_error err = DQ_NSBMD_ERR_SHORT;
+    CHECK(dq_nsbmd_parse(buf, size, &bmd, &err));
+    dq_mesh mesh;
+    dq_mesh_error merr = DQ_MESH_ERR_STATE;
+    CHECK(dq_nsbmd_decode_shape(&bmd, &bmd.models[0], &bmd.models[0].shapes[0],
+                                &mesh, &merr));
+    CHECK_EQ_INT(mesh.vertex_count, 4u);
+    CHECK(mesh.vertices[0].x > 1.999f && mesh.vertices[0].x < 2.001f);
+    CHECK(mesh.vertices[0].z > 5.999f && mesh.vertices[0].z < 6.001f);
+    /* After MTX_RESTORE the next vertex is back at its stored size. */
+    CHECK(mesh.vertices[3].x > 0.999f && mesh.vertices[3].x < 1.001f);
+    CHECK(mesh.vertices[3].z > 2.999f && mesh.vertices[3].z < 3.001f);
+}
+
+TEST_CASE(test_mesh_adds_vtx_diff_deltas) {
+    const uint32_t list[] = {
+        PACK4(0x40, 0x23, 0x28, 0x23), /* BEGIN, VTX_16, VTX_DIFF, VTX_16 */
+        0u,                            /* separate triangles */
+        (f12(1.0f) | (f12(1.0f) << 16)),
+        f12(1.0f),
+        /* three signed 10-bit deltas, 4.6: +1.0, -1.0, +0.5 */
+        (64u) | (0x3C0u << 10) | (32u << 20),
+        (f12(5.0f) | (f12(5.0f) << 16)), /* third vertex, one triangle */
+        f12(5.0f),
+        PACK4(0x41, 0x00, 0x00, 0x00),
+        0u, /* END_VTXS takes none: the closing dummy word */
+    };
+    uint8_t buf[0x200];
+    const size_t size = build_bmd0_with_list(buf, list, sizeof list / 4u);
+    dq_nsbmd bmd;
+    dq_nsbmd_error err = DQ_NSBMD_ERR_SHORT;
+    CHECK(dq_nsbmd_parse(buf, size, &bmd, &err));
+    dq_mesh mesh;
+    dq_mesh_error merr = DQ_MESH_ERR_STATE;
+    CHECK(dq_nsbmd_decode_shape(&bmd, &bmd.models[0], &bmd.models[0].shapes[0],
+                                &mesh, &merr));
+    CHECK_EQ_INT(mesh.vertex_count, 3u);
+    CHECK(mesh.vertices[1].x > 1.999f && mesh.vertices[1].x < 2.001f);
+    CHECK(mesh.vertices[1].y > -0.001f && mesh.vertices[1].y < 0.001f);
+    CHECK(mesh.vertices[1].z > 1.499f && mesh.vertices[1].z < 1.501f);
+}
+
+TEST_CASE(test_mesh_reports_the_refused_command) {
+    const uint32_t list[] = {
+        PACK4(0x21, 0x99, 0x00, 0x00), /* NORMAL then an undocumented opcode */
+        0u,
+    };
+    uint8_t buf[0x200];
+    const size_t size = build_bmd0_with_list(buf, list, sizeof list / 4u);
+    dq_nsbmd bmd;
+    dq_nsbmd_error err = DQ_NSBMD_ERR_SHORT;
+    CHECK(dq_nsbmd_parse(buf, size, &bmd, &err));
+    dq_mesh mesh;
+    dq_mesh_error merr = DQ_MESH_ERR_STATE;
+    dq_mesh_cmd_diagnostic diag;
+    memset(&diag, 0, sizeof diag);
+    CHECK(!dq_nsbmd_decode_shape_ex(&bmd, &bmd.models[0],
+                                    &bmd.models[0].shapes[0], &mesh, &merr,
+                                    &diag));
+    CHECK_EQ_STR(dq_mesh_error_name(merr), "command");
+    CHECK_EQ_INT(diag.opcode, 0x99u);
+    /* The opcode byte sits in the second byte of the list's first word. */
+    CHECK_EQ_INT(diag.offset, 1u);
+}
+
 void test_nsbmd_mesh_all(void) {
     test_mesh_decodes_a_triangle_list();
     test_mesh_decodes_a_triangle_strip();
     test_mesh_refuses_undocumented_commands();
     test_mesh_refuses_a_list_that_ends_mid_primitive();
+    test_mesh_applies_mtx_scale_then_restores();
+    test_mesh_adds_vtx_diff_deltas();
+    test_mesh_reports_the_refused_command();
 }

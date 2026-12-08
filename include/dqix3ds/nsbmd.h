@@ -71,7 +71,11 @@ typedef enum dq_nsbmd_error {
 
 typedef struct dq_nsbmd_shape {
     char name[DQ_NSBMD_NAME_SIZE + 1u]; /* NUL-terminated copy for callers */
-    uint32_t offset;                    /* display-list start, from the model */
+    uint32_t offset; /* the shape record, from the model (already includes the
+                      * shape dictionary's own offset: the dictionary's data
+                      * entries are relative to the dictionary). The record's
+                      * +0x08/+0x0C hold the display list's offset from the
+                      * record and its size. */
 } dq_nsbmd_shape;
 
 typedef struct dq_nsbmd_model {
@@ -141,12 +145,28 @@ typedef enum dq_mesh_error {
 
 const char *dq_mesh_error_name(dq_mesh_error error);
 
+/* Where a refused display-list command was found: the opcode byte and its
+ * offset from the model start. Filled only when the walk fails with
+ * DQ_MESH_ERR_COMMAND, so a real file's unsupported opcode is reported as a
+ * byte rather than described vaguely (CTR-255). */
+typedef struct dq_mesh_cmd_diagnostic {
+    uint8_t opcode;
+    uint64_t offset; /* from the model start */
+} dq_mesh_cmd_diagnostic;
+
 /* Decodes `shape` of `model` (both from a successful dq_nsbmd_parse) into `out`.
  * `out` is cleared first. The display-list offset is relative to the model, as
  * the format stores it. */
 bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
                            const dq_nsbmd_shape *shape, dq_mesh *out,
                            dq_mesh_error *error);
+
+/* Same decode, plus the failing command's opcode and offset when the list is
+ * refused. `diagnostic` may be NULL. */
+bool dq_nsbmd_decode_shape_ex(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
+                              const dq_nsbmd_shape *shape, dq_mesh *out,
+                              dq_mesh_error *error,
+                              dq_mesh_cmd_diagnostic *diagnostic);
 
 /* ── Material -> texture/palette pairings ──────────────────────────────
  *

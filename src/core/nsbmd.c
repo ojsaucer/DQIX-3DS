@@ -178,7 +178,13 @@ static bool parse_model(const uint8_t *data, uint64_t size, uint64_t model_at,
                 *error = DQ_NSBMD_ERR_DICT;
                 return false;
             }
-            out->shapes[i].offset = rd32(data + at);
+            /* The dictionary's data entries are relative to the dictionary,
+             * not to the model: on `data/enemy/z077a_e2.chr` the six shapes
+             * land at model+0x7B4+entry, and their headers' display lists then
+             * decode to the model's own 709 vertices and 403 triangles
+             * (CTR-255). Added here so `model->offset + shape->offset` is the
+             * shape record for every caller. */
+            out->shapes[i].offset = out->shape_dict_offset + rd32(data + at);
             dict_name(data, &dict, i, out->shapes[i].name);
         }
         out->shape_count = shapes;

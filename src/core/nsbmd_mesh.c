@@ -31,6 +31,7 @@ static int params_for(unsigned op) {
     switch (op) {
     case 0x00u:
         return 0; /* no-op */
+    case 0x14u: /* MTX_RESTORE: drops the scale */
     case 0x20u: /* COLOR */
     case 0x21u: /* NORMAL */
     case 0x22u: /* TEXCOORD */
@@ -38,6 +39,7 @@ static int params_for(unsigned op) {
     case 0x25u: /* VTX_XY */
     case 0x26u: /* VTX_XZ */
     case 0x27u: /* VTX_YZ */
+    case 0x28u: /* VTX_DIFF: deltas added to the current position */
     case 0x29u: /* POLYGON_ATTR, consumed and unused */
     case 0x2Au: /* TEXIMAGE_PARAM */
     case 0x2Bu: /* PLTT_BASE */
@@ -45,6 +47,11 @@ static int params_for(unsigned op) {
         return 1;
     case 0x23u: /* VTX_16 */
         return 2;
+    case 0x1Bu: /* MTX_SCALE: three fixed-point axis scales. Measured, not
+                 * assumed: over 51 shapes in six `data/enemy/z077a_*` models
+                 * only three parameters walk every list to exactly its
+                 * declared size (one or two leave 10 of 51 short). */
+        return 3;
     case 0x41u: /* END_VTXS */
         return 0;
     default:
@@ -76,6 +83,13 @@ typedef struct decode_state {
     int primitive;          /* -1: not inside BEGIN_VTXS */
     unsigned begin_vertex;  /* first vertex index of the current list */
     unsigned strip_parity;
+    /* The matrix scale folded into the positions that follow (MTX_SCALE), and
+     * dropped again by MTX_RESTORE. docs/re/ASSET_FORMATS.md ("The position
+     * scale") records that this is the model's up-scale on all 126,616
+     * occurrences on the cartridge, so a vertex is stored multiplied by it. */
+    float scale_x;
+    float scale_y;
+    float scale_z;
 } decode_state;
 
 static bool push_vertex(decode_state *st, dq_mesh_error *error) {
@@ -83,7 +97,11 @@ static bool push_vertex(decode_state *st, dq_mesh_error *error) {
         *error = DQ_MESH_ERR_NO_SPACE;
         return false;
     }
-    st->mesh->vertices[st->mesh->vertex_count++] = st->current;
+    dq_mesh_vertex v = st->current;
+    v.x *= st->scale_x;
+    v.y *= st->scale_y;
+    v.z *= st->scale_z;
+    st->mesh->vertices[st->mesh->vertex_count++] = v;
     return true;
 }
 
@@ -166,9 +184,14 @@ static bool flush_list(decode_state *st, dq_mesh_error *error) {
     return true;
 }
 
-bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
-                           const dq_nsbmd_shape *shape, dq_mesh *out,
-                           dq_mesh_error *error) {
+bool dq_nsbmd_decode_shape_ex(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
+                              const dq_nsbmd_shape *shape, dq_mesh *out,
+                              dq_mesh_error *error,
+                              dq_mesh_cmd_diagnostic *diagnostic) {
+    if (diagnostic != NULL) {
+        diagnostic->opcode = 0u;
+        diagnostic->offset = 0u;
+    }
     dq_mesh_error ignored;
     if (error == NULL) {
         error = &ignored;
@@ -181,12 +204,29 @@ bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
     }
     memset(out, 0, sizeof *out);
 
-    const uint64_t start = (uint64_t)model->offset + shape->offset;
-    const uint64_t end = (uint64_t)bmd->size;
+    /* The shape record is a 16-byte header; its display list starts at its own
+     * +0x08 offset and runs for the +0x0C size (references/wiki/NSBMD.md,
+     * "Shape"). Read from the file rather than assumed: on
+     * `data/enemy/z077a_e2.chr` the six records point at lists that decode to
+     * exactly the model's 709 vertices and 403 triangles. */
+    const uint64_t record = (uint64_t)model->offset + shape->offset;
+    if (record + 16u > (uint64_t)bmd->size) {
+        *error = DQ_MESH_ERR_RANGE;
+        return false;
+    }
+    const uint32_t list_offset = rd32(bmd->data + record + 8u);
+    const uint32_t list_size = rd32(bmd->data + record + 12u);
+    const uint64_t start = record + list_offset;
+    const uint64_t end = start + list_size;
+    if (list_size < 4u || end > (uint64_t)bmd->size) {
+        *error = DQ_MESH_ERR_RANGE;
+        return false;
+    }
     decode_state st;
     memset(&st, 0, sizeof st);
     st.mesh = out;
     st.primitive = -1;
+    st.scale_x = st.scale_y = st.scale_z = 1.0f;
 
     uint64_t at = start;
     while (at + 4u <= end) {
@@ -199,6 +239,10 @@ bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
             const int n = params_for(ops[i]);
             if (n < 0) {
                 *error = DQ_MESH_ERR_COMMAND;
+                if (diagnostic != NULL) {
+                    diagnostic->opcode = (uint8_t)ops[i];
+                    diagnostic->offset = at + i - start;
+                }
                 memset(out, 0, sizeof *out);
                 return false;
             }
@@ -233,6 +277,7 @@ bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
             }
             const uint32_t p0 = n > 0 ? rd32(bmd->data + param_at) : 0u;
             const uint32_t p1 = n > 1 ? rd32(bmd->data + param_at + 4u) : 0u;
+            const uint32_t p2 = n > 2 ? rd32(bmd->data + param_at + 8u) : 0u;
             param_at += (uint64_t)n * 4u;
             switch (op) {
             case 0x21u: /* NORMAL, 1.9 fixed per axis */
@@ -286,6 +331,31 @@ bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
                     return false;
                 }
                 break;
+            case 0x14u: /* MTX_RESTORE: loads a stored matrix, so the scale
+                         * applied by MTX_SCALE no longer applies. */
+                st.scale_x = st.scale_y = st.scale_z = 1.0f;
+                break;
+            case 0x1Bu:
+                /* MTX_SCALE: three 1.19.12 fixed-point axis scales, equal in
+                 * practice (the reference records the up-scale on all 126,616
+                 * occurrences), and folded into the positions after it. */
+                st.scale_x = (float)(int32_t)p0 / 4096.0f;
+                st.scale_y = (float)(int32_t)p1 / 4096.0f;
+                st.scale_z = (float)(int32_t)p2 / 4096.0f;
+                break;
+            case 0x28u:
+                /* VTX_DIFF: three signed 10-bit deltas added to the current
+                 * position (references/wiki/NSBMD.md, display list table). The
+                 * field width and 4.6 fraction match VTX_10, the one other
+                 * 10-bit format the same list defines. */
+                st.current.x += fx((int32_t)(p0 & 0x3FFu), 10u, 6u);
+                st.current.y += fx((int32_t)((p0 >> 10) & 0x3FFu), 10u, 6u);
+                st.current.z += fx((int32_t)((p0 >> 20) & 0x3FFu), 10u, 6u);
+                if (!push_vertex(&st, error)) {
+                    memset(out, 0, sizeof *out);
+                    return false;
+                }
+                break;
             case 0x40u: /* BEGIN_VTXS: flush the previous list first */
                 if (!flush_list(&st, error)) {
                     memset(out, 0, sizeof *out);
@@ -319,4 +389,10 @@ bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
         return false;
     }
     return true;
+}
+
+bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
+                           const dq_nsbmd_shape *shape, dq_mesh *out,
+                           dq_mesh_error *error) {
+    return dq_nsbmd_decode_shape_ex(bmd, model, shape, out, error, NULL);
 }

@@ -334,7 +334,28 @@ printf '  arm9_block: %s functions\n' "$ARM9_FUNCTIONS"
 if [ -n "$ITCM_FUNCTIONS" ]; then
     printf '  arm9_itcm:  %s functions\n' "$ITCM_FUNCTIONS"
 fi
+# ── coverage, from the emitted manifest and TOML ────────────────────────────
+# The figure a report quotes is read back from what this run emitted, never from
+# a remembered number (CTR-251, CTR-255). A missing tool leaves the bank as it
+# is: this step only reads the emitted files.
+COVERAGE=""
+if [ -f "$REPO_ROOT/tools/ctr016/emitted_coverage.py" ]; then
+    COVERAGE=$("$PYTHON" "$REPO_ROOT/tools/ctr016/emitted_coverage.py" --bank "$OUT" 2>/dev/null |
+        sed -n 's/^together //p' | tail -1) || COVERAGE=""
+fi
+if [ -n "$COVERAGE" ]; then
+    printf 'coverage: %s\n' "$COVERAGE" >>"$OUT/manifest.txt"
+fi
+
+printf '\nbank: %s\n' "$OUT"
+printf '  arm9_block: %s functions\n' "$ARM9_FUNCTIONS"
+if [ -n "$ITCM_FUNCTIONS" ]; then
+    printf '  arm9_itcm:  %s functions\n' "$ITCM_FUNCTIONS"
+fi
 printf '  manifest:   %s\n' "$OUT/manifest.txt"
+if [ -n "$COVERAGE" ]; then
+    printf '  coverage:   %s of the 4 MiB ARM9 window\n' "$COVERAGE"
+fi
 if [ "$PROFILE" = wide ]; then
     printf '\nlink it:  make BANK=%s\n' "$OUT"
 else

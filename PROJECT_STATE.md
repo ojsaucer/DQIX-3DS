@@ -25,8 +25,22 @@ The single status line for the bank loop; everything else here is history.
   reachable functions from the reset closure (`--reachable --from <frontier>`),
   refuses any overlap, and records a reason per function. One rebuild now buys
   a subsystem, not a function.
+- **Interrupts (CTR-254):** production and the host harness now share one entry,
+  `dq_guest_irq_enter`; the IRQ lands on the guest handler at `DTCM+0x3FFC` and
+  the vector-table stub is gone. DTCM is modelled at `0x027E0000` with the
+  `0x02400000` mirror split around it, and a Thumb interrupt returns to
+  `interrupted + 2`. Host tests: **276,836 checks, 0 failures**.
+- **Graphics (CTR-255):** textured NSBMD reaches the mesh headlessly. Two layout
+  bugs were found by measurement: shape entries are relative to the shape
+  **dictionary**, and the display list hangs off the shape record's `+0x08`.
+  With both fixed, `data/enemy/z077a_e2.chr` decodes its six shapes to the
+  model's own 709 vertices / 403 triangles, and of 150 BMD0 containers **113
+  decode** (4,055 triangles; the other 37 have no shapes at all). `MTX_SCALE`
+  takes three parameters — measured over 51 shapes. Texel decode waits on
+  finding the texture sets: no `BTX0` member exists under `data/` in this dump.
+  Host suite: **276,854 checks, 0 failures**.
 - **Next:** a device run of this 438-function package to see which frontier the
-  guest reaches next, then the graphics workstream's textured NSBMD run.
+  guest reaches next, and the list-base fix that unblocks textured geometry.
 
 ## First hardware-verified PICA200 frame (2026-12-08, CTR-175)
 

@@ -494,6 +494,59 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   `_Z15PopulateContextP16ProcessorContextjjjjj`
   (`0x020C75B4..0x020C76B0`, 252 B; `0x020C76AC` is its last instructions).
 
+## CTR-254 — One interrupt entry for production and the harness (2026-12-08)
+
+- `take_irq()` in `src/core/game_runtime.c` now enters through
+  `dq_guest_irq_enter`, the same function the host harness uses: the IRQ lands
+  on the guest-installed handler at `DTCM+0x3FFC`, not on the vector-table stub
+  at `0x18`. The old vector-based entry is gone from the production path.
+- The DTCM is modelled as real 16 KiB at `0x027E0000` and the `0x02400000` RAM
+  mirror is split around it (`DQ_GAME_RAM_MIRROR_ALIASES 2`), so a handler
+  installed at the DTCM top reads back where the game wrote it.
+- Thumb interruptions now return `LR_irq = interrupted + 2` (a hard-coded +4
+  before); ARM keeps +4.
+- Every outcome is named rather than inferred: `g_irq_verdict` plus
+  `dq_game_runtime_irq_refusal_reason()`, `out->vector` is the entered handler,
+  `vector_unbanked` is an IRQ-mode PC outside the bank, and `src/ctr/main.c`
+  prints `irq_last=<verdict>` on the guest line.
+- Host tests: **276,836 checks, 0 failures** (was 276,751). New assertions pin
+  the no-handler refusal, the DTCM not being a RAM alias, and
+  `alias_count == DQ_GAME_RAM_MIRROR_ALIASES`.
+
+## CTR-255 — Textured NSBMD: decode widened, container found, list base open (2026-12-08)
+
+- `tools/measure/nsbmd_textured.c` now finds `BMD0`/`BTX0` inside NARC members
+  and LZ10 streams, and prints the member it came from. Measured in the owner's
+  dump: 2,605 containers under `data/` carry a BMD0 stamp.
+- The display list gained the reference's remaining geometry commands: `0x28`
+  `VTX_DIFF` (signed 10-bit deltas added to the current position), `MTX_RESTORE`
+  (drops the scale) and `MTX_SCALE`, whose up-scale is folded into the positions
+  that follow. `dq_nsbmd_decode_shape_ex` reports the refused opcode and its
+  offset, so a refusal is a byte rather than the word `command`.
+- **Two layout bugs found and fixed by measurement.** A sweep of 60 BMD0
+  containers decoded none: every refusal was `command` at the list's first word.
+  Reading `data/enemy/z077a_e2.chr` by hand showed why:
+  1. the shape dictionary's data entries are relative to the **dictionary**, not
+     the model (`model+0x7B4+entry`), and
+  2. a shape's display list is behind the record's own `+0x08` offset / `+0x0C`
+     size, not at the record itself.
+  With both, the six shapes of that model decode to 98+70+145+92+256+48 = **709
+  vertices** and 403 triangles — exactly the counts in the model's own header.
+- `MTX_SCALE` (`0x1B`) is **three** parameters, not one: over 51 shapes in six
+  `z077a_*` models, one or two parameters leave 10 of 51 lists short of their
+  declared size; three walk every list to exactly its end.
+- **Measured on the cartridge after the fix:** of 150 BMD0-bearing containers,
+  **113 decode** (100% of those whose model has a shape) for **4,055 triangles**;
+  the other 37 are models with no shapes at all. `data/enemy/z077a_e2.chr`
+  polygon0: 98 vertices, 174 indices, vertex digest `0xB4AE539566532792`; its
+  material 0 pairs to texture `z028b_02` and palette `z028b_01_pl`.
+- Texel decode on ROM data is **not** demonstrated yet: no container under
+  `data/` in this dump carries a `BTX0` member (0 found), so the texture set has
+  to be located elsewhere first. The NSBTX reader itself is host-tested.
+- The tool is host-only: it prints counts and FNV-1a digests of the decoded
+  vertices/texels and writes nothing. The PICA200 draw stays
+  `implemented-unverified` until a device run shows it.
+
 ## Next (unblocked)
 
 - Batch bank expansion is now the loop: `tools/ctr016/seed_batch.py
@@ -501,12 +554,12 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   batch, `scripts/emit_target_bank.sh` re-emits, and
   `tools/ctr016/emitted_coverage.py` prints the coverage that build carries.
   The next batch starts from the frontier in the newest report entry.
-- Graphics workstream: textured NSBMD draw on the PICA200 is implemented and
-  host-tested (`tests/test_nsbmd*`, `src/ctr/model_view.c`); the next step is a
-  device run with a game model on the SD card.
-- Interrupt consolidation: the production runtime still takes the vector-based
-  entry path while the harness has the unified one; merging them is queued
-  behind the next bank batch.
+- Graphics workstream: the display-list **base** is the open item (CTR-255).
+  The decoder and its headless tool are in place and widened; the shape header
+  points at bytes that are not a command word, so the next step is to settle
+  where a model's list really starts, then re-run the digests on a game model.
+- A device run of the 438-function package: the console's FTP came up this turn
+  and the previous package uploaded, so the next package can go straight to it.
 
 ## Record maintenance
 

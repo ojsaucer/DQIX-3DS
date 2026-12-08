@@ -125,7 +125,9 @@ TEST_CASE(test_nsbmd_parses_the_container_and_shape_dictionary) {
     CHECK_EQ_INT(m->shape_dict_offset, 0x40u);
     CHECK_EQ_INT(m->shape_count, 1u);
     CHECK_EQ_STR(m->shapes[0].name, "shape");
-    CHECK_EQ_INT(m->shapes[0].offset, 0x60u);
+    /* The dictionary's entry is 0x60 and is relative to the dictionary, which
+     * sits at model+0x40, so the shape record is at model+0xA0 (CTR-255). */
+    CHECK_EQ_INT(m->shapes[0].offset, 0xA0u);
     CHECK(m->bounds[0] == 0);
 }
 

@@ -45,6 +45,7 @@ PROBE   := build/host/reset_probe
 MLNPROBE := build/host/mln_probe
 NSBTX_SURVEY := build/host/nsbtx_survey
 NSBMD_SURVEY := build/host/nsbmd_survey
+NSBMD_TEXTURED := build/host/nsbmd_textured
 ORACLE_DIFF := build/host/oracle_diff
 ORACLE_BLOB := build/host/oracle_blob
 BUDGET  := build/host/budget_probe
@@ -104,6 +105,16 @@ oracle-diff: $(ORACLE_DIFF)
 
 nsbmd-survey: $(NSBMD_SURVEY)
 	$(call identity,$(NSBMD_SURVEY))
+
+# Headless textured-model check: parse + decode + texture pairing + RGBA8 texel
+# digests from a container in the extracted tree (read in place, CTR-255).
+NSBMD_TEXTURED := build/host/nsbmd_textured
+
+$(NSBMD_TEXTURED): $(CORE) tools/measure/nsbmd_textured.c
+	$(call link,$@,,$(CORE) tools/measure/nsbmd_textured.c)
+
+nsbmd-textured: $(NSBMD_TEXTURED)
+	$(call identity,$(NSBMD_TEXTURED))
 
 nsbtx-survey: $(NSBTX_SURVEY)
 	$(call identity,$(NSBTX_SURVEY))
