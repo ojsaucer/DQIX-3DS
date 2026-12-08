@@ -35,7 +35,12 @@ bool dq_oracle_compare(const dq_mln *state, const dq_oracle_native *native,
     out->cpsr =
         (cpu.cpsr == native->cpsr) ? DQ_ORACLE_MATCH : DQ_ORACLE_MISMATCH;
 
-    if (!native->has_ram) {
+    if (out->pc == DQ_ORACLE_MISMATCH) {
+        /* Two different instructions in two different runs: whatever the RAM
+         * digests say, they are not two descriptions of the same moment, so the
+         * memory field is left uncompared rather than reported as a mismatch. */
+        out->ram = DQ_ORACLE_NOT_COMPARABLE;
+    } else if (!native->has_ram) {
         out->ram = DQ_ORACLE_NOT_COMPARABLE;
     } else if (native->ram_size != DQ_MLN_MAIN_RAM_SIZE) {
         /* A digest over other bytes answers a different question. */
@@ -47,7 +52,7 @@ bool dq_oracle_compare(const dq_mln *state, const dq_oracle_native *native,
 
     if (out->pc == DQ_ORACLE_MISMATCH) {
         out->meaning = "different execution point (pc differs): memory is not "
-                       "comparable yet";
+                       "compared";
     } else if (out->cpsr == DQ_ORACLE_MISMATCH) {
         out->meaning = "same pc, different cpsr (mode or flags): different "
                        "execution state";

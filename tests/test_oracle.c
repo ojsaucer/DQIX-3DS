@@ -112,12 +112,15 @@ TEST_CASE(test_oracle_names_a_different_execution_point) {
     dq_mln_error err = DQ_MLN_ERR_SHORT;
     CHECK(dq_mln_parse(buf, FIXTURE_TOTAL, &state, &err));
 
-    /* Different pc: the runs are elsewhere, so memory is not compared. */
+    /* Different pc: the runs are elsewhere, so memory is not compared, even
+     * when a digest is supplied and it differs. */
     dq_oracle_native native = native_tuple();
     native.pc = FIXTURE_PC + 4u;
     dq_oracle_diff diff;
     CHECK(dq_oracle_compare(&state, &native, &diff, &err));
     CHECK_EQ_INT(diff.pc, DQ_ORACLE_MISMATCH);
+    CHECK_EQ_INT(diff.ram, DQ_ORACLE_NOT_COMPARABLE);
+    CHECK_EQ_INT(diff.state_digest, EXPECTED_RAM_DIGEST);
     CHECK(strstr(diff.meaning, "different execution point") != NULL);
 
     /* Same pc, different mode: still a different execution state. */

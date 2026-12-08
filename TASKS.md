@@ -1984,10 +1984,29 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   mainram-fnv1a=0x...` computed with the port's own `dq_fnv1a`, the same
   function the state digest uses. That tuple feeds `dq_oracle_compare`
   unchanged, which makes `ram` comparable instead of permanently "not
-  comparable". The harness compiles with the flag (`g++ -fsyntax-only` clean);
-  producing an actual tuple needs a harness build and run, which needs the
-  generated bank the gate script builds — that run is the next item, not a
-  claim made here.
+  comparable".   **Measured (host):** the gate run
+  (`check_exact_size_boundary.sh --arm9 build/tmp/extract-usa/arm9/arm9.bin
+  --config tools/ctr016/arm9_wide.toml --expected-functions 27 --switch-check
+  --function-check --tail-audit`) prints
+  `oracle: pc=0xDEADBEEE cpsr=0x20000030 mainram-bytes=16777216
+  mainram-fnv1a=0xDB242D24` and still passes every check it passed before
+  (`compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS`, `switch: selectors=9 result=PASS`,
+  `function[0x0208D540] … regs=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (2/2)`, `tail audit: extents=20 passed=20
+  failures=0`). `0xDEADBEEE` is the harness's own end-of-program sentinel
+  (`kSentinel = 0xDEADBEEF`, Thumb so bit 0 clears), not a game address; cpsr
+  `0x20000030` is user mode, Thumb, no flags.
+  Feeding that tuple to `oracle_diff` against `measure-scene.mln`
+  (`0x020C9BFC`, cpsr `0x1F`, digest `0xF9F83E83`) gives `pc: MISMATCH`,
+  `cpsr: MISMATCH`, `ram: not comparable`, "different execution point (pc
+  differs): memory is not compared" — the differential working, and refusing to
+  score memory across two different instructions.
+- **Corrected in this pass:** `dq_oracle_compare()` used to report `ram` as a
+  `MISMATCH` while its meaning line said "memory is not comparable yet", which
+  is a comparison it had not made. A pc mismatch now leaves `ram`
+  `NOT_COMPARABLE` outright, and the fixture asserts that a supplied digest is
+  still not compared in that case.
 - **Measured blocker:** the native savestate format (`dq_savestate`) serializes
   the 45 CPU words, the return stack and the active bank — deliberately not
   guest RAM. So a native `pc`/`cpsr` tuple can be produced from a native blob
