@@ -2023,6 +2023,50 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-248 — Both ROM window outcomes are recorded, named and reported
+- Owner: runtime/reporting. Status: **implemented-unverified** on hardware
+  (package uploaded, read back); **verified-host** for the refusal path and the
+  document shape.
+- **Why:** `dq_game_runtime_set_card` / `set_bios9` / `attach_registered_windows`
+  all called `(void)dq_rom_window_attach_bus(...)`, so a present image the bus
+  refused was indistinguishable from a window that was never opened — the same
+  silence that hid the `vram` refusal until CTR-246 made the report name it.
+- **Change:** `attach_window()` records each outcome (`s_card_attached`,
+  `s_bios9_attached`), and a refusal of a present window sets the init reason to
+  `card-window` / `bios9-window`; `dq_game_runtime_init` now fails on that, both
+  windows are attempted so one refusal cannot hide the other, and
+  `dq_game_runtime_card_attached()` / `_bios9_attached()` expose the result.
+  `dq_report_rom` gains `attached`, serialized inside the `card` / `bios9`
+  objects, and main.c prints `windows card=… bios9=…` (`attached` / `refused` /
+  `none`) and fills the fields from the live getters.
+- **Tests:** `test_game_runtime_card_window` now asserts the recorded attach;
+  new `test_game_runtime_names_a_refused_window` fills the bus I/O table and
+  requires `attached == false` **and** `dq_game_runtime_init_reason() ==
+  "card-window"`; new `test_report_rom_attach_outcome` pins the serialized
+  `"attached":false` / `"attached":true` forms. **276,800 checks, 0 failures.**
+- **Package:** stamp `f52c1a6`-era commit `1e1ef7b`+window commit; built by
+  `make BANK=build/bank/reset-both` + `scripts/build_cia.sh dqix3ds-bank` and
+  uploaded to `/cias/dqix3ds-bank.cia` (hash recorded in the commit and
+  OWNER_ACTIONS).
+
+### CTR-249 — Hardware: the guest now runs; it stops in `func_020cd594`, outside the bank
+- Owner: bank coverage. Status: **measured-hardware**, next frontier.
+- **The vram fix worked on the console.** Report `build_id 1e1ef7b` (1894 B):
+  `"runtime":{"init":"ok","register_bank":"ok","reset":"ok","ready":true,
+  "banks":2}`, so init, bank registration and reset all succeed; device
+  `new3ds_xl`, cia, speedup on, 126,976 KB, `ticks_per_ms 268204`, 804 MHz,
+  600 frames / 603 sim steps, `missed 3`, `on_time_bp 9949`.
+- **New stop:** `guest` = bank `itcm-reset`, `pc`/`fault_pc` **34,395,540 =
+  0x020CD594**, `mode arm`, `fault dispatch`, `insns 403,143`, `dispatches 651`
+  (`itcm-reset` 397, `arm9-reset` 253), `irq 0`. The smoke step separately
+  reports `fault-dispatch` at its entry `0x0208D9E8` with `dispatches 0`.
+- **Why that address:** it is the entry of `func_020cd594` (size 0x40) in the
+  owner's `symbols.txt`, and the bank's `arm9_reset.toml` has no entry between
+  `_Z17SendCommandToArm7iib` (ends `0x020CAF1C`) and `func_020ce270`
+  (`0x020CE270`) — a dispatch miss, not a stall: the guest left covered code and
+  asked for a function the bank does not contain. `card` reads 2, `bios9` reads
+  0, both present.
+
 ### CTR-247 — `runtime.init:"vram"` on hardware: the I/O table, not the peer
 - Owner: memory/runtime. Status: **root cause measured, fix host-verified**, package
   uploaded; **not yet confirmed on hardware** (needs the reinstall + relaunch).

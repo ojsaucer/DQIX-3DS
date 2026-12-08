@@ -331,12 +331,12 @@ int main(int argc, char **argv) {
            rt_reset ? "ok" : (rt_ready ? "failed" : "skipped"),
            rt_ready ? 1u : 0u);
     printf("windows card=%s bios9=%s\n",
-           s_card.present ? (dq_game_runtime_card_attached() ? "attached"
-                                                            : "refused")
-                          : "none",
-           s_bios9.present ? (dq_game_runtime_bios9_attached() ? "attached"
-                                                               : "refused")
-                           : "none");
+           dq_rom_window_present(&s_card)
+               ? (dq_game_runtime_card_attached() ? "attached" : "refused")
+               : "none",
+           dq_rom_window_present(&s_bios9)
+               ? (dq_game_runtime_bios9_attached() ? "attached" : "refused")
+               : "none");
 
     /* M2 smoke: one generated bank entry on the real ARM11, before the
      * presentation loop so it cannot disturb frame timing. A build without a
