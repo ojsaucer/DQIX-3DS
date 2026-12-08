@@ -10,8 +10,10 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 `PROJECT_STATE.md` carries the state that work left behind.
 
 ### CTR-200 — the reset bank now emits the whole Entry body, so the loop has code
-- Owner: runtime. Status: **verified-host** for the bank change and the reset
-  gate; the console run that would execute it is OA-026.
+- Owner: runtime. Status: **verified-hardware** — the console ran it and the
+  frame loop retired guest instructions for the first time. It now stops at
+  the first target outside the ARM9 bank (`0x01FF96D4`, ITCM code), which is
+  the next blocker.
 - Why: CTR-199's console run retired zero guest instructions because the linked
   bank's `Entry` body ended at `0x0200084C` with `b 0x02000854` and had no row
   there. `Entry` is a 76-instruction crt0; the bank emitted 20.
@@ -44,6 +46,35 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   sha256 identical). ROM-derived: owner's card only.
 - Gate fix carried along: `check_exact_size_boundary.sh` read `BIOS9` under
   `set -u` and aborted when `--bios9` was not passed; it now initialises it.
+- **Console result (2026-12-08, OA-026 answered).** `new3ds_xl`, launch `cia`,
+  126,976 kB, 804 MHz requested and enabled, workload
+  `synthetic-4:3-pattern-600f`, build `7a43dd0`: 600 frames, `pass`, digests
+  `cpu 43f633e5…`, `memory 141ba9e9…`, `render 7804042c…`;
+  `scripts/check_m2_gate.sh` → `consistent`, exit 0.
+  - `guest`: `{"bank":"ctr016-wide","steps":603,"executed":1,"insns":385648,
+    "irq":0}` — **385,648 instructions retired**, in one slice.
+  - `entry`: `pc 0x02000800`, `executed 0`, `fault none` — the interpreted entry
+    hands off to the bank on its first instruction, and the bank's own
+    200,000-instruction budget ends that run normally (fault none).
+  - 200,000 + 385,648 = **585,648**, exactly the host gate's count, which ends
+    at `0x01FF96D4` — the first branch target outside the ARM9 bank, in ITCM
+    code. The frame loop starts the next step on that uncovered PC and
+    `bank_covers` refuses it, so `executed` stays 1 for the remaining steps.
+    (The stop PC is inferred from that exact match: the report still does not
+    carry the frame loop's guest PC.)
+  - Cost: that single slice took the whole frame — `max_us 200,497`, one
+    missed frame, 8 dropped steps, mean 17,013 µs; p50/p95/p99 unchanged at
+    16,750 µs. It is the first timing cost of real execution and it is over
+    budget by 12x.
+  - `smoke` still `fault-dispatch` at `0x0208D9E8`: the CTR-016 fixture is in
+    the wide bank, not this reset bank.
+  - Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json`,
+    `…-report.prev.cia-7a43dd0.json` (the `9ae2260` document),
+    `…-trace.cia-7a43dd0.json`.
+- Next: link the ITCM bank beside the ARM9 one (`emit_target_bank.sh --itcm`,
+  two registered banks) so the path continues past `0x01FF96D4`, and put the
+  loop's guest PC and fault in the `guest` object so a stall is readable from
+  the report alone.
 
 ### CTR-199 — the report carries the frame loop's bank id and guest counters
 - Owner: runtime. Status: **verified-hardware** for the run and its report;

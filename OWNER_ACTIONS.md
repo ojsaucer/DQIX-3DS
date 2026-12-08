@@ -881,7 +881,7 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-026 — Install the corrected bank package and launch it once
 
-- **ID / status:** OA-026 / **open** (raised 2026-12-08).
+- **ID / status:** OA-026 / **done** (raised and answered 2026-12-08).
 - **What you need to do:** install `/cias/dqix3ds-bank.cia` from the SD card
   (FBI → SD → cias) and launch DQIX-3DS once; let the 600-frame benchmark
   finish, then close it. No photo is needed.
@@ -898,3 +898,10 @@ Marked resolved only when evidence exists in the repository.
   `guest insns=` on screen and the `guest` object in
   `sdmc:/3ds/dqix3ds/dqix3ds-report.json`. The report is collected over the
   card's FTP server automatically.
+- **Result:** it does — **385,648 guest instructions**
+  (`guest steps=603 executed=1 insns=385648 irq=0`), 585,648 counting the
+  entry run, which matches the host gate exactly. The guest then reaches
+  `0x01FF96D4`, the first branch target outside the ARM9 bank (ITCM code), and
+  the rest of the run idles there. That single slice also took 200 ms of one
+  frame (1 missed frame, 8 dropped steps). No further install is needed for
+  this task; the ITCM bank is the next engineering step.

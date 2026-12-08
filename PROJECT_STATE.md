@@ -108,7 +108,30 @@ both sides and `misses=0`.
 
 Package: `build/bank/cia/dqix3ds-bank.cia`, 2,852,288 B, sha256 `7ce54cc5…`,
 build `7a43dd0`, uploaded to `/cias/dqix3ds-bank.cia` (read-back identical).
-The console run that would show `insns > 0` is OA-026.
+
+### The console ran it (2026-12-08): guest code retires, then stops at ITCM
+
+`new3ds_xl`, launch `cia`, 126,976 kB, 804 MHz, workload
+`synthetic-4:3-pattern-600f`, build `7a43dd0`: 600 frames, `pass`,
+`scripts/check_m2_gate.sh` → `consistent`.
+
+| bank | steps | executed | insns | irq |
+|---|---|---|---|---|
+| `ctr016-wide` | 603 | 1 | 385,648 | 0 |
+
+`entry` is `pc 0x02000800`, `executed 0`, `fault none`: the interpreted entry
+hands off to generated code on its first instruction and the bank's own
+200,000-instruction budget ends that run without a fault. 200,000 + 385,648 =
+585,648, exactly the host reset-path gate's count, which ends at `0x01FF96D4`
+— the first branch target outside the ARM9 bank, in ITCM code. The frame loop
+then starts every step on that uncovered PC, so `executed` stays 1.
+
+The slice cost the whole frame: `max_us 200,497` (12x the 16,750 µs budget),
+1 missed frame, 8 dropped steps, mean 17,013 µs; p50/p95/p99 unchanged.
+
+Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
+`.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
+carry the loop's guest PC and fault in the `guest` object.
 
 ## Backup and restore (verified 2026-12-07)
 
