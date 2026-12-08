@@ -133,6 +133,22 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## Interrupt boundary measured (2026-12-08, CTR-208)
+
+With card + BIOS9 mapped the reset path runs **601,346 instructions** and both
+sides agree exactly (`completion=PASS`, all categories PASS), parking with a
+pending interrupt (`ie=if=0x00040000`, `ime=1`, `irqs=0`).
+
+Delivering it (`--irq-entry`) is where they diverge: the generated side enters
+the exception at `0x02000467` after 601,346 instructions, the reference at
+`0x020CAF0C` after 601,327, so `registers/cpsr/insns` **FAIL**. The generated
+side also enters with IRQ-mode `R13 = 0xFFFFFFFC`, an uninitialised bank.
+
+Cause: the generated side tests for delivery inside `runtime_tick` (block end)
+while the reference tests at its own step boundary. One shared, documented
+instruction boundary is the fix; the gate above is the measurement that will
+show it.
+
 ## Card window (2026-12-08, CTR-206)
 
 The runtime serves card reads from `0x08000000` out of a file the owner puts on

@@ -9,6 +9,63 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-208 — IRQ entry exists and fires, and the two sides deliver it at different boundaries (failure, recorded)
+- Owner: runtime. Status: **verified-host**, and the result is a **FAIL**, not a
+  pass: `--irq-entry` on the same card+BIOS9 run diverges.
+- With the interrupt delivered, the harness enters the exception on both sides
+  (`irq: entry=on irqs=1`) but not at the same point:
+
+  | | generated | reference |
+  |---|---|---|
+  | exception entered at PC | `0x02000467` | `0x020CAF0C` |
+  | after instructions | 601,346 | 601,327 |
+  | final PC | `0x01FF8004` (ITCM) | — |
+  | final CPSR | `0x80000092` (IRQ mode) | differs |
+  | final R13 | `0xFFFFFFFC` | differs |
+
+  `compare: registers=FAIL cpsr=FAIL memory=PASS dispatch=PASS completion=PASS
+  insns=FAIL (601347/601328)`. The generated side runs 19 instructions further
+  before delivering, so the handler starts from different state.
+- **Second defect, named:** the IRQ-mode stack pointer is `0xFFFFFFFC` — an
+  uninitialised bank, not a guest-provided value. A handler that pushes would
+  write through it. This is independent of the boundary question and must be
+  fixed before any handler is trusted.
+- **Diagnosis of the boundary itself.** The generated side decides delivery
+  inside `runtime_tick`, i.e. at the end of an emitted block, while the
+  reference checks at its own per-step boundary. Two different check points
+  cannot agree on the instruction at which a pending request is taken. The fix
+  is one shared rule: a documented instruction boundary at which both sides test
+  `IE & IF & IME & !CPSR.I`, with the reference using the same point.
+- This is objective 4 made concrete and measurable: a gate that fails on the
+  boundary, with the two PCs and the instruction counts that differ.
+
+### CTR-207 — BIOS9 is present and mapped; the reset path runs further and parks on a pending interrupt
+- Owner: runtime. Status: **verified-host** for the gate results; the console
+  windows are **implemented-unverified** until OA-030.
+- **The BIOS9 data gap does not exist.** The owner's dump is at
+  `roms/bios9.bin` (git-ignored, never tracked), the gate already accepts
+  `--bios9`, so nothing had to be synthesised or recorded as missing.
+- **With card + BIOS9 mapped, the reset path goes further and still agrees
+  exactly:** 600,262 → **601,346 instructions**, PC `0x02000466` in **Thumb**
+  mode (`cpsr 0x80000030`, User), `r14=0x020D1850`, memory hash `1B435354` —
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+  insns=PASS (601346/601346)`, boundary gate PASS, and the earlier
+  `unmapped io at 0xFFFF0020` is gone. `sentinel=1` (a terminal stop, not a
+  bound) and `ipc: sent=1 taken=1` (the guest exchanged its first IPC word).
+- **The next blocker is named as an interrupt, not a memory gap:**
+  `irq: ie=0x00040000 if=0x00040000 ime=1 entry=off irqs=0` — the guest
+  requested an interrupt, both enable bits allow it, and nothing entered an
+  exception because this runtime records the decision without entering one
+  (the long-standing G1 gap). Objective 4 has a concrete, measurable test now:
+  the harness has `--irq-entry`, so the next run delivers it.
+- **Runtime side.** The card module became `rom_window` (one read-only image
+  type with a base address) so the same counted, bounded semantics serve the
+  card at `0x08000000` and BIOS9 at `0xFFFF0000`; `dq_game_runtime_set_bios9()`
+  registers the second window, the console opens `/3ds/dqix3ds/bios9.bin`, and
+  the report carries a `bios9` object beside `card`. Tests: **276,177 checks / 0
+  failures**, including a BIOS9-base case proving the window answers at
+  `0xFFFF0020` and refuses the same offset at the card base.
+
 ### CTR-206 — a card window in the runtime and the console package
 - Owner: runtime. Status: **verified-host** for the module, the bus region and
   the report field; **implemented-unverified** on hardware until OA-030 runs.

@@ -915,15 +915,19 @@ Marked resolved only when evidence exists in the repository.
   matter how much bank coverage it has. This package can serve those reads from
   a file **you** put on the SD card. Nothing ROM-derived is inside the package.
 - **What you need to do (two steps, no photo):**
-  1. Copy your legally obtained USA ROM to the SD card as
-     `/3ds/dqix3ds/rom.nds` (the same `SD:/` root the app already reads
-     `3ds/dqix3ds/boot/arm9.bin` from). The name and path are fixed in this
-     build; a different name reads as "no card".
+  1. Copy two files from your own dump onto the SD card, at these exact paths
+     (the same `SD:/` root the app already reads `3ds/dqix3ds/boot/arm9.bin`
+     from):
+     - `/3ds/dqix3ds/rom.nds` — your legally obtained USA ROM
+     - `/3ds/dqix3ds/bios9.bin` — your ARM9 BIOS dump (4 KiB)
+
+     The names and paths are fixed in this build; a different name reads as
+     "none" for that window.
   2. Install `/cias/dqix3ds-bank.cia` (FBI → SD → cias) and launch DQIX-3DS
      once; let the 600-frame benchmark finish, then close it.
-- **What the console will print:** `card    268435456 bytes
-  (/3ds/dqix3ds/rom.nds)` when it found the file, or
-  `card    none (put the ROM at /3ds/dqix3ds/rom.nds)` when it did not.
+- **What the console will print:** `card    <bytes> (/3ds/dqix3ds/rom.nds)`
+  and `bios9   4096 bytes (/3ds/dqix3ds/bios9.bin)` when both were found, or
+  `card    none (… )` / `bios9   none (…)` naming whichever is missing.
 - **What the report adds:** `"card":{"present":true,"size":…,"reads":…,
   "refused":…}` and, in `guest`, the PC/fault/`banks`/`dispatches` fields from
   CTR-201/203. If `present` is true and `guest.insns` climbs past 600k without a
