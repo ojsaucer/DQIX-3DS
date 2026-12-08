@@ -2023,6 +2023,38 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-240 — The ARM9 math unit, modelled from the map: the boot leaves its device gap
+- Owner: device fidelity (criterion 1/4). Status: **verified-host** module + gate
+  run; not hardware.
+- The stop at `0x04000290` was not a result read. Disassembling
+  `func_020cd594` (`0x020CD594..0x020CD5D4`, from the image, read-only) shows it
+  copies the block out: `ldr r1,[pc,#52]` -> `0x04000290`, `ldm r1,{r2,r3,r4,ip}`
+  (DIV_NUMER + DIV_DENOM), `ldrh ip,[r1,#-16]` (DIVCNT), `add r1,r1,#40` ->
+  `0x040002B8` then `ldm r1,{r2,r3}` (SQRT_PARAM) and `ldrh r2,[r1,#-8]`
+  (SQRTCNT). So `0x04000290` is **DIV_NUMER**, exactly as GBATEK "DS Maths" and
+  libnds `nds/arm9/math.h` put it; nothing is a result register there.
+- New device model `include/dqix3ds/nds_math.h` + `src/core/nds_math.c`, whole
+  block `0x04000280..0x040002BF` read/write, semantics from melonDS
+  `NDS::DivDone`/`NDS::SqrtDone`: division starts on any write to
+  DIVCNT/DIV_NUMER/DIV_DENOM, result/remainder sign-extended per mode (0 =
+  32/32, 1 and 3 = 64/32, 2 = 64/64), divide-by-zero gives quotient = ±1 with
+  the sign opposite the numerator and remainder = numerator, `-MAX/-1` gives
+  `-MAX` (mode 0: `0x80000000`, remainder untouched), DIV0 comes from the full
+  64-bit denominator in every mode, and SQRT is the emulator's 16/32-step loop
+  over the 32/64-bit parameter. Busy reads 0 because this model completes
+  immediately — stated as a property of the model, not of the hardware timing.
+- Host tests `tests/test_nds_math.c` (11 cases) pin those rules: **276,751
+  checks, 0 failures** (was 276,644). Wired into the harness on all four access
+  widths and into the gate's build list.
+- **Measured after modelling:** the boot passes 604,713 and continues to
+  **604,782** instructions, `irq: … gen_at=601327 ref_at=601327 irqs=1`, then
+  `dispatch miss: pc=0x020C76AC` — the next missing function, not a device gap.
+- **Coverage: ARM9 36,240 bytes = 3.643%** (321 functions), ITCM 5,596 bytes,
+  together **41,836 bytes = 4.205%** of 994,912.
+- Next batch named by that address:
+  `_Z15PopulateContextP16ProcessorContextjjjjj`
+  (`0x020C75B4..0x020C76B0`, 252 B; `0x020C76AC` is its last instructions).
+
 ### CTR-239 — The state's own pending interrupt is taken on the boot path, and entry/return agree
 - Owner: criterion 1 (exception boundary), criterion 4. Status: **verified
   host**; an interrupt the state actually has, nothing invented.

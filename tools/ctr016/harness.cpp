@@ -13,6 +13,7 @@ extern "C" {
 #include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/ds_vram.h"
+#include "dqix3ds/nds_math.h"
 #include "arm_decode.h"
 #include "thumb_decode.h"
 #include "interpreter.h"
@@ -252,10 +253,15 @@ void record_service_boundary(uint32_t swi_imm, uint32_t at, uint32_t next) {
 // status bits are 0 for the same reason while its enable and VCount-setting bits
 // round-trip. Nothing else in the block is answered.
 uint32_t g_display[0x60u / 4u];
+// ARM9 divider/sqrt block, 0x04000280..0x040002BF (GBATEK "DS Maths"). The
+// boot path copies it out wholesale at 0x020CD594, so the reads are of the
+// written inputs, not of a result register.
+dq_nds_math g_math;
 void record_unmapped_io(uint32_t addr);
 
 void display_fixture() {
     std::memset(g_display, 0, sizeof g_display);
+    dq_nds_math_reset(&g_math);
 }
 
 bool display_read(uint32_t addr, uint32_t width, uint32_t *value) {
@@ -364,6 +370,8 @@ bool ds_io_read16(uint32_t addr, uint16_t *value) {
     }
     uint32_t d16 = 0;
     if (display_read(addr, 2u, &d16)) { *value = (uint16_t)d16; return true; }
+    uint32_t m16 = 0;
+    if (dq_nds_math_read(&g_math, addr, 2u, &m16)) { *value = (uint16_t)m16; return true; }
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         const dq_guest_timer *t = &g_ds_io.regs.irq.timers[index];
@@ -380,6 +388,7 @@ bool ds_io_write16(uint32_t addr, uint16_t value) {
     if (!in_io_window(addr)) return false;
     if (dq_ds_io_write(&g_ds_io.regs, addr, 2u, value)) return true;
     if (display_write(addr, 2u, value)) return true;
+    if (dq_nds_math_write(&g_math, addr, 2u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         if (half == 0u)
@@ -405,6 +414,8 @@ bool ds_io_read8(uint32_t addr, uint8_t *value) {
     }
     uint32_t d8 = 0;
     if (display_read(addr, 1u, &d8)) { *value = (uint8_t)d8; return true; }
+    uint32_t m8 = 0;
+    if (dq_nds_math_read(&g_math, addr, 1u, &m8)) { *value = (uint8_t)m8; return true; }
     record_unmapped_io(addr);
     *value = 0u;
     return true;
@@ -414,6 +425,7 @@ bool ds_io_write8(uint32_t addr, uint8_t value) {
     if (!in_io_window(addr)) return false;
     if (dq_ds_io_write(&g_ds_io.regs, addr, 1u, value)) return true;
     if (display_write(addr, 1u, value)) return true;
+    if (dq_nds_math_write(&g_math, addr, 1u, value)) return true;
     record_unmapped_io(addr);
     return true;
 }
@@ -422,6 +434,7 @@ bool ds_io_read32(uint32_t addr, uint32_t *value) {
     if (!in_io_window(addr)) return false;
     if (dq_ds_io_read(&g_ds_io.regs, addr, 4u, value)) return true;
     if (display_read(addr, 4u, value)) return true;
+    if (dq_nds_math_read(&g_math, addr, 4u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         const dq_guest_timer *t = &g_ds_io.regs.irq.timers[index];
@@ -437,6 +450,7 @@ bool ds_io_write32(uint32_t addr, uint32_t value) {
     if (!in_io_window(addr)) return false;
     if (dq_ds_io_write(&g_ds_io.regs, addr, 4u, value)) return true;
     if (display_write(addr, 4u, value)) return true;
+    if (dq_nds_math_write(&g_math, addr, 4u, value)) return true;
     unsigned index = 0, half = 0;
     if (timer_reg(addr, &index, &half)) {
         dq_guest_timer_write_counter(&g_ds_io.regs.irq, index, (uint16_t)value);

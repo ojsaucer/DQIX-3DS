@@ -544,6 +544,9 @@ run_host_variant() {
     # both before its first call, and a harness-only mirror of them onto main RAM
     # zeroed the cartridge header instead.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/ds_vram.c" -o "$WORK/ds_vram$suffix.o"
+    # The ARM9 math unit (0x04000280..0x040002BF) is the port's model too: the
+    # boot path copies the block out at 0x020CD594 and stopped on the read.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/nds_math.c" -o "$WORK/nds_math$suffix.o"
     # The oracle tuple's MainRAM digest is the port's own dq_fnv1a (crc32.c), so
     # the harness links the same function the state digest uses.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/crc32.c" -o "$WORK/crc32$suffix.o"
@@ -559,7 +562,7 @@ run_host_variant() {
         "$WORK/runtime_shim$suffix.o" \
         "$WORK/guest_irq$suffix.o" "$WORK/guest_cpu$suffix.o" \
         "$WORK/cp15_guest$suffix.o" "$WORK/cp15_core$suffix.o" \
-        "$WORK/ipc$suffix.o" "$WORK/ds_vram$suffix.o" \
+        "$WORK/ipc$suffix.o" "$WORK/ds_vram$suffix.o" "$WORK/nds_math$suffix.o" \
         "$WORK/ds_mmio$suffix.o" "$WORK/guest_bios$suffix.o" \
         "$WORK/crc32$suffix.o" "$WORK/mln_state$suffix.o" \
         -o "$WORK/harness$suffix"

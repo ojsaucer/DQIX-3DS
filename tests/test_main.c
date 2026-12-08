@@ -27,6 +27,7 @@ void test_rom_window_all(void);
 void test_trace_all(void);
 void test_guest_irq_all(void);
 void test_ipc_all(void);
+void test_nds_math_all(void);
 void test_guest_bios_all(void);
 void test_anim_speed_all(void);
 void test_spr_all(void);
@@ -65,6 +66,7 @@ int main(void) {
     test_trace_all();
     test_guest_irq_all();
     test_ipc_all();
+    test_nds_math_all();
     test_guest_bios_all();
     test_anim_speed_all();
     test_spr_all();
