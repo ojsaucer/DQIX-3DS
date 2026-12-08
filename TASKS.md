@@ -2023,6 +2023,31 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-242 — Second console run: BIOS9 window is live, the ROM was there under the wrong name
+- Owner: hardware evidence. Status: **verified-hardware** for the report;
+  read from `10.0.0.194:5021/3ds/dqix3ds/` (new `dqix3ds-report.json`, 1,799 B;
+  the previous one rotated to `.prev.json`).
+- **`bios9` is now open:** `{"present":true,"size":4096,"reads":0,"refused:0}` —
+  the agent's upload is what the app reads (`reads:0` because the guest never
+  reaches a BIOS read; it parks earlier).
+- **`card` is still `present:false`, and the reason is the file name, not the
+  file:** the SD listing showed `Dragon Quest IX - Sentinels of the Starry
+  Skies (USA) (En,Fr,Es).nds` (268,435,456 B) in `/3ds/dqix3ds/`, while the
+  build reads exactly `/3ds/dqix3ds/rom.nds` (`src/ctr/main.c`
+  `DQ_CARD_ROM_PATH`). Renamed it in place over FTP (`RNFR`/`RNTO`, 226); the
+  directory now lists `rom.nds` at the same size. No bytes were copied or
+  changed — only the name.
+- **This run's numbers (build `32e3bbe`):** `result=pass`, `frames=600`,
+  `sim_steps=604`, `dropped_steps=0`, `budget_us=16750`, `p50=p95=p99=16750`,
+  `min=16667`, `max=50119`, `mean=16817`, `missed=3`, `on_time_bp=9949`;
+  `ticks_per_ms=268221`; guest `bank=itcm-reset pc=0x020CADD8 steps=604
+  insns=9895936 dispatches=1214 irq=0 slice_us=3998353`;
+  `entry.pc=0x02000800 executed=0 fault=none`; smoke `fault-dispatch` at
+  `0x0208D9E8`, `mem_hash=0xB2B50AD4`. Same guest stop as CTR-241, so nothing in
+  the guest path changed between the two runs — only the windows did.
+- Next run answers the question: with `rom.nds` and `bios9.bin` both in place,
+  `card.present` should turn true and `guest.pc` should leave `0x020CAD…`.
+
 ### CTR-241 — Console reports collected: build 32e3bbe runs the 600-frame gate, the ROM window is absent
 - Owner: hardware evidence (criteria 1 and 5). Status: **verified-hardware** for
   what the report states; read from the owner's console over FTP

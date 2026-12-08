@@ -908,14 +908,16 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-030 — Put your ROM on the card and install one package
 
-- **ID / status:** OA-030 / **open, one step left** (raised 2026-12-08,
-  updated by CTR-241). **Install is done:** the console's own report reads
-  `build_id=32e3bbe`, so the package is in place. **`bios9.bin` is done:** the
-  agent uploaded your `roms/bios9.bin` (4,096 B) to `/3ds/dqix3ds/bios9.bin`
-  over the console's FTP and the directory now lists it. **Only the ROM is
-  left:** copy your USA ROM to `/3ds/dqix3ds/rom.nds` (a ROM copy is yours to
-  make; this agent will not upload game data). OA-029 is superseded by this
-  one.
+- **ID / status:** OA-030 / **open, relaunch only** (raised 2026-12-08,
+  updated by CTR-241 and CTR-242). **Install is done:** the console's own
+  report reads `build_id=32e3bbe`. **`bios9.bin` is done:** uploaded by the
+  agent (4,096 B) and the next report shows `bios9:{"present":true,
+  "size":4096}`. **The ROM is in place too:** your dump was on the card as
+  `Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds`, which
+  the build does not read; the agent renamed it in place to
+  `/3ds/dqix3ds/rom.nds` over FTP (same 268,435,456 bytes, name only). No bytes
+  were uploaded. **Only step left: launch DQIX-3DS once more** and let the
+  600-frame benchmark finish. OA-029 is superseded by this one.
 - **Which package:** build `32e3bbe`, sha256
   `474af22e…` (the package the console should end up with — it carries the card
   **and** BIOS9 windows). The console's FTP was unreachable when it was built,
