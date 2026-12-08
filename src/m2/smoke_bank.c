@@ -119,6 +119,27 @@ static bool bank_lookup(void *context, uint32_t addr, unsigned thumb,
     return false;
 }
 
+/* The registry stores the descriptor's address (`rt->banks[i] = bank`), not a
+ * copy, so a bank declared on the stack leaves a dangling entry behind: the
+ * smoke run registered one that way and the frame loop would have read freed
+ * stack. One static descriptor, filled at registration. */
+static dq_generated_bank s_bank;
+
+bool dq_smoke_bank_register(void) {
+    if (!dq_game_runtime_init()) {
+        return false;
+    }
+    s_bank.id = "ctr016-wide";
+    s_bank.lookup = &bank_lookup;
+    s_bank.context = NULL;
+    s_bank.count = g_dispatch_arm9_block_len;
+    if (rt() == NULL) {
+        return false;
+    }
+    dq_game_runtime_unregister_bank();
+    return dq_game_runtime_register_bank(&s_bank);
+}
+
 static void dispatch(uint32_t pc) {
     dq_runtime *r = rt();
     if (!r) {
@@ -478,18 +499,11 @@ bool dq_smoke_bank_run(dq_smoke_result *out) {
         out->state = "already-run";
         return false;
     }
-    if (!dq_game_runtime_init()) {
-        out->state = "init-failed";
-        return false;
-    }
-
-    const dq_generated_bank bank = {"ctr016-wide", &bank_lookup, 0,
-                                    g_dispatch_arm9_block_len};
-    dq_runtime *r = rt();
-    if (!r || !dq_game_runtime_register_bank(&bank)) {
+    if (!dq_smoke_bank_register()) {
         out->state = "register-failed";
         return false;
     }
+    dq_runtime *r = rt();
 
     /* Guest reset contract (Supervisor/ARM, IRQ/FIQ disabled), then the
      * fixture and the caller-supplied state. */

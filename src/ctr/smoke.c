@@ -15,6 +15,9 @@ bool dq_smoke_run(dq_smoke_result *out) {
     return dq_smoke_bank_run(out);
 }
 
+/* dq_smoke_bank_register is defined next to the bank in src/m2/smoke_bank.c;
+ * defining it here too would both duplicate the symbol and recurse. */
+
 #else
 
 bool dq_smoke_run(dq_smoke_result *out) {
@@ -23,6 +26,13 @@ bool dq_smoke_run(dq_smoke_result *out) {
     }
     memset(out, 0, sizeof *out);
     out->state = "not-built";
+    return false;
+}
+
+/* No bank is linked, so the frame loop executes no guest instructions. The
+ * caller prints that rather than letting a zero-instruction run look like a
+ * working guest loop. */
+bool dq_smoke_bank_register(void) {
     return false;
 }
 

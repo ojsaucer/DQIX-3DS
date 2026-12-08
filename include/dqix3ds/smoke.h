@@ -53,6 +53,16 @@ typedef struct dq_smoke_result {
  * zero-filled once, so a repeat would not be the same fixture). */
 bool dq_smoke_run(dq_smoke_result *out);
 
+/* Registers the linked bank with the shared runtime and leaves it there, so the
+ * frame loop's `dq_game_runtime_step` can execute guest code between frames.
+ * Separate from the run because the registry stores the descriptor's address,
+ * not a copy: the bank has to outlive the call that registers it.
+ *
+ * Returns false when this build links no bank, so a caller can say "none"
+ * instead of reporting a loop that executes nothing. Replaces an already
+ * registered bank of the same id, so it is safe to call after a re-init. */
+bool dq_smoke_bank_register(void);
+
 #ifdef DQ_SMOKE_BANK
 /* Implemented by src/m2/smoke_bank.c when the smoke build links a bank. */
 bool dq_smoke_bank_run(dq_smoke_result *out);

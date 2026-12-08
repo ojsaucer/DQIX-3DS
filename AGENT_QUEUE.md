@@ -7,13 +7,15 @@ architectural corrections, in order, with current status:
 
 | # | Correction | Status |
 | --- | --- | --- |
-| 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.4, 2.28x over the worst-case 12.0** (CTR-174); PC-passing variants are fast but semantically broken. The real gate is `27.4 x guest IPS`, which needs a running scene |
-| 2 | Guest ARM946E-S CP15 vs physical ARM11 | **Split implemented-host** (CTR-180): guest register file in `cp15_guest.c`, physical side in `host_arm11.c`; not installed yet. Console values still need OA-019 |
-| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE** (CTR-173). IPC block modelled (CTR-183); the ARM7's command-0x0C registration is now supplied as the shared-RAM word it really is (CTR-194) |
-| 4 | Guest scheduling, timers, interrupt delivery | **Wired, step and G1 entry implemented-host** (CTR-175/177); `dq_game_runtime_step` exists and is tested. Missing: a caller (no guest fixed-step loop driving the bank) |
-| 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113); needs a native run to compare |
-| 6 | CPU speed comparison | Answered by CTR-167's ratio: real-time budget is `host_clock / guest_clock`, 4.0 or 12.0. Any record that compares clocks without that ratio is wrong |
-| 7 | Speed-control / battle acceleration research | **All 85 sites classified** (CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
+| 1 | Recompiler expansion and ARM11 throughput | **Floored at 27.4, 2.28x over the worst-case 12.0** (archived CTR-174); PC-passing variants are fast but fail 4 of 46 comparisons. The real gate is `27.4 x guest IPS`, which needs a running scene |
+| 2 | Guest ARM946E-S CP15 vs physical ARM11 | **Split implemented-host** (archived CTR-180): guest register file in `cp15_guest.c`, physical side in `host_arm11.c`. Still not installed: `dq_host_arm11_install/apply` are called only from `tests/test_cp15_guest.c`, never by the app. Console values still need OA-019 |
+| 3 | ARM7 peer or game-specific service replacement | **Decided: HLE** (archived CTR-173). IPC block modelled (archived CTR-183); the ARM7's command-0x0C registration is supplied as the shared-RAM word it really is (active CTR-194, verified-host) |
+| 4 | Guest scheduling, timers, interrupt delivery | **Wired and called** (archived CTR-175/177): `src/ctr/main.c:382` calls `dq_game_runtime_step` every frame step, and that function already executes one bounded bank slice when a bank covers the PC (`src/core/game_runtime.c:256`). The live blocker is registration, not the caller: the app registers no bank (`dq_game_runtime_register_bank` appears only in `src/m2/smoke_bank.c` and the tests), so a frame advances timers and can take the IRQ entry while retiring **zero guest instructions** |
+| 5 | Shared runtime against the melonDS oracle | Oracle frontend built (M2-113, recorded in this file below and in `docs/architecture/M2_ORACLE.md`, not in `TASKS.md`); needs a native run to compare |
+| 6 | CPU speed comparison | Answered by the expansion measurement in `TASKS.md`: real-time needs at most `host_clock / guest_clock` host instructions per guest instruction, **4.0 at 268 MHz and 12.0 at 804 MHz**, and archived CTR-171/174 divide by that 12.0 budget. Any record that compares clocks without that ratio is wrong |
+| 7 | Speed-control / battle acceleration research | **All 85 sites classified** (archived CTR-176): one simulation site at `0x02049964` rules out global scaling; ov025's 20 battle-pacing gates are the convertible set. 24 sites still need runtime tracing |
+
+Table provenance (2026-12-08): the ids marked *archived* (CTR-171/173/174/175/176/177/180/183) are headings in `docs/archive/TASKS_COMPLETED.md`, not in `TASKS.md`; `TASKS.md` has since reused CTR-167/173/174/175/176 for unrelated newer entries (smoke-binary withdrawal, GPU tiling, framebuffer format, sprite hardware run, build stamp), so an unqualified CTR number here means the archived task (CTR-171 is a collision too: its active `TASKS.md` heading is the FTP card transfer). CTR-194 is the only id in this table that names the same work on both sides; CTR-195, also active, is the THUMB BIOS-thunk harness task and is not one of the seven corrections.
 
 **TOOL-1 (accepted, 2026-12-07): the DQ9 code-intelligence server is local and
 usable.** `dq9-code` v4 (clangd 23.1.0 + ripgrep) lives in the git-ignored

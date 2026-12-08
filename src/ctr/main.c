@@ -301,6 +301,20 @@ int main(int argc, char **argv) {
     dq_report_entry entry;
     memset(&entry, 0, sizeof entry);
     const bool entry_ran = run_reset_entry(&entry);
+
+    /* The reset-entry step re-initialises the runtime, which drops whatever the
+     * smoke run registered. Re-register here so the frame loop has a bank to
+     * execute, and say which one: `bank none` below means every step retires
+     * zero guest instructions, which is what this build has always done. */
+    const bool bank_ready = dq_smoke_bank_register();
+    /* The id comes from the registered descriptor, never from a copy here, so
+     * this line cannot claim a bank the runtime is not holding. */
+    const dq_runtime *bank_rt = dq_game_runtime_state();
+    const char *bank_id =
+        (bank_ready && bank_rt != NULL && bank_rt->bank != NULL)
+            ? bank_rt->bank->id
+            : NULL;
+    printf("bank    %s\n", bank_id != NULL ? bank_id : "none");
     dq_diag_event(&diag, DQ_DIAG_DISPLAY_READY, 0, dq_sys_now_us());
 
     /* The console has been printing since consoleInit; flush once so the
@@ -342,6 +356,8 @@ int main(int argc, char **argv) {
     uint32_t frames = 0;
     uint32_t frames_drawn = 0;
     uint32_t guest_steps = 0;
+    uint32_t guest_executed = 0;
+    uint32_t guest_insns = 0;
     uint32_t guest_irq_entries = 0;
     bool aborted = false;
     uint64_t last = dq_sys_now_ticks();
@@ -369,11 +385,11 @@ int main(int argc, char **argv) {
         }
 
         /* Guest time never freezes while the app renders. The frame clock owns
-         * how many steps a frame produces; the runtime owns timer advance and
-         * IRQ delivery. There is no guest execution engine yet, so a step
-         * advances timers and may take the IRQ entry -- which masks further
-         * delivery until a handler returns -- and the frame records exactly what
-         * happened. The execution call goes here when the guest loop exists. */
+         * how many steps a frame produces; the runtime owns timer advance, IRQ
+         * delivery and executing a banked slice at the guest PC. Without a
+         * registered bank a step only advances timers and may take the IRQ
+         * entry, and the counters below stay at zero -- which is what the
+         * `bank none` line at startup reports. */
         if (steps > 0u && dq_game_runtime_is_ready()) {
             const uint32_t guest_cycles = (uint32_t)(
                 ((uint64_t)DQ_GUEST_CLOCK_HZ * clock.step_ticks) / clock.tick_hz);
@@ -381,6 +397,10 @@ int main(int argc, char **argv) {
                 dq_game_runtime_step_info step_info;
                 if (dq_game_runtime_step(guest_cycles, &step_info)) {
                     guest_steps++;
+                    if (step_info.executed) {
+                        guest_executed++;
+                    }
+                    guest_insns += step_info.insns;
                     if (step_info.delivered) {
                         guest_irq_entries++;
                     }
@@ -410,6 +430,13 @@ int main(int argc, char **argv) {
             break;
         }
     }
+
+    /* What the frame loop actually did, so a zero-instruction run cannot be
+     * read as execution: `executed` counts steps that ran a banked slice. */
+    printf("guest   steps=%u executed=%u insns=%u irq=%u bank=%s\n",
+           (unsigned)guest_steps, (unsigned)guest_executed,
+           (unsigned)guest_insns, (unsigned)guest_irq_entries,
+           bank_id != NULL ? bank_id : "none");
 
     dq_audio_status audio;
     dq_audio_get_status(&audio);

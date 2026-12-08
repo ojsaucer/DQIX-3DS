@@ -9,6 +9,35 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-196 — the frame loop can hold a bank, and says how much guest code it ran
+- Owner: runtime. Status: **implemented-host** (both builds link, host suite
+  green); the device run is what establishes execution.
+- **The loop was executing nothing, for two reasons.** `dq_game_runtime_step`
+  only runs a banked slice when a bank is registered, and the application never
+  registered one: `dq_game_runtime_register_bank` appeared only in
+  `src/m2/smoke_bank.c` and the tests. Even the bank build lost it, because the
+  smoke run registers before `run_reset_entry`, which re-initialises the
+  runtime.
+- **A dangling bank.** The registry stores the descriptor's address
+  (`rt->banks[i] = bank`, `src/core/generated_runtime.c:107`), not a copy, and
+  the smoke run registered a stack local — a dangling entry the loop would have
+  followed. The descriptor is now static (`s_bank` in `src/m2/smoke_bank.c`).
+- `dq_smoke_bank_register()` (declared in `dqix3ds/smoke.h`, stub returning
+  false in `src/ctr/smoke.c`) registers the linked bank and replaces a
+  same-id one, so it is safe after a re-init. `dq_smoke_run` now calls it
+  instead of registering inline.
+- `src/ctr/main.c` calls it after the reset-entry step and prints
+  `bank    <id>` from the runtime's own descriptor (`bank none` when nothing
+  is linked), then counts what the loop did and prints
+  `guest   steps=N executed=N insns=N irq=N bank=<id>`. `executed` counts steps
+  that ran a banked slice, so a zero-instruction run cannot read as execution.
+- Evidence: `make` and `make BANK=build/bank/reset` both link; the plain ELF
+  contains no bank id and the bank ELF contains `ctr016-wide` (its own
+  descriptor, not a copy in `main.c`); host suite 276,036 checks / 0 failures.
+- Next blocker: the bank build has not been run on the card, so whether the
+  loop retires instructions at 16.7 ms steps, and where the guest PC stops, is
+  unmeasured.
+
 ### TOOL-1 — the DQ9 code-intelligence server is installed, validated and adopted
 - Owner: development tooling. Status: **accepted** (development-side only; no
   shipping runtime dependency).
