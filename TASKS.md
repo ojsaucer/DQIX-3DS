@@ -2023,6 +2023,39 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-231 — `--mln`: the harness starts from the state, and the bank gap is measured
+- Owner: oracle (priority 10) + recompiler coverage (criterion 4). Status:
+  **verified-host** for the flag and the load; the differential result is a
+  measured failure of the recompiled side, not of the comparison.
+- `include/dqix3ds/mln_state.h` gained `dq_mln_main_ram()` (the 16 MiB block at
+  `"NDSG"` + 4, refused by name when the section is short), so the harness can
+  borrow the exact bytes the digest covers instead of re-deriving their offset.
+- `tools/ctr016/harness.cpp --mln STATE`: parses the state with the port's own
+  reader, copies its 16 MiB MainRAM into `g_mem` (and into the interpreter's
+  memory in `run_reference`), and starts both halves at the state's `r[15]` with
+  its `cpsr`. Only `r[15]` and `cpsr` are available (`dq_mln_arm9`); every other
+  register keeps the harness seed and the `mln:` line says so.
+- **Measured** (`harness-mln.exe arm9.bin --mln build/tmp/measure-scene.mln
+  --oracle-tuple`, host):
+  `mln: pc=0x020C9BFC cpsr=0x0000001F mainram-bytes=16777216
+  started-at=0x020C9BFC`; `oracle: … mainram-fnv1a=0xF9F83E83`, which is the
+  state's own digest (`0xF9F83E83`, computed independently by `mln_state.c`), so
+  the 16 MiB load is faithful. The recompiled half then reports
+  `dispatch: table=308 entries=0 … misses=1` and `first_register_diff=r15
+  gen=0x020C9BFC ref=0xDEADBEEE`: **it executed nothing at the state's own pc**.
+  The interpreter half, over the same memory, runs the 16 bytes and returns:
+  `reference: r0=0x02100000 r1=0x04000247 … r15=0xDEADBEEE cpsr=0x0000003F
+  steps=3`, `compare: registers=FAIL cpsr=FAIL memory=PASS dispatch=FAIL
+  completion=FAIL insns=FAIL (0/3)`. `memory=PASS` is the honest half: the
+  helper's store targets DS I/O `0x04000247`, so MainRAM is unchanged either
+  way.
+- **Criterion-4 finding, recorded as such:** the wide bank covers 27 entries /
+  **1,232 bytes** against the ARM9 image's **994,912 bytes** (0.12%; the symbol
+  table names 6,205 functions / 942,130 bytes), and the measured state's pc
+  `0x020C9BFC` lies outside it. The game therefore reaches code the recompiled
+  bank does not contain, and a differential at the state's point is blocked by
+  coverage, not by the comparison: the first differing field is `r15`, gen
+  `0x020C9BFC` vs ref `0xDEADBEEE`, because gen never left the dispatch.
 - **What that means for the differential:** starting the harness at that pc
   would reproduce the helper's *body*, not the moment — the stored byte writes
   to DS I/O `0x04000247`, and the return goes to the state's `lr`. pc, cpsr and

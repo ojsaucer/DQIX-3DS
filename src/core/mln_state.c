@@ -146,6 +146,33 @@ bool dq_mln_arm9_cpu(const dq_mln *state, dq_mln_arm9 *out,
     return true;
 }
 
+bool dq_mln_main_ram(const dq_mln *state, const uint8_t **ram,
+                     uint32_t *size, dq_mln_error *error) {
+    dq_mln_error ignored;
+    if (error == NULL) {
+        error = &ignored;
+    }
+    *error = DQ_MLN_OK;
+    if (state == NULL || ram == NULL || size == NULL) {
+        *error = DQ_MLN_ERR_STATE;
+        return false;
+    }
+    const int index = dq_mln_find(state, "NDSG");
+    if (index < 0) {
+        *error = DQ_MLN_ERR_MISSING;
+        return false;
+    }
+    const dq_mln_section *section = &state->sections[index];
+    /* u32 config, then MainRAM of DQ_MLN_MAIN_RAM_SIZE bytes. */
+    if ((uint64_t)section->length < 4u + DQ_MLN_MAIN_RAM_SIZE) {
+        *error = DQ_MLN_ERR_SECTION;
+        return false;
+    }
+    *ram = state->data + section->offset + 4u;
+    *size = DQ_MLN_MAIN_RAM_SIZE;
+    return true;
+}
+
 bool dq_mln_main_ram_digest(const dq_mln *state, uint32_t *digest,
                             dq_mln_error *error) {
     dq_mln_error ignored;

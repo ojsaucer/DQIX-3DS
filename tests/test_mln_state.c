@@ -11,6 +11,8 @@
  */
 #include "harness.h"
 
+#include "dqix3ds/crc32.h"
+
 #include "dqix3ds/mln_state.h"
 
 #include <stdint.h>
@@ -136,6 +138,28 @@ TEST_CASE(test_mln_main_ram_digest_matches_the_reference) {
     free(buf);
 }
 
+TEST_CASE(test_mln_exposes_the_main_ram_block_it_digests) {
+    uint8_t *buf = build_fixture();
+    CHECK(buf != NULL);
+    if (buf == NULL) {
+        return;
+    }
+    dq_mln state;
+    dq_mln_error err = DQ_MLN_ERR_SHORT;
+    CHECK(dq_mln_parse(buf, FIXTURE_TOTAL, &state, &err));
+    const uint8_t *ram = NULL;
+    uint32_t size = 0;
+    CHECK(dq_mln_main_ram(&state, &ram, &size, &err));
+    CHECK_EQ_INT(size, DQ_MLN_MAIN_RAM_SIZE);
+    CHECK(ram == buf + 16u + 16u + 4u); /* "NDSG" + 16 + the u32 config */
+    /* The block handed out is the block the digest covers. */
+    uint32_t digest = 0;
+    CHECK(dq_mln_main_ram_digest(&state, &digest, &err));
+    CHECK_EQ_INT(digest, EXPECTED_RAM_DIGEST);
+    CHECK_EQ_INT(dq_fnv1a(ram, size), digest);
+    free(buf);
+}
+
 TEST_CASE(test_mln_rejects_states_it_cannot_read) {
     uint8_t *buf = build_fixture();
     CHECK(buf != NULL);
@@ -193,5 +217,6 @@ void test_mln_state_all(void) {
     test_mln_reads_header_and_sections();
     test_mln_reads_the_arm9_registers();
     test_mln_main_ram_digest_matches_the_reference();
+    test_mln_exposes_the_main_ram_block_it_digests();
     test_mln_rejects_states_it_cannot_read();
 }

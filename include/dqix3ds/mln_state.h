@@ -90,6 +90,12 @@ bool dq_mln_arm9_cpu(const dq_mln *state, dq_mln_arm9 *out,
 bool dq_mln_main_ram_digest(const dq_mln *state, uint32_t *digest,
                             dq_mln_error *error);
 
+/* The 16 MiB MainRAM block itself: "NDSG" + 4, the same bytes the digest
+ * covers. Borrowed, valid while `state` is. A section shorter than
+ * 4 + DQ_MLN_MAIN_RAM_SIZE is refused by name rather than truncated. */
+bool dq_mln_main_ram(const dq_mln *state, const uint8_t **ram,
+                     uint32_t *size, dq_mln_error *error);
+
 #ifdef __cplusplus
 }
 #endif

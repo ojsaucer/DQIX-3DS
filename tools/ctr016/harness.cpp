@@ -8,6 +8,7 @@
 
 extern "C" {
 #include "dqix3ds/crc32.h"
+#include "dqix3ds/mln_state.h"
 }
 #include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
@@ -853,6 +854,14 @@ unsigned char g_nds_unwinding = 0;
  * never returns to the driver). */
 bool g_step_limit_hit = false;
 bool g_oracle_tuple = false;
+// --mln starts the run from a melonDS state instead of the fixture: the state's
+// 16 MiB MainRAM replaces the fixture bytes and its r[15]/cpsr become the start
+// point, so the run begins at the instruction the emulator was paused on.
+std::vector<uint8_t> g_mln_file;
+const uint8_t* g_mln_ram = nullptr;
+uint32_t g_mln_pc = 0u;
+uint32_t g_mln_cpsr = 0u;
+bool g_mln_loaded = false;
 /* Exceptions entered at a dispatch boundary (M3-002). */
 static uint32_t g_irq_entries = 0;
 /* Where each half took the exception (M3-005): the interrupted PC and the
@@ -1357,6 +1366,13 @@ GenResult run_generated() {
     g_cpu.R[14] = kSentinel;
     g_cpu.R[15] = g_start;
     g_cpu.cpsr = 0x10u;
+    if (g_mln_loaded) {
+        // The emulator's own pc and cpsr; unknown register contents (only r[15]
+        // and cpsr are serialized for this transfer) stay at the harness's
+        // seeds, and --oracle-tuple says so.
+        g_cpu.R[15] = g_mln_pc;
+        g_cpu.cpsr = g_mln_cpsr; /* packed word: mode in bits 0-4, T at 5 */
+    }
     g_insn_count[0] = 0;
     g_insn_count[1] = 0;
     g_runtime_cycles = 0;
@@ -1378,7 +1394,11 @@ GenResult run_generated() {
     g_nds_unwinding = 0;
     g_step_limit_hit = false;
     init_generated_bus();
-    fixture(g_mem.data());
+    if (g_mln_loaded) {
+        std::memcpy(g_mem.data(), g_mln_ram, kMainSize);
+    } else {
+        fixture(g_mem.data());
+    }
     g_cpu.banked_sp[2] = guest_irq_stack_from_image();
 
     const long long gen_t0 = harness_now_ns();
@@ -1440,7 +1460,11 @@ GenResult run_switch_generated(uint32_t selector) {
 
 RefResult run_reference() {
     std::vector<uint8_t> mem(kMainSize);
-    fixture(mem.data());
+    if (g_mln_loaded) {
+        std::memcpy(mem.data(), g_mln_ram, kMainSize);
+    } else {
+        fixture(mem.data());
+    }
     g_unmapped_io = false;
     dq_ds_io_init(&g_ds_io.regs);
     dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
@@ -1466,6 +1490,15 @@ RefResult run_reference() {
     cpu.R[15] = g_start;
     cpu.cpsr.mode = 0x10;
     cpu.thumb = false;
+    if (g_mln_loaded) {
+        cpu.R[15] = g_mln_pc;
+        cpu.cpsr.mode = g_mln_cpsr & 0x1Fu;
+        cpu.thumb = ((g_mln_cpsr >> 5) & 1u) != 0u;
+        cpu.cpsr.n = ((g_mln_cpsr >> 31) & 1u) != 0u;
+        cpu.cpsr.z = ((g_mln_cpsr >> 30) & 1u) != 0u;
+        cpu.cpsr.c = ((g_mln_cpsr >> 29) & 1u) != 0u;
+        cpu.cpsr.v = ((g_mln_cpsr >> 28) & 1u) != 0u;
+    }
     cpu.banked_sp[armv4t::Bank_IRQ] = guest_irq_stack_from_image();
 
     unsigned steps = 0;
@@ -1752,7 +1785,7 @@ int run_switch_checks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--irq-entry] [--oracle-tuple] [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--irq-entry] [--oracle-tuple] [--mln STATE] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
@@ -1765,6 +1798,63 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--check-function") == 0) {
             return run_const_checks();
+        }
+        if (std::strcmp(argv[i], "--mln") == 0 && i + 1 < argc) {
+            const char* path = argv[++i];
+            std::ifstream in(path, std::ios::binary | std::ios::ate);
+            if (!in) {
+                std::fprintf(stderr, "cannot open state: %s", path);
+                nl_err();
+                return 2;
+            }
+            const std::streamoff length = in.tellg();
+            if (length <= 0 || length > static_cast<std::streamoff>(UINT32_MAX)) {
+                std::fprintf(stderr, "bad state size: %s", path);
+                nl_err();
+                return 2;
+            }
+            g_mln_file.resize(static_cast<size_t>(length));
+            in.seekg(0, std::ios::beg);
+            in.read(reinterpret_cast<char*>(g_mln_file.data()), length);
+            if (in.gcount() != length) {
+                std::fprintf(stderr, "short read from state: %s", path);
+                nl_err();
+                return 2;
+            }
+            dq_mln state;
+            dq_mln_error mln_err = DQ_MLN_ERR_SHORT;
+            if (!dq_mln_parse(g_mln_file.data(), g_mln_file.size(), &state,
+                              &mln_err)) {
+                std::fprintf(stderr, "state refused: %s",
+                             dq_mln_error_name(mln_err));
+                nl_err();
+                return 2;
+            }
+            dq_mln_arm9 cpu_words{};
+            if (!dq_mln_arm9_cpu(&state, &cpu_words, &mln_err)) {
+                std::fprintf(stderr, "state ARM9 refused: %s",
+                             dq_mln_error_name(mln_err));
+                nl_err();
+                return 2;
+            }
+            uint32_t ram_size = 0u;
+            if (!dq_mln_main_ram(&state, &g_mln_ram, &ram_size, &mln_err)) {
+                std::fprintf(stderr, "state MainRAM refused: %s",
+                             dq_mln_error_name(mln_err));
+                nl_err();
+                return 2;
+            }
+            if (ram_size != kMainSize) {
+                std::fprintf(stderr, "state MainRAM is %u bytes, not %u",
+                             ram_size, kMainSize);
+                nl_err();
+                return 2;
+            }
+            g_mln_pc = cpu_words.pc;
+            g_mln_cpsr = cpu_words.cpsr;
+            g_mln_loaded = true;
+            g_start = g_mln_pc;
+            continue;
         }
         if (std::strcmp(argv[i], "--oracle-tuple") == 0) {
             g_oracle_tuple = true;
@@ -1979,6 +2069,12 @@ int main(int argc, char** argv) {
     }
     if (!mem) {
         std::printf("first_mem_diff=0x%08X", first_mem_diff());
+        nl_out();
+    }
+    if (g_mln_loaded) {
+        std::printf("mln: pc=0x%08X cpsr=0x%08X mainram-bytes=%u started-at="
+                    "0x%08X (unknown registers stay at the harness seeds)",
+                    g_mln_pc, g_mln_cpsr, kMainSize, g_start);
         nl_out();
     }
     if (g_oracle_tuple) {

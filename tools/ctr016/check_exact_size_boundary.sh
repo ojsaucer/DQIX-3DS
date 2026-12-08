@@ -539,6 +539,9 @@ run_host_variant() {
     # The oracle tuple's MainRAM digest is the port's own dq_fnv1a (crc32.c), so
     # the harness links the same function the state digest uses.
     "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/crc32.c" -o "$WORK/crc32$suffix.o"
+    # --mln reads the owner's savestate through the port's own reader, so the
+    # harness starts from the emulator's memory and pc rather than a fixture.
+    "$HOST_CC" "${cflags[@]}" -c "$REPO_ROOT/src/core/mln_state.c" -o "$WORK/mln_state$suffix.o"
     "$HOST_CXX" "${cxxflags[@]}" \
         "$REPO_ROOT/tools/ctr016/harness.cpp" \
         "${core_cxx[@]}" \
@@ -550,7 +553,7 @@ run_host_variant() {
         "$WORK/cp15_guest$suffix.o" "$WORK/cp15_core$suffix.o" \
         "$WORK/ipc$suffix.o" "$WORK/ds_vram$suffix.o" \
         "$WORK/ds_mmio$suffix.o" "$WORK/guest_bios$suffix.o" \
-        "$WORK/crc32$suffix.o" \
+        "$WORK/crc32$suffix.o" "$WORK/mln_state$suffix.o" \
         -o "$WORK/harness$suffix"
 
     local output="$WORK/harness$suffix.out"
