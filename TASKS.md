@@ -2023,6 +2023,61 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-252 — Hardware: the guest passed 0x020CD594 and stops one function later
+- Owner: bank coverage. Status: **measured-hardware**.
+- Collected report `build_id 7e0f3f2`: `runtime` all ok (`init`, `register_bank`,
+  `reset`, `ready true`, `banks 2`); `card`/`bios9` both `attached true`
+  (reads 2 and 0); 600 frames / 603 sim steps, `missed 2`, `on_time_bp 9966`,
+  `min 16691 us`, `max 50128 us`, `mean 16790 us`.
+- **The seed worked.** Guest `pc`/`fault_pc` moved from 0x020CD594 (CTR-249) to
+  **34,395,604 = 0x020CD5D4** — exactly +0x40, the end of `func_020cd594` — with
+  `insns 403,189` (+46) and `dispatches 652` (arm9 254, itcm 397). So the guest
+  dispatched into the seeded function, executed its divider reads (which is why
+  the block had to be on the bus, CTR-250) and returned into
+  `func_020cd5d4` (symbols.txt size 0x3C), which the bank does not contain.
+- Next frontier: seed `func_020cd5d4` (0x020CD5D4, 0x3C) and then
+  `_Z32TouchScreenIPCCommandReceiveProcjjj` (0x020CD610, 0x280) if the path
+  keeps walking the IPC chain.
+
+### CTR-251 — Coverage reconciled: 36,240 B was the boot4 manifest, never the shipped bank
+- Owner: records. Status: **measured** (both banks regenerated through the same
+  generator and summed by the same parser).
+- **Method.** `git show 97e94da:tools/ctr016/arm9_reset_seeds.json` (the manifest
+  the last two shipped banks were emitted from) → 317 functions, 36,088 B
+  declared. Both that manifest and today's 318-function one were run through
+  `tools/ctr016/gen_wide_bank.py --entry 0x02000800 --arm9
+  build/tmp/extract-usa/arm9/arm9.bin`, and the `[[entry_point]]` `size` fields
+  were summed by one script:
+
+  | measurement | functions | bytes | % of 994,912 |
+  |---|---|---|---|
+  | boot4 manifest, declared sizes (`arm9_boot4_seeds.json`) | 321 | 36,240 | 3.643% |
+  | reset manifest, declared sizes, pre-seed (`97e94da`) | 317 | 36,088 | 3.627% |
+  | reset manifest, declared sizes, current | 318 | 36,152 | 3.634% |
+  | **shipped reset bank, emitted extents, pre-seed** | 317 | **35,288** | **3.547%** |
+  | **shipped reset bank, emitted extents, current** | 318 | **35,352** | **3.553%** |
+
+- **Where 36,240 B came from:** it is exactly the declared sum of
+  `tools/ctr016/arm9_boot4_seeds.json` (321 seeds). Summing every manifest
+  confirms the ladder: boot 36,112 (318), boot2 36,116 (319), boot3 36,180 (320),
+  **boot4 36,240 (321)**, reset 36,152 (318). The figure was quoted into TASKS as
+  if it described the shipped reset bank, which it never did.
+- **Why declared sizes and emitted extents differ by 800 B:** the generator trims
+  data-in-code pools out of a function's extent (`Entry` is 0x154 in the seeds and
+  0x130 in the emitted TOML, with the pool called out in a comment). Coverage is
+  therefore quoted from the emitted TOML from now on, and both banks above were
+  measured the same way: **317 → 318 functions and 35,288 → 35,352 B, exactly
+  +0x40 for the one added function, with no other entry changing size.**
+- **One more disagreement, recorded rather than smoothed:** the previously shipped
+  `manifest.txt` claimed 315 functions while the seeds file at that commit holds
+  317 entries, so that bank lagged its own manifest by two seeds. Function counts
+  are now taken from the emitted TOML; the bank on the card is the 318-entry
+  emission recorded in CTR-250.
+- **Corrected shipped-bank coverage:** ARM9 **35,352 B = 3.553%**, ITCM
+  5,596 B = 0.562%, together **40,948 B = 4.116%** of 994,912. Every earlier
+  figure in this file (36,240 B / 3.643%, together 41,836 B / 4.205%) is labelled
+  with its real accounting below.
+
 ### CTR-250 — func_020cd594 seeded (leaf, no callees) and the divider block put on the guest bus
 - Owner: bank coverage / memory. Status: **implemented-unverified** on hardware
   (built, uploaded, read back); **verified-host** for the bus mapping.
@@ -2062,13 +2117,13 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   `/cias/dqix3ds-bank.cia` (FTP `226`), read-back hash identical. The ELF carries
   `020cd594` (bank symbol and dispatch entry), so the seed is linked.
 - **Coverage, measured from this emission's TOML entry extents:** ARM9 318 fn
-  **35,352 B = 3.553%** (was 315 fn / 35,288 B, so +0x40 exactly), ITCM 38 fn
-  5,596 B = 0.562%, together **40,948 B = 4.116%** of 994,912. Correction: earlier
-  entries quoted 36,240 B / 3.643%; that number cannot be reproduced from the
-  current seeds (which sum to 36,152 B) or from any tracked TOML (boot4 is 35,440 B
-  for 321 fn), and the emitter trims data-in-code pools out of extents (`Entry`
-  0x154 in the seeds, 0x130 in the TOML), so figures from before this entry are
-  marked superseded rather than compared.
+  **35,352 B = 3.553%** (the pre-seed manifest re-emitted through the same
+  generator is 317 fn / 35,288 B, so +0x40 exactly; CTR-251 reconciles the
+  counts), ITCM 38 fn 5,596 B = 0.562%, together **40,948 B = 4.116%** of
+  994,912. The earlier 36,240 B / 3.643% figure is explained in CTR-251: it is
+  `arm9_boot4_seeds.json`'s declared sum for 321 seeds, not the shipped reset
+  bank, and declared sizes run 800 B above emitted extents because the emitter
+  trims data-in-code pools (`Entry` 0x154 in the seeds, 0x130 in the TOML).
 - **Next run answers it:** the guest should pass 0x020CD594 and stop somewhere
   new; `runtime.init` would say `math` if that attach ever refuses.
 
@@ -2151,8 +2206,10 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   **3,323,328 B**, sha256
   `bceb1af92ac625a7f42aeb34c7491980d975aaefcf04db9db0b553fd824d39ad`. Uploaded
   to `/cias/dqix3ds-bank.cia` (FTP `226`); read-back sha256 equals the local file.
-- Coverage unchanged: ARM9 36,240 B = 3.643%, ITCM 5,596 B, together 41,836 B =
-  4.205%.
+- Coverage (corrected in CTR-251): ARM9 36,240 B = 3.643% is the 321-seed
+  boot4 manifest's declared sum, not the shipped bank; the shipped reset bank
+  measures ARM9 35,352 B = 3.553%, ITCM 5,596 B = 0.562%, together 40,948 B
+  = 4.116%.
 - **Next run answers it:** `runtime.init` should be `ok`, `register_bank` `ok`,
   and `guest`/`smoke`/`entry` should reappear; if init stops at another step, the
   report names it the same way.
@@ -2186,8 +2243,10 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   Uploaded to `/cias/dqix3ds-bank.cia` (FTP `226`); the read-back sha256 equals
   the local file. The linked ELF carries the new strings (`register_bank` and
   `ipc-mask` both present), so this is not a repackaged older binary.
-- Coverage unchanged: ARM9 36,240 B = 3.643%, ITCM 5,596 B, together 41,836 B
-  = 4.205%.
+- Coverage (corrected in CTR-251): ARM9 36,240 B = 3.643% is the 321-seed
+  boot4 manifest's declared sum, not the shipped bank; the shipped reset bank
+  measures ARM9 35,352 B = 3.553%, ITCM 5,596 B = 0.562%, together 40,948 B
+  = 4.116%.
 - **Next run answers CTR-245 by measurement:** `runtime.init` names the step (or
   `ok`), and `register_bank`/`reset` say whether they were attempted.
 
@@ -2220,8 +2279,10 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   launch: `smoke   register-failed|reset-failed`, `entry   refused (runtime)`,
   `bank    none` versus an id; those three lines name the failing call without
   a guess.
-- Coverage unchanged: ARM9 36,240 B = 3.643%, ITCM 5,596 B, together 41,836 B
-  = 4.205%.
+- Coverage (corrected in CTR-251): ARM9 36,240 B = 3.643% is the 321-seed
+  boot4 manifest's declared sum, not the shipped bank; the shipped reset bank
+  measures ARM9 35,352 B = 3.553%, ITCM 5,596 B = 0.562%, together 40,948 B
+  = 4.116%.
 - Next: make the report carry the reason (one build) instead of inferring it —
   record init/register/reset outcomes as a `runtime` object beside `entry`, so
   the next run answers this by measurement. `32e3bbe`'s source is in git if the
@@ -2282,8 +2343,10 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   `budget_us=16750`, `p50=p95=p99=16750`, `min=16662`, `max=50124`,
   `mean=16818`, `missed=4`, `on_time_bp=9933`, `ticks_per_ms=268209`; audio 1
   ch, 32728 Hz, 1 underrun; `entry.pc=0x02000800 executed=0 fault=none`; smoke
-  `fault-dispatch` at `0x0208D9E8`, `mem_hash=0xB2B50AD4`. Coverage unchanged:
-  **ARM9 36,240 B = 3.643%**, ITCM 5,596 B, together 41,836 B = 4.205%.
+  `fault-dispatch` at `0x0208D9E8`, `mem_hash=0xB2B50AD4`. Coverage (corrected
+  in CTR-251): ARM9 36,240 B = 3.643% is the 321-seed boot4 manifest's declared
+  sum, not the shipped bank; the shipped reset bank measures ARM9 35,352 B
+  = 3.553%, ITCM 5,596 B = 0.562%, together 40,948 B = 4.116%.
 - Next: the peer is already modelled and host-tested (`tests/test_ipc.c` pins
   the ARM7 firmware's own sending sites, e.g. `mov r5,#8` at `0x02386bdc`), so
   the scoped change is to enable that existing model on the device path — not
@@ -2377,8 +2440,10 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 - **Measured after modelling:** the boot passes 604,713 and continues to
   **604,782** instructions, `irq: … gen_at=601327 ref_at=601327 irqs=1`, then
   `dispatch miss: pc=0x020C76AC` — the next missing function, not a device gap.
-- **Coverage: ARM9 36,240 bytes = 3.643%** (321 functions), ITCM 5,596 bytes,
-  together **41,836 bytes = 4.205%** of 994,912.
+- **Coverage (corrected in CTR-251):** ARM9 36,240 bytes = 3.643% is the
+  321-function boot4 manifest's declared sum, ITCM 5,596 bytes, together
+  41,836 bytes = 4.205% under that accounting; the shipped reset bank measures
+  **ARM9 35,352 B = 3.553%, together 40,948 B = 4.116%** of 994,912.
 - Next batch named by that address:
   `_Z15PopulateContextP16ProcessorContextjjjjj`
   (`0x020C75B4..0x020C76B0`, 252 B; `0x020C76AC` is its last instructions).
