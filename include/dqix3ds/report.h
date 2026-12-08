@@ -61,10 +61,15 @@ typedef struct dq_report_entry {
  * own descriptor id, never a copy made by the caller. */
 typedef struct dq_report_guest {
     const char *bank;   /* registered bank id, or NULL when none is linked */
+    uint32_t pc;        /* guest PC the loop last stopped on */
+    const char *mode;   /* "arm" or "thumb" at that PC */
+    const char *fault;  /* runtime fault name, "none" when the loop is clean */
+    uint32_t fault_pc;  /* address of that fault, 0 when none */
     uint32_t steps;     /* frame steps that called the runtime */
     uint32_t executed;  /* steps that ran a banked slice */
     uint32_t insns;     /* guest instructions those slices retired */
     uint32_t irq_entries;
+    uint32_t slice_us;  /* wall time the loop spent inside bank slices */
 } dq_report_guest;
 
 typedef struct dq_report {

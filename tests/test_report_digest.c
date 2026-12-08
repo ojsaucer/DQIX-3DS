@@ -334,17 +334,38 @@ TEST_CASE(test_report_guest_object) {
     dq_report_guest guest;
     memset(&guest, 0, sizeof guest);
     guest.bank = "ctr016-wide";
+    guest.pc = 33556480u; /* 0x02000800 */
+    guest.mode = "arm";
+    guest.fault = "none";
+    guest.fault_pc = 0u;
     guest.steps = 600u;
     guest.executed = 0u;
     guest.insns = 0u;
     guest.irq_entries = 0u;
+    guest.slice_us = 0u;
     report.guest = &guest;
     char buffer[4096];
     CHECK(dq_report_write(buffer, sizeof buffer, &report));
-    CHECK(strstr(buffer, "\"guest\":{\"bank\":\"ctr016-wide\",\"steps\":600,"
-                         "\"executed\":0,\"insns\":0,\"irq\":0}") != NULL);
+    CHECK(strstr(buffer, "\"guest\":{\"bank\":\"ctr016-wide\",\"pc\":33556480,"
+                         "\"mode\":\"arm\",\"fault\":\"none\",\"fault_pc\":0,"
+                         "\"steps\":600,\"executed\":0,\"insns\":0,\"irq\":0,"
+                         "\"slice_us\":0}") != NULL);
     CHECK(strchr(buffer, '{') == buffer);
     CHECK(buffer[strlen(buffer) - 1u] == '}');
+
+    /* A stall names its PC, mode and fault in the document itself. */
+    guest.pc = 33527508u; /* 0x01FF96D4 */
+    guest.fault = "dispatch";
+    guest.fault_pc = 33527508u;
+    guest.steps = 603u;
+    guest.executed = 1u;
+    guest.insns = 385648u;
+    guest.slice_us = 200497u;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"pc\":33527508,\"mode\":\"arm\","
+                         "\"fault\":\"dispatch\",\"fault_pc\":33527508,") != NULL);
+    CHECK(strstr(buffer, "\"insns\":385648,\"irq\":0,\"slice_us\":200497}") !=
+          NULL);
 
     /* A run that did retire instructions carries the count, not a zero. */
     guest.executed = 600u;

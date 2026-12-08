@@ -289,8 +289,13 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     if (guest_cycles != 0u && covered) {
         const uint32_t insn_before = (uint32_t)g_insn_count[0];
         const uint64_t cycles_before = g_runtime_cycles;
-        dq_runtime_set_instruction_budget(&g_game_runtime,
-                                          insn_before + guest_cycles);
+        /* One step never runs more than DQ_GUEST_MAX_SLICE_INSNS, so a step
+         * cannot monopolise a frame; the loop takes more steps to catch up
+         * (CTR-201, measured at 200 ms per slice before the cap). */
+        const uint32_t slice = guest_cycles > DQ_GUEST_MAX_SLICE_INSNS
+                                   ? DQ_GUEST_MAX_SLICE_INSNS
+                                   : guest_cycles;
+        dq_runtime_set_instruction_budget(&g_game_runtime, insn_before + slice);
         /* Exchange semantics from CPSR.T, not from R15 bit 0: the bank keeps
          * the guest PC in R15 with the mode in CPSR. */
         (void)dq_game_runtime_enter(thumb != 0u ? (pc | 1u) : pc);

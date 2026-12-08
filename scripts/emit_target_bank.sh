@@ -201,6 +201,11 @@ build_recompiler() {
         cd "$SRC"
         patch -p1 --forward --batch <"$PATCH"
     ) || die "tracked patch does not apply to the pinned source"
+    # Prove the patch reached the file the build compiles. A silently skipped
+    # hunk (git apply exiting 0 for paths outside the work tree) is exactly the
+    # failure that truncated every seed at its first branch.
+    grep -q "exact_size == 0u" "$SRC/recompiler/finder/function_finder.cpp" ||
+        die "the pinned patch is not in $SRC/recompiler/finder/function_finder.cpp"
 
     local sources=(
         "$SRC/recompiler/src/main.cpp"

@@ -50,6 +50,10 @@
 
 extern const NdsDispatchEntry g_dispatch_arm9_block[];
 extern const unsigned g_dispatch_arm9_block_len;
+/* The ITCM bank is emitted only with `--itcm`. Weak, so a one-bank build still
+ * links; registration is automatic when the table is present (CTR-201). */
+extern const NdsDispatchEntry g_dispatch_arm9_itcm[] __attribute__((weak));
+extern const unsigned g_dispatch_arm9_itcm_len __attribute__((weak));
 
 /* ── generated-code globals ─────────────────────────────────────────────
  * The exact set from `arm-none-eabi-nm -u` on the emitted bank object. The
@@ -99,14 +103,24 @@ static bool is_caller_return(uint32_t pc) {
     return (pc & ~1u) == (DQ_SMOKE_RETURN_PC & ~1u);
 }
 
-/* Resolves one target through the emitted rows. A row with a validation
+/* One bank's dispatch table. The lookup is shared: only the rows differ, so a
+ * second bank costs a descriptor, not another scanner. */
+typedef struct bank_rows {
+    const NdsDispatchEntry *entries;
+    unsigned count;
+} bank_rows;
+
+/* Resolves one target through a bank's emitted rows. A row with a validation
  * pointer is refused: there is no target-side validator yet, so it is never
  * trusted merely because it is present. */
-static bool bank_lookup(void *context, uint32_t addr, unsigned thumb,
+static bool rows_lookup(void *context, uint32_t addr, unsigned thumb,
                         void (**out_fn)(void)) {
-    (void)context;
-    for (unsigned i = 0; i < g_dispatch_arm9_block_len; ++i) {
-        const NdsDispatchEntry *entry = &g_dispatch_arm9_block[i];
+    const bank_rows *rows = (const bank_rows *)context;
+    if (rows == NULL || rows->entries == NULL) {
+        return false;
+    }
+    for (unsigned i = 0; i < rows->count; ++i) {
+        const NdsDispatchEntry *entry = &rows->entries[i];
         if (entry->addr != addr || entry->thumb != thumb) {
             continue;
         }
@@ -119,25 +133,52 @@ static bool bank_lookup(void *context, uint32_t addr, unsigned thumb,
     return false;
 }
 
+static bool rows_cover(const bank_rows *rows, uint32_t addr) {
+    void (*fn)(void) = NULL;
+    return rows_lookup((void *)rows, addr, 0u, &fn) && fn != NULL;
+}
+
 /* The registry stores the descriptor's address (`rt->banks[i] = bank`), not a
  * copy, so a bank declared on the stack leaves a dangling entry behind: the
  * smoke run registered one that way and the frame loop would have read freed
- * stack. One static descriptor, filled at registration. */
-static dq_generated_bank s_bank;
+ * stack. Static descriptors and static row tables, filled at registration. */
+static bank_rows s_arm9_rows;
+static bank_rows s_itcm_rows;
+static dq_generated_bank s_arm9_bank;
+static dq_generated_bank s_itcm_bank;
 
 bool dq_smoke_bank_register(void) {
     if (!dq_game_runtime_init()) {
         return false;
     }
-    s_bank.id = "ctr016-wide";
-    s_bank.lookup = &bank_lookup;
-    s_bank.context = NULL;
-    s_bank.count = g_dispatch_arm9_block_len;
     if (rt() == NULL) {
         return false;
     }
     dq_game_runtime_unregister_bank();
-    return dq_game_runtime_register_bank(&s_bank);
+
+    s_arm9_rows.entries = g_dispatch_arm9_block;
+    s_arm9_rows.count = g_dispatch_arm9_block_len;
+    s_arm9_bank.id = rows_cover(&s_arm9_rows, 0x02000800u) ? "arm9-reset"
+                                                          : "ctr016-wide";
+    s_arm9_bank.lookup = &rows_lookup;
+    s_arm9_bank.context = &s_arm9_rows;
+    s_arm9_bank.count = s_arm9_rows.count;
+    if (!dq_game_runtime_register_bank(&s_arm9_bank)) {
+        return false;
+    }
+
+    /* A bank emitted beside the ARM9 one is registered here without a second
+     * call site: the table's presence is the whole condition. */
+    if (g_dispatch_arm9_itcm != NULL) {
+        s_itcm_rows.entries = g_dispatch_arm9_itcm;
+        s_itcm_rows.count = g_dispatch_arm9_itcm_len;
+        s_itcm_bank.id = "itcm-reset";
+        s_itcm_bank.lookup = &rows_lookup;
+        s_itcm_bank.context = &s_itcm_rows;
+        s_itcm_bank.count = s_itcm_rows.count;
+        (void)dq_game_runtime_register_bank(&s_itcm_bank);
+    }
+    return true;
 }
 
 static void dispatch(uint32_t pc) {

@@ -66,6 +66,13 @@ extern "C" {
 #define DQ_GAME_RAM_BASE 0x02000000u
 #define DQ_GAME_RAM_SIZE 0x00400000u
 
+/* Upper bound on the instructions one `dq_game_runtime_step` may retire. The
+ * frame clock asks for a frame's worth of guest cycles, which can be over a
+ * million instructions; running that in one slice took 200 ms of a 16.7 ms
+ * frame on hardware (CTR-201). A capped step keeps presentation responsive
+ * and lets the loop take further steps to catch up. */
+#define DQ_GUEST_MAX_SLICE_INSNS 4096u
+
 /* The one mirror this path needs: the startup's Supervisor stack at 0x027E3FC0
  * is the uncached view of 0x023E3FC0. The other two DS mirrors are not
  * modeled until a run needs them, so their absence is a fault, not a zero. */

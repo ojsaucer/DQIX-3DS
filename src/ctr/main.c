@@ -359,6 +359,7 @@ int main(int argc, char **argv) {
     uint32_t guest_executed = 0;
     uint32_t guest_insns = 0;
     uint32_t guest_irq_entries = 0;
+    uint64_t guest_ticks = 0;
     bool aborted = false;
     uint64_t last = dq_sys_now_ticks();
 
@@ -393,6 +394,10 @@ int main(int argc, char **argv) {
         if (steps > 0u && dq_game_runtime_is_ready()) {
             const uint32_t guest_cycles = (uint32_t)(
                 ((uint64_t)DQ_GUEST_CLOCK_HZ * clock.step_ticks) / clock.tick_hz);
+            /* The guest's own cost, measured around the steps only, so the
+             * report can state an ARM11 throughput instead of inferring it
+             * from frame time (which also contains presentation). */
+            const uint64_t guest_start = dq_sys_now_ticks();
             for (uint32_t i = 0; i < steps; ++i) {
                 dq_game_runtime_step_info step_info;
                 if (dq_game_runtime_step(guest_cycles, &step_info)) {
@@ -406,6 +411,7 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+            guest_ticks += dq_sys_now_ticks() - guest_start;
         }
         if (frames > 0) {
             const uint64_t elapsed_us =
@@ -465,10 +471,24 @@ int main(int argc, char **argv) {
     dq_report_guest guest_report;
     memset(&guest_report, 0, sizeof guest_report);
     guest_report.bank = bank_id;
+    /* Where execution stopped and why. A stall names its own PC, mode and
+     * fault here instead of being inferred from a host run (CTR-201). */
+    const dq_guest_cpu *guest_cpu = dq_game_runtime_cpu();
+    const dq_runtime *guest_rt = dq_game_runtime_state();
+    guest_report.pc = guest_cpu != NULL ? (guest_cpu->r[15] & ~1u) : 0u;
+    guest_report.mode = (guest_cpu != NULL &&
+                         (guest_cpu->cpsr & DQ_CPSR_T_BIT) != 0u)
+                            ? "thumb"
+                            : "arm";
+    guest_report.fault =
+        guest_rt != NULL ? dq_runtime_fault_str(guest_rt->fault) : "none";
+    guest_report.fault_pc = guest_rt != NULL ? guest_rt->fault_pc : 0u;
     guest_report.steps = guest_steps;
     guest_report.executed = guest_executed;
     guest_report.insns = guest_insns;
     guest_report.irq_entries = guest_irq_entries;
+    guest_report.slice_us =
+        (uint32_t)((guest_ticks * 1000ull) / env.ticks_per_ms);
     report.guest = bank_id != NULL ? &guest_report : NULL;
     report.diag = &diag;
 

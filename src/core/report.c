@@ -143,10 +143,18 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         const dq_report_guest *guest = report->guest;
         dq_json_obj_begin(&json, "guest");
         dq_json_str(&json, "bank", guest->bank);
+        /* Where the loop stopped and why: a stall is readable from the report
+         * instead of inferred from a host run (CTR-201). */
+        dq_json_u32(&json, "pc", guest->pc);
+        dq_json_str(&json, "mode", guest->mode != NULL ? guest->mode : "none");
+        dq_json_str(&json, "fault",
+                    guest->fault != NULL ? guest->fault : "none");
+        dq_json_u32(&json, "fault_pc", guest->fault_pc);
         dq_json_u32(&json, "steps", guest->steps);
         dq_json_u32(&json, "executed", guest->executed);
         dq_json_u32(&json, "insns", guest->insns);
         dq_json_u32(&json, "irq", guest->irq_entries);
+        dq_json_u32(&json, "slice_us", guest->slice_us);
         dq_json_obj_end(&json);
     }
 
