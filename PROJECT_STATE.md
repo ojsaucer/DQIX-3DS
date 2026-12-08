@@ -55,9 +55,36 @@ at `0x02000AB0` before the guest CP15 model existed, inside the crt0's first
 16 KiB word-fill loop. It is a truncation, not a fault.
 
 This package links no bank, so its frame loop has nothing to execute and
-retires zero guest instructions. The bank-linked build
-(`dqix3ds-bank.3dsx`, ROM-derived, owner's console only) has still never run;
-that is the open measurement.
+retires zero guest instructions. The bank-linked package has since run — see
+the `9ae2260` section below.
+
+## Console report for build `9ae2260` (2026-12-08, CTR-199)
+
+The bank-linked package (`/cias/dqix3ds-bank.cia`, 1,659,840 B, build
+`9ae2260`) is the first bank build the console ran. Device `new3ds_xl`, launch
+`cia`, app memory 126,976 kB, 804 MHz requested and enabled, top console /
+bottom RGB565, workload `synthetic-4:3-pattern-600f`, 600 frames: `pass`, 0
+missed steps, p50/p95/p99 16,750 µs, mean 16,706 µs, digests identical to the
+no-bank run. `scripts/check_m2_gate.sh` → `consistent`, exit 0.
+
+The frame loop retired **zero** guest instructions:
+
+| bank | steps | executed | insns | irq |
+|---|---|---|---|---|
+| `ctr016-wide` | 600 | 0 | 0 | 0 |
+
+`entry`: `pc 0x02000800`, `executed 0`, `fault dispatch`, `fault_pc
+0x02000854`, `ime 0`. The linked bank covers `0x02000800`, so the entry hands
+off to generated code on its first instruction; that body ends at `0x0200084C`
+with `b 0x02000854`, and the bank has no block there (its dispatch table
+resumes at `0x02000954`). The dispatch fault leaves the guest on that
+uncovered PC, which is why every frame step advances time and executes
+nothing.
+
+Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-9ae2260.json`,
+`…-report.prev.cia-9ae2260.json` and `…-trace.cia-9ae2260.json`. The `.prev`
+document is the `2397cce` run the card still held, so it carries no `guest`
+object.
 
 ## Backup and restore (verified 2026-12-07)
 

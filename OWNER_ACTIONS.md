@@ -858,7 +858,7 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-025 — Install the bank-linked package and launch it once
 
-- **ID / status:** OA-025 / **open** (raised 2026-12-08).
+- **ID / status:** OA-025 / **done** (raised and answered 2026-12-08).
 - **What you need to do:** install `/cias/dqix3ds-bank.cia` from the SD card
   (FBI → SD → cias) and launch DQIX-3DS once; let it run to the end of its
   600-frame benchmark, then close it. No photo is needed.
@@ -872,3 +872,9 @@ Marked resolved only when evidence exists in the repository.
   object in `sdmc:/3ds/dqix3ds/dqix3ds-report.json`. It is the first
   measurement of that question.
 - **Then:** the report is collected over the card's FTP server automatically.
+- **Result:** the report came back
+  (`benchmarks/2026-12-08-dqix3ds-report.cia-9ae2260.json`). The package runs,
+  but the frame loop retires **0** guest instructions: the bank's `Entry` body
+  ends at `0x0200084C`, the block it branches to (`0x02000854`) is missing, and
+  the guest stops on that uncovered PC. A corrected package will need one more
+  install + launch — still no photo.

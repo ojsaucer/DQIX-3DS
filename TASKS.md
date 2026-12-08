@@ -10,8 +10,9 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 `PROJECT_STATE.md` carries the state that work left behind.
 
 ### CTR-199 — the report carries the frame loop's bank id and guest counters
-- Owner: runtime. Status: **implemented-host**; the bank run that fills the
-  object is the open measurement (OA-025).
+- Owner: runtime. Status: **verified-hardware** for the run and its report;
+  the execution it was built to measure is **blocked** on bank coverage (the
+  run retired zero guest instructions).
 - Why: a bank run's accounting existed only as console text (`guest steps=…
   executed=… insns=…`), so no collected report could say whether the loop
   retired guest instructions — the one question a bank run is for.
@@ -29,9 +30,30 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   recompiled ROM-derived code, so it must never enter `dist/`, `SHA256SUMS` or
   the site (CTR-167, audit F3). Uploaded to `/cias/dqix3ds-bank.cia` on the
   card (FTP `226`, read-back sha256 identical).
-- Open: whether a bank slice retires guest instructions at 16.7 ms steps, how
-  many, and where the guest PC stops. The `guest` object answers all three
-  from the report alone.
+- **The console ran it (2026-12-08, OA-025 answered).** Report
+  `benchmarks/2026-12-08-dqix3ds-report.cia-9ae2260.json`, trace
+  `…-trace.cia-9ae2260.json`: build `9ae2260`, 600 frames, `pass`, 0 missed,
+  p50/p95/p99 16,750 µs, mean 16,706 µs, and the same three digests as the
+  no-bank run (`cpu cb34985e…`, `memory 858ee685…`, `render 7804042c…`).
+  `scripts/check_m2_gate.sh` → `verdict: consistent`, exit 0.
+- **Answer: no — 0 guest instructions.** The `guest` object reads
+  `{"bank":"ctr016-wide","steps":600,"executed":0,"insns":0,"irq":0}`:
+  all 600 steps advanced timers, none entered a bank slice. `entry` reads
+  `pc 0x02000800`, `executed 0`, `fault dispatch`, `fault_pc 0x02000854`,
+  `ime 0`.
+- Cause, from the linked bank itself: `0x02000800` is covered, so the
+  interpreted entry hands off to generated code on its first instruction
+  (`src/core/reset_entry.c`); that body runs 20 instructions and ends at
+  `0x0200084C` with `b 0x02000854`, dispatching there. The dispatch table jumps
+  from `0x0200084C` straight to `0x02000954` — there is no row at
+  `0x02000854` — so the bridge records `DQ_RUNTIME_FAULT_DISPATCH` at that
+  address. The frame loop then starts on that uncovered PC and `bank_covers`
+  refuses every step: 600 steps, 0 executed.
+- The manifest is not the limit. `tools/ctr016/arm9_reset_seeds.json` gives
+  `Entry` 340 bytes and the rendered TOML `size = 0x130` (76 instructions);
+  the emitted body is 20. The same truncation shows on other seeds
+  (`func_02000970`: 22 emitted of its 43). Next: re-emit the reset bank,
+  confirm `Entry` reaches `0x02000930`, relink and repackage.
 
 ### CTR-198 — the console ran build `2397cce`, and its own documents came back
 - Owner: coordinator. Status: **verified-hardware** for the run, the report
