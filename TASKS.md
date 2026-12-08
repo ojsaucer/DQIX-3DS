@@ -9,6 +9,41 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-215 — exception return modelled; the return half of acceptance criterion 1 is measured
+- Owner: runtime. Status: **verified-host**. Closes the return half of
+  acceptance criterion 1 (entry, handler, acknowledgement and return all measured
+  on one run).
+- **Correcting CTR-213's failure entry.** Two claims there were wrong. The
+  imbalance was *not* a seed whose extent ended before its real `pop`: all three
+  functions the chain calls (`0x020C96FC` `DisableIRQInterrupts`, `0x020C9710`
+  `SetIRQInterruptState`, `0x020C9BE0`) are seeded, each ends with its own `bx lr`
+  or balanced frame, and `func_020c9be0` is an unrelated halt loop. And the
+  "two extra pops" reading was a symptom, not the cause: R13 was measured in
+  IRQ mode after the guest had already run past its return.
+- **What the PC ring showed** (`--irq-entry` now prints the last 32 guest PCs):
+  `0x01FF80CC pop {pc}` → `0x020CAF10` (the interrupted function's own tail),
+  `0x020CAF14 pop {r3,pc}` → **0**. The exception return itself landed correctly;
+  what was missing was the BIOS stub, which restores CPSR from SPSR_irq and the
+  interrupted bank. Without it the guest kept executing in IRQ mode on the IRQ
+  stack, so its `pop {r3,pc}` popped from the wrong stack and got 0.
+- **Fix, one shared function:** `dq_guest_irq_leave()` (guest_irq.h/.c). Entry
+  stores LR_irq = interrupted + 4 and SPSR_irq = interrupted CPSR, so "R15 ==
+  LR_irq while in IRQ mode" is exactly the stub's cue; the model then restores
+  CPSR = SPSR_irq, switches to the interrupted bank (R13/R14) and resumes at
+  LR_irq. That is the effect of the BIOS's `SUBS PC, LR, #4` — the guest's own
+  trampoline returns with `pop {pc}` because the BIOS stub is not recompiled, and
+  the header says so rather than claiming the instruction ran. Wired into the
+  generated per-instruction hook, the reference loop (same SPSR restore) and
+  `dq_game_runtime_step`, so host and target share it.
+- **Measured:** `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (604710/604710)`, `dispatch: … bad=0 misses=0`,
+  `sentinel=1`; exception at `0x020CAF0C` / instruction 601,327 on both halves;
+  final CPSR `0x80000010` (user mode, N set) and R13 back on the user stack
+  `0x027E3AE8`. The run advanced 3,315 instructions past the interrupt (601,395
+  → 604,710) and returned from it. `refused=masked-ime` records that the guest
+  cleared IME after the handler, so no second exception was due.
+- Host suite: **276,207 checks, 0 failures** (13 new, the leave contract).
+
 ### CTR-213 — IPCFIFORECV modelled; the handler receives the ARM7 reply and dispatches it
 - Owner: runtime. Status: **verified-host**. This is initialisation progress past the
   ARM7 readiness handshake (directive priority 4), not a performance claim.
