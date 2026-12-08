@@ -86,6 +86,9 @@ constexpr unsigned kReferenceStepLimit = 2000000u;
 /* The generated side gets the same bound (M2-206): a wait loop in the bank
  * cannot be bounded from outside, so runtime_should_yield_slow() enforces it. */
 constexpr unsigned kGeneratedStepLimit = kReferenceStepLimit;
+/* Both halves' bound, overridable with --steps so a run that stops on the
+ * bound (rather than on missing code) can be pushed further and asked again. */
+unsigned g_step_limit = kReferenceStepLimit;
 const char* g_arm9_image = nullptr;
 bool g_inject_dispatch_miss = false;
 
@@ -1044,7 +1047,7 @@ bool runtime_should_yield_slow(void) {
      * side cannot escape: the driver then reports a step limit with the
      * polling PC instead of hanging. The reference uses the same number, so
      * both sides still stop at the same instruction. */
-    if (g_insn_count[0] >= kGeneratedStepLimit) {
+    if (g_insn_count[0] >= g_step_limit) {
         g_step_limit_hit = true;
         return true;
     }
@@ -1529,7 +1532,7 @@ RefResult run_reference() {
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&
            !(g_stop != 0u && (cpu.R[15] & ~1u) == (g_stop & ~1u)) &&
            !g_unmapped_io && !g_service_boundary &&
-           steps < kReferenceStepLimit) {
+           steps < g_step_limit) {
         if (g_irq_entry_enabled && (cpu.cpsr.mode & 0x1Fu) == 0x12u &&
             cpu.banked_lr[armv4t::Bank_IRQ] != 0u &&
             (cpu.R[15] & ~1u) == (cpu.banked_lr[armv4t::Bank_IRQ] & ~1u)) {
@@ -1916,6 +1919,15 @@ int main(int argc, char** argv) {
             g_stop = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
             continue;
         }
+        if (std::strcmp(argv[i], "--steps") == 0 && i + 1 < argc) {
+            g_step_limit = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 0));
+            if (g_step_limit == 0u) {
+                std::fprintf(stderr, "--steps needs a nonzero bound");
+                nl_err();
+                return 2;
+            }
+            continue;
+        }
         if (std::strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
             std::ifstream in(argv[++i], std::ios::binary);
             if (!in) {
@@ -2044,7 +2056,7 @@ int main(int argc, char** argv) {
      * can be reported; this is the explicit verdict for that case, never a
      * silent substitute for a real terminal stop. */
     const bool gen_wait = g_step_limit_hit;
-    const bool ref_wait = ref.steps >= kReferenceStepLimit;
+    const bool ref_wait = ref.steps >= g_step_limit;
     const bool wait_match = gen_wait && ref_wait && insns &&
                             ((gen.r[15] & ~1u) == (ref.r[15] & ~1u));
     if (g_unmapped_io) {

@@ -17,6 +17,7 @@
 #       [--expected-functions N] [--expected-entries N] [--no-32]
 #       [--switch-check]
 #       [--function-check] [--tail-audit] [--start ADDR] [--stop ADDR]
+#       [--steps N]            both halves' instruction bound (default 2,000,000)
 #       [--itcm-config PATH --itcm-bin PATH --expected-itcm-functions N]
 #       [--card ROM] [--bios9 BIOS9.bin] [--keep]
 #
@@ -64,6 +65,7 @@ RUN_32=1
 KEEP=0
 START=""
 STOP=""
+STEPS=""
 SWITCH_CHECK=0
 FUNCTION_CHECK=0
 TAIL_AUDIT=0
@@ -174,6 +176,11 @@ while [ "$#" -gt 0 ]; do
         --start)
             [ "$#" -ge 2 ] || die "--start needs an address"
             START=$2
+            shift 2
+            ;;
+        --steps)
+            [ "$#" -ge 2 ] || die "--steps needs a count"
+            STEPS=$2
             shift 2
             ;;
         --stop)
@@ -490,6 +497,7 @@ run_host_variant() {
     local start_args=()
     if [ -n "$START" ]; then start_args+=(--start "$START"); fi
     if [ -n "$STOP" ]; then start_args+=(--stop "$STOP"); fi
+    if [ -n "$STEPS" ]; then start_args+=(--steps "$STEPS"); fi
     if [ "${IRQ_ENTRY:-0}" -eq 1 ]; then start_args+=(--irq-entry); fi
     if [ "$m32" -eq 1 ]; then
         cflags+=(-m32)

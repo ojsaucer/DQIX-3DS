@@ -2023,6 +2023,39 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-239 — The state's own pending interrupt is taken on the boot path, and entry/return agree
+- Owner: criterion 1 (exception boundary), criterion 4. Status: **verified
+  host**; an interrupt the state actually has, nothing invented.
+- Bound raised to 8,000,000 first (`--steps`, new in harness + gate): both halves
+  still identical, `r15=0x020D1858 cpsr=0x80000010`, `registers=PASS cpsr=PASS
+  memory=PASS dispatch=PASS wait=PASS insns=PASS (8000000/8000000)`. The loop
+  really is idling, so the next productive thing was not more steps.
+- **VBlank is not constructible from this state, measured:** the display fixture
+  has no time base (VCOUNT reads 0 by contract, DISPSTAT's VBlank/HBlank/VCount
+  status bits are 0), so raising a VBlank would mean inventing a PPU cadence.
+  The boot state does already have a real pending request:
+  `irq: ie=0x00040000 if=0x00040000 ime=1` — IE/IF bit 18, IPC Send FIFO Empty.
+  Run with `--irq-entry`, both halves took **that** interrupt at the same
+  instruction: `gen_pc=0x020CAF0C gen_at=601327 ref_pc=0x020CAF0C
+  ref_at=601327`, inside `_Z17SendCommandToArm7iib` (`0x020CAE94..0x020CAF1C`)
+  — i.e. exactly where hardware raises send-fifo-empty. `irqs=1`, and the
+  generated side then ran to `0x020CD594` (ARM) which the bank did not have.
+- Added `func_020cd594` (`0x020CD594..0x020CD5D4`, 64 B) ->
+  `tools/ctr016/arm9_boot3.toml` (320 functions, 36,180 B). Re-run:
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+  insns=PASS (604713/604713)`, `irq: … irqs=1 entry=on refused=masked-ime`,
+  ending at `unmapped io: addr=0x04000290 pc=0x020CD5A0`. Entry, handler and
+  return are compared on real boot state and agree — the exception path is no
+  longer only the synthetic `--irq-entry` fixture.
+- **Coverage: ARM9 36,180 bytes = 3.637%**, ITCM 5,596 bytes, together
+  **41,776 bytes = 4.199%** of 994,912.
+- Measured blocker for this scenario's next step: `0x04000290` is read from
+  `0x020CD5A0` and the harness answers nothing there (it answers only
+  `0x04000000..0x0400005F`), so the run stops on a device gap, not a bank gap.
+  `0x04000280..0x040002AF` is GBATEK's ARM9 math coprocessor (divider/sqrt);
+  which register `0x020CD5A0` is after is for the disassembly to say before
+  anything is modelled.
+
 ### CTR-237 — ITCM + 4 Thumb bytes: the boot run reaches the 2 M bound with every field PASS
 - Owner: recompiler coverage (criterion 4). Status: **verified-host** for the
   comparison; the boot is not gameplay.
