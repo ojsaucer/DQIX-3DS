@@ -35,12 +35,15 @@
  * DMA, cache and access timing, or any display behaviour of a palette/OAM
  * write. Instruction decode and execution are M2 work outside this module.
  *
- * Exception entry: `dq_game_runtime_step` takes the ARM9 IRQ entry (SPSR_irq,
- * mode switch, LR_irq, PC=0x18) when the delivery point reports an unmasked
- * request. It does not execute the handler and does not model the return
- * (`SUBS PC, LR, #4` / SPSR restore): the caller acknowledges the source with
- * `dq_game_runtime_irq_acknowledge`, exactly as a handler would, and the return
- * half stays deferred until a guest execution engine runs the handler.
+ * Exception entry: `dq_game_runtime_step` takes the ARM9 IRQ entry when the
+ * delivery point reports an unmasked request, through `dq_guest_irq_enter` —
+ * the same implementation the host harness uses (CTR-254). It builds the frame
+ * the hardware would (SPSR_irq, IRQ mode, LR_irq, CPSR.I set) and lands on the
+ * handler the guest installed at DTCM+0x3FFC, not on 0x18: no BIOS vector
+ * executes in this port, so 0x18 could only ever be an unbanked stop. The
+ * entry does not acknowledge the source; the handler does, with
+ * `dq_game_runtime_irq_acknowledge`. The return is the guest's own
+ * `SUBS PC, LR, #4`, modelled by `dq_guest_irq_leave`.
  * There is no dynamic allocation, no per-frame allocation, no file or ROM
  * access and no libctru dependency. Loading an image is the caller's explicit
  * step; this module never reads a ROM.
@@ -85,12 +88,22 @@ extern "C" {
  * modeled until a run needs them, so their absence is a fault, not a zero. */
 #define DQ_GAME_RAM_MIRROR_0 0x02400000u
 #define DQ_GAME_RAM_MIRROR_COUNT 1u
+/* The 0x02400000 mirror is attached in two pieces: the ARM9 DTCM owns
+ * 0x027E0000..0x027E3FFF, so the mirror skips that hole (CTR-254). */
+#define DQ_GAME_RAM_MIRROR_ALIASES 2u
 
 /* The ARM9 ITCM: a separate 32 KiB array, not a view of main RAM. Its decoded
  * bank entry is 0x01FF8000 (docs/architecture/M2_COVERAGE.md) and it abuts
  * main RAM at 0x02000000. The reset path writes a 6-byte 0xFF fill at
  * 0x01FFD364, so the window has to exist; zero-filling it is the same reset
  * contract main RAM gets. */
+/* ARM9 DTCM: 16 KiB at 0x027E0000 (GBATEK, "DS Memory Map"). The crt0 stores
+ * the interrupt handler pointer at DTCM+0x3FFC (`DTCMData.interruptJumpAddress`,
+ * guest_irq.h's DQ_GUEST_IRQ_HANDLER_PTR) and the IRQ stack is derived from the
+ * DTCM base, so the window has to be real: without it the handler word read
+ * fails and every IRQ would refuse with `no-handler` (CTR-254). */
+#define DQ_GAME_DTCM_BASE 0x027E0000u
+#define DQ_GAME_DTCM_SIZE 0x00004000u
 #define DQ_GAME_ITCM_BASE 0x01FF8000u
 #define DQ_GAME_ITCM_SIZE 0x00008000u
 
@@ -150,14 +163,15 @@ bool dq_game_runtime_enter_interpreted(uint32_t pc, uint32_t budget);
 /* One fixed step's outcome.
  *
  * `delivered` is true only when the IRQ entry was actually taken; `source` is
- * the IF bit that caused it and `vector` is DQ_GUEST_IRQ_VECTOR, both zero
- * when nothing was delivered.
+ * the IF bit that caused it and `vector` is the handler address the entry
+ * actually reached (`cpu->r[15]` after entry), both zero when nothing was
+ * delivered.
  *
- * `vector_unbanked` is true when the guest is sitting on the IRQ vector
- * (PC = 0x18 in IRQ mode) and no registered bank covers it, so the handler
- * cannot run. That is a named state, not a silent no-op: it is exactly what a
- * missing vector table looks like, and a caller that wants handler execution
- * must bank the vector or load the guest's own table there.
+ * `vector_unbanked` is true when the guest is in IRQ mode at an address no
+ * registered bank covers, so the handler cannot run. That is a named state,
+ * not a silent no-op: it is exactly what a missing handler looks like, and a
+ * caller that wants handler execution must bank that address (or the guest
+ * must install a handler this port's image actually contains).
  *
  * `executed` is true when the step ran at least one guest instruction through a
  * registered bank; `insns` is how many retired in this step. `cycles` is the
@@ -188,9 +202,12 @@ typedef struct dq_game_runtime_step_info {
  *      or by `guest_cycles` when the bank ticked none (see
  *      `dq_game_runtime_step_info`).
  *   3. When the request is unmasked and CPSR.I is clear, enter the ARM9 IRQ
- *      exception: SPSR_irq = CPSR, IRQ mode, LR_irq = the instruction after the
- *      interrupted one (+4 ARM, +2 Thumb), CPSR = 0x92, PC = 0x18. The current
- *      bank's SP/LR are saved by the mode switch.
+ *      exception through `dq_guest_irq_enter`: SPSR_irq = CPSR, IRQ mode,
+ *      LR_irq = the interrupted instruction + 4, CPSR.I set and T clear, PC =
+ *      the handler word at DTCM+0x3FFC. A refusal (masked IME/IE, no handler,
+ *      no IRQ stack) leaves the CPU untouched and is named by
+ *      `dq_game_runtime_irq_refusal_reason`. The current bank's SP/LR are
+ *      saved by the mode switch.
  *
  * A PC no bank owns executes nothing and records no fault, so a step before the
  * guest reaches banked code is cheap and silent. Interpreter fallback is not
@@ -198,14 +215,14 @@ typedef struct dq_game_runtime_step_info {
  * symbols (see reset_entry.c); a caller that wants the fallback asks for it
  * explicitly.
  *
- * The IRQ vector is executable like any other address: when step 3 has taken the
- * entry, the next step finds PC = 0x18 in IRQ mode and runs whatever bank
- * covers it — the guest's own vector table, never a hand-written handler. The
- * architectural return (`SUBS PC, LR, #4`, i.e. the bank's
- * `runtime_exception_return(lr - 4)`) restores CPSR from SPSR_irq, swaps the
- * Supervisor bank back and resumes at the interrupted instruction; nothing in
- * this module forces that, it is the instruction doing its job. If no bank
- * covers 0x18, the step reports `vector_unbanked` instead of silently idling.
+ * The entered handler is executable like any other address: when step 3 has
+ * taken the entry, the next step runs whatever bank covers that handler — the
+ * guest's own ITCM dispatcher, never a hand-written handler. The architectural
+ * return (`SUBS PC, LR, #4`, i.e. the bank's `runtime_exception_return(lr - 4)`)
+ * restores CPSR from SPSR_irq, swaps the Supervisor bank back and resumes at the
+ * interrupted instruction; nothing in this module forces that, it is the
+ * instruction doing its job. If no bank covers the handler, the step reports
+ * `vector_unbanked` instead of silently idling.
  *
  * The entry does NOT acknowledge the source: hardware clears IF in the handler,
  * so the caller must call `dq_game_runtime_irq_acknowledge` (or run a real
@@ -236,6 +253,13 @@ bool dq_game_runtime_irq_acknowledge(uint32_t mask);
 
 /* IRQ entries taken since init/reset, for diagnostics and tests. */
 uint32_t dq_game_runtime_irq_entries(void);
+
+/* Why the most recent delivery attempt did or did not enter: "entered",
+ * "masked-cpsr-i", "masked-ime", "masked-ie", "no-handler", "no-irq-stack"
+ * or "invalid-state" (`dq_guest_irq_entry_name`, CTR-254). Entry goes through
+ * `dq_guest_irq_enter`, the implementation the host harness shares, and lands
+ * on the handler the guest installed at DTCM+0x3FFC rather than on 0x18. */
+const char *dq_game_runtime_irq_refusal_reason(void);
 
 /* The owned interpreter, for the executed count and the refusal detail, or
  * NULL before init. */

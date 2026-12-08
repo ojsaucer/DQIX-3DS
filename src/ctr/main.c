@@ -496,9 +496,13 @@ int main(int argc, char **argv) {
 
     /* What the frame loop actually did, so a zero-instruction run cannot be
      * read as execution: `executed` counts steps that ran a banked slice. */
-    printf("guest   steps=%u executed=%u insns=%u irq=%u bank=%s\n",
+    /* `irq_last` is the entry's own verdict: with an IRQ pending and refused,
+     * this says whether IME, IE, CPSR.I, the handler word or the IRQ stack was
+     * the reason, instead of leaving the count alone and unexplained. */
+    printf("guest   steps=%u executed=%u insns=%u irq=%u irq_last=%s bank=%s\n",
            (unsigned)guest_steps, (unsigned)guest_executed,
            (unsigned)guest_insns, (unsigned)guest_irq_entries,
+           dq_game_runtime_irq_refusal_reason(),
            bank_id != NULL ? bank_id : "none");
 
     dq_audio_status audio;
@@ -687,8 +691,9 @@ int main(int argc, char **argv) {
     char summary[128];
     dq_report_summary(summary, sizeof summary, &report);
     printf("%s\n", summary);
-    printf("guest   steps %u, irq entries %u\n", (unsigned)guest_steps,
-           (unsigned)guest_irq_entries);
+    printf("guest   steps %u, irq entries %u, last %s\n",
+           (unsigned)guest_steps, (unsigned)guest_irq_entries,
+           dq_game_runtime_irq_refusal_reason());
     printf("frames drawn %u, sim steps %u, dropped %u\n",
            (unsigned)frames_drawn, (unsigned)(uint32_t)clock.total_steps,
            (unsigned)(uint32_t)clock.dropped_steps);

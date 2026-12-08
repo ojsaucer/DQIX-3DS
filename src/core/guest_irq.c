@@ -285,10 +285,16 @@ dq_guest_irq_entry_result dq_guest_irq_enter(dq_guest_irq *irq,
     }
 
     const uint32_t saved_cpsr = cpu->cpsr;
+    /* LR_irq points at the instruction *after* the interrupted one: +4 in ARM
+     * state, +2 in Thumb (GBATEK, "ARM Exception Handling"). The old runtime
+     * entry hard-coded +4, so a Thumb interruption returned four bytes past
+     * the resume point (CTR-254). */
+    const uint32_t return_step =
+        (saved_cpsr & DQ_CPSR_T_BIT) != 0u ? 2u : 4u;
     const dq_cpu_bank bank = dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ);
     /* The mode switch moves R13/R14 into their banks, so LR_irq and SPSR_irq
      * are written first: after it they are the live registers. */
-    cpu->banked_lr[bank] = interrupted_pc + 4u;
+    cpu->banked_lr[bank] = interrupted_pc + return_step;
     cpu->banked_spsr[bank] = saved_cpsr;
     if (!dq_cpu_set_mode(cpu, DQ_CPU_MODE_IRQ)) {
         return DQ_GUEST_IRQ_REFUSED_STATE;

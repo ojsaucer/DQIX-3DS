@@ -29,6 +29,7 @@ _Static_assert(DQ_BUS_MAX_IO_REGIONS >=
 dq_guest_cpu g_cpu;
 
 static uint8_t g_game_ram[DQ_GAME_RAM_SIZE];
+static uint8_t g_game_dtcm[DQ_GAME_DTCM_SIZE];
 static uint8_t g_game_itcm[DQ_GAME_ITCM_SIZE];
 static dq_bus g_game_bus;
 static dq_ds_io g_game_io;
@@ -129,6 +130,9 @@ void dq_game_runtime_set_bios9(dq_rom_window *bios9) {
     }
 }
 static uint32_t g_irq_entries; /* IRQ exceptions entered since init/reset */
+/* Verdict of the most recent delivery attempt. DQ_GUEST_IRQ_ENTERED means the
+ * last attempt entered; any other value is why it did not (CTR-254). */
+static dq_guest_irq_entry_result g_irq_verdict = DQ_GUEST_IRQ_ENTERED;
 /* Experimental and off unless a caller configures it: the animation-delta scale
  * from docs/re/OVERLAY_025_ANIMATION.md (Hook A). Zeroed address and identity
  * factor are the byte-identical path. */
@@ -190,19 +194,40 @@ bool dq_game_runtime_init(void) {
      * inheriting main RAM's bytes. */
     memset(g_game_itcm, 0, sizeof g_game_itcm);
 
+    /* The DTCM is separate too: the guest's crt0 writes the interrupt handler
+     * pointer into it, and the IRQ entry reads that word back (CTR-254). */
+    memset(g_game_dtcm, 0, sizeof g_game_dtcm);
+
     if (!dq_bus_init(&g_game_bus, g_game_ram, sizeof g_game_ram,
                      DQ_GAME_RAM_BASE)) {
         g_game_init_refused = "bus";
         return false;
     }
+    /* The DS maps main RAM at 0x02400000 too, and the ARM9's DTCM sits at
+     * 0x027E0000 inside that mirror's range: the TCM owns those 16 KiB, so the
+     * mirror is attached in two pieces around the hole instead of claiming
+     * bytes another device answers for (CTR-254, GBATEK "DS Memory Map"). */
+    const uint32_t mirror_hole = DQ_GAME_DTCM_BASE;
+    const uint32_t mirror_hi = DQ_GAME_DTCM_BASE + DQ_GAME_DTCM_SIZE;
+    const uint32_t mirror_end = DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE;
     if (!dq_bus_attach_ram_alias(&g_game_bus, DQ_GAME_RAM_MIRROR_0,
-                                 (uint32_t)sizeof g_game_ram, 0u)) {
+                                 mirror_hole - DQ_GAME_RAM_MIRROR_0, 0u)) {
         g_game_init_refused = "ram-alias";
+        return false;
+    }
+    if (!dq_bus_attach_ram_alias(&g_game_bus, mirror_hi, mirror_end - mirror_hi,
+                                 mirror_hi - DQ_GAME_RAM_MIRROR_0)) {
+        g_game_init_refused = "ram-alias-hi";
         return false;
     }
     if (!dq_bus_attach_ram_window(&g_game_bus, g_game_itcm,
                                   sizeof g_game_itcm, DQ_GAME_ITCM_BASE)) {
         g_game_init_refused = "itcm";
+        return false;
+    }
+    if (!dq_bus_attach_ram_window(&g_game_bus, g_game_dtcm,
+                                  sizeof g_game_dtcm, DQ_GAME_DTCM_BASE)) {
+        g_game_init_refused = "dtcm";
         return false;
     }
     /* The guest talks to an ARM946E-S CP15. The model is the guest's register
@@ -319,6 +344,7 @@ bool dq_game_runtime_reset(void) {
         return false;
     }
     g_irq_entries = 0u;
+    g_irq_verdict = DQ_GUEST_IRQ_ENTERED;
     return dq_cpu_is_initialized(&g_cpu);
 }
 
@@ -355,16 +381,22 @@ bool dq_game_runtime_enter(uint32_t pc) {
     return dq_runtime_enter(&g_game_runtime, pc);
 }
 
-/* G1 exception entry (docs/re/M2_IRQ_AUDIT.md). Saves the interrupted CPSR as
- * SPSR_irq, switches banks so the interrupted SP/LR are preserved, points
- * LR_irq at the instruction after the interrupted one, and loads the ARM9 IRQ
- * vector in IRQ mode with I set. `dq_cpu_set_mode` performs the bank swap, so
- * the Supervisor LR/SP the handler would restore are kept in their bank rather
- * than overwritten.
+/* G1 exception entry (docs/re/M2_IRQ_AUDIT.md), through the one implementation
+ * the host harness also uses: `dq_guest_irq_enter` (CTR-254).
  *
- * The return half is deliberately absent: `SUBS PC, LR, #4` restores CPSR from
- * SPSR and is executed by the guest handler, which no engine runs yet. Nothing
- * here pretends the handler ran. */
+ * The entry lands on the handler the guest itself installed — the word at
+ * DTCM+0x3FFC that the crt0 writes (0x01FF8000, the ITCM dispatcher) — not on
+ * the ARM9 vector at 0x18. On hardware the BIOS vector would push and jump
+ * there, but nothing in this port executes BIOS code, so entering 0x18 could
+ * only ever stop with `vector_unbanked`; the harness has entered the installed
+ * handler directly since CTR-209, and the two halves now share that path.
+ *
+ * The entry refuses by name rather than fabricating a frame: masked CPSR.I,
+ * IME, IE, a missing handler or a missing IRQ stack (CTR-210's firmware gap)
+ * all leave the CPU untouched and are reported by
+ * `dq_game_runtime_irq_refusal_reason`. The return half is the guest's own
+ * `SUBS PC, LR, #4`, which `dq_guest_irq_leave` models for the generated
+ * `runtime_exception_return`. */
 static bool take_irq(void) {
     dq_guest_cpu *cpu = dq_cpu_bind(&g_cpu);
     if (!cpu) {
@@ -381,15 +413,11 @@ static bool take_irq(void) {
                 dq_guest_irq_stack_from_constants(base);
         }
     }
-    const uint32_t interrupted_cpsr = cpu->cpsr;
-    const uint32_t return_address =
-        cpu->r[15] +
-        (((interrupted_cpsr & DQ_CPSR_T_BIT) != 0u) ? 2u : 4u);
-    if (!dq_cpu_set_spsr(cpu, DQ_CPU_MODE_IRQ, interrupted_cpsr) ||
-        !dq_cpu_set_mode(cpu, DQ_CPU_MODE_IRQ) ||
-        !dq_cpu_set_reg(cpu, 14u, return_address) ||
-        !dq_cpu_set_cpsr(cpu, DQ_GUEST_IRQ_ENTRY_CPSR) ||
-        !dq_cpu_set_reg(cpu, 15u, DQ_GUEST_IRQ_VECTOR)) {
+    uint32_t handler = 0u;
+    (void)dq_bus_read32(&g_game_bus, DQ_GUEST_IRQ_HANDLER_PTR, &handler);
+    g_irq_verdict = dq_guest_irq_enter(&g_game_io.irq, cpu,
+                                       cpu->r[15] & ~1u, handler);
+    if (g_irq_verdict != DQ_GUEST_IRQ_ENTERED) {
         return false;
     }
     g_irq_entries++;
@@ -447,11 +475,11 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     const uint32_t pc = cpu->r[15] & ~1u;
     const unsigned thumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;
     const bool covered = bank_covers(&g_game_runtime, pc, thumb);
-    if (!covered && out && pc == DQ_GUEST_IRQ_VECTOR && thumb == 0u &&
+    if (!covered && out &&
         (cpu->cpsr & DQ_CPSR_MODE_MASK) == (uint32_t)DQ_CPU_MODE_IRQ) {
-        /* The entry put the guest on the IRQ vector and nothing can run it.
-         * Silence here would look like "the handler ran and did nothing";
-         * name it instead (header: vector_unbanked). */
+        /* The guest is in IRQ mode at a handler no bank owns, so nothing can
+         * run it. Silence here would look like "the handler ran and did
+         * nothing"; name it instead (header: vector_unbanked). */
         out->vector_unbanked = true;
     }
     if (guest_cycles != 0u && covered) {
@@ -495,7 +523,9 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     if (out) {
         out->delivered = true;
         out->source = info.source;
-        out->vector = DQ_GUEST_IRQ_VECTOR;
+        /* The address the entry actually reached, so a report cannot claim a
+         * vector the CPU was never sent to (CTR-254). */
+        out->vector = cpu->r[15] & ~1u;
     }
     return true;
 }
@@ -514,6 +544,10 @@ bool dq_game_runtime_irq_acknowledge(uint32_t mask) {
     }
     dq_guest_irq_acknowledge(&g_game_io.irq, mask);
     return true;
+}
+
+const char *dq_game_runtime_irq_refusal_reason(void) {
+    return dq_guest_irq_entry_name(g_irq_verdict);
 }
 
 uint32_t dq_game_runtime_irq_entries(void) {

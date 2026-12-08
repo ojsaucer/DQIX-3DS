@@ -80,7 +80,7 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK(bus != NULL);
     CHECK_EQ_INT(bus->ram_base, DQ_GAME_RAM_BASE);
     CHECK_EQ_INT(bus->ram_size, DQ_GAME_RAM_SIZE);
-    CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
+    CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_ALIASES);
     CHECK_EQ_INT(bus->io_count, (int)(DQ_DS_IO_REGION_COUNT +
                                      DQ_DS_VRAM_REGION_COUNT + 1u));
     /* The DS I/O block (DMA in M2-204, VRAMCNT in M2-208, POSTFLG, IPCFIFORECV),
@@ -192,16 +192,26 @@ TEST_CASE(test_game_runtime_ds_bus_map) {
     CHECK(io != NULL);
     CHECK(vram != NULL);
 
-    /* The startup's Supervisor stack: 0x027E3FC0 is the uncached mirror of
-     * 0x023E3FC0, so a push through one window is visible through the other.
-     * A copy-based mirror would diverge on the first instruction that uses it. */
-    CHECK(dq_bus_write32(bus, 0x027E3FC0u, 0x11223344u));
+    /* The ARM9 DTCM is its own 16 KiB at 0x027E0000 (GBATEK, "DS Memory Map"),
+     * not a view of main RAM: the startup's Supervisor and IRQ stacks live in
+     * it, and the crt0 stores the IRQ handler pointer at DTCM+0x3FFC. A write
+     * there is visible only there (CTR-254). */
     uint32_t word = 0u;
-    CHECK(dq_bus_read32(bus, 0x023E3FC0u, &word));
+    CHECK(dq_bus_write32(bus, DQ_GAME_DTCM_BASE + 0x3FC0u, 0x11223344u));
+    CHECK(dq_bus_read32(bus, DQ_GAME_DTCM_BASE + 0x3FC0u, &word));
     CHECK_EQ_INT(word, 0x11223344u);
-    CHECK(dq_bus_write32(bus, 0x023E3FFCu, 0x01FF8000u));
-    CHECK(dq_bus_read32(bus, 0x027E3FFCu, &word));
+    /* The same offset in main RAM is different memory, not an alias of it. */
+    CHECK(dq_bus_write32(bus, 0x023E3FC0u, 0x55667788u));
+    CHECK(dq_bus_read32(bus, 0x023E3FC0u, &word));
+    CHECK_EQ_INT(word, 0x55667788u);
+    /* The handler word the IRQ entry reads back. */
+    CHECK(dq_bus_write32(bus, DQ_GUEST_IRQ_HANDLER_PTR, 0x01FF8000u));
+    CHECK(dq_bus_read32(bus, DQ_GUEST_IRQ_HANDLER_PTR, &word));
     CHECK_EQ_INT(word, 0x01FF8000u);
+    /* Below the TCM the 0x02400000 mirror is still an alias of main RAM. */
+    CHECK(dq_bus_write32(bus, DQ_GAME_RAM_MIRROR_0 + 0x1000u, 0xCAFEBABEu));
+    CHECK(dq_bus_read32(bus, DQ_GAME_RAM_BASE + 0x1000u, &word));
+    CHECK_EQ_INT(word, 0xCAFEBABEu);
 
     /* The whole 4 MiB is reachable through the one modeled mirror. */
     CHECK(dq_bus_write8(bus, DQ_GAME_RAM_MIRROR_0 + DQ_GAME_RAM_SIZE - 1u,
@@ -446,13 +456,32 @@ TEST_CASE(test_game_runtime_executes_reset_entry) {
 }
 
 /* G1: the fixed step and the IRQ exception entry. A timer overflow with IME
- * and IE set and CPSR.I clear must enter 0x18 exactly once and leave the state
- * a handler prologue expects; the same request masked must do nothing. */
+ * and IE set and CPSR.I clear must enter the handler the guest installed at
+ * DTCM+0x3FFC exactly once and leave the state a handler prologue expects; the
+ * same request masked must do nothing (CTR-254: the entry is
+ * `dq_guest_irq_enter`, shared with the host harness, not a jump to 0x18). */
+static const uint32_t kTestIrqHandler = 0x02000300u;
+
+/* Install what the guest's own crt0 installs before the first interrupt: the
+ * handler word at DTCM+0x3FFC and the DTCM base the IRQ stack is derived from.
+ * A reset does not clear guest RAM, so one install per case is enough; until
+ * both exist the entry refuses with `no-handler` / `no-irq-stack` rather than
+ * fabricating a frame (CTR-254). */
+static void install_irq_fixture(uint32_t handler) {
+    dq_bus *bus = dq_game_runtime_bus();
+    CHECK(bus != NULL);
+    CHECK(dq_bus_write32(bus, DQ_GUEST_IRQ_HANDLER_PTR, handler));
+    CHECK(dq_bus_write32(bus, DQ_GUEST_IRQ_STACK_CONST_PTR, DQ_GAME_DTCM_BASE));
+}
+
 TEST_CASE(test_game_runtime_irq_entry) {
     dq_ds_io *io = dq_game_runtime_io();
     dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    dq_bus *bus = dq_game_runtime_bus();
     CHECK(io != NULL);
     CHECK(cpu != NULL);
+    CHECK(bus != NULL);
+    install_irq_fixture(kTestIrqHandler);
 
     /* Reload 0xFFFF so a single guest cycle wraps timer 0. */
     /* Phase A: CPSR.I masks a request that is otherwise pending. */
@@ -474,9 +503,9 @@ TEST_CASE(test_game_runtime_irq_entry) {
     CHECK(dq_game_runtime_step(0u, &info));
     CHECK(info.delivered);
     CHECK_EQ_INT(info.source, DQ_GUEST_IF_TIMER0);
-    CHECK_EQ_INT(info.vector, DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(info.vector, kTestIrqHandler);
     CHECK_EQ_INT(dq_game_runtime_irq_entries(), 1u);
-    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[15], kTestIrqHandler);
     CHECK_EQ_INT(cpu->r[14], 0x02000404u);
     CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_IRQ);
     CHECK((cpu->cpsr & DQ_CPSR_I_BIT) != 0u);
@@ -497,6 +526,18 @@ TEST_CASE(test_game_runtime_irq_entry) {
     dq_game_runtime_step_info quiet = {0};
     CHECK(dq_game_runtime_step(16u, &quiet));
     CHECK(!quiet.delivered);
+
+    /* No installed handler is a named refusal, never a fabricated frame. */
+    CHECK(dq_cpu_set_cpsr(cpu, (cpu->cpsr & ~DQ_CPSR_I_BIT)));
+    CHECK(dq_bus_write32(bus, DQ_GUEST_IRQ_HANDLER_PTR, 0u));
+    io->irq.iflags |= DQ_GUEST_IF_TIMER0;
+    CHECK(dq_game_runtime_step(0u, &quiet));
+    CHECK(!quiet.delivered);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 1u);
+    CHECK_EQ_STR(dq_game_runtime_irq_refusal_reason(), "no-handler");
+    CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_SUPERVISOR);
+    /* Put the installed handler back for the phases below. */
+    install_irq_fixture(kTestIrqHandler);
 
     /* Phase C: IME clear gates the source out even with CPSR.I clear. */
     CHECK(dq_game_runtime_reset());
@@ -535,6 +576,7 @@ TEST_CASE(test_game_runtime_step_loop_contract) {
     CHECK(io != NULL);
     CHECK(cpu != NULL);
     CHECK(dq_game_runtime_reset());
+    install_irq_fixture(kTestIrqHandler);
 
     /* The loop's step count comes from the frame clock, so the two must agree
      * on what one step is before the runtime is driven. */
@@ -685,7 +727,7 @@ static bool irq_lookup(void *context, uint32_t addr, unsigned thumb,
     if (thumb != 0u) {
         return false;
     }
-    if (addr == DQ_GUEST_IRQ_VECTOR) {
+    if (addr == kTestIrqHandler) {
         *out_fn = irq_handler_body;
         return true;
     }
@@ -713,6 +755,7 @@ TEST_CASE(test_game_runtime_irq_vector_and_return) {
         CHECK(dq_game_runtime_unregister_bank());
     }
     CHECK(dq_game_runtime_reset());
+    install_irq_fixture(kTestIrqHandler);
     CHECK(dq_game_runtime_register_bank(&g_irq_bank));
 
     /* Supervisor body at 0x02000200, unmasked timer that wraps in its slice. */
@@ -731,7 +774,7 @@ TEST_CASE(test_game_runtime_irq_vector_and_return) {
     CHECK(info.executed);
     CHECK(info.delivered);
     CHECK(!info.vector_unbanked);
-    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[15], kTestIrqHandler);
     CHECK_EQ_INT(cpu->r[14], 0x02000204u);
     CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_IRQ);
 
@@ -757,17 +800,17 @@ TEST_CASE(test_game_runtime_irq_vector_and_return) {
     CHECK(dq_game_runtime_step(0u, &info));
     CHECK(info.delivered);
     CHECK_EQ_INT(dq_game_runtime_irq_entries(), 2u);
-    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[15], kTestIrqHandler);
 
     /* An unbanked vector is a named state, not a silent no-op: this bank owns
      * the interrupted body but not the vector. */
     CHECK(dq_game_runtime_unregister_bank());
     CHECK(dq_game_runtime_register_bank(&g_step_bank));
-    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[15], kTestIrqHandler);
     CHECK(dq_game_runtime_step(2u, &info));
     CHECK(!info.executed);
     CHECK(info.vector_unbanked);
-    CHECK_EQ_INT(cpu->r[15], DQ_GUEST_IRQ_VECTOR);
+    CHECK_EQ_INT(cpu->r[15], kTestIrqHandler);
 
     CHECK(dq_game_runtime_unregister_bank());
 }
