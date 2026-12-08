@@ -2023,6 +2023,37 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-236 — Boot path: 35,312 bytes carry the game 585,648 instructions to the ITCM edge
+- Owner: recompiler coverage (criterion 4). Status: **measured frontier**, host
+  only; the gate exits 1 here because the frontier *is* the failure it reports.
+- `tools/ctr016/arm9_boot_seeds.json` (the recorded reset path from
+  `arm9_reset_seeds.json` plus the 24-byte harness entry) generates
+  `tools/ctr016/arm9_boot.toml`: **318 entries, 35,312 bytes = 3.549%** of the
+  994,912-byte ARM9 image, span `0x020001C0..0x020E6920` (`--arm9` supplied so
+  the one declared in-body escape `_fadd 0x0200b9c4 -> 0x0200CAB0` is verified,
+  not trusted).
+- **Measured** (`--config tools/ctr016/arm9_boot.toml --expected-functions 318
+  --start 0x02000800 --card <USA ROM, read-only>`):
+  `generated: r0=0x01FFE270 r1=0x00000100 r13=0x027E3B34
+  r14=0x0200EF30 r15=0x01FF96D4 cpsr=0x20000010 insns=585648`;
+  `dispatch: table=8811 entries=168 … return_checks=3189 returns=3189
+  pushes=3193 bad=0 misses=1`; `dispatch miss: pc=0x01FF96D4 thumb=0`. The
+  interpreter half ran the same memory to `r15=0x01FFD368 steps=589525`, and
+  both ended with the same memory hash `B146ED13`.
+- **What that says:** the bank carries the game's own boot from `Entry`
+  (`0x02000800`) through **585,648 executed instructions** and 168 distinct bank
+  entries, then stops at `0x01FF96D4` — an **ITCM** address, not an ARM9 one.
+  The miss is the ITCM boundary, not a gap inside the image. Coverage went from
+  72 bytes (0.00724%, the wait-loop thread) to **35,312 bytes (3.549%)** for the
+  boot scenario, each function still seeded from the symbol table with a
+  bounded extent.
+- Next batch, chosen by that address: the ITCM module itself —
+  `references/dqix-decomp/config/usa/arm9/itcm/symbols.txt` names **38
+  functions / 5,596 bytes**, and `0x01FF96D4` is `func_01ff96d4`
+  (`0x01FF96D4..0x01FF96E8`, 20 bytes). The gate already supports that bank
+  (`--itcm-config --itcm-bin build/tmp/extract-usa/arm9/itcm.bin`), so the whole
+  module is a bounded batch rather than a guess.
+
 ### CTR-235 — The wait loop's forward path adds nothing, and that is the measurement
 - Owner: recompiler coverage (criterion 4). Status: **verified-host**, measured
   dead end; coverage unchanged.

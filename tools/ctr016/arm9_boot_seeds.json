@@ -1,0 +1,2311 @@
+{
+ "source": "references/dqix-decomp/config/usa/arm9/symbols.txt (reset path: docs/re/ARM9_ENTRY.md section 1)",
+ "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
+ "load_address": 33554432,
+ "size": 994912,
+ "functions": [
+  {
+   "name": "thunk_020001c0",
+   "addr": 33554880,
+   "size": 4,
+   "mode": "thumb",
+   "reason": "module-header THUMB BIOS thunk 0xDF0B 0x4770 (swi 0x0B; bx lr) reached by blx at 0x020D12FC; no decomp symbol, constant bytes in the image"
+  },
+  {
+   "name": "Entry",
+   "addr": 33556480,
+   "size": 340,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02000954",
+   "addr": 33556820,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02000970",
+   "addr": 33556848,
+   "size": 172,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02000a1c",
+   "addr": 33557020,
+   "size": 144,
+   "mode": "arm"
+  },
+  {
+   "name": "AutoloadCallback",
+   "addr": 33557164,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02000ab0",
+   "addr": 33557168,
+   "size": 232,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02000b98",
+   "addr": 33557400,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02000b9c",
+   "addr": 33557404,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "main",
+   "addr": 33557660,
+   "size": 2268,
+   "mode": "arm"
+  },
+  {
+   "name": "memcpy",
+   "addr": 33561152,
+   "size": 32,
+   "mode": "arm"
+  },
+  {
+   "name": "memset",
+   "addr": 33561260,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02001b2c",
+   "addr": 33561388,
+   "size": 176,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02001bdc",
+   "addr": 33561564,
+   "size": 1424,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02003418",
+   "addr": 33567768,
+   "size": 2084,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02003c3c",
+   "addr": 33569852,
+   "size": 68,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02003c80",
+   "addr": 33569920,
+   "size": 104,
+   "mode": "arm"
+  },
+  {
+   "name": "sprintf",
+   "addr": 33570024,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "srand",
+   "addr": 33570120,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "strlen",
+   "addr": 33570572,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "strchr",
+   "addr": 33571256,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "_fadd",
+   "addr": 33601980,
+   "size": 540,
+   "mode": "arm"
+  },
+  {
+   "name": "_s32_div_f",
+   "addr": 33607492,
+   "size": 524,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0200d890",
+   "addr": 33609872,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0200edc8",
+   "addr": 33615304,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__cxa_vec_ctor",
+   "addr": 33615508,
+   "size": 176,
+   "mode": "arm"
+  },
+  {
+   "name": "__register_global_object",
+   "addr": 33615824,
+   "size": 32,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN9GameState11GetInstanceEv",
+   "addr": 33616792,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0200f3a4",
+   "addr": 33616804,
+   "size": 1840,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0200fad4",
+   "addr": 33618644,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0200fb40",
+   "addr": 33618752,
+   "size": 68,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0200fb9c",
+   "addr": 33618844,
+   "size": 8,
+   "mode": "arm"
+  },
+  {
+   "name": "ResetGameSpeedAndDeltaTime_02010124",
+   "addr": 33620260,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02010828",
+   "addr": 33622056,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020115a8",
+   "addr": 33625512,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020118fc",
+   "addr": 33626364,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0201201c",
+   "addr": 33628188,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02012200",
+   "addr": 33628672,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN10KeyManagerC1Ev",
+   "addr": 33628824,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN10TouchInputC1Ev",
+   "addr": 33629488,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02012c34",
+   "addr": 33631284,
+   "size": 228,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02012fa4",
+   "addr": 33632164,
+   "size": 64,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020134e0",
+   "addr": 33633504,
+   "size": 568,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0201c014",
+   "addr": 33669140,
+   "size": 212,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0201c0e8",
+   "addr": 33669352,
+   "size": 32,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0201e248",
+   "addr": 33677896,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020280b0",
+   "addr": 33718448,
+   "size": 72,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020287b4",
+   "addr": 33720244,
+   "size": 224,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02028c8c",
+   "addr": 33721484,
+   "size": 64,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02028ccc",
+   "addr": 33721548,
+   "size": 48,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202ae18",
+   "addr": 33730072,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202aec0",
+   "addr": 33730240,
+   "size": 308,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202bcbc",
+   "addr": 33733820,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202c178",
+   "addr": 33735032,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202c19c",
+   "addr": 33735068,
+   "size": 8,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202c288",
+   "addr": 33735304,
+   "size": 216,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202c794",
+   "addr": 33736596,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0202c7bc",
+   "addr": 33736636,
+   "size": 88,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN16BackgroundLoader11GetInstanceEv",
+   "addr": 33748888,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN13SafeAllocator21ResetAllocatorPointerEv",
+   "addr": 33760380,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020328bc",
+   "addr": 33761468,
+   "size": 1384,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02039e7c",
+   "addr": 33791612,
+   "size": 108,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02039ee8",
+   "addr": 33791720,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203a878",
+   "addr": 33794168,
+   "size": 92,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203bd24",
+   "addr": 33799460,
+   "size": 84,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203be64",
+   "addr": 33799780,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203be8c",
+   "addr": 33799820,
+   "size": 48,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203c2c0",
+   "addr": 33800896,
+   "size": 68,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203c304",
+   "addr": 33800964,
+   "size": 88,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203c73c",
+   "addr": 33802044,
+   "size": 32,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203cf58",
+   "addr": 33804120,
+   "size": 92,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0203ef60",
+   "addr": 33812320,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020401e4",
+   "addr": 33817060,
+   "size": 24,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020404ac",
+   "addr": 33817772,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020466d0",
+   "addr": 33842896,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02046724",
+   "addr": 33842980,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02046730",
+   "addr": 33842992,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN9SPRSprite5ResetEv",
+   "addr": 33845660,
+   "size": 148,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN9SPRSprite7ReleaseEv",
+   "addr": 33845808,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN9SPRSprite5Names5ResetEv",
+   "addr": 33849472,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN15LightingManager10InitializeEv",
+   "addr": 33887612,
+   "size": 268,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN15LightingManagerC1Ev",
+   "addr": 33892676,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02057930",
+   "addr": 33913136,
+   "size": 72,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02058704",
+   "addr": 33916676,
+   "size": 56,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02059cb4",
+   "addr": 33922228,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02059cc8",
+   "addr": 33922248,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0205e16c",
+   "addr": 33939820,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0205e18c",
+   "addr": 33939852,
+   "size": 88,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0205e22c",
+   "addr": 33940012,
+   "size": 248,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0205ec2c",
+   "addr": 33942572,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0205facc",
+   "addr": 33946316,
+   "size": 40,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02064d1c",
+   "addr": 33967388,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02064e20",
+   "addr": 33967648,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0206da74",
+   "addr": 34003572,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0206ddb8",
+   "addr": 34004408,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0206de40",
+   "addr": 34004544,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0206ee60",
+   "addr": 34008672,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0206efc4",
+   "addr": 34009028,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02070508",
+   "addr": 34014472,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020709b4",
+   "addr": 34015668,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z11GetBTRandomv",
+   "addr": 34030032,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z12CreateRandomP6RandomPKch",
+   "addr": 34030044,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z10InitRandomP6RandomyPKch",
+   "addr": 34030088,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z12SeedRandom64P6Randomy",
+   "addr": 34030124,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z10SeedRandomP6Randomy",
+   "addr": 34030136,
+   "size": 56,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02079fc8",
+   "addr": 34054088,
+   "size": 76,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN20AtmosphericEffectSet5ResetEv",
+   "addr": 34055608,
+   "size": 92,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN12LightingInfo10InitializeEv",
+   "addr": 34060684,
+   "size": 64,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN24LootableContainerManager5ResetEv",
+   "addr": 34061508,
+   "size": 40,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN24LootableContainerManagerC1Ev",
+   "addr": 34062916,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0207c258",
+   "addr": 34062936,
+   "size": 288,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0207d7c0",
+   "addr": 34068416,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0207ddf0",
+   "addr": 34070000,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN7Model3DC1Ev",
+   "addr": 34071100,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN7Model3D5ClearEv",
+   "addr": 34071140,
+   "size": 124,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020827c4",
+   "addr": 34088900,
+   "size": 100,
+   "mode": "arm"
+  },
+  {
+   "name": "InitPartyMemberData_02082828",
+   "addr": 34089000,
+   "size": 1204,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02082cdc",
+   "addr": 34090204,
+   "size": 92,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02082d38",
+   "addr": 34090296,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208349c",
+   "addr": 34092188,
+   "size": 108,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02083508",
+   "addr": 34092296,
+   "size": 76,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02086404",
+   "addr": 34104324,
+   "size": 404,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208660c",
+   "addr": 34104844,
+   "size": 364,
+   "mode": "arm"
+  },
+  {
+   "name": "InitModifiableCombatStats_020891cc",
+   "addr": 34116044,
+   "size": 416,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208a9c0",
+   "addr": 34122176,
+   "size": 88,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208aa18",
+   "addr": 34122264,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208af78",
+   "addr": 34123640,
+   "size": 272,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208b508",
+   "addr": 34125064,
+   "size": 64,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208d9e8",
+   "addr": 34134504,
+   "size": 24,
+   "mode": "arm",
+   "reason": "the harness entry point the bank manifest must include"
+  },
+  {
+   "name": "func_0208e4bc",
+   "addr": 34137276,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208e870",
+   "addr": 34138224,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208e9f4",
+   "addr": 34138612,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208f4bc",
+   "addr": 34141372,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208f7ec",
+   "addr": 34142188,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN17ActiveGrottoClass5ClearEv",
+   "addr": 34145084,
+   "size": 88,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN8FloorMap5ClearEv",
+   "addr": 34155052,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02094d00",
+   "addr": 34163968,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020982b4",
+   "addr": 34177716,
+   "size": 176,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02098364",
+   "addr": 34177892,
+   "size": 328,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02099898",
+   "addr": 34183320,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "ClearSkillTable_0209a338",
+   "addr": 34186040,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0209af34",
+   "addr": 34189108,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0209bc84",
+   "addr": 34192516,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0209bffc",
+   "addr": 34193404,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0209cbb8",
+   "addr": 34196408,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0209cdf8",
+   "addr": 34196984,
+   "size": 4,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0209ce00",
+   "addr": 34196992,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a093c",
+   "addr": 34212156,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a0948",
+   "addr": 34212168,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a0c0c",
+   "addr": 34212876,
+   "size": 184,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a1838",
+   "addr": 34215992,
+   "size": 156,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a18d4",
+   "addr": 34216148,
+   "size": 32,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a1940",
+   "addr": 34216256,
+   "size": 256,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a1ffc",
+   "addr": 34217980,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN23DetailedTreasureMapData5ClearEv",
+   "addr": 34226408,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020a8e88",
+   "addr": 34246280,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN19Nitro3DRenderConfig14SetLightVectorEjsss",
+   "addr": 34289840,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN19Nitro3DRenderConfig13SetLightColorEjj",
+   "addr": 34289900,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c3898",
+   "addr": 34355352,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "InitializeInterruptContextBlock_020c6ad4",
+   "addr": 34368212,
+   "size": 24,
+   "mode": "arm",
+   "reason": "direct call in the init sequence following gamecard ownership (0x020C837C)"
+  },
+  {
+   "name": "_Z19SetInterruptHandlerjPKv",
+   "addr": 34368236,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z28SetSpecificInterruptsEnabledj",
+   "addr": 34368656,
+   "size": 44,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 4 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z24EnableSpecificInterruptsj",
+   "addr": 34368700,
+   "size": 48,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z25DisableSpecificInterruptsj",
+   "addr": 34368748,
+   "size": 48,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z29AcknowledgeSpecificInterruptsj",
+   "addr": 34368796,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c6d48",
+   "addr": 34368840,
+   "size": 52,
+   "mode": "arm",
+   "reason": "direct call in the init sequence following gamecard ownership (0x020C8380)"
+  },
+  {
+   "name": "InitializeGamecardBusOwnership",
+   "addr": 34368892,
+   "size": 204,
+   "mode": "arm",
+   "reason": "stop at 598,628; sets 0x021112DC, locks the gamecard bus, clears 0x027FFFB0..0x027FFFE8, sets EXMEMCNT bits 0x800/0x80"
+  },
+  {
+   "name": "LockGamecardBusLock",
+   "addr": 34369096,
+   "size": 76,
+   "mode": "arm",
+   "reason": "gamecard bus lock retry loop (svc WaitByLoop between attempts)"
+  },
+  {
+   "name": "WeakLockGamecardBusLock",
+   "addr": 34369172,
+   "size": 16,
+   "mode": "arm",
+   "reason": "weak binding thunk to LockGamecardBusLock"
+  },
+  {
+   "name": "UnlockGamecardBusLock",
+   "addr": 34369188,
+   "size": 116,
+   "mode": "arm",
+   "reason": "stop at 598,759 (dispatch miss through the weak thunk's bx ip); clears the lock id, saves/restores IRQ state around the callback (r3 nonzero selects the FIQ pair 0x020C9728/0x020C973C)"
+  },
+  {
+   "name": "WeakUnlockGamecardBusLock",
+   "addr": 34369304,
+   "size": 16,
+   "mode": "arm",
+   "reason": "weak binding thunk to the unlock primitive"
+  },
+  {
+   "name": "TryLockGamecardBusLock",
+   "addr": 34369320,
+   "size": 108,
+   "mode": "arm",
+   "reason": "IRQ save, try-lock, callback, IRQ restore"
+  },
+  {
+   "name": "_Z21InternalReleaseGBABust",
+   "addr": 34369428,
+   "size": 32,
+   "mode": "arm",
+   "reason": "release half of the GBA-bus pair: the seeded _Z13ReleaseGBABust (0x020C6FB4) is a ldr/bx thunk whose pool word 0x020C6F94 is this entry, and it is the derived dispatch miss of the card-enabled reset gate at 599,935 instructions (r1=0x020C6F94, lr=0x020D1558). Loads 0x020C6EA4 into ip and passes r1=0x027FFFE8, r2=MarkGBABusReleased (0x020C6FF8), r3=1; the 32 bytes include its three pool words."
+  },
+  {
+   "name": "_Z13ReleaseGBABust",
+   "addr": 34369460,
+   "size": 12,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z16TryAcquireGBABust",
+   "addr": 34369472,
+   "size": 32,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z18MarkGBABusAcquiredv",
+   "addr": 34369504,
+   "size": 24,
+   "mode": "arm",
+   "reason": "callback the weak thunk _Z16TryAcquireGBABust (0x020C6FC0) passes to TryLockGamecardBusLock; func_020d14e4 calls the thunk by bl at 0x020D1518, and the dispatch miss at 599,773 instructions is this entry. Clears EXMEMCNT bit 7 (0x04000204) and returns; the 24 bytes include its literal pool word."
+  },
+  {
+   "name": "_Z18MarkGBABusReleasedv",
+   "addr": 34369528,
+   "size": 24,
+   "mode": "arm",
+   "reason": "release counterpart of _Z18MarkGBABusAcquiredv: UnlockGamecardBusLock (0x020C6EA4) loads it as the r2 callback from its pool word at 0x020C6FB0, reached through _Z21InternalReleaseGBABust, and it is the derived dispatch miss of the card-enabled reset gate at 599,963 instructions (pc=0x020C6FF8, lr=0x020C6EF0). Sets EXMEMCNT bit 7 (0x04000204), the opposite of the acquired callback; the 24 bytes include its pool word."
+  },
+  {
+   "name": "_Z12GetLockOwnerP15GamecardBusLock",
+   "addr": 34369656,
+   "size": 8,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z19GenerateLockOwnerIDv",
+   "addr": 34369664,
+   "size": 104,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 5 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z23GenerateUniqueContextIDv",
+   "addr": 34369956,
+   "size": 24,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z27InsertContextIntoGlobalListP16ProcessorContext",
+   "addr": 34370284,
+   "size": 96,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z13SwitchContextv",
+   "addr": 34370452,
+   "size": 200,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 6 caller(s), 4 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020c745c",
+   "addr": 34370652,
+   "size": 328,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z15PopulateContextP16ProcessorContextjjjjj",
+   "addr": 34370996,
+   "size": 252,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 5 caller(s), 7 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z25MarkContextReadyAndSwitchP16ProcessorContext",
+   "addr": 34371920,
+   "size": 40,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 9 caller(s), 3 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z20GetFirstReadyContextv",
+   "addr": 34371960,
+   "size": 40,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z21SetSwitchContextProcBPFvP16ProcessorContextS0_E",
+   "addr": 34372616,
+   "size": 40,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z17SetContextEndProcP16ProcessorContextPFviE",
+   "addr": 34372776,
+   "size": 8,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z26InitializeContextRegistersP16ProcessorContextjj",
+   "addr": 34372784,
+   "size": 132,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "SaveContext",
+   "addr": 34372916,
+   "size": 76,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "RestoreContext",
+   "addr": 34372992,
+   "size": 68,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020c7dcc",
+   "addr": 34373068,
+   "size": 24,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 3 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z24CleanInvalidateDataCachev",
+   "addr": 34374276,
+   "size": 52,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z24InvalidateDataCacheRangePKvj",
+   "addr": 34374328,
+   "size": 28,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 25 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z25CleanInvalidateCacheRangePKvj",
+   "addr": 34374384,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c8348",
+   "addr": 34374472,
+   "size": 32,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "func_020c8368",
+   "addr": 34374504,
+   "size": 72,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c83b0",
+   "addr": 34374576,
+   "size": 260,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c84b4",
+   "addr": 34374836,
+   "size": 108,
+   "mode": "arm",
+   "reason": "stop at 598,846 (dispatch miss); called directly at 0x020C8378, the first call after InitializeGamecardBusOwnership returns"
+  },
+  {
+   "name": "func_020c8548",
+   "addr": 34374984,
+   "size": 228,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c862c",
+   "addr": 34375212,
+   "size": 168,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c86d4",
+   "addr": 34375380,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c86e8",
+   "addr": 34375400,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c8a18",
+   "addr": 34376216,
+   "size": 20,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "func_020c8a2c",
+   "addr": 34376236,
+   "size": 8,
+   "mode": "arm",
+   "reason": "stop at 598,893; `mcr p15,0,r0,cr6,cr1` DTCM setup, served by the guest CP15 model"
+  },
+  {
+   "name": "func_020c8a34",
+   "addr": 34376244,
+   "size": 8,
+   "mode": "arm",
+   "reason": "`mcr p15,0,r0,cr6,cr2` companion to func_020c8a2c; called with 0x023E0021 from func_020c84b4"
+  },
+  {
+   "name": "func_020c8a3c",
+   "addr": 34376252,
+   "size": 112,
+   "mode": "arm",
+   "reason": "direct call in the init sequence following gamecard ownership (0x020C8384)"
+  },
+  {
+   "name": "_Z19GetCurrentTimestampv",
+   "addr": 34377052,
+   "size": 160,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c9288",
+   "addr": 34378376,
+   "size": 72,
+   "mode": "arm",
+   "reason": "direct call in the init sequence following gamecard ownership (0x020C838C)"
+  },
+  {
+   "name": "_Z20DisableIRQInterruptsv",
+   "addr": 34379516,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z20SetIRQInterruptStatei",
+   "addr": 34379536,
+   "size": 24,
+   "mode": "arm"
+  },
+  {
+   "name": "DisableIRQAndFIQInterrupts",
+   "addr": 34379560,
+   "size": 20,
+   "mode": "arm",
+   "reason": "IRQ+FIQ state save for the lock"
+  },
+  {
+   "name": "SetIRQAndFIQInterruptState",
+   "addr": 34379580,
+   "size": 24,
+   "mode": "arm",
+   "reason": "IRQ+FIQ state restore for the lock"
+  },
+  {
+   "name": "_Z16GetProcessorModev",
+   "addr": 34379616,
+   "size": 12,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 3 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020c983c",
+   "addr": 34379836,
+   "size": 84,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail; re-seeded once the ARM7 side-1 registration is modelled); 1 caller(s), 3 callee(s)"
+  },
+  {
+   "name": "GetMACAddress_020c99ac",
+   "addr": 34380204,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c99c8",
+   "addr": 34380232,
+   "size": 132,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c9a54",
+   "addr": 34380372,
+   "size": 52,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "func_020c9be0",
+   "addr": 34380768,
+   "size": 16,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 40 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020c9bf0",
+   "addr": 34380784,
+   "size": 12,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 5 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020c9bfc",
+   "addr": 34380796,
+   "size": 16,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z25DMAMemcpySynchronous16Bitijjj",
+   "addr": 34381052,
+   "size": 108,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 13 caller(s), 1 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z15ResetDMAChanneli",
+   "addr": 34381612,
+   "size": 124,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 6 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z15VerifyDMASourceijjj",
+   "addr": 34381908,
+   "size": 84,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 6 caller(s), 1 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020ca3b8",
+   "addr": 34382776,
+   "size": 52,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020ca3ec",
+   "addr": 34382828,
+   "size": 28,
+   "mode": "arm",
+   "reason": "word fill clearing 0x027FFFC0..0x027FFFE8"
+  },
+  {
+   "name": "func_020ca408",
+   "addr": 34382856,
+   "size": 40,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 26 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020ca458",
+   "addr": 34382936,
+   "size": 92,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 9 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "VectorizedMemset",
+   "addr": 34383252,
+   "size": 188,
+   "mode": "arm"
+  },
+  {
+   "name": "VectorizedInvertedMemcpy",
+   "addr": 34383440,
+   "size": 384,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020ca7e0",
+   "addr": 34383840,
+   "size": 8,
+   "mode": "arm",
+   "reason": "try-lock primitive used by TryLockGamecardBusLock"
+  },
+  {
+   "name": "func_020cad00",
+   "addr": 34385152,
+   "size": 24,
+   "mode": "arm",
+   "reason": "direct call in the init sequence following gamecard ownership (0x020C8388)"
+  },
+  {
+   "name": "_Z37InitializeInterProcessorCommunicationv",
+   "addr": 34385176,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "ZeroInitializeIPCCommandHandling",
+   "addr": 34385188,
+   "size": 256,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z24SetArm9IPCCommandHandleriPFvjjjE",
+   "addr": 34385444,
+   "size": 76,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 10 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z29IsIPCCommandHandlerRegisteredi7IPCSide",
+   "addr": 34385520,
+   "size": 36,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 8 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z17SendCommandToArm7iib",
+   "addr": 34385556,
+   "size": 136,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 12 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020caf1c",
+   "addr": 34385692,
+   "size": 272,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020ce270",
+   "addr": 34398832,
+   "size": 152,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 3 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z25InitializeCardReadManagerv",
+   "addr": 34405896,
+   "size": 272,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 7 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z30MarkCardReadManagerInitializedi",
+   "addr": 34406208,
+   "size": 16,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "_Z21InitializeCardReadingv",
+   "addr": 34410180,
+   "size": 100,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 3 caller(s), 3 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "_Z28GetLowLevelCartridgeReadProcv",
+   "addr": 34410292,
+   "size": 12,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "func_020d1118",
+   "addr": 34410776,
+   "size": 44,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d12e4",
+   "addr": 34411236,
+   "size": 56,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d131c",
+   "addr": 34411292,
+   "size": 40,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d1344",
+   "addr": 34411332,
+   "size": 24,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "func_020d135c",
+   "addr": 34411356,
+   "size": 268,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 3 caller(s), 4 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d1468",
+   "addr": 34411624,
+   "size": 72,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d14b0",
+   "addr": 34411696,
+   "size": 52,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 0 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d14e4",
+   "addr": 34411748,
+   "size": 92,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 4 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d1540",
+   "addr": 34411840,
+   "size": 36,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 2 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d1564",
+   "addr": 34411876,
+   "size": 80,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 2 caller(s), 1 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d15b4",
+   "addr": 34411956,
+   "size": 72,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 4 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d15fc",
+   "addr": 34412028,
+   "size": 180,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 7 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d16b0",
+   "addr": 34412208,
+   "size": 500,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 11 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d18a4",
+   "addr": 34412708,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020d1954",
+   "addr": 34412884,
+   "size": 140,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368; 1 caller(s), 5 callee(s) in the decoded call graph"
+  },
+  {
+   "name": "func_020d19e0",
+   "addr": 34413024,
+   "size": 20,
+   "mode": "arm",
+   "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
+  },
+  {
+   "name": "func_020d6c00",
+   "addr": 34434048,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020d7a5c",
+   "addr": 34437724,
+   "size": 68,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020d806c",
+   "addr": 34439276,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020d84f8",
+   "addr": 34440440,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020d8654",
+   "addr": 34440788,
+   "size": 64,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020d8694",
+   "addr": 34440852,
+   "size": 60,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN12GPCSignatureC2ERKS_",
+   "addr": 34444844,
+   "size": 12,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN21VersionedGPCSignatureILi0EEC1Ev",
+   "addr": 34444856,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN12GPCSignatureC2EPKc",
+   "addr": 34444884,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN21VersionedGPCSignatureILi1EEC1Ev",
+   "addr": 34444920,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN21VersionedGPCSignatureILi2EEC1Ev",
+   "addr": 34444948,
+   "size": 28,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020dbc48",
+   "addr": 34454600,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "InitItemData_020de1d4",
+   "addr": 34464212,
+   "size": 96,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020de824",
+   "addr": 34465828,
+   "size": 36,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN10StringListC1Ev",
+   "addr": 34470956,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN10StringList5ResetEv",
+   "addr": 34470976,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "_ZN10StringList8StopLoadEv",
+   "addr": 34471560,
+   "size": 56,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5920",
+   "addr": 34494752,
+   "size": 168,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e59c8",
+   "addr": 34494920,
+   "size": 172,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5a74",
+   "addr": 34495092,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5afc",
+   "addr": 34495228,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5b28",
+   "addr": 34495272,
+   "size": 80,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5b78",
+   "addr": 34495352,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5c00",
+   "addr": 34495488,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5c2c",
+   "addr": 34495532,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5c58",
+   "addr": 34495576,
+   "size": 144,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5ce8",
+   "addr": 34495720,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5cfc",
+   "addr": 34495740,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5d84",
+   "addr": 34495876,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_LightingManager_cpp",
+   "addr": 34495896,
+   "size": 148,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5e2c",
+   "addr": 34496044,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5eb4",
+   "addr": 34496180,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5ee0",
+   "addr": 34496224,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5f0c",
+   "addr": 34496268,
+   "size": 144,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e5f9c",
+   "addr": 34496412,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6024",
+   "addr": 34496548,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6038",
+   "addr": 34496568,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e60c0",
+   "addr": 34496704,
+   "size": 32,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e60e0",
+   "addr": 34496736,
+   "size": 24,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e60f8",
+   "addr": 34496760,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_AtmosphericEffect_cpp",
+   "addr": 34496804,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_LightingInfo_cpp",
+   "addr": 34496940,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6234",
+   "addr": 34497076,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6260",
+   "addr": 34497120,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e628c",
+   "addr": 34497164,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e62a0",
+   "addr": 34497184,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e62b4",
+   "addr": 34497204,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e62e0",
+   "addr": 34497248,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6368",
+   "addr": 34497384,
+   "size": 184,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6420",
+   "addr": 34497568,
+   "size": 220,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e64fc",
+   "addr": 34497788,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6584",
+   "addr": 34497924,
+   "size": 136,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e660c",
+   "addr": 34498060,
+   "size": 148,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e66a0",
+   "addr": 34498208,
+   "size": 92,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e66fc",
+   "addr": 34498300,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_GPC_cpp",
+   "addr": 34498320,
+   "size": 108,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e677c",
+   "addr": 34498428,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e6790",
+   "addr": 34498448,
+   "size": 356,
+   "mode": "arm"
+  },
+  {
+   "name": "__sinit_020e68f4",
+   "addr": 34498804,
+   "size": 56,
+   "mode": "arm"
+  }
+ ],
+ "escapes": [
+  {
+   "name": "_fadd",
+   "pc": 33601988,
+   "target": 33606320,
+   "reason": "branch to 0x0200CAB0 outside every banked extent; the startup trace never visits the target before the ITCM boundary, so the branch is not taken on the reset path but would leave labelled code"
+  }
+ ],
+ "unsupported": [
+  {
+   "name": "Entry",
+   "addr": 33556480,
+   "size": 340,
+   "reason": "post-branch literal pool 0x02000930-0x02000953 (9 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "func_02000ab0",
+   "addr": 33557168,
+   "size": 232,
+   "reason": "post-return literal pool 0x02000b68-0x02000b97 (12 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5920",
+   "addr": 34494752,
+   "size": 168,
+   "reason": "post-return literal pool 0x020e59b4-0x020e59c7 (5 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e59c8",
+   "addr": 34494920,
+   "size": 172,
+   "reason": "post-return literal pool 0x020e5a60-0x020e5a73 (5 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5a74",
+   "addr": 34495092,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e5af4-0x020e5afb (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5afc",
+   "addr": 34495228,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e5b1c-0x020e5b27 (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "func_0201c014",
+   "addr": 33669140,
+   "size": 212,
+   "reason": "post-return literal pool 0x0201c0d8-0x0201c0e7 (4 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "_Z10SeedRandomP6Randomy",
+   "addr": 34030136,
+   "size": 56,
+   "reason": "post-return literal pool 0x02074264-0x0207426f (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__register_global_object",
+   "addr": 33615824,
+   "size": 32,
+   "reason": "post-return literal pool 0x0200efec-0x0200efef (1 PC-relative load target; no branch target)"
+  },
+  {
+   "name": "func_0200f3a4",
+   "addr": 33616804,
+   "size": 1840,
+   "reason": "post-return literal pool 0x0200fabc-0x0200fad3 (6 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "InitPartyMemberData_02082828",
+   "addr": 34089000,
+   "size": 1204,
+   "reason": "post-return literal pool 0x02082ccc-0x02082cdb (4 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "GetMACAddress_020c99ac",
+   "addr": 34380204,
+   "size": 28,
+   "reason": "post-branch literal pool 0x020c99c0-0x020c99c7 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "func_020c99c8",
+   "addr": 34380232,
+   "size": 132,
+   "reason": "post-return literal pool 0x020c9a48-0x020c9a4b (1 PC-relative load target; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5b28",
+   "addr": 34495272,
+   "size": 80,
+   "reason": "post-return literal pool 0x020e5b60-0x020e5b77 (6 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5b78",
+   "addr": 34495352,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e5bf8-0x020e5bff (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5c00",
+   "addr": 34495488,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e5c20-0x020e5c2b (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5c2c",
+   "addr": 34495532,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e5c4c-0x020e5c57 (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5c58",
+   "addr": 34495576,
+   "size": 144,
+   "reason": "post-return literal pool 0x020e5cdc-0x020e5ce7 (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5ce8",
+   "addr": 34495720,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e5cf4-0x020e5cfb (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5cfc",
+   "addr": 34495740,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e5d7c-0x020e5d83 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5d84",
+   "addr": 34495876,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e5d90-0x020e5d97 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_LightingManager_cpp",
+   "addr": 34495896,
+   "size": 148,
+   "reason": "post-return literal pool 0x020e5e20-0x020e5e2b (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5e2c",
+   "addr": 34496044,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e5eac-0x020e5eb3 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5eb4",
+   "addr": 34496180,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e5ed4-0x020e5edf (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5ee0",
+   "addr": 34496224,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e5f00-0x020e5f0b (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5f0c",
+   "addr": 34496268,
+   "size": 144,
+   "reason": "post-return literal pool 0x020e5f90-0x020e5f9b (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e5f9c",
+   "addr": 34496412,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e601c-0x020e6023 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6024",
+   "addr": 34496548,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e6030-0x020e6037 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6038",
+   "addr": 34496568,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e60b8-0x020e60bf (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e60c0",
+   "addr": 34496704,
+   "size": 32,
+   "reason": "post-branch literal pool 0x020e60d4-0x020e60df (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e60e0",
+   "addr": 34496736,
+   "size": 24,
+   "reason": "post-return literal pool 0x020e60f4-0x020e60f7 (1 PC-relative load target; no branch target)"
+  },
+  {
+   "name": "__sinit_020e60f8",
+   "addr": 34496760,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e6118-0x020e6123 (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_AtmosphericEffect_cpp",
+   "addr": 34496804,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e61a4-0x020e61ab (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_LightingInfo_cpp",
+   "addr": 34496940,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e622c-0x020e6233 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6234",
+   "addr": 34497076,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e6254-0x020e625f (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6260",
+   "addr": 34497120,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e6280-0x020e628b (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e628c",
+   "addr": 34497164,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e6298-0x020e629f (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e62a0",
+   "addr": 34497184,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e62ac-0x020e62b3 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e62b4",
+   "addr": 34497204,
+   "size": 44,
+   "reason": "post-return literal pool 0x020e62d4-0x020e62df (3 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e62e0",
+   "addr": 34497248,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e6360-0x020e6367 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6368",
+   "addr": 34497384,
+   "size": 184,
+   "reason": "post-return literal pool 0x020e6408-0x020e641f (6 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6420",
+   "addr": 34497568,
+   "size": 220,
+   "reason": "post-return literal pool 0x020e64b8-0x020e64fb (17 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e64fc",
+   "addr": 34497788,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e657c-0x020e6583 (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6584",
+   "addr": 34497924,
+   "size": 136,
+   "reason": "post-return literal pool 0x020e6604-0x020e660b (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e660c",
+   "addr": 34498060,
+   "size": 148,
+   "reason": "post-return literal pool 0x020e6698-0x020e669f (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e66a0",
+   "addr": 34498208,
+   "size": 92,
+   "reason": "post-return literal pool 0x020e66e0-0x020e66fb (7 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e66fc",
+   "addr": 34498300,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e6708-0x020e670f (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_GPC_cpp",
+   "addr": 34498320,
+   "size": 108,
+   "reason": "post-return literal pool 0x020e676c-0x020e677b (4 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e677c",
+   "addr": 34498428,
+   "size": 20,
+   "reason": "post-branch literal pool 0x020e6788-0x020e678f (2 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e6790",
+   "addr": 34498448,
+   "size": 356,
+   "reason": "post-return literal pool 0x020e6888-0x020e68f3 (27 PC-relative load targets; no branch target)"
+  },
+  {
+   "name": "__sinit_020e68f4",
+   "addr": 34498804,
+   "size": 56,
+   "reason": "post-return literal pool 0x020e6920-0x020e692b (3 PC-relative load targets; no branch target)"
+  }
+ ]
+}
