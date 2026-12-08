@@ -9,6 +9,37 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-204 — the lookup is not the cost, so the frame gets four times the guest work
+- Owner: runtime. Status: **verified-host** for the dispatch measurement and the
+  host suite; the larger slice is **implemented-unverified** until OA-029.
+- **Dispatch frequency, measured.** The reset-path gate's generated run retires
+  its 2,000,000-instruction budget through **593 resolved entries**: **3,373
+  instructions per dispatch**. A linear scan of 8,726 rows per dispatch is
+  therefore ~1 % of the per-instruction cost, so the linear `rows_lookup` is
+  **not** worth changing until the emitted body is cheaper; the 0.499 µs lives
+  in the ~190 emitted ARM instructions each guest instruction carries (CTR-203).
+  This kills the lookup hypothesis with a number instead of leaving it open.
+- **Frame budget put to use.** CTR-202 measured 2,043 µs of guest work in a
+  16,750 µs frame, 600/600 steps, 0 dropped, maximum 16,753 — the 4,096 cap,
+  not the frame, was limiting progress. `DQ_GUEST_MAX_SLICE_INSNS` is now
+  **16,384** (~8.2 ms at the measured 0.499 µs/instruction), leaving ~8.5 ms for
+  presentation. Expected effect: **4× the guest progress per frame** at the same
+  per-instruction cost, i.e. 9.83 M instructions over a 600-frame run instead
+  of 2.46 M. The next report's `max_us`, p99 and `dropped_steps` decide whether
+  it holds; if it drops, the value comes back to 8,192 and the gap is published.
+- **Memory measurement (objective 10) already real.** `src/ctr/sys.c` fills
+  `app_mem_kb`/`app_mem_free_kb` from `osGetMemRegionSize/Free(MEMREGION_APPLICATION)`
+  and `linear_free_kb` from `linearSpaceFree()`. CTR-202's report therefore
+  carries measured values (126,976 KB app region, 0 KB free, 0 KB linear free at
+  probe time), not placeholders: the application region is fully committed by
+  the time the probe runs, which is the fact a later allocator has to plan
+  around rather than a missing measurement.
+- Tests: **276,093 checks / 0 failures**.
+- Package: build `bad7393` (clean stamp), ELF 44,467,144 B;
+  `build/bank/cia/dqix3ds-bank.cia` 3,304,384 B, sha256 `b233fabe…`, uploaded to
+  `/cias/dqix3ds-bank.cia` (FTP `226`, read-back identical). ROM-derived:
+  owner's card only. Collected by OA-029.
+
 ### CTR-203 — per-bank hit counters, and the answer on the optimisations: they are not in the build
 - Owner: runtime. Status: **verified-host** for the counters, the check script
   and the tests; the report fields are **implemented-unverified** until the

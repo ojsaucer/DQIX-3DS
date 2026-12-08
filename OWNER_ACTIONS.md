@@ -906,9 +906,30 @@ Marked resolved only when evidence exists in the repository.
   frame (1 missed frame, 8 dropped steps). No further install is needed for
   this task; the ITCM bank is the next engineering step. Follow-up: OA-027.
 
+## OA-029 — Install the four-times-slice package and launch it once
+
+- **ID / status:** OA-029 / **open** (raised 2026-12-08). Supersedes the install
+  in OA-028: this package contains everything OA-028 asked for, plus the larger
+  slice, so only this one needs installing.
+- **What you need to do:** install `/cias/dqix3ds-bank.cia` (FBI → SD → cias)
+  and launch DQIX-3DS once; let the 600-frame benchmark finish, then close it.
+  No photo is needed.
+  - Build stamp `bad7393`; the console prints `dqix3ds build bad7393`.
+  - **This package embeds recompiled code generated from your ROM.** Keep it on
+    your console/card: do not share it, copy it to a public host, or commit it.
+- **What changed:** one constant. A step now retires up to 16,384 guest
+  instructions instead of 4,096, so the guest should show ~9.83 M instructions
+  over the run instead of 2.46 M while the frame stays at 60 Hz.
+- **What it answers:** whether ~8.2 ms of guest work still fits the frame. If
+  the report shows dropped steps or a max above ~16.8 ms, the next build halves
+  it; either way the report also carries `guest.banks` and `guest.dispatches`
+  from CTR-203.
+
 ## OA-028 — Install the counted package and launch it once
 
-- **ID / status:** OA-028 / **open** (raised 2026-12-08).
+- **ID / status:** OA-028 / **superseded by OA-029** (2026-12-08) — the package
+  it describes has been replaced by one with the same report fields plus the
+  larger slice; installing OA-029's package covers this action.
 - **What you need to do:** install `/cias/dqix3ds-bank.cia` (FBI → SD → cias)
   and launch DQIX-3DS once; let the 600-frame benchmark finish, then close it.
   No photo is needed.

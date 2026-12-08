@@ -133,6 +133,23 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## Frame budget and dispatch frequency (2026-12-08, CTR-204)
+
+Dispatch frequency, measured on the gate's generated run: 593 resolved entries
+for 2,000,000 instructions, **3,373 instructions per dispatch**. A linear scan
+of 8,726 rows per dispatch is therefore ~1 % of the per-instruction cost, so
+the lookup is not the bottleneck and the 0.499 µs lives in the emitted body.
+
+The 4,096-instruction step cap measured 2,043 µs of a 16,750 µs frame with 0
+dropped steps and a 16,753 µs maximum, so the cap was limiting progress, not
+the frame. `DQ_GUEST_MAX_SLICE_INSNS` is **16,384** (≈8.2 ms at 0.499 µs per
+instruction) for 4× guest progress per frame, with the next report's max, p99
+and dropped count deciding whether it holds.
+
+Memory is measured, not assumed: `osGetMemRegionSize/Free(MEMREGION_APPLICATION)`
+and `linearSpaceFree()` fill the device block (CTR-202: 126,976 KB app region,
+0 KB free, 0 KB linear free at probe time).
+
 ## What the emitted bank costs (2026-12-08, CTR-203)
 
 `tools/ctr016/check_emitted_bank_cost.sh` counts the per-instruction shape of
