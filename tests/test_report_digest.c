@@ -236,6 +236,7 @@ TEST_CASE(test_report_digests_object) {
 }
 
 static void test_report_entry_object(void);
+static void test_report_guest_object(void);
 
 void test_report_digest_all(void) {
     test_cpu_digest_fixture();
@@ -247,6 +248,7 @@ void test_report_digest_all(void) {
     test_digest_hex_format();
     test_report_digests_object();
     test_report_entry_object();
+    test_report_guest_object();
 }
 
 /* M2-128: the interpreted reset entry's stop reaches the report, and a run
@@ -268,9 +270,11 @@ TEST_CASE(test_report_entry_object) {
     CHECK(dq_report_write(empty, sizeof empty, &report));
     CHECK(strstr(empty, "\"entry\"") != NULL);
 
-    /* The measured stop, decimal fields in written order: entry 0x02000800
+    /* A stop as a fixture, decimal fields in written order: entry 0x02000800
      * (33556480), six executed instructions, the named refusal and its class,
-     * the stop PC 0x02000AB0 (33557168) and IME still masked. */
+     * the stop PC 0x02000AB0 (33557168) and IME still masked. The values are
+     * CTR-101's; the real image's current stop is asserted in
+     * tests/test_game_runtime.c. */
     dq_report_entry entry;
     memset(&entry, 0, sizeof entry);
     entry.pc = 0x02000800u;
@@ -304,6 +308,51 @@ TEST_CASE(test_report_entry_object) {
 
     /* A too-small buffer still fails cleanly with the object present. */
     report.entry = &entry;
+    char small[32];
+    CHECK(!dq_report_write(small, sizeof small, &report));
+}
+
+/* CTR-199: the frame loop's accounting reaches the report only when a bank was
+ * registered, and a run that retired nothing is written honestly as zero. */
+TEST_CASE(test_report_guest_object) {
+    char without[4096];
+    dq_report report;
+    base_report(&report);
+
+    CHECK(dq_report_write(without, sizeof without, &report));
+    CHECK(strstr(without, "\"guest\"") == NULL);
+
+    /* A pointer with no bank id is the same document: nothing was registered. */
+    dq_report_guest empty;
+    memset(&empty, 0, sizeof empty);
+    report.guest = &empty;
+    char same[4096];
+    CHECK(dq_report_write(same, sizeof same, &report));
+    CHECK(strcmp(without, same) == 0);
+
+    /* The bank build's shape, decimal fields in written order. */
+    dq_report_guest guest;
+    memset(&guest, 0, sizeof guest);
+    guest.bank = "ctr016-wide";
+    guest.steps = 600u;
+    guest.executed = 0u;
+    guest.insns = 0u;
+    guest.irq_entries = 0u;
+    report.guest = &guest;
+    char buffer[4096];
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"guest\":{\"bank\":\"ctr016-wide\",\"steps\":600,"
+                         "\"executed\":0,\"insns\":0,\"irq\":0}") != NULL);
+    CHECK(strchr(buffer, '{') == buffer);
+    CHECK(buffer[strlen(buffer) - 1u] == '}');
+
+    /* A run that did retire instructions carries the count, not a zero. */
+    guest.executed = 600u;
+    guest.insns = 1234u;
+    guest.irq_entries = 2u;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"executed\":600,\"insns\":1234,\"irq\":2") != NULL);
+
     char small[32];
     CHECK(!dq_report_write(small, sizeof small, &report));
 }

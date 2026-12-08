@@ -459,6 +459,17 @@ int main(int argc, char **argv) {
     report.asset_entries = asset_entries;
     report.smoke = smoke_ran ? &smoke : NULL;
     report.entry = entry_ran ? &entry : NULL;
+    /* The frame loop's own accounting (CTR-199). Emitted only when a bank was
+     * registered, so a no-bank document keeps its exact bytes; the id is the
+     * runtime's descriptor, the same one `bank <id>` printed. */
+    dq_report_guest guest_report;
+    memset(&guest_report, 0, sizeof guest_report);
+    guest_report.bank = bank_id;
+    guest_report.steps = guest_steps;
+    guest_report.executed = guest_executed;
+    guest_report.insns = guest_insns;
+    guest_report.irq_entries = guest_irq_entries;
+    report.guest = bank_id != NULL ? &guest_report : NULL;
     report.diag = &diag;
 
     /* M2 differential-gate state digests. They are computed after every

@@ -54,6 +54,19 @@ typedef struct dq_report_entry {
     uint32_t ime;        /* DS IME bit after the run (0 or 1) */
 } dq_report_entry;
 
+/* Optional: what the frame loop did with the registered bank (CTR-199). It is
+ * filled only when a bank was registered, so a no-bank build's document keeps
+ * its exact bytes. `executed` counts steps that ran a banked slice, so a run
+ * that only advanced timers cannot read as execution; `bank` is the runtime's
+ * own descriptor id, never a copy made by the caller. */
+typedef struct dq_report_guest {
+    const char *bank;   /* registered bank id, or NULL when none is linked */
+    uint32_t steps;     /* frame steps that called the runtime */
+    uint32_t executed;  /* steps that ran a banked slice */
+    uint32_t insns;     /* guest instructions those slices retired */
+    uint32_t irq_entries;
+} dq_report_guest;
+
 typedef struct dq_report {
     const char *test_id;
     const char *workload;
@@ -77,6 +90,8 @@ typedef struct dq_report {
     const dq_report_digests *digests;
     /* Optional: only when `run_reset_entry()` actually ran the entry. */
     const dq_report_entry *entry;
+    /* Optional: only when a bank was registered for the frame loop. */
+    const dq_report_guest *guest;
 } dq_report;
 
 /* Writes a complete JSON document. Returns false when the buffer was too small

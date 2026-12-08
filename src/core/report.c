@@ -137,6 +137,19 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_obj_end(&json);
     }
 
+    /* Optional frame-loop accounting (CTR-199): written only when a bank was
+     * registered, so the no-bank document keeps its exact bytes. */
+    if (report->guest != NULL && report->guest->bank != NULL) {
+        const dq_report_guest *guest = report->guest;
+        dq_json_obj_begin(&json, "guest");
+        dq_json_str(&json, "bank", guest->bank);
+        dq_json_u32(&json, "steps", guest->steps);
+        dq_json_u32(&json, "executed", guest->executed);
+        dq_json_u32(&json, "insns", guest->insns);
+        dq_json_u32(&json, "irq", guest->irq_entries);
+        dq_json_obj_end(&json);
+    }
+
     dq_json_obj_begin(&json, "events");
     if (report->diag) {
         for (unsigned code = 0; code < DQ_DIAG_CODE_MAX; code++) {
