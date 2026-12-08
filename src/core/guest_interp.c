@@ -36,6 +36,14 @@ static bool cpu_ready(const dq_guest_cpu *cpu) {
 
 bool dq_interp_default_enabled(void) { return false; }
 
+bool dq_interp_attach_irq(dq_interp *it, dq_guest_irq *irq) {
+    if (it == NULL) {
+        return false;
+    }
+    it->irq = irq;
+    return true;
+}
+
 const char *dq_interp_result_name(dq_interp_result result) {
     switch (result) {
     case DQ_INTERP_OK: return "ok";
@@ -1241,6 +1249,33 @@ dq_interp_result dq_interp_step(dq_interp *it) {
     if ((insn & 0x0FFFFFF0u) == 0x012FFF30u) {
         return branch_exchange(it, insn, pc, true);
     }
+    /* CLZ (ARMv5TE) shares bits 27-25 with the media space, so it is decoded
+     * before the space switch. `cond 0001 0110 1111 Rd 1111 0001 Rm`; the
+     * DS dispatcher at 0x01FF8038 is `clz r0, r1` (0xE16F0F11). R15 as
+     * either register is UNPREDICTABLE and stays a `pc` refusal. */
+    if ((insn & 0x0FFF0FF0u) == 0x016F0F10u) {
+        const unsigned rd = (insn >> 12) & 0xFu;
+        const unsigned rm = insn & 0xFu;
+        if (rd == 0xFu || rm == 0xFu) {
+            return refuse(it, pc, dq_interp_unsupported_name(
+                                      DQ_INTERP_UNSUPPORTED_PC),
+                          DQ_INTERP_FAULT_UNIMPLEMENTED);
+        }
+        uint32_t value = cpu->r[rm];
+        uint32_t zeros = 0u;
+        if (value == 0u) {
+            zeros = 32u;
+        } else {
+            while ((value & 0x80000000u) == 0u) {
+                value <<= 1;
+                ++zeros;
+            }
+        }
+        cpu->r[rd] = zeros;
+        cpu->r[15] = pc + 4u;
+        it->executed++;
+        return DQ_INTERP_OK;
+    }
     if ((insn & 0x0C000000u) == 0x04000000u &&
         ((insn >> 25) & 1u) != 0u && ((insn >> 4) & 1u) == 0u) {
         if (((insn >> 7) & 1u) != 0u) {
@@ -1305,20 +1340,45 @@ dq_interp_result dq_interp_step(dq_interp *it) {
     }
 }
 
+/* Delivery at an instruction boundary (M3-002). The handler word is read the
+ * way the hardware reads it; a bus refusal or a zero word leaves the entry
+ * refused, so nothing is invented. An entered exception is not an executed
+ * instruction and does not consume budget. */
+static bool deliver_at_boundary(dq_interp *it) {
+    if (it->irq == NULL) {
+        return false;
+    }
+    uint32_t handler = 0u;
+    if (!dq_bus_read32(it->bus, DQ_GUEST_IRQ_HANDLER_PTR, &handler)) {
+        handler = 0u;
+    }
+    if (dq_guest_irq_enter(it->irq, it->cpu, it->cpu->r[15], handler) !=
+        DQ_GUEST_IRQ_ENTERED) {
+        return false;
+    }
+    it->irq_entries++;
+    return true;
+}
+
 dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget) {
     if (it == NULL || it->cpu == NULL) {
         return DQ_INTERP_FAULT_UNIMPLEMENTED;
     }
     it->run_executed = 0u;
-    for (uint32_t i = 0; i < budget; i++) {
+    uint32_t steps = 0u;
+    while (steps < budget) {
         if (it->cpu->r[15] == it->stop_pc) {
             return DQ_INTERP_STOP;
+        }
+        if (deliver_at_boundary(it)) {
+            continue; /* the handler executes on the next iteration */
         }
         const dq_interp_result result = dq_interp_step(it);
         if (result != DQ_INTERP_OK) {
             return result;
         }
         it->run_executed++;
+        steps++;
     }
     return DQ_INTERP_BUDGET;
 }

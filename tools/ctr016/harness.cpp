@@ -714,6 +714,8 @@ unsigned char g_nds_unwinding = 0;
 /* Set when the generated run reaches kGeneratedStepLimit (a wait loop that
  * never returns to the driver). */
 bool g_step_limit_hit = false;
+/* Exceptions entered at a dispatch boundary (M3-002). */
+static uint32_t g_irq_entries = 0;
 uint32_t g_last_data_addr[2]{};
 uint32_t g_last_code_pc[2]{};
 uint32_t g_memt_itcm_limit = 0;
@@ -958,11 +960,34 @@ void runtime_link_fallthrough(NdsLinkSlot* slot) {
     ++g_stats.fallthroughs;
     call_generated_at(slot->target_pc);
 }
+/* Exceptions (M3-002). A recompiled bank runs a whole function as one C call,
+ * so the only boundary where an interrupt can be taken without abandoning the
+ * generated stack is where the driver dispatches the next function: before its
+ * first instruction. The return address is `pc` itself (that instruction has
+ * not executed), which is what dq_guest_irq_enter's "interrupted PC + 4"
+ * expresses, so it receives pc - 4. With IF empty this never fires, which is
+ * why the reset gate's stop does not move. */
+static bool deliver_irq_before(uint32_t* pc) {
+    dq_guest_cpu* cpu = dq_cpu_bind(&g_cpu);
+    if (cpu == nullptr || (cpu->cpsr & DQ_CPSR_I_BIT) != 0u) {
+        return false;
+    }
+    const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
+    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, *pc - 4u, handler) !=
+        DQ_GUEST_IRQ_ENTERED) {
+        return false;
+    }
+    ++g_irq_entries;
+    *pc = cpu->r[15];
+    return true;
+}
+
 void runtime_dispatch_with_exchange(uint32_t pc) {
     if ((pc & ~1u) == (kSentinel & ~1u)) {
         ++g_stats.sentinel_dispatches;
         return;
     }
+    deliver_irq_before(&pc);
     ++g_stats.exchanges;
     call_generated_at(pc);
 }
@@ -1608,9 +1633,10 @@ int main(int argc, char** argv) {
                     gen.r[15] & ~1u);
         nl_out();
     }
-    std::printf("irq: ie=0x%08X if=0x%08X ime=%u t0=0x%04X",
+    std::printf("irq: ie=0x%08X if=0x%08X ime=%u entries=%u t0=0x%04X",
                 g_ds_io.regs.irq.ie, dq_guest_irq_read_if(&g_ds_io.regs.irq),
-                g_ds_io.regs.irq.ime, g_ds_io.regs.irq.timers[0].counter);
+                g_ds_io.regs.irq.ime, g_irq_entries,
+                g_ds_io.regs.irq.timers[0].counter);
     nl_err();
     std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s wait=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",

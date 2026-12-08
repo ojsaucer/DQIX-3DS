@@ -1393,6 +1393,119 @@ TEST_CASE(test_interp_data_processing_pc_branch) {
     }
 }
 
+TEST_CASE(test_interp_clz) {
+    setup();
+    s_cpu.cpsr = 0x13u | 0xF0000000u; /* SVC, I clear; every flag set */
+    s_cpu.r[1] = 0x80000000u;
+    s_cpu.r[2] = 0x00010000u;
+    s_cpu.r[3] = 0u;
+    s_cpu.r[4] = 0xFFFFFFFFu;
+    emit(0, 0xE16F0F11u); /* clz r0, r1 */
+    emit(4, 0xE16F0F12u); /* clz r0, r2 */
+    emit(8, 0xE16F0F13u); /* clz r0, r3 */
+    emit(12, 0xE16F0F14u); /* clz r0, r4 */
+
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 0u);
+    CHECK_EQ_INT(s_cpu.cpsr & 0xF0000000u, 0xF0000000u); /* flags untouched */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 15u);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 32u); /* a zero operand gives 32, not 31 */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 0u);
+
+    /* A failing condition is skipped, not executed. */
+    s_cpu.cpsr = 0x13u; /* Z clear */
+    emit(16, 0x016F0F12u); /* clzeq r0, r2 */
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[0], 0u);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 20u);
+
+    /* R15 as either operand is UNPREDICTABLE. */
+    emit(20, 0xE16FFF11u); /* clz r15, r1 */
+    const uint32_t before_flags = s_cpu.cpsr;
+    const uint32_t before_r0 = s_cpu.r[0];
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_INT(s_interp.fault_pc, BASE + 20u);
+    CHECK_EQ_STR(s_interp.detail, "pc");
+    CHECK_EQ_INT(s_cpu.cpsr, before_flags);
+    CHECK_EQ_INT(s_cpu.r[0], before_r0);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 20u);
+}
+
+TEST_CASE(test_interp_irq_entry_at_boundary) {
+    /* The bus is mapped at the DTCM base so the handler word sits at the
+     * address the BIOS trampoline reads (0x027E3FFC). */
+    /* A whole 16 KiB DTCM bank, so the handler word at base + 0x3FFC is
+     * inside the window the BIOS trampoline reads. */
+    static uint32_t dtcm[0x4000u / sizeof(uint32_t)];
+    dq_bus dtcm_bus;
+    dq_guest_cpu cpu;
+    dq_interp it;
+    dq_guest_irq irq;
+    memset(dtcm, 0, sizeof dtcm);
+    CHECK(dq_bus_init(&dtcm_bus, dtcm, sizeof dtcm, 0x027E0000u));
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x13u; /* SVC, I clear */
+    cpu.r[15] = 0x027E0000u;
+    CHECK(dq_interp_init(&it, &cpu, &dtcm_bus));
+    it.stop_pc = 0x027E0018u;
+    CHECK(dq_bus_write32(&dtcm_bus, 0x027E0000u, 0xE3A00001u)); /* mov r0,#1 */
+    CHECK(dq_bus_write32(&dtcm_bus, 0x027E0010u, 0xE3A01002u)); /* mov r1,#2 */
+    CHECK(dq_bus_write32(&dtcm_bus, 0x027E0014u, 0xE1A00000u)); /* nop */
+    CHECK(dq_bus_write32(&dtcm_bus, 0x027E3FFCu, 0x027E0010u));
+
+    dq_guest_irq_init(&irq);
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+    CHECK(dq_interp_attach_irq(&it, &irq));
+
+    CHECK_EQ_INT(dq_interp_run(&it, 8u), DQ_INTERP_STOP);
+    CHECK_EQ_INT(it.irq_entries, 1u);
+    CHECK_EQ_INT(cpu.r[0], 0u); /* the interrupted instruction never ran */
+    CHECK_EQ_INT(cpu.r[1], 2u); /* the handler executed */
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_IRQ);
+    CHECK(cpu.cpsr & DQ_CPSR_I_BIT);
+    CHECK_EQ_INT(cpu.r[14], 0x027E0004u); /* return to the interrupted PC */
+    uint32_t spsr = 0;
+    CHECK(dq_cpu_get_spsr(&cpu, DQ_CPU_MODE_IRQ, &spsr));
+    CHECK_EQ_INT(spsr, 0x13u);
+
+    /* IME clear: the same run executes normally, no exception. */
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x13u;
+    cpu.r[15] = 0x027E0000u;
+    CHECK(dq_interp_init(&it, &cpu, &dtcm_bus));
+    it.stop_pc = 0x027E0018u;
+    dq_guest_irq_init(&irq);
+    irq.ime = 0u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+    CHECK(dq_interp_attach_irq(&it, &irq));
+    CHECK_EQ_INT(dq_interp_run(&it, 8u), DQ_INTERP_STOP);
+    CHECK_EQ_INT(it.irq_entries, 0u);
+    CHECK_EQ_INT(cpu.r[0], 1u);
+    CHECK_EQ_INT(cpu.r[1], 2u);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, 0x13u);
+
+    /* CPSR I set: same request, masked by the CPU. */
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x13u | DQ_CPSR_I_BIT;
+    cpu.r[15] = 0x027E0000u;
+    CHECK(dq_interp_init(&it, &cpu, &dtcm_bus));
+    it.stop_pc = 0x027E0018u;
+    dq_guest_irq_init(&irq);
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+    CHECK(dq_interp_attach_irq(&it, &irq));
+    CHECK_EQ_INT(dq_interp_run(&it, 8u), DQ_INTERP_STOP);
+    CHECK_EQ_INT(it.irq_entries, 0u);
+    CHECK_EQ_INT(cpu.r[0], 1u);
+}
+
 void test_guest_interp_all(void);
 void test_guest_interp_all(void) {
     test_interp_default_off();
@@ -1407,6 +1520,8 @@ void test_guest_interp_all(void) {
     test_interp_extra_load_store();
     test_interp_dual_load_store();
     test_interp_multiply();
+    test_interp_clz();
+    test_interp_irq_entry_at_boundary();
     test_interp_psr_transfer();
     test_interp_block_transfer();
     test_interp_ldm_pc_return();

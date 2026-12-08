@@ -43,6 +43,9 @@
  *     the arithmetic forms compute C and V from the operation, and
  *     ADC/SBC/RSC read the incoming C. TST/TEQ/CMP/CMN write no register
  *     and require S; MOV/MVN leave Rn at 0000;
+ *   - CLZ (ARMv5TE, `cond 0001 0110 1111 Rd 1111 0001 Rm`): Rd receives 32
+ *     for a zero operand, otherwise the number of leading zero bits; the
+ *     flags are unchanged, and R15 as Rd or Rm is a `pc` refusal;
  *   - multiply: MUL, MLA and the long UMULL/UMLAL/SMULL/SMLAL forms. S sets
  *     N and Z; C and V are meaningless for a multiply on ARMv5, so they keep
  *     their previous values rather than a made-up flag;
@@ -152,6 +155,7 @@
 #include <stdint.h>
 
 #include "dqix3ds/guest_cpu.h"
+#include "dqix3ds/guest_irq.h"
 #include "dqix3ds/memory.h"
 
 /* The three instruction classes this subset implements. */
@@ -224,6 +228,11 @@ typedef struct dq_interp {
     uint32_t fault_addr;
     unsigned fault_width;
     bool fault_write;
+    /* Attached interrupt model (M3-002); NULL means no delivery, which is the
+     * default and what every caller gets without `dq_interp_attach_irq`. */
+    dq_guest_irq *irq;
+    /* Exceptions `dq_interp_run` entered since init (diagnostic only). */
+    uint32_t irq_entries;
 } dq_interp;
 
 /* Stable names: "ok", "stop", "budget", "unimplemented", "bus". */
@@ -262,5 +271,17 @@ dq_interp_result dq_interp_run(dq_interp *it, uint32_t budget);
  * instruction is skipped as an executed instruction, as the architecture
  * does. */
 dq_interp_result dq_interp_step(dq_interp *it);
+
+/* Attaches the interrupt model (M3-002). At the top of each
+ * `dq_interp_run` iteration — an instruction boundary, before the instruction
+ * at PC executes — a request the model reports as deliverable is entered:
+ * the handler word is read from DQ_GUEST_IRQ_HANDLER_PTR (0x027E3FFC, the
+ * address the BIOS trampoline loads) and `dq_guest_irq_enter` builds the
+ * exception state. An entered exception consumes no instruction budget, and
+ * the next iteration executes the handler; nothing else about the run
+ * changes. `irq == NULL` detaches. Returns false for a NULL interpreter.
+ * `dq_interp_step` never delivers, so a caller stepping one instruction at a
+ * time chooses its own boundary. */
+bool dq_interp_attach_irq(dq_interp *it, dq_guest_irq *irq);
 
 #endif /* DQIX3DS_GUEST_INTERP_H */
