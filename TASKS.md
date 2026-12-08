@@ -9,6 +9,43 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-219 — PICA200 model draw: shader, citro3d path and the textured model view
+- Owner: rendering. Status: **implemented-unverified** (builds and links; not run
+  on any console — hardware verification is blocked on OA-030). Priority 8,
+  console-free half. The texture is still **not** the model's own material.
+- `src/ctr/shaders/model.v.pica` is a PICA200 vertex shader with `projection[4]`
+  and `modelView[4]` uniforms, position/texcoord inputs and position/texcoord0
+  outputs, written in the structure of devkitPro's installed
+  `graphics/gpu/textured_cube/source/vshader.v.pica`. It compiles with the
+  installed picasso (`C:\devkitPro\tools\bin\picasso.exe`, 296-byte SHBIN).
+  Lighting and per-vertex colour from that example are deliberately omitted: the
+  decoded mesh has no material colour yet, and faking one would be a stub.
+- picasso's `-h` header carries only uniform offsets, so `tools/emit_shbin_header.py`
+  (tracked) wraps the SHBIN into a byte-array header; `Makefile` grows a
+  `$(SHADER_H)` rule and puts the build directory on the include path, keeping
+  the shader a build input rather than a checked-in blob.
+- `src/ctr/model_view.c` (`dq_model_view_run`) reads
+  `sdmc:/3ds/dqix3ds/model.nsbmd` and `model_texture.spr` from the SD card, parses
+  and decodes shape 0, interleaves position+texcoord into a linearAlloc VBO with
+  a 16-bit index buffer, uploads the texture through the project's tested
+  `dq_tex_rgba8_tiled` into a `GPU_RGBA8` texture, binds a TEV stage
+  (`GPU_REPLACE` with `GPU_TEXTURE0`), and draws with `C3D_DrawElements` under a
+  depth-tested render target. The mesh is centred and scaled from its own
+  bounding box. It is opt-in exactly like the sprite view: absent files keep the
+  ordinary boot.
+- **Named limit:** the texture comes from a supplied `.spr`, not from the
+  model's material. NSBTX (TEX0) and the material record's texture-name
+  references are the next slice; the console line and the header both say so,
+  so a stand-in texture is never presented as the model's own.
+- Build evidence (not hardware): `make` links `dqix3ds.elf` 2,317,348 B and
+  `dqix3ds.3dsx` 264,424 B with `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`,
+  `Tag_ABI_VFP_args VFP registers`. Host suite unchanged: **276,279 checks, 0
+  failures** (the CTR module is not part of the host build, and nothing in core
+  changed).
+- Next: NSBTX/TEX0 texture and palette decode plus material texture reference
+  resolution, so the model draws with its own material; then the shared
+  rendering interface that lets original-game render operations feed this path.
+
 ### CTR-218 — display lists decode to a mesh; wrong claim about picasso corrected
 - Owner: rendering. Status: **verified-host** for the decoder; the PICA200 draw
   is **queued**. Priority 8, console-free half.

@@ -15,6 +15,7 @@
 #include "dqix3ds/ctr/audio.h"
 #include "dqix3ds/ctr/display.h"
 #include "dqix3ds/ctr/input.h"
+#include "dqix3ds/ctr/model_view.h"
 #include "dqix3ds/ctr/spr_view.h"
 #include "dqix3ds/ctr/sys.h"
 #include "dqix3ds/ctr/update.h"
@@ -279,6 +280,10 @@ int main(int argc, char **argv) {
      * game's sprites to the SD card, draw it through citro2d on the bottom
      * screen and stop at START instead of running the benchmark. The file is
      * never part of the build, and its absence keeps the ordinary path. */
+    if (dq_model_view_run()) {
+        gfxExit();
+        return 0;
+    }
     if (dq_spr_view_run()) {
         gfxExit();
         return 0;

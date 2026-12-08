@@ -162,6 +162,15 @@ CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
 # changes, so an ordinary rebuild still just relinks.
 BUILD_ID_STAMP := $(BUILDDIR)/build-id.stamp
 
+# PICA200 vertex shader for the NSBMD model path (priority 8). picasso emits a
+# DVLB binary and a header; the header is compiled in, so the shader is a build
+# input rather than a checked-in blob, and the build directory is on the include
+# path for it.
+PICASSO     := $(DEVKITPRO)/tools/bin/picasso
+SHADER_SRC  := $(ROOTDIR)/src/ctr/shaders/model.v.pica
+SHADER_H    := $(BUILDDIR)/model_shbin.h
+INCLUDE     += -I$(BUILDDIR)
+
 CFLAGS      += $(INCLUDE) -D__3DS__ -DDQIX3DS_BUILD_ID=\"$(strip $(BUILD_ID))\"
 CFLAGS      += $(SMOKE_CFLAGS)
 
@@ -246,13 +255,21 @@ CC          := $(TOOLENV) $(CC)
 LD          := $(TOOLENV) $(LD)
 
 $(OUTPUT).3dsx : $(OUTPUT).elf $(_3DSXDEPS)
-$(OFILES_SOURCES) : $(HFILES) $(BUILD_ID_STAMP)
+$(OFILES_SOURCES) : $(HFILES) $(BUILD_ID_STAMP) $(SHADER_H)
 $(OUTPUT).elf : $(OFILES) | $(TMPDIR)
 
 # Declared after the output rules so `make` in the sub-make still builds the
 # application rather than this directory.
 $(TMPDIR):
 	@mkdir -p $@
+
+# picasso's -h header only carries the uniform offsets, so the DVLB bytes are
+# wrapped into a byte-array header by the tracked tool below.
+PYTHON      ?= py -3
+$(SHADER_H): $(SHADER_SRC) $(ROOTDIR)/tools/emit_shbin_header.py
+	@mkdir -p $(BUILDDIR)
+	$(PICASSO) -o $(BUILDDIR)/model.shbin $<
+	$(PYTHON) $(ROOTDIR)/tools/emit_shbin_header.py $(BUILDDIR)/model.shbin $@
 
 # Rewritten only when the id changes, so it can be a prerequisite of every
 # object without forcing a full rebuild on each invocation.
