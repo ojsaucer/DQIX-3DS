@@ -291,6 +291,10 @@ typedef struct dq_ds_io {
      * a guest spinning on enable is waiting on a VBlank start, a missing
      * memory owner or a misaligned address (CTR-205). */
     dq_ds_dma_refusal dma_refused;
+    /* For DQ_DS_DMA_REFUSED_ACCESS: the address whose access failed and its
+     * direction, so the missing map entry is named rather than guessed. */
+    uint32_t dma_refused_addr;
+    bool dma_refused_write;
 
     /* The delivery point's own counters. `deliveries` counts steps whose
      * request was deliverable (IME, IE and CPSR.I permitting); the exception

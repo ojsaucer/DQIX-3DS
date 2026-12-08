@@ -652,6 +652,17 @@ TEST_CASE(test_ds_io_dma_immediate_transfer_retires) {
     CHECK_EQ_INT(io.dma_refusals, 2u);
     CHECK(strcmp(dq_ds_dma_refusal_name(io.dma_refused), "zero-length") == 0);
     CHECK(strcmp(dq_ds_dma_refusal_name(DQ_DS_DMA_REFUSED_ACCESS), "access") == 0);
+
+    /* A refused access names the address and direction, so a guest spinning on
+     * enable points at the missing map entry instead of only at a counter. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0, RAM_BASE + 0x10000u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 4u, RAM_BASE + 0x80u));
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA0 + 8u, 0x80000004u));
+    CHECK_EQ_INT(io.dma_refusals, 3u);
+    CHECK(strcmp(dq_ds_dma_refusal_name(io.dma_refused), "access") == 0);
+    CHECK_EQ_INT(io.dma_refused_addr, RAM_BASE + 0x10000u);
+    CHECK(!io.dma_refused_write);
+    CHECK_EQ_INT(io.dma_transfers, 3u);
     CHECK(strcmp(dq_ds_dma_refusal_name(DQ_DS_DMA_REFUSED_NONE), "none") == 0);
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA2 + 10u, &half));
     CHECK_EQ_INT(half, 0x8000u);

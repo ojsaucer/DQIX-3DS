@@ -272,10 +272,18 @@ static void dma_retire_immediate(dq_ds_io *io, unsigned channel) {
 
     for (uint32_t i = 0; i < count; i++) {
         uint32_t value = 0;
-        if (!io->dma_read(io->dma_context, sad, width, &value) ||
-            !io->dma_write(io->dma_context, dad, width, value)) {
+        if (!io->dma_read(io->dma_context, sad, width, &value)) {
             io->dma_refusals++;
             io->dma_refused = DQ_DS_DMA_REFUSED_ACCESS;
+            io->dma_refused_addr = sad;
+            io->dma_refused_write = false;
+            return;
+        }
+        if (!io->dma_write(io->dma_context, dad, width, value)) {
+            io->dma_refusals++;
+            io->dma_refused = DQ_DS_DMA_REFUSED_ACCESS;
+            io->dma_refused_addr = dad;
+            io->dma_refused_write = true;
             return;
         }
         io->dma_units++;
