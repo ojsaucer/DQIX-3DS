@@ -106,7 +106,14 @@ ifeq ($(strip $(BUILD_ID)),)
 BUILD_ID    := local
 endif
 else
-GIT_DIRTY   := $(shell git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null || echo -dirty)
+# The stamp names the *source* tree, so the build outputs are excluded from the
+# dirty test: dqix3ds.elf, the .3dsx/.cia and dist/ are rewritten by the very
+# build that asks the question, and counting them would make every stamp
+# "-dirty" including a byte-for-byte rebuild of a clean commit.
+BUILD_OUTPUTS := ':(exclude)dqix3ds.elf' ':(exclude)dqix3ds.3dsx' \
+                 ':(exclude)dqix3ds.smdh' ':(exclude)dist/'
+GIT_DIRTY   := $(shell git status --porcelain --untracked-files=no \
+                -- $(BUILD_OUTPUTS) 2>/dev/null | head -n 1 | sed 's/.*/-dirty/')
 BUILD_ID    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
 endif
 
