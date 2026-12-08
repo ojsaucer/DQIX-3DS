@@ -1,0 +1,22 @@
+{
+ "source": "references/dqix-decomp/config/usa/arm9/symbols.txt (the measured melonDS state's own pc, TASKS CTR-231/232)",
+ "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
+ "load_address": 33554432,
+ "size": 994912,
+ "functions": [
+  {
+   "name": "func_0208d9e8",
+   "addr": 34134504,
+   "size": 24,
+   "mode": "arm",
+   "reason": "the harness's HARNESS_START entry, kept so --start has its usual default"
+  },
+  {
+   "name": "func_020c9bfc",
+   "addr": 34380796,
+   "size": 16,
+   "mode": "arm",
+   "reason": "the measured melonDS state's r[15] (0x020C9BFC), a 16-byte leaf: ldr r1,[pc,#4]; strb r0,[r1]; bx lr with the literal 0x04000247"
+  }
+ ]
+}

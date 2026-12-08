@@ -1,0 +1,44 @@
+{
+ "source": "references/dqix-decomp/config/usa/arm9/symbols.txt via tools/measure/call_path.py, walking up from 0x020C9BFC",
+ "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
+ "load_address": 33554432,
+ "size": 994912,
+ "functions": [
+  {
+   "name": "main",
+   "addr": 33557660,
+   "size": 2268,
+   "mode": "arm"
+  },
+  {
+   "name": "func_02012c34",
+   "addr": 33631284,
+   "size": 228,
+   "mode": "arm"
+  },
+  {
+   "name": "func_0208d9e8",
+   "addr": 34134504,
+   "size": 24,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c8368",
+   "addr": 34374504,
+   "size": 72,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c9bfc",
+   "addr": 34380796,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020cad00",
+   "addr": 34385152,
+   "size": 24,
+   "mode": "arm"
+  }
+ ]
+}

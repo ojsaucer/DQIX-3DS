@@ -2023,6 +2023,49 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-232 — The state's own call path in a bank: 0.12% -> 0.26% of the image
+- Owner: oracle (priority 10) + recompiler coverage (criterion 4). Status:
+  **verified-host**; the differential passes at the state's own pc.
+- Two measurement tools, no new data committed:
+  `tools/measure/callers.py <arm9.bin> <target>` decodes ARM `BL`/`BLX` (ARM ARM
+  A4.1.5/A4.1.6 encodings) and reports call sites. Measured for the state's pc:
+  `callers: 1`, `0x020CAD08 bl cond=0xE`.
+  `tools/measure/call_path.py <arm9.bin> <symbols.txt> <addr> --depth N --out
+  seeds.json` walks callers upward, taking every extent from the symbol table
+  (never disassembly guesses), refusing overlapping extents by name, and
+  writing a bank seed manifest.
+- Measured chain upward from `0x020C9BFC`, with sizes:
+  `func_020c8368` 72 B -> `func_020cad00` 24 B -> `func_020c9bfc` 16 B, reached
+  from `main` through `func_02012c34` (`call at 0x02000CC8 … (from main)`);
+  depths 1/2/3/4 give 2/3/4/5 functions (40/112/340/2,608 bytes), and depth 6
+  adds nothing, so this path terminates at `main` after 5 functions.
+- Banks built from that measurement (`gen_wide_bank.py --seeds … --out …`):
+  `tools/ctr016/arm9_oracle_seeds.json` -> `arm9_oracle.toml` (2 entries,
+  **40 bytes**, 0.0040% of the 994,912-byte image) and
+  `tools/ctr016/arm9_path_seeds.json` -> `arm9_path.toml` (6 entries incl. the
+  harness entry, **2,632 bytes**, **0.2646%**). The wide bank stays at 27
+  entries / 1,232 bytes / **0.1238%**.
+- **Differential at the state's own pc, per step** (host, both real states):
+  - wide bank: `dispatch … misses=1`, `first_register_diff=r15 gen=0x020C9BFC
+    ref=0xDEADBEEE`, `compare: registers=FAIL cpsr=FAIL memory=PASS dispatch=FAIL
+    completion=FAIL insns=FAIL (0/3)`;
+  - oracle bank (40 B): `dispatch: table=10 entries=1 … sentinel=1 misses=0`,
+    `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+    insns=PASS (3/3)`, `oracle: … mainram-fnv1a=0xF9F83E83` (unchanged after the
+    run, since the store targets DS I/O);
+  - path bank (2,632 B): `dispatch: table=658 entries=1 … sentinel=1 misses=0`,
+    same all-PASS, and `throughput_state.mln` likewise all-PASS with
+    `mainram-fnv1a=0xBDA7440E`.
+  So the first added bytes are justified by a measured change from "executed
+  nothing" to "executed the state's instruction and returned", and the wider
+  path changes nothing about the comparison (it only makes the callers
+  reachable).
+- **Measured blocker for the next growth step:** the upward path saturates at
+  `main`, so the state's own BL chain offers no further seeds; the next seeds
+  must come from a different evidence source (what `main` calls next, or the
+  reset path), and the state gives no `lr`, so the return path is not
+  derivable from it.
+
 ### CTR-231 — `--mln`: the harness starts from the state, and the bank gap is measured
 - Owner: oracle (priority 10) + recompiler coverage (criterion 4). Status:
   **verified-host** for the flag and the load; the differential result is a
