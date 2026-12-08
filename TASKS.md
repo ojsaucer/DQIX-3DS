@@ -601,8 +601,13 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   The decoder and its headless tool are in place and widened; the shape header
   points at bytes that are not a command word, so the next step is to settle
   where a model's list really starts, then re-run the digests on a game model.
-- A device run of the 438-function package: the console's FTP came up this turn
-  and the previous package uploaded, so the next package can go straight to it.
+- A device run of the **634-function** package: it is uploaded as
+  `/cias/dqix3ds-bank.cia` (5,446,592 B, sha256 `03e5a1b2…`) and needs an install
+  plus a launch on the console. No report file exists on it yet; the newest one
+  read is still `build 01cc3e1 / m1-presentation`.
+- Textured coverage: 51 of the 113 decoded models resolve a texture; the other 62
+  draw flat-colour materials with no texture pairing. Next is the PICA200 draw of
+  a decoded mesh+texel pair, then the same figures over the whole `data/` tree.
 
 ## Record maintenance
 
