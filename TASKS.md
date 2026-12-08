@@ -2002,6 +2002,23 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   `cpsr: MISMATCH`, `ram: not comparable`, "different execution point (pc
   differs): memory is not compared" — the differential working, and refusing to
   score memory across two different instructions.
+- **The bounded run at the state's own point is measured and refused**
+  (CTR-230). `tools/measure/oracle_span.py <bank.toml> <pc>…` reads a bank's
+  `[[entry_point]]` blocks and reports which entry contains each address.
+  Measured on the wide config: `bank: 27 entries, 1232 bytes of code, span
+  0x0208CF98..0x0208E824`; `0x0208CF98: inside func_0208cf98
+  (0x0208CF98..0x0208CFCC)`; `0x0208D540: inside func_0208d540`;
+  **`0x020C9BFC: outside every entry`**. So `measure-scene.mln`'s pc is not a
+  bank address at all, and no `--start`/`--stop` bound can make the harness
+  reach it: the harness would dispatch-miss before executing anything. That is
+  the measured blocker for this item, named rather than worked around.
+- **What the differential therefore exposes as the next item:** a comparison at
+  the state's own point needs two things this pipeline does not have yet — the
+  state's 16 MiB MainRAM loaded into the harness (otherwise the same pc is a
+  different program state), and the code at that pc in the bank. Feeding the
+  `.mln`'s MainRAM into `g_mem` and starting at its `r[15]`/`cpsr` is the next
+  step; its first result will be a dispatch miss naming `0x020C9BFC`, which is
+  the coverage figure to act on.
 - **Corrected in this pass:** `dq_oracle_compare()` used to report `ram` as a
   `MISMATCH` while its meaning line said "memory is not comparable yet", which
   is a comparison it had not made. A pc mismatch now leaves `ram`
