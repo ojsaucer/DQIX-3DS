@@ -2023,6 +2023,35 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-244 — The IPC peer is armed on the device path, and the package is on the card
+- Owner: runtime / criterion 1. Status: **implemented-unverified** on hardware
+  (built and uploaded; the console has not run it yet), **verified-host** for
+  the wiring (`tests/test_ipc.c` unchanged and passing).
+- **Change:** `src/core/game_runtime.c` calls the existing
+  `dq_ipc_enable_peer(&g_game_io.ipc)` after `dq_ds_io_init` in both the init
+  and reset paths (the reset path re-arms it because `dq_ds_io_init` clears the
+  block, the same reason the registration word is re-written there). No new
+  device and no new constants: the peer model is `src/core/ipc.c`, whose first
+  send is the ARM7 firmware's own `mov r5,#8` at `0x02386bdc`, and whose
+  registration mask is the two ids the ARM9 polls (`0x0C`/`0x0D`). This
+  **overturns CTR-173's "no ARM7 peer in this port"** because CTR-243 measured
+  that the reset path waits at `0x020CADD8` for exactly that nibble.
+- **Build:** `make BANK=build/bank/reset-both` (315 ARM9 + 38 ITCM functions,
+  `config_sha256 1af8f45c…`, recompiler `60f6652e…`) then
+  `scripts/build_cia.sh dqix3ds-bank`; stamp `08bf2e0` (clean tree).
+  `dist/dqix3ds-bank.cia` **3,322,816 B**, sha256
+  `49762e3472c576364480f669a32482acb4b88c6ff7d55e890e7dd1431e3fcab2`
+  (the two-build reproducibility gate inside the script passed).
+- **Uploaded** to `/cias/dqix3ds-bank.cia` (FTP `226`) and read back over FTP:
+  read-back sha256 equals the local file byte for byte, so the console holds
+  this build and not a partial transfer. The previous upload path for the bank
+  only (`build/bank/reset`) produced a 1,859,008 B package with 312 functions;
+  it was rebuilt from `reset-both` before shipping so the console's bank
+  coverage is not reduced.
+- **Expected on the next console run:** `guest.pc` leaves `0x020CADD8`, and
+  `card.reads` becomes nonzero for the first time — the guest's card-header DMA
+  at `0x08000080` (CTR-205) is the next thing after that wait.
+
 ### CTR-243 — Third console run: both ROM windows are live, and the guest still waits for the ARM7
 - Owner: hardware evidence (criteria 1, 4). Status: **verified-hardware** for
   the report fields; read over the console's FTP
