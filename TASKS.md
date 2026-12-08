@@ -1935,6 +1935,33 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 
 ## Next (unblocked)
 
+### CTR-224 — Compressed NSBTX format 5; every texture format now decodes
+- Owner: assets/rendering. Status: **verified-host** (synthetic fixtures); still
+  unrun on hardware. Priority 8.
+- Sources: scurest/nsbmd_docs "Textures & Palettes" for the two parallel block
+  arrays (Block2 at TEX0+0x24 holds one u32 per 4x4 block, Block3 at TEX0+0x28
+  one u16, with the texture's `offset_shr_3` shifted 3 and 2 respectively) and
+  apicula `decode_texture.rs` for the block index, the texel offset, the two-bit
+  mode, the palette address shift and the four modes' colour rules.
+- `dq_nsbtx_decode_rgba8` decodes format 5 with those rules; modes are opaque,
+  mode 0/1 texel 3 is transparent, mode 1 texel 2 is `(c0+c1)/2` and mode 3's
+  interpolants are `(3*c1+5*c0)/8` / `(3*c0+5*c1)/8`. A dimension that is not a
+  multiple of 4, a block/attribute range past the buffer, or a palette lookup
+  past the buffer fails by name (`format` / `range`).
+- Fixtures assert all four modes at stated pixels (mode 2 colour 0 from a shifted
+  palette base, mode 0 texel 3 clear, mode 1 average, mode 3 interpolant) and the
+  range refusal, which writes nothing. Host suite **276,493 checks, 0 failures**
+  (12 new).
+- Wrong-claim correction recorded in `docs/re/ASSET_FORMATS.md`: the mode field
+  is **two** bits, not three, so there is no "unknown mode above 3" to refuse;
+  the first draft of this entry assumed three and a test was written against it
+  before the source was re-read.
+- Recorded disagreement: apicula's 3-bit alpha mapping gives a3=1 -> 33, this
+  decoder's bit replication gives 36 (`round(v*255/7)`); both agree at 0 and 7.
+- Next here: feed a real NSBTX through the decoder offline and record which
+  formats the model's own set actually uses (no ROM bytes committed).
+
+
 ### CTR-222 — Renderer-neutral draw list; melonDS savestate header measured
 - Owner: rendering (priority 9 first slice) + oracle (priority 10 start).
   Status: **verified-host** for the draw list; **measured** for the state header.

@@ -50,7 +50,11 @@ typedef struct dq_nsbtx_texture {
     uint8_t format;  /* DQ_TEX_FORMAT_* */
     bool color0_transparent;
     uint32_t data_offset; /* absolute, into the caller's buffer */
-    uint32_t data_size;   /* bytes the texels need at the packed bit size */
+    uint32_t data_size;   /* bytes the texels need at the packed bit size; 0 for
+                             format 5, whose size is block-based */
+    /* Format 5 only: absolute offset of the 4x4 attribute stream (Block3).
+     * nsbmd_docs: the texture's offset_shr_3 field is shifted left 2 for it. */
+    uint32_t secondary_offset;
 } dq_nsbtx_texture;
 
 typedef struct dq_nsbtx_palette {

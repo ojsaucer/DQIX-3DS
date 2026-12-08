@@ -217,13 +217,27 @@ bool dq_nsbtx_parse(const uint8_t *data, size_t size, dq_nsbtx *out,
         tex->color0_transparent = ((image_param >> 29) & 1u) != 0u;
         tex->width = (uint16_t)(width_height & 0x7FFu);
         tex->height = (uint16_t)((width_height >> 11) & 0x7FFu);
-        tex->data_offset = (uint32_t)(tex0_at + tex_data +
-                                      ((image_param & 0xFFFFu) * 8u));
-        const uint32_t bits = dq_nsbtx_texture_bits(tex);
-        tex->data_size = bits == 0u
-                             ? 0u
-                             : (uint32_t)(((uint64_t)tex->width * tex->height *
-                                           bits) / 8u);
+        if (tex->format == DQ_TEX_FORMAT_COMPRESSED) {
+            /* Format 5 lives in Block2 (4x4 block data) and Block3
+             * (attributes): nsbmd_docs shifts the same offset field left 3 for
+             * Block2 and left 2 for Block3. */
+            const uint32_t comp_data = rd32(tex0 + 0x24u);
+            const uint32_t comp_attr = rd32(tex0 + 0x28u);
+            tex->data_offset = (uint32_t)(tex0_at + comp_data +
+                                          ((image_param & 0xFFFFu) * 8u));
+            tex->secondary_offset = (uint32_t)(tex0_at + comp_attr +
+                                               ((image_param & 0xFFFFu) * 4u));
+            tex->data_size = 0u;
+        } else {
+            tex->data_offset = (uint32_t)(tex0_at + tex_data +
+                                          ((image_param & 0xFFFFu) * 8u));
+            const uint32_t bits = dq_nsbtx_texture_bits(tex);
+            tex->data_size = bits == 0u
+                                 ? 0u
+                                 : (uint32_t)(((uint64_t)tex->width *
+                                               tex->height * bits) /
+                                              8u);
+        }
     }
     out->texture_count = textures.count;
 
@@ -300,8 +314,149 @@ static uint32_t texel_bits_for(uint8_t format) {
     case DQ_TEX_FORMAT_DIRECT:
         return 16u;
     default:
-        return 0u;
+        return 0u; /* format 5 lives in 4x4 blocks, not a packed texel stream */
     }
+}
+
+/* One palette entry at an absolute byte offset, as opaque RGBA. */
+static bool fetch_palette(const dq_nsbtx *tx, uint32_t at, uint8_t *out) {
+    if ((uint64_t)at + 2u > (uint64_t)tx->size) {
+        return false;
+    }
+    uint16_t colour;
+    memcpy(&colour, tx->data + at, sizeof colour);
+    decode_rgb555(colour, out);
+    return true;
+}
+
+static void average(const uint8_t *a, const uint8_t *b, uint8_t *out) {
+    for (unsigned i = 0; i < 4u; ++i) {
+        out[i] = (uint8_t)(((uint32_t)a[i] + (uint32_t)b[i]) / 2u);
+    }
+}
+
+/* (3*a + 5*b) / 8, the two interpolated colours of mode 3. */
+static void mix358(const uint8_t *a, const uint8_t *b, uint8_t *out) {
+    for (unsigned i = 0; i < 4u; ++i) {
+        out[i] = (uint8_t)((3u * (uint32_t)a[i] + 5u * (uint32_t)b[i]) / 8u);
+    }
+}
+
+/* Format 5 block-compressed textures.
+ *
+ * Rules (scurest/nsbmd_docs, "Textures & Palettes", plus apicula
+ * decode_texture.rs):
+ *   - the texture's offset_shr_3 field is shifted left 3 for the 4x4 block data
+ *     (Block2, u32 per block) and left 2 for the attribute stream (Block3, u16
+ *     per block): "texture data at offset X into Block2 is at offset X/2 into
+ *     Block3";
+ *   - block index = (width/4) * (y/4) + (x/4); texel offset within the block is
+ *     2 * (4*(y%4) + (x%4)) bits;
+ *   - attribute bits 14-16 are the two-bit block mode, bits 0-14 the palette
+ *     address, shifted left 1 (apicula: `pal_addr = extra.bits(0,14) << 1`);
+ *   - mode 0: texels 0-2 are colours 0-2, texel 3 is transparent;
+ *     mode 1: 0/1 are colours 0/1, 2 is their average, 3 transparent;
+ *     mode 2: texels 0-3 are colours 0-3;
+ *     mode 3: 2 is (3*c1 + 5*c0)/8 and 3 is (3*c0 + 5*c1)/8.
+ * A dimension that is not a multiple of 4, a block or attribute range past the
+ * buffer, and a palette lookup outside the buffer all fail by name. */
+static bool decode_compressed(const dq_nsbtx *tx, const dq_nsbtx_texture *t,
+                              int palette_index, uint8_t *rgba,
+                              dq_tex_error *error) {
+    if (t->width == 0u || t->height == 0u || (t->width % 4u) != 0u ||
+        (t->height % 4u) != 0u) {
+        *error = DQ_TEX_ERR_FORMAT;
+        return false;
+    }
+    const uint32_t blocks_x = t->width / 4u;
+    const uint32_t blocks_y = t->height / 4u;
+    const uint64_t blocks = (uint64_t)blocks_x * (uint64_t)blocks_y;
+    if (!in_range(t->data_offset, blocks * 4u, tx->size) ||
+        !in_range(t->secondary_offset, blocks * 2u, tx->size)) {
+        *error = DQ_TEX_ERR_RANGE;
+        return false;
+    }
+    if (palette_index < 0 || (unsigned)palette_index >= tx->palette_count) {
+        *error = DQ_TEX_ERR_PALETTE;
+        return false;
+    }
+    const uint32_t pal_at = tx->palettes[palette_index].data_offset;
+    const uint8_t *block_ptr = tx->data + t->data_offset;
+    const uint8_t *attr_ptr = tx->data + t->secondary_offset;
+    for (uint32_t y = 0; y < t->height; ++y) {
+        for (uint32_t x = 0; x < t->width; ++x) {
+            const uint32_t b = blocks_x * (y / 4u) + (x / 4u);
+            const uint32_t attr = rd16(attr_ptr + b * 2u);
+            /* apicula: `mode = extra.bits(14,16)`, i.e. two bits, so 0-3 are
+             * the only modes the sources describe. */
+            const uint32_t mode = (attr >> 14) & 3u;
+            const uint32_t texel_off = 2u * (4u * (y % 4u) + (x % 4u));
+            const uint32_t texel = (rd32(block_ptr + b * 4u) >> texel_off) & 3u;
+            const uint32_t base = pal_at + ((attr & 0x3FFFu) << 1);
+            uint8_t *out = rgba + ((size_t)y * t->width + x) * 4u;
+            uint8_t c0[4];
+            uint8_t c1[4];
+            uint8_t mixed[4];
+            uint8_t c2[4];
+            bool transparent = false;
+            switch (mode) {
+            case 0:
+                if (texel == 3u) {
+                    transparent = true;
+                } else if (!fetch_palette(tx, base + texel * 2u, c0)) {
+                    *error = DQ_TEX_ERR_RANGE;
+                    return false;
+                }
+                break;
+            case 1:
+                if (texel == 3u) {
+                    transparent = true;
+                } else {
+                    if (!fetch_palette(tx, base, c0) ||
+                        !fetch_palette(tx, base + 2u, c1)) {
+                        *error = DQ_TEX_ERR_RANGE;
+                        return false;
+                    }
+                    if (texel == 2u) {
+                        average(c0, c1, mixed);
+                        memcpy(c0, mixed, sizeof c0);
+                    } else if (texel == 1u) {
+                        memcpy(c0, c1, sizeof c0);
+                    }
+                }
+                break;
+            case 2:
+                if (!fetch_palette(tx, base + texel * 2u, c0)) {
+                    *error = DQ_TEX_ERR_RANGE;
+                    return false;
+                }
+                break;
+            default: /* mode 3 */
+                if (!fetch_palette(tx, base, c0) ||
+                    !fetch_palette(tx, base + 2u, c1)) {
+                    *error = DQ_TEX_ERR_RANGE;
+                    return false;
+                }
+                if (texel == 2u) {
+                    mix358(c1, c0, mixed); /* (3*c1 + 5*c0) / 8 */
+                    memcpy(c0, mixed, sizeof c0);
+                } else if (texel == 3u) {
+                    mix358(c0, c1, mixed); /* (3*c0 + 5*c1) / 8 */
+                    memcpy(c0, mixed, sizeof c0);
+                } else if (texel == 1u) {
+                    memcpy(c0, c1, sizeof c0);
+                }
+                break;
+            }
+            (void)c2;
+            if (transparent) {
+                out[0] = out[1] = out[2] = out[3] = 0u;
+            } else {
+                memcpy(out, c0, 4u);
+            }
+        }
+    }
+    return true;
 }
 
 bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
@@ -320,11 +475,11 @@ bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
         *error = DQ_TEX_ERR_FORMAT;
         return false;
     }
+    if (texture->format == DQ_TEX_FORMAT_COMPRESSED) {
+        return decode_compressed(tx, texture, palette_index, rgba, error);
+    }
     const uint32_t bits = texel_bits_for(texture->format);
     if (bits == 0u) {
-        /* Format 5 (4x4 compressed) is the only one left: its blocks carry
-         * their mode and palette offset in a separate attribute stream. Named,
-         * not guessed. */
         *error = DQ_TEX_ERR_FORMAT;
         return false;
     }

@@ -332,6 +332,33 @@ Alpha, 3bit Color Index)" — index in bits 0-2, alpha in bits 3-7, 8-colour
 palette. Alpha 0 is fully transparent. TEXIMAGE_PARAM bit 29 still clears
 palette colour 0 in both.
 
-Format 5 (4x4 compressed) is the only format still refused, by name (`format`):
-its blocks take their mode and palette offset from the separate attribute stream
-described in the apicula rules above, which is not implemented here yet.
+#### Format 5 (4x4 block-compressed), implemented
+
+scurest/nsbmd_docs, "Textures & Palettes": the texture's `offset_shr_3` field
+(`TEXIMAGE_PARAM` bits 0-15) is shifted left 3 for the 4x4 block data in Block2
+(TEX0+0x24, one u32 per block) and left 2 for the attribute stream in Block3
+(TEX0+0x28, one u16 per block) — "texture data at offset X into Block2 is at
+offset X/2 into Block3". apicula `decode_texture.rs`:
+`block_idx = (width/4)*(y/4) + (x/4)`, `texel_off = 2*(4*(y%4) + (x%4))`,
+`mode = bits(14,16)` (two bits), `pal_addr = bits(0,14) << 1` bytes into the
+palette block, and the four modes:
+
+| mode | texel 0 | texel 1 | texel 2 | texel 3 |
+|---|---|---|---|---|
+| 0 | colour 0 | colour 1 | colour 2 | transparent |
+| 1 | colour 0 | colour 1 | avg(c0,c1) | transparent |
+| 2 | colour 0 | colour 1 | colour 2 | colour 3 |
+| 3 | colour 0 | colour 1 | (3*c1+5*c0)/8 | (3*c0+5*c1)/8 |
+
+Colours are opaque (alpha 255) and the averages are per 8-bit channel.
+`dq_nsbtx_decode_rgba8` implements this; a dimension that is not a multiple of
+4, a block or attribute range past the buffer, and a palette lookup outside the
+the buffer each fail by name before or while writing.
+
+**Recorded disagreement (alpha expansion).** apicula maps the 3-bit A3I5 alpha
+through `a3_to_a5(x) = (x << 2) | (x >> 1)` and then expands 5 to 8 bits, so
+a3=1 becomes 33. This decoder expands 3 bits straight to 8 by bit replication
+(`(v << 5) | (v << 2) | (v >> 1)`), so a3=1 becomes 36, which is the exact
+`round(v*255/7)` value. Both agree at 0 (0) and 7 (255); the difference at
+intermediate values is recorded here rather than hidden, and the fixtures assert
+the endpoints plus the 5-bit alpha case.

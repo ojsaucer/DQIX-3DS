@@ -294,16 +294,11 @@ TEST_CASE(test_nsbtx_decodes_a5i3_texels) {
 
 TEST_CASE(test_nsbtx_refuses_formats_it_does_not_decode) {
     uint8_t buf[FIXTURE_SIZE];
-    build_fixture(buf, DQ_TEX_FORMAT_COMPRESSED, false);
-    dq_nsbtx tx;
-    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
-    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
     uint8_t rgba[8u * 8u * 4u];
     memset(rgba, 0xAA, sizeof rgba);
     dq_tex_error terr = DQ_TEX_OK;
-    CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
-    CHECK_EQ_STR(dq_tex_error_name(terr), "format");
-    CHECK_EQ_INT(rgba[0], 0xAAu); /* the caller's buffer is untouched */
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
 
     /* A palette format without a usable palette is refused, not defaulted. */
     build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
@@ -312,6 +307,94 @@ TEST_CASE(test_nsbtx_refuses_formats_it_does_not_decode) {
     CHECK_EQ_STR(dq_tex_error_name(terr), "palette");
     CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 7, rgba, &terr));
     CHECK_EQ_STR(dq_tex_error_name(terr), "palette");
+}
+
+/* 4x4 block data at 0x2A0, attributes at 0x2B0: the compressed fields in the
+ * TEX0 header point at them, relative to TEX0. */
+#define ATTR_AT 0x2B0u
+
+static void set_compressed_offsets(uint8_t *buf) {
+    put32(buf + TEX0_AT + 0x24u, TEXDATA_AT - TEX0_AT);
+    put32(buf + TEX0_AT + 0x28u, ATTR_AT - TEX0_AT);
+}
+
+static void set_attr(uint8_t *buf, unsigned block, unsigned mode,
+                     unsigned pal_addr_words) {
+    put16(buf + ATTR_AT + block * 2u,
+          (uint16_t)((mode << 14) | (pal_addr_words & 0x3FFFu)));
+}
+
+TEST_CASE(test_nsbtx_decodes_compressed_blocks) {
+    /* Rules: scurest/nsbmd_docs (Block2 u32 per block, Block3 u16 attributes,
+     * offset shifted 3 for Block2 and 2 for Block3) and apicula
+     * decode_texture.rs (block index, texel offset, mode in bits 14-16, palette
+     * address bits 0-14 shifted left 1, the four modes' colour rules). */
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_COMPRESSED, false);
+    set_compressed_offsets(buf);
+    put_palette(buf, 4u, 0u); /* entry i has red = i */
+    for (unsigned b = 0; b < 4u; ++b) {
+        put32(buf + TEXDATA_AT + b * 4u, 0x55555555u); /* every texel = 1 */
+    }
+    /* block0: mode 2, every texel 0, palette address 1 -> the base is entry 1,
+     * so colour 0 is entry 1 (red 8): the address really shifts left by one. */
+    put32(buf + TEXDATA_AT, 0u);
+    set_attr(buf, 0u, 2u, 1u);
+    /* block1: mode 0 with every texel 3, which is transparent. */
+    set_attr(buf, 1u, 0u, 0u);
+    put32(buf + TEXDATA_AT + 4u, 0xFFFFFFFFu);
+    /* block2: mode 1, every texel 2 -> average of colours 0 and 1. */
+    set_attr(buf, 2u, 1u, 0u);
+    put32(buf + TEXDATA_AT + 8u, 0xAAAAAAAAu); /* every texel = 2 */
+    /* block3: mode 3, every texel 2 -> (3*c1 + 5*c0)/8. */
+    set_attr(buf, 3u, 3u, 0u);
+    put32(buf + TEXDATA_AT + 12u, 0xAAAAAAAAu);
+
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK_EQ_INT(tx.textures[0].format, DQ_TEX_FORMAT_COMPRESSED);
+    CHECK_EQ_INT(tx.textures[0].data_size, 0u); /* block-based, not packed */
+    CHECK_EQ_INT(tx.textures[0].data_offset, TEXDATA_AT);
+    CHECK_EQ_INT(tx.textures[0].secondary_offset, ATTR_AT);
+
+    uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_STR(dq_tex_error_name(terr), "ok");
+    /* Block 0, texel (0,0): mode 2 colour 0 from palette entry 1, red 8. */
+    CHECK_EQ_INT(rgba[0], 8);
+    CHECK_EQ_INT(rgba[3], 255);
+    /* Block 1, texel (4,0) = (0,0) of the block: mode 0 texel 3 is clear. */
+    CHECK_EQ_INT(rgba[4u * 4u + 3u], 0);
+    /* Block 2, texel (0,4): mode 1 texel 2 = average(0, 8) = 4. */
+    CHECK_EQ_INT(rgba[((size_t)4u * 8u) * 4u], 4);
+    /* Block 3, texel (4,4): mode 3 texel 2 = (3*8 + 5*0)/8 = 3. */
+    CHECK_EQ_INT(rgba[((size_t)4u * 8u + 4u) * 4u], 3);
+}
+
+TEST_CASE(test_nsbtx_refuses_compressed_ranges_past_the_buffer) {
+    /* The mode field is two bits (apicula: `bits(14,16)`), so there is no mode
+     * above 3 to refuse; what can be wrong is the stream itself. */
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_COMPRESSED, false);
+    set_compressed_offsets(buf);
+    put_palette(buf, 4u, 0u);
+    for (unsigned b = 0; b < 4u; ++b) {
+        set_attr(buf, b, 2u, 0u);
+        put32(buf + TEXDATA_AT + b * 4u, 0u);
+    }
+    /* Move Block3 to 4 bytes before the end: its 8 attribute bytes do not fit. */
+    put32(buf + TEX0_AT + 0x28u, FIXTURE_SIZE - 4u - TEX0_AT);
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    uint8_t rgba[8u * 8u * 4u];
+    memset(rgba, 0xAA, sizeof rgba);
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_STR(dq_tex_error_name(terr), "range");
+    CHECK_EQ_INT(rgba[0], 0xAAu); /* nothing was written */
 }
 
 TEST_CASE(test_nsbtx_rejects_malformed_files) {
@@ -366,6 +449,8 @@ void test_nsbtx_all(void) {
     test_nsbtx_decodes_direct_colour_texels();
     test_nsbtx_decodes_a3i5_texels();
     test_nsbtx_decodes_a5i3_texels();
+    test_nsbtx_decodes_compressed_blocks();
+    test_nsbtx_refuses_compressed_ranges_past_the_buffer();
     test_nsbtx_refuses_formats_it_does_not_decode();
     test_nsbtx_rejects_malformed_files();
     test_nsbtx_accepts_a_bare_tex0_chunk();
