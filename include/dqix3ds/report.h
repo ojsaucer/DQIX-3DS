@@ -89,15 +89,16 @@ typedef struct dq_report_guest {
     uint32_t bank_count;
 } dq_report_guest;
 
-/* The card image the run served reads from (CTR-206). `present` is whether an
- * image was actually open when the guest ran, so a spin on a card DMA can be
- * told apart from a spin on something else without guessing. */
-typedef struct dq_report_card {
+/* A read-only image window the run served reads from (CTR-206/207): the card at
+ * 0x08000000 or the ARM9 BIOS at 0xFFFF0000. `present` is whether an image was
+ * actually open when the guest ran, so a stall on a DMA or a BIOS read can be
+ * told apart from a stall on something else without guessing. */
+typedef struct dq_report_rom {
     bool present;
     uint32_t size;
     uint32_t reads;
     uint32_t refused;
-} dq_report_card;
+} dq_report_rom;
 
 typedef struct dq_report {
     const char *test_id;
@@ -124,8 +125,9 @@ typedef struct dq_report {
     const dq_report_entry *entry;
     /* Optional: only when a bank was registered for the frame loop. */
     const dq_report_guest *guest;
-    /* Optional: omitted when the run never looked for a card image. */
-    const dq_report_card *card;
+    /* Optional: omitted when the run never looked for that image. */
+    const dq_report_rom *card;
+    const dq_report_rom *bios9;
 } dq_report;
 
 /* Writes a complete JSON document. Returns false when the buffer was too small

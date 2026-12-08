@@ -239,14 +239,16 @@ dq_interp *dq_game_runtime_interp(void);
  * are stable for the process lifetime; callers must not replace the storage. */
 dq_bus *dq_game_runtime_bus(void);
 
-/* Registers the card window a later `dq_game_runtime_init` maps at
- * 0x08000000. Pass NULL to detach the registration (the bus window, once
- * attached, stays attached: it is rebuilt by the next init). The caller owns the
- * window and must keep it alive while the runtime uses it. Why it matters: the
- * reset path's own DMA reads the ROM header at 0x08000080 and then polls for
- * completion, so with no card the guest spins there (CTR-205). */
-struct dq_card_window;
-void dq_game_runtime_set_card(struct dq_card_window *card);
+/* Registers the read-only image windows a later `dq_game_runtime_init` maps: the
+ * card at 0x08000000 and the ARM9 BIOS at 0xFFFF0000. Pass NULL to drop the
+ * registration (a window already attached to the bus stays attached; the next
+ * init rebuilds the bus). The caller owns the windows and must keep them alive
+ * while the runtime uses them. Why they matter: the reset path's own DMA reads
+ * the ROM header at 0x08000080 and polls for completion (CTR-205), then reads
+ * the BIOS at 0xFFFF0020 (CTR-207). */
+struct dq_rom_window;
+void dq_game_runtime_set_card(struct dq_rom_window *card);
+void dq_game_runtime_set_bios9(struct dq_rom_window *bios9);
 dq_guest_cpu *dq_game_runtime_cpu(void);
 dq_runtime *dq_game_runtime_state(void);
 

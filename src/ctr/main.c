@@ -24,7 +24,7 @@
 #include "dqix3ds/generated_runtime.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/input_map.h"
-#include "dqix3ds/card_window.h"
+#include "dqix3ds/rom_window.h"
 #include "dqix3ds/report.h"
 #include "dqix3ds/report_digest.h"
 #include "dqix3ds/smoke.h"
@@ -121,11 +121,13 @@ static void draw_overlay(dq_surface *surface, uint32_t frame,
  * VCOUNT poll after two instructions: this exercises the entry, it does not
  * complete a boot. */
 #define DQ_BOOT_ARM9_PATH "/3ds/dqix3ds/boot/arm9.bin"
-/* The owner's own ROM, on the owner's SD card. Nothing here embeds or ships game
- * data: without the file the card is simply absent and every card access is a
- * named refusal (CTR-206). */
+/* The owner's own ROM and BIOS, on the owner's SD card. Nothing here embeds or
+ * ships game data: without a file that window is simply absent and every access
+ * to it is a named refusal (CTR-206/207). */
 #define DQ_CARD_ROM_PATH "/3ds/dqix3ds/rom.nds"
-static dq_card_window s_card;
+#define DQ_BIOS9_ROM_PATH "/3ds/dqix3ds/bios9.bin"
+static dq_rom_window s_card;
+static dq_rom_window s_bios9;
 #define DQ_BOOT_ENTRY_PC 0x02000800u
 #define DQ_BOOT_INSN_BUDGET 1000u
 
@@ -248,14 +250,26 @@ int main(int argc, char **argv) {
     /* The card window, before any guest code runs: the reset path's own DMA
      * reads the ROM header and then waits for it, so a missing file must be
      * visible here and in the report rather than inferred from a stall. */
-    dq_card_window_init(&s_card);
+    dq_rom_window_init(&s_card);
     size_t card_size = 0u;
-    if (sd_ok && dq_card_window_open(&s_card, DQ_CARD_ROM_PATH, &card_size)) {
+    if (sd_ok &&
+        dq_rom_window_open(&s_card, DQ_ROM_CARD_BASE, DQ_CARD_ROM_PATH,
+                           &card_size)) {
         dq_game_runtime_set_card(&s_card);
         printf("card    %u bytes (%s)\n", (unsigned)card_size,
                DQ_CARD_ROM_PATH);
     } else {
         printf("card    none (put the ROM at %s)\n", DQ_CARD_ROM_PATH);
+    }
+    dq_rom_window_init(&s_bios9);
+    size_t bios_size = 0u;
+    if (sd_ok && dq_rom_window_open(&s_bios9, DQ_ROM_BIOS9_BASE,
+                                    DQ_BIOS9_ROM_PATH, &bios_size)) {
+        dq_game_runtime_set_bios9(&s_bios9);
+        printf("bios9   %u bytes (%s)\n", (unsigned)bios_size,
+               DQ_BIOS9_ROM_PATH);
+    } else {
+        printf("bios9   none (put bios9.bin at %s)\n", DQ_BIOS9_ROM_PATH);
     }
 
     dq_display_init();
@@ -487,14 +501,23 @@ int main(int argc, char **argv) {
     /* The frame loop's own accounting (CTR-199). Emitted only when a bank was
      * registered, so a no-bank document keeps its exact bytes; the id is the
      * runtime's descriptor, the same one `bank <id>` printed. */
-    dq_report_card card_report;
+    dq_report_rom card_report;
     memset(&card_report, 0, sizeof card_report);
-    const dq_card_stats card_stats = dq_card_window_stats(&s_card);
+    const dq_rom_stats card_stats = dq_rom_window_stats(&s_card);
     card_report.present = card_stats.present;
     card_report.size = card_stats.size;
     card_report.reads = card_stats.reads;
     card_report.refused = card_stats.refused;
     report.card = &card_report;
+
+    dq_report_rom bios_report;
+    memset(&bios_report, 0, sizeof bios_report);
+    const dq_rom_stats bios_stats = dq_rom_window_stats(&s_bios9);
+    bios_report.present = bios_stats.present;
+    bios_report.size = bios_stats.size;
+    bios_report.reads = bios_stats.reads;
+    bios_report.refused = bios_stats.refused;
+    report.bios9 = &bios_report;
 
     dq_report_guest guest_report;
     memset(&guest_report, 0, sizeof guest_report);

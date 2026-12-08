@@ -179,6 +179,14 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "refused", report->card->refused);
         dq_json_obj_end(&json);
     }
+    if (report->bios9 != NULL) {
+        dq_json_obj_begin(&json, "bios9");
+        dq_json_bool(&json, "present", report->bios9->present);
+        dq_json_u32(&json, "size", report->bios9->size);
+        dq_json_u32(&json, "reads", report->bios9->reads);
+        dq_json_u32(&json, "refused", report->bios9->refused);
+        dq_json_obj_end(&json);
+    }
 
     dq_json_obj_begin(&json, "events");
     if (report->diag) {
