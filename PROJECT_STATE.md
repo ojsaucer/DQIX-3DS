@@ -1634,10 +1634,19 @@ trace/report pair `consistent` (three digests compared, all equal) and the
 previous report `inconsistent` on the CPU digest, which is the older
 coprocessor-fault entry path rather than a disagreement about today's build.
 
-None of it is evidence about the sprite work, and the reason is measurable: the
-installed title's content file is 169,984 B, the size of the package that was on
-the card before CTR-171, while the CTR-170 package is 199,616 B and is still
-sitting in `/cias/`. The console is running the pre-CTR-169 binary. A second
-reason will outlive this cycle: the report's `build_id` is a constant
+None of it is evidence about the sprite work. A first reading of the title's
+content size (169,984 B against a 199,616 B package) suggested the old binary
+was installed; that reading was wrong and is withdrawn — the CTR-170 package's
+own content is 169,984 B and the difference is its meta section. The byte test
+fails too: the package content and the installed `.app` are both non-`NCCH`
+blobs, and the installed TMD is not the package's, so nothing FTP can read names
+the installed binary. The report's `build_id` is a constant
 (`m2-2026-12-05.1`) although `benchmarks/PROTOCOL.md` asks for a git short hash,
-so no report can name the binary that wrote it.
+which is the underlying defect (CTR-172) and outlives this cycle: until the
+report carries a stamp that moves with the source, no report can say which
+binary wrote it.
+
+The launch after the owner's install reproduced the earlier numbers exactly
+(600/600 frames, three digests equal, `p50 = p95 = p99 = 16750 µs`, entry 1000
+instructions then a clean budget stop), so the installed build is not a
+regression on the pattern path — and that is the whole of what it shows.

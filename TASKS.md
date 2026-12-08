@@ -66,14 +66,35 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
     after 6 instructions with `fault: unimplemented, detail: coprocessor` at
     `0x02000958`. That is the older entry path, and the difference is real, not
     a registry drift.
-- **Which binary wrote them.** The installed title is
-  `…/title/00040000/0f093300/content/00000000.app`, **169,984 B**. The CIA that
-  was on the card before today was 170,432 B; the CTR-170 CIA is 199,616 B
-  (CTR-171). So the installed content is the older package, and every report on
-  the card comes from the pre-CTR-169 binary. CTR-169 and CTR-170 stay
-  `implemented-unverified`: the sprite decoder and its view have never executed
-  on the console. `/3ds/dqix3ds/` holds no `sprite.spr`, so the view did not run
-  either.
+- **Which binary wrote them — retracted, then re-examined.** This entry first
+  claimed the installed title was the pre-CTR-169 binary because its content
+  file is 169,984 B while the CTR-170 package is 199,616 B. That inference was
+  wrong and is withdrawn: parsing `dist/dqix3ds.cia` shows the package's own
+  `content_size` is **169,984 B** — the extra 29 KB is the meta section
+  (`0x3AC0`) plus header, cert, ticket and TMD. Content size therefore cannot
+  separate the two builds at all.
+  The byte-level test is no better: neither the package content nor the
+  installed `.app` begins with an `NCCH` header at `0x100`, so both are
+  encrypted or compressed blobs, and the installed TMD (`00000006.tmd`) is not
+  the package's TMD. I have not established why they differ (SD encryption or
+  the install path may rewrite either), so **FTP cannot name the installed
+  binary**, and neither claim — old build or new — is evidence. CTR-169 and
+  CTR-170 stay `implemented-unverified`: `/3ds/dqix3ds/` holds no `sprite.spr`,
+  so the sprite view has never run, whatever is installed. This is CTR-172's
+  defect in a second dress: nothing the console writes names its own binary.
+- **Post-install run (same day).** After the owner installed the package and
+  launched once, the reports were collected again: `dqix3ds-report.json`
+  `48ae1a69…f3617b6c` (1178 B, archived as
+  `benchmarks/2026-12-08-dqix3ds-report.run2.json`), and
+  `dqix3ds-report.prev.json` is byte-identical to the earlier
+  `f5cc1a3e…bfda18` copy, which is exactly what the rotation should do. The
+  trace is unchanged (`17a29496…b029f`). Gate: `consistent` for **both**
+  documents (3 digests compared, all equal), exit 0 twice. 600/600 frames,
+  `missed 0`, `p50 = p95 = p99 = 16750 µs`, `min 16692`, `max 16721`,
+  `mean 16706`, new3ds_xl, cia, 804 MHz, `ticks_per_ms 268213`, audio 0
+  underruns, `entry executed 1000, fault stop, detail budget`. So the launch
+  after the install reproduces the pre-install numbers exactly and does not
+  regress the pattern path — which is all it shows.
 - **Defect found (queued, not fixed here).** `benchmarks/PROTOCOL.md` requires
   `build_id` to be `<git short hash>`; the app writes the constant
   `m2-2026-12-05.1`, which has not changed since M2. A report therefore cannot
