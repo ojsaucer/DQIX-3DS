@@ -1,0 +1,266 @@
+/* NSBMD (BMD0/MDL0) reading — see include/dqix3ds/nsbmd.h for the layout and
+ * its provenance. Every offset is bounds-checked against the caller's buffer;
+ * a malformed file is named, never read past. */
+#include "dqix3ds/nsbmd.h"
+
+#include <string.h>
+
+static uint16_t rd16(const uint8_t *p) {
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static uint32_t rd32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+static int16_t rds16(const uint8_t *p) {
+    return (int16_t)rd16(p);
+}
+
+/* True when [offset, offset+length) lies inside a buffer of `size` bytes,
+ * computed without overflowing. */
+static bool in_range(uint64_t offset, uint64_t length, uint64_t size) {
+    return offset <= size && length <= size - offset;
+}
+
+const char *dq_nsbmd_error_name(dq_nsbmd_error error) {
+    switch (error) {
+    case DQ_NSBMD_OK:
+        return "ok";
+    case DQ_NSBMD_ERR_SHORT:
+        return "short";
+    case DQ_NSBMD_ERR_STAMP:
+        return "stamp";
+    case DQ_NSBMD_ERR_BOM:
+        return "bom";
+    case DQ_NSBMD_ERR_RANGE:
+        return "range";
+    case DQ_NSBMD_ERR_DICT:
+        return "dict";
+    case DQ_NSBMD_ERR_TOO_MANY:
+        return "too-many";
+    case DQ_NSBMD_ERR_SHAPE_DICT:
+        return "shape-dict";
+    }
+    return "unknown";
+}
+
+/* One dictionary, as GBATEK describes it. `at` is absolute in `data`. The
+ * data-entry size is read from the file, so 4-byte offsets and 8-byte material
+ * records are both handled; this reader only interprets 4-byte entries. */
+typedef struct dict_view {
+    unsigned count;
+    uint32_t data_at; /* absolute offset of the first data entry */
+    uint16_t entry_size;
+    uint32_t names_at; /* absolute offset of the first name */
+} dict_view;
+
+static bool dict_read(const uint8_t *data, uint64_t size, uint64_t at,
+                      dict_view *out, dq_nsbmd_error *error) {
+    if (!in_range(at, 8u, size)) {
+        *error = DQ_NSBMD_ERR_RANGE;
+        return false;
+    }
+    const uint8_t *d = data + at;
+    const unsigned count = d[1];
+    const uint16_t data_section = rd16(d + 6);
+    if (count == 0u) {
+        /* An empty dictionary is legitimate for the shape list of a model with
+         * no shapes; there is nothing to read. */
+        out->count = 0u;
+        out->data_at = 0u;
+        out->entry_size = 0u;
+        out->names_at = 0u;
+        return true;
+    }
+    if (!in_range(at + data_section, 4u, size)) {
+        *error = DQ_NSBMD_ERR_DICT;
+        return false;
+    }
+    const uint16_t entry_size = rd16(data + at + data_section);
+    const uint16_t info_size = rd16(data + at + data_section + 2u);
+    if (entry_size == 0u || info_size < 4u + (uint32_t)count * entry_size) {
+        *error = DQ_NSBMD_ERR_DICT;
+        return false;
+    }
+    if (!in_range(at + data_section, info_size, size)) {
+        *error = DQ_NSBMD_ERR_DICT;
+        return false;
+    }
+    if (!in_range(at + data_section + info_size,
+                  (uint64_t)count * DQ_NSBMD_NAME_SIZE, size)) {
+        *error = DQ_NSBMD_ERR_DICT;
+        return false;
+    }
+    out->count = count;
+    out->data_at = (uint32_t)(at + data_section); /* first entry read below */
+    out->entry_size = entry_size;
+    out->names_at = (uint32_t)(at + data_section + info_size);
+    return true;
+}
+
+/* Copies one name out of the dictionary's name table, NUL padded in the file. */
+static void dict_name(const uint8_t *data, const dict_view *dict, unsigned index,
+                      char *out) {
+    const uint8_t *name = data + dict->names_at + index * DQ_NSBMD_NAME_SIZE;
+    unsigned i = 0;
+    for (; i < DQ_NSBMD_NAME_SIZE; ++i) {
+        out[i] = (name[i] == 0u) ? '\0' : (char)name[i];
+        if (name[i] == 0u) {
+            break;
+        }
+    }
+    for (; i <= DQ_NSBMD_NAME_SIZE; ++i) {
+        out[i] = '\0';
+    }
+}
+
+/* The data entries start after the section's 4-byte header. */
+static uint32_t dict_entry_at(const dict_view *dict, unsigned index) {
+    return dict->data_at + 4u + (uint32_t)index * dict->entry_size;
+}
+
+static bool parse_model(const uint8_t *data, uint64_t size, uint64_t model_at,
+                        dq_nsbmd_model *out, dq_nsbmd_error *error) {
+    if (!in_range(model_at, 0x40u, size)) {
+        *error = DQ_NSBMD_ERR_RANGE;
+        return false;
+    }
+    const uint8_t *m = data + model_at;
+    out->offset = (uint32_t)model_at;
+    out->size = rd32(m + 0x00);
+    out->sbc_dict_offset = rd32(m + 0x04);
+    out->material_offset = rd32(m + 0x08);
+    out->shape_dict_offset = rd32(m + 0x0C);
+    out->inverse_bind_offset = rd32(m + 0x10);
+    out->num_nodes = m[0x17];
+    out->num_materials = m[0x18];
+    out->num_shapes = m[0x19];
+    out->model_scale = rd32(m + 0x1C);
+    out->num_vertices = rd16(m + 0x24);
+    out->num_polygons = rd16(m + 0x26);
+    out->num_triangles = rd16(m + 0x28);
+    out->num_quads = rd16(m + 0x2A);
+    for (unsigned i = 0; i < 6u; ++i) {
+        out->bounds[i] = rds16(m + 0x2C + i * 2u);
+    }
+    if (out->size < 0x40u || !in_range(model_at, out->size, size)) {
+        *error = DQ_NSBMD_ERR_RANGE;
+        return false;
+    }
+
+    /* The shape dictionary's data entries are u32 display-list offsets relative
+     * to the model, paired with the shape names. */
+    if (out->shape_dict_offset != 0u) {
+        dict_view dict;
+        if (!dict_read(data, size, model_at + out->shape_dict_offset, &dict,
+                       error)) {
+            return false;
+        }
+        const unsigned shapes =
+            dict.count < DQ_NSBMD_MAX_SHAPES ? dict.count : DQ_NSBMD_MAX_SHAPES;
+        if (dict.count > DQ_NSBMD_MAX_SHAPES) {
+            *error = DQ_NSBMD_ERR_TOO_MANY;
+            return false;
+        }
+        if (shapes != 0u && dict.entry_size < 4u) {
+            *error = DQ_NSBMD_ERR_SHAPE_DICT;
+            return false;
+        }
+        for (unsigned i = 0; i < shapes; ++i) {
+            const uint32_t at = dict_entry_at(&dict, i);
+            if (!in_range(at, 4u, size)) {
+                *error = DQ_NSBMD_ERR_DICT;
+                return false;
+            }
+            out->shapes[i].offset = rd32(data + at);
+            dict_name(data, &dict, i, out->shapes[i].name);
+        }
+        out->shape_count = shapes;
+    }
+    return true;
+}
+
+bool dq_nsbmd_parse(const uint8_t *data, size_t size, dq_nsbmd *out,
+                    dq_nsbmd_error *error) {
+    dq_nsbmd_error ignored;
+    if (error == NULL) {
+        error = &ignored;
+    }
+    *error = DQ_NSBMD_OK;
+    if (out == NULL) {
+        *error = DQ_NSBMD_ERR_SHORT;
+        return false;
+    }
+    memset(out, 0, sizeof *out);
+    if (data == NULL || size < 0x14u) {
+        *error = DQ_NSBMD_ERR_SHORT;
+        return false;
+    }
+    if (memcmp(data, "BMD0", 4u) != 0) {
+        *error = DQ_NSBMD_ERR_STAMP;
+        return false;
+    }
+    if (rd16(data + 4u) != 0xFEFFu) {
+        *error = DQ_NSBMD_ERR_BOM;
+        return false;
+    }
+    out->data = data;
+    out->size = size;
+    out->version = rd16(data + 6u);
+    out->file_size = rd32(data + 8u);
+    const unsigned chunks = rd16(data + 0x0Eu);
+    out->mdl0_offset = rd32(data + 0x10u);
+    if (chunks >= 2u) {
+        if (!in_range(0x14u, 4u, size)) {
+            *error = DQ_NSBMD_ERR_SHORT;
+            return false;
+        }
+        out->has_tex0 = true;
+        out->tex0_offset = rd32(data + 0x14u);
+    }
+
+    if (!in_range(out->mdl0_offset, 8u, size)) {
+        *error = DQ_NSBMD_ERR_RANGE;
+        return false;
+    }
+    if (memcmp(data + out->mdl0_offset, "MDL0", 4u) != 0) {
+        *error = DQ_NSBMD_ERR_STAMP;
+        return false;
+    }
+    out->mdl0_size = rd32(data + out->mdl0_offset + 4u);
+    if (!in_range(out->mdl0_offset, out->mdl0_size, size)) {
+        *error = DQ_NSBMD_ERR_RANGE;
+        return false;
+    }
+
+    dict_view models;
+    if (!dict_read(data, size, (uint64_t)out->mdl0_offset + 8u, &models,
+                   error)) {
+        return false;
+    }
+    if (models.count > DQ_NSBMD_MAX_MODELS) {
+        *error = DQ_NSBMD_ERR_TOO_MANY;
+        return false;
+    }
+    if (models.count != 0u && models.entry_size < 4u) {
+        *error = DQ_NSBMD_ERR_DICT;
+        return false;
+    }
+    for (unsigned i = 0; i < models.count; ++i) {
+        const uint32_t at = dict_entry_at(&models, i);
+        if (!in_range(at, 4u, size)) {
+            *error = DQ_NSBMD_ERR_DICT;
+            return false;
+        }
+        const uint32_t model_offset = rd32(data + at);
+        if (!parse_model(data, size, (uint64_t)out->mdl0_offset + model_offset,
+                         &out->models[i], error)) {
+            memset(&out->models[i], 0, sizeof out->models[i]);
+            return false;
+        }
+        out->model_count = i + 1u;
+    }
+    return true;
+}

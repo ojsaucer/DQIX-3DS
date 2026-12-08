@@ -9,6 +9,35 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-217 — NSBMD container/model/shape reader, verified against a synthetic container
+- Owner: assets/rendering. Status: **verified-host** for the container level;
+  geometry is **queued**. Priority 8 (console-free half).
+- The project had no model path at all: the only PICA200 code was one `.spr`
+  sprite (`src/ctr/spr_view.c`), and `nsbmd`/`BMD0`/`MDL0` appeared only as a
+  row in `docs/re/ASSET_FORMATS.md`. `include/dqix3ds/nsbmd.h` +
+  `src/core/nsbmd.c` now read the on-disk layout from GBATEK's "DS Files - 3D
+  Video BMD0", cross-checked against the game's own runtime mirror in
+  `references/dqix-decomp/include/NitroSDK/Graphics3D/Model.h`: container
+  (stamp, BOM, version, chunk table), MDL0, the NNS dictionary (revision, count,
+  data section, 16-byte names), and per model the four offsets, node/material/
+  shape counts (`0x17`-`0x19`), fx32 model scale (`0x1C`), vertex/polygon/
+  triangle/quad counts (`0x24`-`0x2A`), fx16 bounds (`0x2C`) and the shape
+  dictionary's names plus each shape's display-list offset.
+- **Named limit, not a shortcut:** geometry is not decoded, and the reader
+  returns no vertices rather than a mesh it cannot fill. The display-list
+  packing and per-command parameter layouts are recorded in
+  `docs/re/ASSET_FORMATS.md` with their sources (four 8-bit opcodes per word
+  followed by their 32-bit parameters; `0x40`/`0x41`/`0x23`/`0x24`/`0x22`/`0x21`
+  layouts from GBATEK) so the decoder is written from documentation, not memory.
+- `tests/test_nsbmd.c` builds its own BMD0 in the test (no game data, per the
+  standing rule), and covers the happy path plus truncated input, wrong stamp,
+  wrong BOM, MDL0 offset past the buffer, a model size past the buffer, a shape
+  dictionary outside the buffer, a 2-byte shape entry, and a model with no shape
+  dictionary. Host suite: **276,247 checks, 0 failures** (40 new).
+- Next: decode the display list into positions/UVs/normals and hand the same
+  mesh struct to citro3d, which is what makes priority 8's textured model
+  reachable without the console.
+
 ### CTR-216 — per-instruction counter cost measured; the emitter change is sized before it is made
 - Owner: emitter. Status: **in progress** (measurement done, patch not written).
   Priorities 5 and 7.

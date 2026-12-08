@@ -224,3 +224,51 @@ is defined yet; converters arrive with M3/M6.
   Python↔C agreement.
 - Format tests (M6): golden byte fixtures generated synthetically where
   possible; real-asset comparisons stay local and are described, not attached.
+
+## NSBMD container, model header and shape dictionary (implemented)
+
+Grounded in GBATEK, "DS Files - 3D Video BMD0 (.NSBMD Model Data)", cross-checked
+against the offsets `src/core/nsbmd.c` reads and the game's own runtime mirror in
+`references/dqix-decomp/include/NitroSDK/Graphics3D/Model.h` (its field order
+matches the on-disk model header: size, then the four offsets, node/material/
+shape counts at 0x17-0x19, scale at 0x1C, vertex/polygon/triangle/quad counts at
+0x24-0x2A, bounding box at 0x2C).
+
+```
+BMD0    0x00 "BMD0"; 0x04 u16 bom=0xFEFF; 0x06 u16 version; 0x08 u32 file size;
+        0x0C u16 header size (0x10, EXCLUDING the chunk offsets);
+        0x0E u16 chunk count; 0x10 u32 MDL0 offset; 0x14 u32 TEX0 offset if count=2
+MDL0    0x00 "MDL0"; 0x04 u32 size; 0x08 dictionary of models (u32 offsets from MDL0)
+Dict    0x00 u8 revision; 0x01 u8 N; 0x02 u16 size; 0x04 u16 tree offset (0x08);
+        0x06 u16 data-section offset; data section = u16 entry size,
+        u16 info size (4 + N*entry), N entries, then N names of 16 bytes, NUL padded
+Model   0x00 u32 size; 0x04 SBC dict; 0x08 material data; 0x0C shape dict;
+        0x10 inverse bind; 0x17 u8 nodes; 0x18 u8 materials; 0x19 u8 shapes;
+        0x1C fx32 model scale; 0x24 u16 vertices; 0x26 u16 polygons;
+        0x28 u16 triangles; 0x2A u16 quads; 0x2C fx16 bbox x,y,z,xSize,ySize,zSize
+```
+
+`src/core/nsbmd.c` stops at that level: container, model header, shape names and
+each shape's display-list offset. Geometry is not decoded there, and it returns
+no mesh it cannot fill. Verified by `tests/test_nsbmd.c` against a container the
+test builds itself (no game data), including truncated, wrong-stamp, wrong-bom,
+out-of-range and bad-dictionary cases.
+
+### Display-list packing (documented, not yet decoded)
+
+The next slice decodes a shape's display list. Two documented rules decide it,
+recorded here so the decoder is written from them rather than from memory:
+
+- Commands are packed **four 8-bit opcodes per 32-bit word**, followed by the
+  32-bit parameters of those commands in order. Opcode `0x00` is a no-op and
+  consumes nothing. If the last command in a word has no parameter, one dummy
+  parameter word must still follow (ndsdoc, "3D Geometry Engine", FIFO section;
+  pret/pokediamond `arm9/lib/NitroSDK/src/GX_g3b.c` writes display lists this
+  way: `*(u32 *)curr_cmd = 0x23;` then the parameters).
+- Command parameters (GBATEK, "DS 3D Geometry Engine"):
+  `0x40 BEGIN_VTXS` 1 param (bits 0-1 primitive: 0 tri list, 1 quad list,
+  2 tri strip, 3 quad strip); `0x41 END_VTXS` none; `0x20 COLOR` 1;
+  `0x21 NORMAL` 1 (10-bit x/y/z); `0x22 TEXCOORD` 1 (two s16, 12 fractional
+  bits); `0x23 VTX_16` 2 (x | y<<16, then z, each s16 with 12 fractional bits);
+  `0x24 VTX_10` 1 (three 10-bit signed, 6 fractional bits); `0x25 VTX_XY`,
+  `0x26 VTX_XZ`, `0x27 VTX_YZ`, `0x28 VTX_DIFF` 1 each.

@@ -1,0 +1,119 @@
+/* NSBMD (BMD0/MDL0) reader: the on-disk model container, as a view.
+ *
+ * WHY THIS EXISTS
+ *
+ * Priority 8 needs a real Dragon Quest IX model on the PICA200, and the project
+ * has no model path at all: the only PICA200 code today draws one `.spr`
+ * sprite (src/ctr/spr_view.c). Before any vertex reaches the GPU the container
+ * has to be read correctly, and that reading has to be verified on the host —
+ * the parser must never be debugged against the owner's ROM.
+ *
+ * WHAT IS MODELLED
+ *
+ * The layout is GBATEK's, not a guess (problemkaputt.de, "DS Files - 3D Video
+ * BMD0") cross-checked against the game's own runtime mirror in
+ * references/dqix-decomp/include/NitroSDK/Graphics3D/Model.h, whose field order
+ * matches the on-disk model header:
+ *
+ *   container  0x00 stamp "BMD0", 0x04 u16 bom 0xFEFF, 0x06 u16 version,
+ *              0x08 u32 file size, 0x0C u16 header size (0x10), 0x0E u16 chunk
+ *              count, 0x10 u32 MDL0 offset, 0x14 u32 TEX0 offset (chunk count 2)
+ *   MDL0       0x00 stamp "MDL0", 0x04 u32 size, 0x08 dictionary whose data
+ *              entries are u32 offsets to models, relative to MDL0
+ *   dict       0x00 u8 revision, 0x01 u8 N, 0x02 u16 size, 0x04 u16 tree offset
+ *              (0x08), 0x06 u16 data-section offset; at the data section
+ *              0x00 u16 entry size, 0x02 u16 data-info size (4 + N*entry), then
+ *              N data entries, then N name strings of 16 bytes, NUL padded
+ *   model      0x00 u32 size, 0x04 u32 SBC dict, 0x08 u32 material data,
+ *              0x0C u32 shape dict, 0x10 u32 inverse-bind dict, 0x17 u8 node
+ *              count, 0x18 u8 material count, 0x19 u8 shape count,
+ *              0x1A u8 first unused matrix, 0x1C fx32 model scale,
+ *              0x20 fx32 inverse scale, 0x24 u16 vertices, 0x26 u16 polygons,
+ *              0x28 u16 triangles, 0x2A u16 quads, 0x2C..0x37 fx16 bounding
+ *              box (x, y, z, xSize, ySize, zSize), 0x38 fx32 box scale
+ *
+ * WHAT IS NOT MODELLED YET
+ *
+ * Geometry is not decoded here. A shape's display list (GX commands: VTXS,
+ * TEXCOORD, NORMAL, VTX_16/VTX_10) and the material record's texture/palette
+ * references are the next slice; this module stops at the container, the model
+ * header and the shape dictionary, and says so instead of returning a mesh it
+ * cannot fill. Nothing here reads a ROM: callers pass bytes they own.
+ */
+#ifndef DQIX3DS_NSBMD_H
+#define DQIX3DS_NSBMD_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DQ_NSBMD_MAX_MODELS 4u
+#define DQ_NSBMD_MAX_SHAPES 32u
+#define DQ_NSBMD_NAME_SIZE 16u /* NNS names are 16 bytes, not NUL-terminated */
+
+typedef enum dq_nsbmd_error {
+    DQ_NSBMD_OK = 0,
+    DQ_NSBMD_ERR_SHORT,       /* fewer bytes than the structure needs */
+    DQ_NSBMD_ERR_STAMP,       /* not a BMD0/MDL0 container */
+    DQ_NSBMD_ERR_BOM,         /* byte-order mark is not 0xFEFF */
+    DQ_NSBMD_ERR_RANGE,       /* an offset points outside the buffer */
+    DQ_NSBMD_ERR_DICT,        /* dictionary layout is inconsistent */
+    DQ_NSBMD_ERR_TOO_MANY,    /* more models or shapes than this view holds */
+    DQ_NSBMD_ERR_SHAPE_DICT   /* shape dictionary data entry is not an offset */
+} dq_nsbmd_error;
+
+typedef struct dq_nsbmd_shape {
+    char name[DQ_NSBMD_NAME_SIZE + 1u]; /* NUL-terminated copy for callers */
+    uint32_t offset;                    /* display-list start, from the model */
+} dq_nsbmd_shape;
+
+typedef struct dq_nsbmd_model {
+    uint32_t offset; /* from MDL0 */
+    uint32_t size;
+    uint32_t sbc_dict_offset;
+    uint32_t material_offset;
+    uint32_t shape_dict_offset;
+    uint32_t inverse_bind_offset;
+    uint32_t model_scale; /* fx32: 1.0 == 4096 */
+    uint16_t num_nodes;
+    uint16_t num_materials;
+    uint16_t num_shapes;
+    uint16_t num_vertices;
+    uint16_t num_polygons;
+    uint16_t num_triangles;
+    uint16_t num_quads;
+    int16_t bounds[6]; /* fx16: x, y, z, xSize, ySize, zSize */
+    unsigned shape_count;
+    dq_nsbmd_shape shapes[DQ_NSBMD_MAX_SHAPES];
+} dq_nsbmd_model;
+
+typedef struct dq_nsbmd {
+    const uint8_t *data;
+    size_t size;
+    uint16_t version;
+    uint32_t file_size;   /* as recorded in the container header */
+    uint32_t mdl0_offset; /* from the buffer start */
+    uint32_t mdl0_size;
+    bool has_tex0;
+    uint32_t tex0_offset;
+    unsigned model_count;
+    dq_nsbmd_model models[DQ_NSBMD_MAX_MODELS];
+} dq_nsbmd;
+
+/* Parses `size` bytes at `data` into `out`. On failure `out` is zeroed and
+ * `error` names the reason; on success `out` points into `data` and must not
+ * outlive it. */
+bool dq_nsbmd_parse(const uint8_t *data, size_t size, dq_nsbmd *out,
+                    dq_nsbmd_error *error);
+
+const char *dq_nsbmd_error_name(dq_nsbmd_error error);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DQIX3DS_NSBMD_H */
