@@ -2023,6 +2023,39 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-243 — Third console run: both ROM windows are live, and the guest still waits for the ARM7
+- Owner: hardware evidence (criteria 1, 4). Status: **verified-hardware** for
+  the report fields; read over the console's FTP
+  (`/3ds/dqix3ds/dqix3ds-report.json`, 1,806 B, build `32e3bbe`).
+- **Both windows are now open on the console:**
+  `card {"present":true,"size":268435456,"reads":0,"refused":0}` and
+  `bios9 {"present":true,"size":4096,"reads":0,"refused":0}`. The rename to
+  `/3ds/dqix3ds/rom.nds` and the BIOS upload are both confirmed by the app's
+  own report, not by a directory listing.
+- **The guest did not move:** `bank=itcm-reset`, `pc=0x020CADD8`, `steps=604`,
+  `executed=604`, `insns=9895936`, `dispatches=1214`, `irq=0`,
+  `slice_us=4019709`, `banks={itcm-reset:397, arm9-reset:816}`, and **both
+  `reads` counts are 0**: the guest never issues a card or BIOS access at all,
+  so this stop is upstream of the DMA window CTR-205 measured. `0x020CADD8` is
+  the IPC sync wait in the reset path (`0x020CADA4..0x020CADEC` in the corpus
+  notes) — the same PC every console build has reported since `046dd16`.
+- **Measured cause:** the port registers no IPC peer. `dq_ipc_enable_peer()`
+  is never called outside the tests, and `include/dqix3ds/ipc.h` records the
+  decision (CTR-173: "there is no ARM7 peer in this port"), so the nibble the
+  ARM9 echoes can never change. The window files were necessary but not
+  sufficient; the wait is now the only thing between the console and the
+  cartridge read.
+- Frame: `result=pass`, 600 frames, `sim_steps=604`, `dropped_steps=0`,
+  `budget_us=16750`, `p50=p95=p99=16750`, `min=16662`, `max=50124`,
+  `mean=16818`, `missed=4`, `on_time_bp=9933`, `ticks_per_ms=268209`; audio 1
+  ch, 32728 Hz, 1 underrun; `entry.pc=0x02000800 executed=0 fault=none`; smoke
+  `fault-dispatch` at `0x0208D9E8`, `mem_hash=0xB2B50AD4`. Coverage unchanged:
+  **ARM9 36,240 B = 3.643%**, ITCM 5,596 B, together 41,836 B = 4.205%.
+- Next: the peer is already modelled and host-tested (`tests/test_ipc.c` pins
+  the ARM7 firmware's own sending sites, e.g. `mov r5,#8` at `0x02386bdc`), so
+  the scoped change is to enable that existing model on the device path — not
+  to invent a new device — and then re-read this same report field.
+
 ### CTR-242 — Second console run: BIOS9 window is live, the ROM was there under the wrong name
 - Owner: hardware evidence. Status: **verified-hardware** for the report;
   read from `10.0.0.194:5021/3ds/dqix3ds/` (new `dqix3ds-report.json`, 1,799 B;
