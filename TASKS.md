@@ -9,6 +9,50 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-213 — IPCFIFORECV modelled; the handler receives the ARM7 reply and dispatches it
+- Owner: runtime. Status: **verified-host**. This is initialisation progress past the
+  ARM7 readiness handshake (directive priority 4), not a performance claim.
+- **Correcting CTR-212's read of the stop.** The `0x020CAF80` stop was *not* a
+  dispatch miss and the bank covered the block: it was
+  `unmapped io: addr=0x04100000 pc=0x020CAF80`. `0x04100000` is **IPCFIFORECV**
+  (`DQ_IPC_RECV`, documented in `docs/re/NDS_IO_MODEL.md` as "the peer's receive
+  port … outside this page"), so the handler was polling for the ARM7 reply and
+  the bus had no route for the address.
+- **Fix, one model for both consumers.** `ds_mmio` gained a read-only region at
+  `0x04100000` whose read pops the receive FIFO through `dq_ipc_read_recv`
+  (an empty FIFO returns 0, not a stale word), `DQ_DS_IO_REGION_COUNT` went
+  12 → 13, and the harness's `in_io_window()` admits exactly those four bytes.
+  The unit test reads the port through the bus, not by calling the model.
+- **Measured:** the guest's handler consumed the peer word and dispatched it —
+  `r0 = 0x0000000D` (command 13), `r1 = 0x00000001` — and the run advanced from
+  601,371 to **601,395 instructions**, PC `0x020D18A4`, memory hash `64F8CE65`,
+  `registers/cpsr/memory/dispatch/completion/insns` all PASS. `0x020D18A4` is
+  the command-13 handler (`and r0,r1,#0x3F; cmp r0,#1; … strh r1,[0x0211214C]`,
+  exactly what `ipc.h` documents), extent `0x2C` to its literal pool at
+  `0x020D18CC`; seeded as `func_020d18a4`, and a local re-emission confirms its
+  dispatch row (317 functions, 0x020D18A4 → `arm9_block_func_020d18a4`).
+- **Seeding the command-13 handler exposes a new divergence — recorded as a
+  failure, not progress.** With `func_020d18a4` covered the run goes further and
+  then fails:
+
+  | | generated | reference |
+  |---|---|---|
+  | final PC | `0x00000000` | `0x00000000` |
+  | instructions | **601,441** | **601,442** |
+  | R13 | `0x027E3F84` | differs |
+  | stop | `unmapped io: addr=0x00000000 pc=0x00000000` | |
+
+  `compare: registers=FAIL dispatch=FAIL completion=FAIL insns=FAIL
+  (601441/601442)`, `cpsr=PASS`, `memory=PASS`. Two facts point at the same
+  place: **R13 ends 8 bytes ABOVE the seeded `0x027E3F7C`**, so the handler chain
+  popped two words more than it pushed, and the halves differ by exactly one
+  instruction at the jump to 0. The guest's ITCM trampoline at `0x01FF8000` is
+  balanced (`stmfd sp!,{lr}` … `ldmfd sp!,{pc}`), so the imbalance is in a
+  function it calls — a candidate is a seed whose extent ends before its real
+  `pop`, letting a body fall through into the next one.
+- The CPU is still in IRQ mode at the stop, so the exception return remains the
+  next milestone.
+
 ### CTR-212 — one delivery predicate for host and target, and coverage past the handler's first call
 - Owner: runtime. Status: **verified-host**.
 - **The delivery rule is now one function.** `dq_guest_irq_deliverable()` in

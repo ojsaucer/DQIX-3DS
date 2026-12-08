@@ -1611,6 +1611,12 @@
    "reason": "init closure from func_020c8368; 1 caller(s), 11 callee(s) in the decoded call graph"
   },
   {
+   "name": "func_020d18a4",
+   "addr": 34412708,
+   "size": 44,
+   "mode": "arm"
+  },
+  {
    "name": "func_020d1954",
    "addr": 34412884,
    "size": 140,
