@@ -76,6 +76,10 @@ typedef struct dq_report_guest {
     uint32_t steps;     /* frame steps that called the runtime */
     uint32_t executed;  /* steps that ran a banked slice */
     uint32_t insns;     /* guest instructions those slices retired */
+    /* Dispatches the runtime resolved (one per block entry). Together with
+     * `insns` it gives instructions per entry, which says how often the bank
+     * lookup is paid per guest instruction (CTR-203). */
+    uint32_t dispatches;
     uint32_t irq_entries;
     uint32_t slice_us;  /* wall time the loop spent inside bank slices */
     /* Optional: every registered bank and its hit count, in registration

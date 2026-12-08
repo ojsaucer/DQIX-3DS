@@ -153,6 +153,7 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "steps", guest->steps);
         dq_json_u32(&json, "executed", guest->executed);
         dq_json_u32(&json, "insns", guest->insns);
+        dq_json_u32(&json, "dispatches", guest->dispatches);
         dq_json_u32(&json, "irq", guest->irq_entries);
         dq_json_u32(&json, "slice_us", guest->slice_us);
         /* Which banks actually answered a dispatch (CTR-203). A linked table

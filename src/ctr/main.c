@@ -486,6 +486,7 @@ int main(int argc, char **argv) {
     guest_report.steps = guest_steps;
     guest_report.executed = guest_executed;
     guest_report.insns = guest_insns;
+    guest_report.dispatches = guest_rt != NULL ? guest_rt->dispatches : 0u;
     guest_report.irq_entries = guest_irq_entries;
     guest_report.slice_us =
         (uint32_t)((guest_ticks * 1000ull) / env.ticks_per_ms);
