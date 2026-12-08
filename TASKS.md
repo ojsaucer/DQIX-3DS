@@ -9,6 +9,30 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-199 — the report carries the frame loop's bank id and guest counters
+- Owner: runtime. Status: **implemented-host**; the bank run that fills the
+  object is the open measurement (OA-025).
+- Why: a bank run's accounting existed only as console text (`guest steps=…
+  executed=… insns=…`), so no collected report could say whether the loop
+  retired guest instructions — the one question a bank run is for.
+- `dq_report` gained an optional `guest` object — `bank`, `steps`, `executed`,
+  `insns`, `irq` — written only when a bank was registered, and `bank` is the
+  runtime's own descriptor id, never a copy. A no-bank run keeps its exact
+  bytes, the same contract the `entry` object follows.
+- Evidence: host suite **276,047 checks / 0 failures**; the new
+  `test_report_guest_object` covers the absent, bankless and banked shapes and
+  asserts the no-bank document is byte-identical to the one without the field.
+- Bank package: `make BANK=build/bank/reset` relinked `dqix3ds-bank.elf`
+  (21,889,860 B, build stamp `9ae2260`, no `-dirty`); packaged to
+  `build/bank/cia/dqix3ds-bank.cia` (1,659,840 B, sha256 `274f0a44…`) with
+  makerom directly, **not** `scripts/build_cia.sh`: the bank build carries
+  recompiled ROM-derived code, so it must never enter `dist/`, `SHA256SUMS` or
+  the site (CTR-167, audit F3). Uploaded to `/cias/dqix3ds-bank.cia` on the
+  card (FTP `226`, read-back sha256 identical).
+- Open: whether a bank slice retires guest instructions at 16.7 ms steps, how
+  many, and where the guest PC stops. The `guest` object answers all three
+  from the report alone.
+
 ### CTR-198 — the console ran build `2397cce`, and its own documents came back
 - Owner: coordinator. Status: **verified-hardware** for the run, the report
   pair and the trace; the bank path is still unmeasured.

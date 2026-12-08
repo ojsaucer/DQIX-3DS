@@ -855,3 +855,20 @@ Marked resolved only when evidence exists in the repository.
   3. Leave both as they are, accepting the distribution.
 - **What agents cannot do:** force-push over rewritten history, delete forks, or
   change repository visibility. All three need your GitHub account.
+
+## OA-025 — Install the bank-linked package and launch it once
+
+- **ID / status:** OA-025 / **open** (raised 2026-12-08).
+- **What you need to do:** install `/cias/dqix3ds-bank.cia` from the SD card
+  (FBI → SD → cias) and launch DQIX-3DS once; let it run to the end of its
+  600-frame benchmark, then close it. No photo is needed.
+  - Same title ID as the current app (`0x000400000F093300`), so it replaces it.
+  - Build stamp `9ae2260`; the console prints `dqix3ds build 9ae2260` and
+    `bank    ctr016-wide`.
+  - **This package embeds recompiled code generated from your ROM.** Keep it on
+    your console/card: do not share it, copy it to a public host, or commit it.
+- **What it answers:** whether the frame loop retires guest instructions at
+  16.7 ms steps — `guest insns=` on screen and, new in this build, a `guest`
+  object in `sdmc:/3ds/dqix3ds/dqix3ds-report.json`. It is the first
+  measurement of that question.
+- **Then:** the report is collected over the card's FTP server automatically.
