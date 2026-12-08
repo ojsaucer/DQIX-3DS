@@ -51,10 +51,14 @@ class BridgeLinkTests(unittest.TestCase):
                 references = int(line.split("bank_references=", 1)[1].split()[0])
                 self.assertGreaterEqual(references, 1, line)
                 whole = line.split("whole_undefined=", 1)[1]
+                # `rom_window.c` is part of the bridge now, so its stdio calls
+                # are documented newlib dependencies exactly like memset and
+                # memcpy (CTR-253).
+                libc = {"none", "memset", "memcpy", "fopen", "fread",
+                        "fclose", "fseek", "ftell"}
                 for symbol in whole.split():
                     self.assertTrue(
-                        symbol in ("none", "memset", "memcpy")
-                        or symbol.startswith("__aeabi_"),
+                        symbol in libc or symbol.startswith("__aeabi_"),
                         line,
                     )
 

@@ -118,6 +118,7 @@ else
                     src/core/anim_speed.c
                     src/core/ds_mmio.c src/core/ds_vram.c src/core/guest_irq.c src/core/ipc.c
                     src/core/cp15_guest.c src/core/cp15.c
+                    src/core/nds_math.c src/core/rom_window.c
                     src/core/runtime_abi.c)
     bank_flags=("${ARM_FLAGS[@]}")
     if [ "$INJECT" -eq 1 ]; then
@@ -182,8 +183,10 @@ else
                       awk '{print $NF}' | LC_ALL=C sort -u)"
     unexpected=""
     if [ -n "$whole_undefined" ]; then
+        # `rom_window.c` reads the card through stdio; Newlib provides those at
+        # the final target link, exactly like memset/memcpy (CTR-253).
         unexpected="$(printf '%s\n' "$whole_undefined" |
-                      grep -v -x -E 'memset|memcpy|__aeabi_.*' || true)"
+                      grep -v -x -E 'memset|memcpy|fopen|fread|fclose|fseek|ftell|__aeabi_.*' || true)"
     fi
     if [ -n "$unexpected" ]; then
         echo "abi=FAIL (the bank and bridge link leaves unexpected undefined symbols)" >&2
@@ -250,6 +253,7 @@ else
                       src/core/anim_speed.c \
                       src/core/ds_mmio.c src/core/ds_vram.c src/core/guest_irq.c src/core/ipc.c \
                       src/core/cp15_guest.c src/core/cp15.c \
+                      src/core/nds_math.c src/core/rom_window.c \
                       src/core/runtime_abi.c src/core/cp15.c; do
             object="$OUT/$(basename "${source%.c}").arm.o"
             if ! "$GCC" -c "${ARM_FLAGS[@]}" "$source" -o "$object"; then
@@ -271,8 +275,13 @@ else
         if [ -n "$bank_undefined" ]; then
             while IFS= read -r symbol; do
                 [ -n "$symbol" ] || continue
+                # Newlib supplies these at final link on the target and in the
+                # host probe; the gate is about symbols the *bridge* must
+                # define, and `rom_window.c` is the unit that reads the card
+                # through stdio (CTR-248/CTR-253).
                 case "$symbol" in
                     memset|memcpy|__aeabi_*) continue ;;
+                    fopen|fread|fclose|fseek|ftell) continue ;;
                 esac
                 bridge_undefined=$((bridge_undefined + 1))
                 printf '  unresolved %s\n' "$symbol" >&2
@@ -308,7 +317,8 @@ if [ -z "$HOST_CC" ]; then
     echo "probe=FAIL (no host C compiler found)" >&2
     exit 2
 fi
-if ! "$HOST_CC" -std=c11 -O1 -g -Iinclude -Wall -Wextra -Werror \
+if ! "$HOST_CC" -std=c11 -O1 -g -Iinclude -D_CRT_SECURE_NO_WARNINGS \
+        -Wall -Wextra -Werror \
         src/core/*.c tools/ctr016/synthetic_bank.c tools/ctr016/bridge_probe.c \
         -o "$OUT/bridge_probe"; then
     echo "probe=FAIL (host build failed)" >&2

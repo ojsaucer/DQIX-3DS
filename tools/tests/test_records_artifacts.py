@@ -116,7 +116,10 @@ def check(root: str) -> list[str]:
         rows = parse_rows(handle.read())
 
     for name, recorded in sorted(sums.items()):
-        path = resolve(root, name)
+        # `build_cia.sh` writes SHA256SUMS from inside `dist/` (`cd dist;
+        # sha256sum *.3dsx *.cia`), so every name in it is dist-relative even
+        # when a same-named file also exists at the project root.
+        path = os.path.join(root, "dist", os.path.basename(name))
         if not os.path.exists(path):
             issues.append(f"SHA256SUMS names a missing file: {name}")
             continue

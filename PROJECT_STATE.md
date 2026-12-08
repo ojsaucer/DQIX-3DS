@@ -10,6 +10,24 @@ whether it should stay public). Every CI job is blocked before it starts by an
 account billing lock (OA-003). A preview install page was deployed earlier from
 the hosted workspace (see "What exists").
 
+## Current position (2026-12-08, CTR-253)
+
+The single status line for the bank loop; everything else here is history.
+
+- **Shipped bank:** 438 ARM9 functions, **46,260 B = 4.650%** of the 994,912 B
+  window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
+  **51,856 B = 5.212%**. Measured from the emitted TOML by
+  `tools/ctr016/emitted_coverage.py`, not from seed sizes (CTR-251).
+- **Last hardware report** `7e0f3f2`: guest ran to `0x020CD5D4` (one function
+  past the previous stop) with 403,189 instructions and 652 dispatches; both ROM
+  windows attached; 600 frames, 2 missed (CTR-252).
+- **Bank expansion is batched:** `tools/ctr016/seed_batch.py` takes the nearest
+  reachable functions from the reset closure (`--reachable --from <frontier>`),
+  refuses any overlap, and records a reason per function. One rebuild now buys
+  a subsystem, not a function.
+- **Next:** a device run of this 438-function package to see which frontier the
+  guest reaches next, then the graphics workstream's textured NSBMD run.
+
 ## First hardware-verified PICA200 frame (2026-12-08, CTR-175)
 
 The sprite view now works on the console: a real game sprite
@@ -416,14 +434,16 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 246,628 B | current link, built 2026-12-08 from commit `2397cce` (CTR-176 git-hash build stamp; CTR-196 bank registration and loop accounting); the copy in `dist/` is the same file. sha256 `41d4eb2d1ad61ee873597b2821c19d732180f7a096761025e70cad91d9740f3b` |
+| `dqix3ds.3dsx` | 273,620 B | project-root link, rebuilt 2026-12-08 07:55; supersedes the 246,628 B copy in `dist/`, which is the 2026-12-07 link and still the file `dist/SHA256SUMS` pins by bare name; sha256 `af4b3f3add58a275a169a08a12f9681d4eaf5d526fd945bbd7f811042e31db98` |
 | `dist/dqix3ds.cia` | 200,128 B | rebuilt 2026-12-08 from the current `dqix3ds.elf` with `scripts/build_cia.sh`; `dist/update.json` carries the same `build_id` `2397cce`; the owner installed and ran this package on 2026-12-08 — the console's own report says `launch: cia`, `build_id: 2397cce` (CTR-198); sha256 `2327a002f82b959dbdd244eadca044c4c2119e27ad3ea0a9bb206dff5adc4958` |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 2,189,344 B | linked 2026-12-08 from commit `2397cce` (CTR-176, CTR-196; `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`, `Tag_ABI_VFP_args VFP registers`), build id compiled in as `2397cce` (no `-dirty`), sha256 `e1688989c32d32035fcdda182827710722c4a949231aea2bfae25d5367561291` |
+| `dqix3ds.elf` | 2,381,504 B | linked 2026-12-08 07:55 (CTR-176 build stamp; `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`), sha256 `b7b03ff5387f7e1122d43ade0d6ebd6717197525db02658fa6255666368bdd0e` |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; **local only, not distributed** (CTR-167): it was linked with `SMOKE_BANK`, so it contains recompiled code generated from the owner's ROM. It predates CTR-061 and M2-157, so it is not the current link |
 | `.text` / `.data` / `.bss` | 191,060 / 7,600 / 5,176,856 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD, sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; **local only, not distributed** (CTR-167, same reason as the 3DSX). The New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |
+| `dist/dqix3ds-bank.3dsx` | 8,972,972 B | 438-function ARM9 bank link (CTR-253, commit `01cc3e1`), sha256 `caecb6605cfb6382148e35bcfdf20c4cf391dede348a3e20a84343d88565d3e0`; **local only, not distributed** (CTR-167): it contains recompiled code generated from the owner's ROM |
+| `dist/dqix3ds-bank.cia` | 4,330,432 B | packaged from that link with `scripts/build_cia.sh dqix3ds-bank` on 2026-12-08, sha256 `883cde201a6fe147e115090bf59f8083b53fff4ca3e66676aabb862e5498cb73`; **local only, not distributed** (same reason), the file offered to the owner's console over its own FTP |
 
 The 2026-12-04 current-source link (plain `make` from Git Bash, with the
 calibrated touch mapping) was `dqix3ds.elf` 1,227,004 B with sha256
