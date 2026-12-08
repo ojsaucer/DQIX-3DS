@@ -9,6 +9,37 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-209 — one delivery boundary for both halves; `--irq-entry` now PASSES
+- Owner: runtime. Status: **verified-host**. The CTR-208 failure is fixed and
+  the gate is green.
+- **The boundary is "before any instruction", checked with the hook the emitted
+  bank already runs per instruction.** `runtime_should_yield()` is how a slice
+  and an unmapped-I/O stop bound a function that runs as one C call; it now also
+  latches a deliverable request (`IE & IF & IME`, `CPSR.I` clear, mode ≠ IRQ)
+  with the PC of the instruction that has not run, and keeps yielding so every
+  enclosing body unwinds to the driver, which takes the exception there. The
+  reference tests the same condition before each instruction. No function-entry
+  approximation on either side.
+- **Result on the same card+BIOS9 run:**
+  `irq: entry=on irqs=1 gen_pc=0x020CAF0C gen_at=601327 ref_pc=0x020CAF0C
+  ref_at=601327`, `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS
+  completion=PASS insns=PASS (601328/601328)`, boundary gate PASS. Both halves
+  end at PC `0x01FF8004`, CPSR `0x40000092` (IRQ mode), LR `0x020CAF10`
+  (= interrupted + 4), memory hash identical. Was: gen `0x02000467`/601,346 vs
+  ref `0x020CAF0C`/601,327 with `registers=FAIL cpsr=FAIL`.
+- **Second defect fixed as a side effect of the same rule:** the off-by-one in
+  the return address. The generated half passed `interrupted - 4` to
+  `dq_guest_irq_enter`, which then built `LR_irq = interrupted`, one instruction
+  early for `SUBS PC, LR, #4`; it now passes `interrupted` and LR is
+  `interrupted + 4` on both halves.
+- **The next stop is named, and it is the other CTR-208 defect:**
+  `unmapped io: addr=0xFFFFFFFC pc=0x01FF8004`. The guest's own IRQ trampoline
+  in ITCM (`0x01FF8000`) does `SUB lr, lr, #4` and then `STMFD sp!, {…}` with
+  **SP_irq = 0**, so the first push lands at `0xFFFFFFFC`. Both halves agree on
+  this, so it is a model gap, not a divergence: the run stops because the port
+  has no IRQ-mode stack, and nothing has written SP_irq by this point in the
+  reset path.
+
 ### CTR-208 — IRQ entry exists and fires, and the two sides deliver it at different boundaries (failure, recorded)
 - Owner: runtime. Status: **verified-host**, and the result is a **FAIL**, not a
   pass: `--irq-entry` on the same card+BIOS9 run diverges.

@@ -741,6 +741,28 @@ const NdsDispatchEntry* lookup_dispatch(uint32_t pc, unsigned thumb) {
     return nullptr;
 }
 
+// The single exception-delivery boundary both halves use (CTR-209): **before
+// any instruction**, which is what the hardware does. The emitted body already
+// carries a per-instruction hook (`runtime_should_yield()`); it is how a slice
+// and an unmapped-I/O stop bound a function that runs as one C call. Returning
+// true from it makes the body return immediately, and each enclosing body does
+// the same at its next instruction, so the whole chain unwinds with R15 still
+// pointing at the instruction that has not run — exactly the state an exception
+// needs. Delivery therefore happens where the driver regains control, at the
+// same instruction on both halves.
+//
+// Before this, the generated half could only deliver at a function entry
+// (0x02000467, instruction 601,346) while the reference delivered at any
+// instruction (0x020CAF0C, 601,327), so the `--irq-entry` gate failed on
+// registers and instruction count for a reason that had nothing to do with
+// interrupts: the two sides disagreed about *when* a pending request is taken.
+static bool irq_would_deliver(void) {
+    if ((g_cpu.cpsr & DQ_CPSR_I_BIT) != 0u) return false;
+    if ((g_cpu.cpsr & 0x1Fu) == 0x12u) return false;
+    if ((g_ds_io.regs.irq.ime & 1u) == 0u) return false;
+    return (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq)) != 0u;
+}
+
 }  // namespace
 
 extern "C" {
@@ -765,6 +787,12 @@ static uint32_t g_irq_gen_pc = 0;
 static unsigned long long g_irq_gen_insns = 0;
 static uint32_t g_irq_ref_pc = 0;
 static unsigned g_irq_ref_steps = 0;
+/* Latched instruction boundary for the generated half (CTR-209): the PC of the
+ * instruction that has not run, and its instruction count. */
+static bool g_irq_yield = false;
+static uint32_t g_irq_deliver_pc = 0;
+static unsigned long long g_irq_deliver_insns = 0;
+static void take_latched_irq(void);
 /* Delivery is opt-in (--irq-entry). The reference half of the comparison has
  * no exception model, so taking one on the generated side alone makes the two
  * halves disagree; the gate therefore runs with delivery off and the flag
@@ -870,6 +898,16 @@ bool runtime_should_yield_slow(void) {
      * THUMB sub-boundary can never be reached and both sides run past it. */
     if (g_stop != 0u && pc == (g_stop & ~1u)) return true;
     if (g_unmapped_io && pc != g_unmapped_io_pc) return true;
+    /* Exception delivery (CTR-209): latch the boundary once, at the first
+     * instruction where a request is deliverable, then keep yielding so every
+     * enclosing body unwinds to the driver, which takes the exception. */
+    if (g_irq_yield) return true;
+    if (g_irq_entry_enabled && irq_would_deliver()) {
+        g_irq_deliver_pc = g_cpu.R[15];
+        g_irq_deliver_insns = g_insn_count[0];
+        g_irq_yield = true;
+        return true;
+    }
     /* A wait loop compiled into the bank never returns to the driver, so it
      * cannot be bounded from outside (M2-206). This is the bound the generated
      * side cannot escape: the driver then reports a step limit with the
@@ -1010,6 +1048,7 @@ static void call_generated_at(uint32_t pc) {
     ++g_stats.table_entries;
     g_cpu.R[15] = addr;
     entry->fn();
+    if (g_irq_yield) take_latched_irq();
 }
 
 void runtime_link_call(NdsLinkSlot* slot) {
@@ -1029,8 +1068,11 @@ void runtime_link_fallthrough(NdsLinkSlot* slot) {
  * generated stack is where the driver dispatches the next function: before its
  * first instruction. The return address is `pc` itself (that instruction has
  * not executed), which is what dq_guest_irq_enter's "interrupted PC + 4"
- * expresses, so it receives pc - 4. With IF empty this never fires, which is
- * why the reset gate's stop does not move. */
+ * expresses: LR_irq = interrupted + 4, so the handler's `SUBS PC, LR, #4`
+ * resumes at the instruction that had not run. The generated side used to pass
+ * `interrupted - 4`, which left LR_irq = interrupted and resumed one
+ * instruction early — an off-by-one the reference never had (CTR-209). With IF
+ * empty this never fires, which is why the reset gate's stop does not move. */
 static bool deliver_irq_before(uint32_t* pc) {
     if (!g_irq_entry_enabled) {
         return false;
@@ -1039,9 +1081,9 @@ static bool deliver_irq_before(uint32_t* pc) {
     if (cpu == nullptr || (cpu->cpsr & DQ_CPSR_I_BIT) != 0u) {
         return false;
     }
-    const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
     const uint32_t interrupted = *pc;
-    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, interrupted - 4u, handler) !=
+    const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
+    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, interrupted, handler) !=
         DQ_GUEST_IRQ_ENTERED) {
         return false;
     }
@@ -1050,6 +1092,28 @@ static bool deliver_irq_before(uint32_t* pc) {
     ++g_irq_entries;
     *pc = cpu->r[15];
     return true;
+}
+
+/* The driver regains control with an exception latched at an exact instruction
+ * (CTR-209). Take it here — at the recorded PC, which has not executed — and
+ * enter the handler. `dq_guest_irq_enter` builds LR_irq = interrupted + 4, the
+ * value a `SUBS PC, LR, #4` return needs to resume at that instruction. */
+static void take_latched_irq(void) {
+    g_irq_yield = false;
+    dq_guest_cpu* cpu = dq_cpu_bind(&g_cpu);
+    if (cpu == nullptr) {
+        return;
+    }
+    const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
+    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, g_irq_deliver_pc, handler) !=
+        DQ_GUEST_IRQ_ENTERED) {
+        return;
+    }
+    g_irq_gen_pc = g_irq_deliver_pc;
+    g_irq_gen_insns = g_irq_deliver_insns;
+    ++g_irq_entries;
+    const unsigned thumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;
+    call_generated_at(cpu->r[15] | thumb);
 }
 
 void runtime_dispatch_with_exchange(uint32_t pc) {
@@ -1272,7 +1336,7 @@ RefResult run_reference() {
            !g_unmapped_io && !g_service_boundary &&
            steps < kReferenceStepLimit) {
         if (g_irq_entry_enabled && (cpu.cpsr.mode & 0x1Fu) != 0x12u &&
-            !cpu.cpsr.i && lookup_dispatch(cpu.R[15], false) != nullptr) {
+            !cpu.cpsr.i) {
             const uint32_t pending =
                 (g_ds_io.regs.irq.ime & 1u) != 0u
                     ? (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq))

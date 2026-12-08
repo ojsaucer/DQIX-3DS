@@ -133,21 +133,28 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
-## Interrupt boundary measured (2026-12-08, CTR-208)
+## Interrupt boundary unified (2026-12-08, CTR-209)
 
 With card + BIOS9 mapped the reset path runs **601,346 instructions** and both
 sides agree exactly (`completion=PASS`, all categories PASS), parking with a
 pending interrupt (`ie=if=0x00040000`, `ime=1`, `irqs=0`).
 
-Delivering it (`--irq-entry`) is where they diverge: the generated side enters
-the exception at `0x02000467` after 601,346 instructions, the reference at
-`0x020CAF0C` after 601,327, so `registers/cpsr/insns` **FAIL**. The generated
-side also enters with IRQ-mode `R13 = 0xFFFFFFFC`, an uninitialised bank.
+Delivering it (`--irq-entry`) now agrees exactly, at the same instruction on
+both halves: `gen_pc=ref_pc=0x020CAF0C` at 601,327, `registers/cpsr/memory/
+dispatch/completion/insns` all **PASS** (601,328/601,328), both ending at
+`0x01FF8004` in IRQ mode with LR `0x020CAF10`.
 
-Cause: the generated side tests for delivery inside `runtime_tick` (block end)
-while the reference tests at its own step boundary. One shared, documented
-instruction boundary is the fix; the gate above is the measurement that will
-show it.
+That came from one rule: **before any instruction**, tested through the
+per-instruction hook the emitted body already runs (`runtime_should_yield`),
+which latches the boundary and unwinds to the driver, where the exception is
+taken. The reference tests the same condition at the same place, and the
+return-address off-by-one (the generated half built LR one instruction early)
+is gone.
+
+The run now stops on a model gap, identical on both sides:
+`unmapped io: addr=0xFFFFFFFC pc=0x01FF8004` — the guest's ITCM IRQ trampoline
+pushes to an **uninitialised IRQ-mode stack** (`SP_irq = 0`). Nothing has
+written SP_irq by this point in the reset path.
 
 ## Card window (2026-12-08, CTR-206)
 
