@@ -77,6 +77,9 @@ ITCM_CONFIG=""
 ITCM_BIN=""
 EXPECTED_ITCM_FUNCTIONS=0
 CARD=""
+# Read under `set -u` whether or not --bios9 was given; an unset BIOS9 aborted
+# the gate before its first comparison.
+BIOS9=""
 
 EXPECTED_REF=60f6652e815a5b07e5ba63457ec951e65ffcb75d
 EXPECTED_CORE=90b6c510a7471c9c7146c0e8c8f5d9e6d7b13e57
