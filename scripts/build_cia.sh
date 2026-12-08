@@ -150,11 +150,16 @@ cp "$work/first.cia.normalized" "$ROOT/dist/$TARGET_NAME.cia"
 # drop the smoke pair.
 refresh_sums() {
     ( cd "$ROOT/dist"
-      # Globbed, not listed: whatever package is in dist/ gets a hash.
+      # Globbed, not listed: whatever shipping package is in dist/ gets a hash.
+      # The smoke packages are excluded on purpose: they were withdrawn from
+      # distribution (CTR-167) because they carry recompiled code generated from
+      # the owner's ROM, and a hash row is an advertisement for a file the
+      # project must not hand out (compliance audit F3, 2026-12-08).
+      FILES=$(printf '%s\n' *.3dsx *.cia | grep -v -- '-smoke\.') 
       if command -v sha256sum >/dev/null 2>&1; then
-          sha256sum *.3dsx *.cia > SHA256SUMS
+          sha256sum $FILES > SHA256SUMS
       else
-          shasum -a 256 *.3dsx *.cia > SHA256SUMS
+          shasum -a 256 $FILES > SHA256SUMS
       fi )
 }
 
