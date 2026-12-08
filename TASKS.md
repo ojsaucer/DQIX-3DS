@@ -2023,6 +2023,42 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-245 — The peer build runs, but its guest runtime never initialised
+- Owner: hardware. Status: **verified-hardware** for what the report contains;
+  the cause is **not yet proven**, and is not guessed below.
+- **Build `08bf2e0` ran** (`/3ds/dqix3ds/dqix3ds-report.json`, 1,042 B; the
+  32e3bbe report rotated to `.prev.json`). Frame block is now
+  `frames=600 sim_steps=600 dropped_steps=0 missed=0 on_time_bp=10000
+  min=16670 max=16745 mean=16707 p50/p95/p99=16750`, audio `underruns=0`,
+  `ticks_per_ms=268202`; card `{present:true,size:268435456,reads:0}`,
+  bios9 `{present:true,size:4096,reads:0}`.
+- **The report lost four sections at once: `guest`, `smoke`, `entry`, and the
+  `cpu`/`memory` digests** — only `render` remains. In `src/ctr/main.c` each of
+  those is conditional on its own success (`report.guest` on a non-NULL
+  `bank_id`, `report.smoke` on `smoke_ran`, `report.entry` on `entry_ran`, the
+  digests on `dq_game_runtime_cpu()`/`bus()`), and
+  `src/m2/smoke_bank.c:151` returns `register-failed` when
+  `dq_game_runtime_init()` fails. Entry's own path (`run_reset_entry`) needs
+  `dq_game_runtime_init()` and `dq_game_runtime_reset()` and touches no bank, so
+  the one step common to all three failures is **`dq_game_runtime_init()`, which
+  never reached `g_game_ready = true`** (src/core/game_runtime.c:192). The
+  frame loop then only presented: `sim_steps == frames == 600` and no 50 ms
+  slice, which is why this run is the cleanest frames yet.
+- **What is not established:** which init check failed. Init's failure returns
+  are the bus/alias/ITCM attach, `dq_ds_io_attach`, `dq_ds_vram_attach`, the
+  IPC mask write and `dq_runtime_init` — none of which changed in this build,
+  so the new `dq_ipc_enable_peer()` call is the only difference in executed code
+  but the causal link is **unproven**. The console prints the discriminator at
+  launch: `smoke   register-failed|reset-failed`, `entry   refused (runtime)`,
+  `bank    none` versus an id; those three lines name the failing call without
+  a guess.
+- Coverage unchanged: ARM9 36,240 B = 3.643%, ITCM 5,596 B, together 41,836 B
+  = 4.205%.
+- Next: make the report carry the reason (one build) instead of inferring it —
+  record init/register/reset outcomes as a `runtime` object beside `entry`, so
+  the next run answers this by measurement. `32e3bbe`'s source is in git if the
+  peer call turns out to be the trigger.
+
 ### CTR-244 — The IPC peer is armed on the device path, and the package is on the card
 - Owner: runtime / criterion 1. Status: **implemented-unverified** on hardware
   (built and uploaded; the console has not run it yet), **verified-host** for
