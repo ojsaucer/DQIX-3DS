@@ -1625,3 +1625,19 @@ the SD card root is the FTP root; `/cias/` is where installable packages go.
 A scan of every port on that host found no other listener. Every earlier
 "FTP server did not answer" note in this file was made against port 5000 and is
 therefore about the probe, not the console.
+
+## Console reports collected (2026-12-08, CTR-172)
+
+The three documents in `sdmc:/3ds/dqix3ds/` were pulled over FTP and archived in
+`benchmarks/2026-12-08-dqix3ds-*.json`. The app's own gate calls the current
+trace/report pair `consistent` (three digests compared, all equal) and the
+previous report `inconsistent` on the CPU digest, which is the older
+coprocessor-fault entry path rather than a disagreement about today's build.
+
+None of it is evidence about the sprite work, and the reason is measurable: the
+installed title's content file is 169,984 B, the size of the package that was on
+the card before CTR-171, while the CTR-170 package is 199,616 B and is still
+sitting in `/cias/`. The console is running the pre-CTR-169 binary. A second
+reason will outlive this cycle: the report's `build_id` is a constant
+(`m2-2026-12-05.1`) although `benchmarks/PROTOCOL.md` asks for a git short hash,
+so no report can name the binary that wrote it.

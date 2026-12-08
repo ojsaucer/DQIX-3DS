@@ -46,6 +46,41 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-172 — the card's reports are the old binary's, and nothing attributes a report to a build
+- Owner: coordinator. Status: **in progress** — the reports are collected and
+  archived; the launch that would produce CTR-170 evidence has not happened.
+- Collected over FTP (5021, anonymous) from `/3ds/dqix3ds/` and archived as
+  `benchmarks/2026-12-08-dqix3ds-{trace,report,report.prev}.json`:
+  trace `17a29496…b029f` (508 B), report `f5cc1a3e…bfda18` (1178 B), previous
+  report `32a1c2af…57df21` (1189 B).
+- The app's own gate, run on the pair as the protocol prescribes
+  (`bash scripts/check_m2_gate.sh --trace … --report …`):
+  - `dqix3ds-report.json` → `verdict: consistent`, `digests: 3 compared, all
+    equal`, exit 0. 600/600 frames, `missed: 0`, `p50 = p95 = p99 = 16750 µs`,
+    `budget_us 16750`, `on_time_bp 10000`, new3ds_xl, cia launch,
+    `speedup_enabled: true` (804 MHz), `app_mem_kb 126976`, audio ready with 0
+    underruns, `entry {pc 0x02000800, executed 1000, fault stop, detail
+    budget, ime 0}`.
+  - `dqix3ds-report.prev.json` → `verdict: inconsistent (1 field)`, exit 1: the
+    `cpu` digest differs (`37511621…` vs `c95e8fd1…`) because that run stopped
+    after 6 instructions with `fault: unimplemented, detail: coprocessor` at
+    `0x02000958`. That is the older entry path, and the difference is real, not
+    a registry drift.
+- **Which binary wrote them.** The installed title is
+  `…/title/00040000/0f093300/content/00000000.app`, **169,984 B**. The CIA that
+  was on the card before today was 170,432 B; the CTR-170 CIA is 199,616 B
+  (CTR-171). So the installed content is the older package, and every report on
+  the card comes from the pre-CTR-169 binary. CTR-169 and CTR-170 stay
+  `implemented-unverified`: the sprite decoder and its view have never executed
+  on the console. `/3ds/dqix3ds/` holds no `sprite.spr`, so the view did not run
+  either.
+- **Defect found (queued, not fixed here).** `benchmarks/PROTOCOL.md` requires
+  `build_id` to be `<git short hash>`; the app writes the constant
+  `m2-2026-12-05.1`, which has not changed since M2. A report therefore cannot
+  be tied to a binary at all — the size comparison above was the only available
+  discrimination. Until the report carries a stamp that moves with the source,
+  no report can promote anything past `implemented-unverified` on its own.
+
 ### CTR-171 — the console's FTP is on port 5021, and the package is on the card
 - Owner: coordinator. Status: **accepted** for the copy; the install is the
   owner's (FBI, from `sdmc:/cias/`).
