@@ -7,10 +7,12 @@
  */
 #include "harness.h"
 
+#include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/ds_vram.h"
 #include "dqix3ds/memory.h"
 
 #include <stdint.h>
+#include <string.h>
 
 #define RAM_BASE 0x02000000u
 
@@ -128,6 +130,41 @@ TEST_CASE(test_ds_vram_attach_rejects_second_block) {
     CHECK_EQ_INT(dq_ds_vram_attach(&vram, NULL), 0);
 }
 
+static uint32_t fixture_read(void *context, uint32_t address, unsigned width) {
+    (void)context;
+    (void)address;
+    (void)width;
+    return 0u;
+}
+
+/* CTR-247: on the console `dq_game_runtime_init` refused at its `vram` step
+ * because the bus I/O table was already holding ds_io's 13 regions plus the
+ * card and BIOS9 windows, leaving room for palette but not OAM. This pins the
+ * device's own attach order: with those 15 regions present, both VRAM blocks
+ * must still attach. */
+TEST_CASE(test_ds_vram_attach_fits_the_device_budget) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_vram vram;
+    CHECK(dq_bus_init(&bus, ram, sizeof ram, RAM_BASE));
+
+    const unsigned before_vram = DQ_DS_IO_REGION_COUNT + 2u;
+    for (unsigned i = 0; i < before_vram; ++i) {
+        dq_bus_io_region region;
+        memset(&region, 0, sizeof region);
+        region.base = 0x04000000u + i * 0x100u;
+        region.size = 4u;
+        region.read = fixture_read;
+        CHECK(dq_bus_attach_io(&bus, &region));
+    }
+    CHECK_EQ_INT(bus.io_count, (int)before_vram);
+
+    dq_ds_vram_init(&vram);
+    CHECK_EQ_INT(dq_ds_vram_attach(&vram, &bus), DQ_DS_VRAM_REGION_COUNT);
+    CHECK_EQ_INT(bus.io_count,
+                 (int)(before_vram + DQ_DS_VRAM_REGION_COUNT));
+}
+
 void test_ds_vram_all(void);
 void test_ds_vram_all(void) {
     test_ds_vram_palette_storage();
@@ -135,4 +172,5 @@ void test_ds_vram_all(void) {
     test_ds_vram_devices_are_independent();
     test_ds_vram_window_bounds();
     test_ds_vram_attach_rejects_second_block();
+    test_ds_vram_attach_fits_the_device_budget();
 }

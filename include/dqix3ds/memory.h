@@ -29,10 +29,14 @@
 extern "C" {
 #endif
 
-/* The runtime attaches 9 regions (7 DS I/O registers + 2 VRAM blocks), so the
- * table must hold at least that: a full table makes an attach fail, and a
- * failed attach is a named refusal, never a silent drop. */
-#define DQ_BUS_MAX_IO_REGIONS 16
+/* Every region the runtime attaches before the guest runs must fit: the DS I/O
+ * block (DQ_DS_IO_REGION_COUNT, 13), the card and BIOS9 ROM windows (2) and
+ * the two VRAM blocks (2) = 17. The old 16 left palette attached and OAM
+ * refused, so `dq_game_runtime_init` failed at its `vram` step on hardware
+ * (CTR-247, named by the report's `runtime.init`). Room is kept for the two
+ * DS-slot windows that can attach later; a full table still makes an attach
+ * fail visibly, never a silent drop. */
+#define DQ_BUS_MAX_IO_REGIONS 24
 #define DQ_BUS_MAX_RAM_ALIASES 4
 #define DQ_BUS_MAX_RAM_WINDOWS 2
 

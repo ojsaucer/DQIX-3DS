@@ -1,4 +1,12 @@
 #include "dqix3ds/game_runtime.h"
+
+/* CTR-247: the bus I/O table must hold every region this init attaches — ds_io
+ * (13), the card and BIOS9 windows (2) and VRAM (2) — or a later attach is
+ * refused and init fails at "vram", which is exactly what the console report
+ * named on build 22e50d2 with the old 16-entry table. */
+_Static_assert(DQ_BUS_MAX_IO_REGIONS >=
+                   DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 2u,
+               "bus I/O table must hold the device's own regions");
 #include "dqix3ds/anim_speed.h"
 #include "dqix3ds/rom_window.h"
 #include "dqix3ds/cp15_guest.h"
@@ -171,6 +179,8 @@ bool dq_game_runtime_init(void) {
     attach_registered_windows();
     dq_ds_vram_init(&g_game_vram);
     if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {
+        /* Both VRAM blocks or nothing: a half-attached pair grew the report's
+         * "vram" refusal on hardware (CTR-247). */
         g_game_init_refused = "vram";
         return false;
     }
