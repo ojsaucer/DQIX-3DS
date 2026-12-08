@@ -46,6 +46,37 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M3-003 — the ARM7's readiness event is decoded; the peer answers command 13
+- Owner: coordinator. Status: **verified-host** for the model; the gate entry is
+  `implemented-unverified` (see the failing one-sided run below).
+- **What the stop really is.** `ipc: sent=1 taken=1 send=0` at the stop: the
+  ARM9 enqueued command 13 exactly once and is polling `0x0211214C` at
+  `0x020D184C`, not retrying a full FIFO. `IE` there is `0x00040000` =
+  `IRQ_MASK_FIFO_RECEIVE_NOT_EMPTY` (`1 << 18`, the ARM9 SDK's own constant).
+- **The reply is decoded, not invented.** On the ARM7, `0x0238F814` is
+  `SendCommandToArm7(13, r0, 0)` with a `WaitByLoop` retry, and its only caller
+  at `0x0238FA28` loads `r0 = 1` before `bl 0x238F814`. The word layout comes
+  from the ARM9's own `IPC.cpp` union (bits 0-4 channel, bit 5 flag, bits 6+
+  argument), so the event word is `0x0D | (1 << 6)` = `0x4D`; the ARM9 handler
+  `func_020d18a4` does `if ((arg & 0x3F) == 1) data_0211214c = 1`.
+- **Model.** `dq_ipc` gained a receive FIFO (`dq_ipc_read_recv` pops it,
+  `IPCFIFOCNT` reports empty/full), the peer consumes the send FIFO (documented
+  zero-latency timing assumption; measured not to be the blocker, since only
+  one word was ever sent), and a send of channel 13 with argument low6 = 1 posts
+  `DQ_IPC_PEER_REPLY_WORD`. `ds_mmio` raises `DQ_GUEST_IF_IPC_RECEIVE` when the
+  receive FIFO goes non-empty — a latch, gated by IE/IME at delivery.
+- Fixtures: peer consumes 40 words with no full state; the reply appears once
+  and reads back as `0x4D`; an argument other than 1 is not answered; the MMIO
+  path raises bit 18 and `dq_guest_irq_enter` then enters with IE/IME set.
+  Unit suite **274,850 checks, 0 failures**.
+- **Measured, one-sided:** `--irq-entry` now exists and with it the generated
+  side takes the exception at the boundary (`entries=1`, `if=0x00040000`) and
+  the run then diverges from the reference (`601,347` vs `2,000,000` steps,
+  `registers=FAIL`) because the reference half has no exception model. Delivery
+  therefore defaults **off**; the gate runs with `entry=off` and stays `PASS`
+  at 601,346 with the reply pending, which is the honest state: the interrupt is
+  armed, the two-sided comparison has not yet been extended across it.
+
 ### M3-002 — CLZ implemented; the exception is taken at a dispatch boundary
 - Owner: coordinator. Status: **verified-host** (host suite + gates; no hardware).
   M3 cycle 2 of OA-023 option 1; the IPC peer is still untouched.

@@ -366,7 +366,16 @@ static void reg_ipc_write(void *context, uint32_t address, uint32_t value,
         dq_ipc_write_control(&io->ipc, (uint16_t)value);
         return;
     }
-    if (off == 8u) dq_ipc_write_send(&io->ipc, value);
+    if (off == 8u) {
+        const uint32_t before = io->ipc.recv_count;
+        dq_ipc_write_send(&io->ipc, value);
+        /* The receive FIFO becoming non-empty is a hardware event: IF latches
+         * whether or not IE enables it. Which source bit that is comes from
+         * the ARM9's own SDK, IRQ_MASK_FIFO_RECEIVE_NOT_EMPTY = 1 << 18. */
+        if (before == 0u && io->ipc.recv_count != 0u) {
+            dq_guest_irq_raise(&io->irq, DQ_GUEST_IF_IPC_RECEIVE);
+        }
+    }
 }
 
 /* VRAMCNT_A..H: eight one-byte bank-control registers at 0x04000240..47.

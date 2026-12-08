@@ -12,6 +12,8 @@ void dq_ipc_enable_peer(dq_ipc *ipc) {
     ipc->peer_active = true;
     ipc->peer_send = 8u;
     ipc->peer_advances = 0u;
+    ipc->peer_words_taken = 0u;
+    ipc->peer_replies = 0u;
 }
 
 uint32_t dq_ipc_peer_command_mask(void) {
@@ -54,7 +56,8 @@ uint16_t dq_ipc_read_control(const dq_ipc *ipc) {
     /* Status bits, from the FIFO state this model actually has. */
     if (ipc->send_count == 0u) v |= DQ_IPC_CNT_SEND_EMPTY;
     if (ipc->send_count >= DQ_IPC_FIFO_DEPTH) v |= DQ_IPC_CNT_SEND_FULL;
-    v |= DQ_IPC_CNT_RECV_EMPTY; /* no peer, so nothing to receive */
+    if (ipc->recv_count == 0u) v |= DQ_IPC_CNT_RECV_EMPTY;
+    if (ipc->recv_count >= DQ_IPC_FIFO_DEPTH) v |= DQ_IPC_CNT_RECV_FULL;
     return v;
 }
 
@@ -89,13 +92,34 @@ void dq_ipc_write_send(dq_ipc *ipc, uint32_t value) {
         value;
     ipc->send_count++;
     ipc->words_sent++;
+    if (ipc->peer_active) {
+        /* The partner reads the word out at once (see dq_ipc_enable_peer):
+         * the slot is free again before the ARM9 looks at IPCFIFOCNT. */
+        ipc->send_head = (ipc->send_head + 1u) % DQ_IPC_FIFO_DEPTH;
+        ipc->send_count--;
+        ipc->peer_words_taken++;
+    }
+    /* The one answered command (see dq_ipc_enable_peer): channel 13 with the
+     * argument's low six bits 1 gets the ARM7's readiness event back. */
+    if (ipc->peer_active &&
+        (value & 0x1Fu) == DQ_IPC_PEER_REPLY_COMMAND &&
+        ((value >> 6u) & 0x3Fu) == DQ_IPC_PEER_REPLY_ARGUMENT_LOW6 &&
+        ipc->recv_count < DQ_IPC_FIFO_DEPTH) {
+        ipc->recv_fifo[(ipc->recv_head + ipc->recv_count) % DQ_IPC_FIFO_DEPTH] =
+            DQ_IPC_PEER_REPLY_WORD;
+        ipc->recv_count++;
+        ipc->peer_replies++;
+    }
 }
 
 bool dq_ipc_read_recv(dq_ipc *ipc, uint32_t *value) {
     if (!ipc) return false;
     ipc->recv_reads++;
-    (void)value; /* never written: the FIFO is empty, there is no peer */
-    return false;
+    if (ipc->recv_count == 0u) return false;
+    if (value) *value = ipc->recv_fifo[ipc->recv_head];
+    ipc->recv_head = (ipc->recv_head + 1u) % DQ_IPC_FIFO_DEPTH;
+    ipc->recv_count--;
+    return true;
 }
 
 uint32_t dq_ipc_pending_sends(const dq_ipc *ipc) {

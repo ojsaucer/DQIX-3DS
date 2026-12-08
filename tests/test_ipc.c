@@ -66,6 +66,47 @@ TEST_CASE(test_ipc_peer_walks_down_to_zero_and_stops) {
     CHECK_EQ_INT(ipc.peer_advances, 8u);
 }
 
+TEST_CASE(test_ipc_peer_consumes_the_send_fifo) {
+    dq_ipc alone;
+    dq_ipc partnered;
+    dq_ipc_init(&alone);
+    dq_ipc_init(&partnered);
+    dq_ipc_enable_peer(&partnered);
+    dq_ipc_write_control(&alone, DQ_IPC_CNT_ENABLE);
+    dq_ipc_write_control(&partnered, DQ_IPC_CNT_ENABLE);
+
+    /* Without a partner sixteen words fill the FIFO and the seventeenth is
+     * dropped; that is the state the ARM9's retry loop cannot leave. */
+    for (unsigned i = 0; i < DQ_IPC_FIFO_DEPTH; i++) {
+        dq_ipc_write_send(&alone, i);
+    }
+    CHECK_EQ_INT(alone.send_count, DQ_IPC_FIFO_DEPTH);
+    CHECK_EQ_INT(dq_ipc_read_control(&alone) & DQ_IPC_CNT_SEND_FULL,
+                 DQ_IPC_CNT_SEND_FULL);
+    dq_ipc_write_send(&alone, 0xFFFFu);
+    CHECK_EQ_INT(alone.words_dropped_full, 1u);
+    CHECK_EQ_INT(alone.send_count, DQ_IPC_FIFO_DEPTH);
+
+    /* With the partner, every word is read out at once: no slot is ever
+     * full, so `SendCommandToArm7` succeeds on its first attempt. */
+    for (unsigned i = 0; i < 40u; i++) {
+        dq_ipc_write_send(&partnered, i);
+        CHECK_EQ_INT(partnered.send_count, 0u);
+    }
+    CHECK_EQ_INT(partnered.words_sent, 40u);
+    CHECK_EQ_INT(partnered.peer_words_taken, 40u);
+    CHECK_EQ_INT(partnered.words_dropped_full, 0u);
+    CHECK_EQ_INT(dq_ipc_read_control(&partnered) & DQ_IPC_CNT_SEND_FULL, 0u);
+    CHECK_EQ_INT(dq_ipc_read_control(&partnered) & DQ_IPC_CNT_SEND_EMPTY,
+                 DQ_IPC_CNT_SEND_EMPTY);
+
+    /* It is a consumer, not a reply: the receive FIFO stays empty. */
+    uint32_t value = 0u;
+    CHECK(!dq_ipc_read_recv(&partnered, &value));
+    CHECK_EQ_INT(dq_ipc_read_control(&partnered) & DQ_IPC_CNT_RECV_EMPTY,
+                 DQ_IPC_CNT_RECV_EMPTY);
+}
+
 TEST_CASE(test_ipc_peer_does_not_touch_control) {
     dq_ipc ipc;
     dq_ipc_init(&ipc);
@@ -109,5 +150,6 @@ void test_ipc_all(void) {
     test_ipc_peer_advances_only_on_matching_echo();
     test_ipc_peer_walks_down_to_zero_and_stops();
     test_ipc_peer_does_not_touch_control();
+    test_ipc_peer_consumes_the_send_fifo();
     test_ipc_peer_registration_is_shared_ram_side1_bits_c_and_d();
 }

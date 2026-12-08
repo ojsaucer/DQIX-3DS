@@ -1,10 +1,11 @@
 # M3 delivery layer — plan (first cycle in progress)
 
-Status: **in progress**, cycles 1–2 (OA-023 option 1, chosen by the owner
+Status: **in progress**, cycles 1–3 (OA-023 option 1, chosen by the owner
 2026-12-07). The install site is measured, the entry primitive has its
-fixtures, CLZ executes, and the exception is taken at a dispatch boundary in
-the harness (M3-001, M3-002). The peer (step 3) is untouched. No emulator or
-hardware result exists.
+fixtures, CLZ executes, the exception is taken at a dispatch boundary in the
+harness, and the peer answers command 13 with the ARM7's decoded readiness
+event (M3-001..M3-003). Delivery is opt-in because the reference half of the
+comparison has no exception model. No emulator or hardware result exists.
 
 ## Why M2 stops where it does
 
@@ -87,8 +88,11 @@ measured path raises a request: the gate prints `if=0x00000000`.
    function (a bank cannot be interrupted mid-function); the gate reports
    `entries=0` because no request is pending. The return path (`subs pc, lr, #4`
    through the BIOS stub) is still not executed by any test.
-3. Wiring is in place; next is the peer, since only a pending request makes the
-   dispatcher run: a table of ARM9→ARM7 commands whose replies the
+3. **Started** — the peer answers exactly one command: a send of channel 13
+   with argument low6 = 1 posts `0x4D` (the ARM7's own readiness event from
+   `0x0238FA28`), the receive FIFO reports non-empty and IF bit 18 latches.
+   The gate now stops with `if=0x00040000` pending and `entry=off`. Next is the
+   rest of this step: a table of ARM9→ARM7 commands whose replies the
    harness (and, later, the runtime) enqueue, starting with `0xD` → argument
    low six bits `= 1`, delivered as a FIFO-receive IRQ.
 
@@ -101,7 +105,9 @@ measured path raises a request: the gate prints `if=0x00000000`.
 - A host fixture covers entry and the masked cases (I set, IF clear, IME
   clear) — satisfied; the return fixture needs the dispatcher path and stays
   deferred to the cycle that raises a real request.
-- The gate prints the new stop; the old stop stays pinned in the records.
+- The gate prints the new stop; the old stop stays pinned in the records. The
+  current stop is still 601,346 with the reply pending, because extending the
+  comparison across the exception needs the reference half to model one first.
 
 ## Rejected
 

@@ -79,9 +79,11 @@ Gate: *recompiled ARM9 boots to first town; scripted differential evidence.*
   (not a failure); the interpreter, image census and device census gates pass;
   the M2 smoke build ran one recompiled function on a New 3DS XL with a
   host-matching digest.
-- In progress: the delivery layer ADR-015 assigns to M3 — CLZ is implemented,
-  `dq_guest_irq_enter()` exists with masked-case fixtures, and the harness takes
-  an exception at a dispatch boundary before each recompiled function. No
-  interrupt is pending on the measured path, so the stop has not moved.
+- In progress: the delivery layer ADR-015 assigns to M3 — CLZ executes,
+  `dq_guest_irq_enter()` has masked-case fixtures, the harness takes an
+  exception at a dispatch boundary, and the IPC peer answers command 13 with
+  the ARM7's decoded readiness word, so IF bit 18 is pending at the stop
+  (`if=0x00040000`). Delivery stays opt-in until the reference half of the
+  comparison models exceptions too; the stop is still 601,346.
 - Not started: the ARM7 peer for IPC command `0xD`, which is the only way past
   the wait and is deliberately last.

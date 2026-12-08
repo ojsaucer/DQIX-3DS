@@ -716,6 +716,11 @@ unsigned char g_nds_unwinding = 0;
 bool g_step_limit_hit = false;
 /* Exceptions entered at a dispatch boundary (M3-002). */
 static uint32_t g_irq_entries = 0;
+/* Delivery is opt-in (--irq-entry). The reference half of the comparison has
+ * no exception model, so taking one on the generated side alone makes the two
+ * halves disagree; the gate therefore runs with delivery off and the flag
+ * exists to measure the one-sided result explicitly. */
+static bool g_irq_entry_enabled = false;
 uint32_t g_last_data_addr[2]{};
 uint32_t g_last_code_pc[2]{};
 uint32_t g_memt_itcm_limit = 0;
@@ -968,6 +973,9 @@ void runtime_link_fallthrough(NdsLinkSlot* slot) {
  * expresses, so it receives pc - 4. With IF empty this never fires, which is
  * why the reset gate's stop does not move. */
 static bool deliver_irq_before(uint32_t* pc) {
+    if (!g_irq_entry_enabled) {
+        return false;
+    }
     dq_guest_cpu* cpu = dq_cpu_bind(&g_cpu);
     if (cpu == nullptr || (cpu->cpsr & DQ_CPSR_I_BIT) != 0u) {
         return false;
@@ -1460,7 +1468,7 @@ int run_switch_checks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--irq-entry] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
@@ -1473,6 +1481,11 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--check-function") == 0) {
             return run_const_checks();
+        }
+        if (std::strcmp(argv[i], "--irq-entry") == 0) {
+            g_irq_entry_enabled = true;
+            ++i;
+            continue;
         }
         if (std::strcmp(argv[i], "--inject-dispatch-miss") == 0) {
             g_inject_dispatch_miss = true;
@@ -1633,10 +1646,14 @@ int main(int argc, char** argv) {
                     gen.r[15] & ~1u);
         nl_out();
     }
-    std::printf("irq: ie=0x%08X if=0x%08X ime=%u entries=%u t0=0x%04X",
+    std::printf("irq: ie=0x%08X if=0x%08X ime=%u entry=%s irqs=%u t0=0x%04X",
                 g_ds_io.regs.irq.ie, dq_guest_irq_read_if(&g_ds_io.regs.irq),
-                g_ds_io.regs.irq.ime, g_irq_entries,
-                g_ds_io.regs.irq.timers[0].counter);
+                g_ds_io.regs.irq.ime, g_irq_entry_enabled ? "on" : "off",
+                g_irq_entries, g_ds_io.regs.irq.timers[0].counter);
+    nl_err();
+    std::printf("ipc: sent=%u taken=%u send=%u dropped=%u",
+                g_ds_io.regs.ipc.words_sent, g_ds_io.regs.ipc.peer_words_taken,
+                g_ds_io.regs.ipc.send_count, g_ds_io.regs.ipc.words_dropped_full);
     nl_err();
     std::printf("compare: registers=%s cpsr=%s memory=%s dispatch=%s completion=%s wait=%s insns=%s (%u/%u)",
                 regs ? "PASS" : "FAIL", gen.cpsr == ref.cpsr ? "PASS" : "FAIL",

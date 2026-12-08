@@ -43,6 +43,21 @@ extern "C" {
 
 #define DQ_IPC_FIFO_DEPTH 16u
 
+/* The ARM7's readiness event, decoded from its own image.
+ *
+ * Sender: 0x0238F814 on the ARM7 is `SendCommandToArm7(13, r0, 0)` with a
+ * `WaitByLoop` retry, and its only caller at 0x0238FA28 loads r0 = 1 before
+ * `bl 0x238F814` (file-virtual addresses in arm7.bin, loaded at 0x02380000).
+ * Word layout, from the ARM9's own IPC.cpp union: bits 0-4 channel, bit 5
+ * flag, bits 6+ argument. So the event word is `0x0D | (1 << 6)` = 0x4D.
+ *
+ * The ARM9 side waiting for it: func_020d18a4 does `if ((arg & 0x3F) == 1)
+ * data_0211214c = 1`, and 0x0211214C is what func_020d16b0 polls at
+ * 0x020D184C. IE at that stop is 1 << 18, FIFO receive not empty. */
+#define DQ_IPC_PEER_REPLY_WORD (0x0Du | (1u << 6))
+#define DQ_IPC_PEER_REPLY_COMMAND 0x0Du
+#define DQ_IPC_PEER_REPLY_ARGUMENT_LOW6 1u
+
 /* Shared IPC control block in main RAM (0x02000000-0x023FFFFF), the one part
  * of the handshake that is *not* a register: both CPUs address it directly.
  *
@@ -104,18 +119,29 @@ typedef struct dq_ipc {
     uint32_t send_head;
     uint32_t send_count;
 
+    /* ARM7 -> ARM9 words, in arrival order. The peer model posts exactly one
+     * (DQ_IPC_PEER_REPLY_WORD) so far; nothing else may fill it. */
+    uint32_t recv_fifo[DQ_IPC_FIFO_DEPTH];
+    uint32_t recv_head;
+    uint32_t recv_count;
+    uint32_t peer_replies;
+
     /* Optional sync partner, modelled from the game's own ARM7 firmware.
      * Disabled by default so the bare ARM9-side model stays unchanged. */
     bool peer_active;
     uint8_t peer_send;        /* nibble the partner currently sends */
     uint32_t peer_advances;   /* times the ARM9 echoed it and it stepped */
+    /* Words the peer read out of the ARM9's send FIFO. The model's partner
+     * reads immediately (see dq_ipc_enable_peer), so this equals words_sent
+     * while the FIFO is enabled. */
+    uint32_t peer_words_taken;
 
     /* Diagnostics: what the guest actually did. */
     uint32_t sync_writes;
     uint32_t control_writes;
     uint32_t words_sent;
     uint32_t words_dropped_full;
-    uint32_t recv_reads;      /* reads of IPCFIFORECV, always empty here */
+    uint32_t recv_reads;      /* reads of IPCFIFORECV */
     uint32_t cleared_send;    /* IPCFIFOCNT bit 3 (clear send FIFO) writes */
 } dq_ipc;
 
@@ -136,7 +162,20 @@ void dq_ipc_init(dq_ipc *ipc);
  *   0x02386c18  bge  loop
  * The ARM9 side (0x020CADA4..0x020CADEC) reads the nibble, echoes it, and
  * waits for the received nibble to change, so one echo advances the partner
- * by one and the wait ends on the next read. */
+ * by one and the wait ends on the next read.
+ *
+ * It also makes the partner CONSUME the ARM9's send FIFO, immediately and
+ * completely. The ARM9's `SendCommandToArm7` (0x020C9D74) returns
+ * `SendQueueFull` while IPCFIFOCNT bit 1 is set and the caller retries in a
+ * `WaitByLoop(1)` loop (`func_020d1564`); on hardware the ARM7 reads
+ * IPCFIFORECV and frees the slot, and without a consumer that loop cannot end.
+ * An immediate read is the zero-latency form of that documented fact.
+ *
+ * Finally, it answers ONE command: a send whose channel is 13 and whose
+ * argument's low six bits are 1 posts DQ_IPC_PEER_REPLY_WORD into the receive
+ * FIFO. That is the ARM7's own readiness event (sender site in the comment on
+ * DQ_IPC_PEER_REPLY_WORD), the event `func_020d16b0` waits for. Every other
+ * command is still silent: the model cites a producer or says nothing. */
 void dq_ipc_enable_peer(dq_ipc *ipc);
 
 /* The side-1 mask word the ARM7 peer's boot registration leaves at

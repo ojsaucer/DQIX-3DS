@@ -14,6 +14,8 @@
 #include "harness.h"
 
 #include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/guest_irq.h"
+#include "dqix3ds/ipc.h"
 #include "dqix3ds/memory.h"
 
 #include <stdint.h>
@@ -739,10 +741,54 @@ TEST_CASE(test_ds_io_delivery_is_gated_by_ie_ime_and_cpsr_i) {
     CHECK_EQ_INT(io.deliveries, 1u);
 }
 
+TEST_CASE(test_ds_io_ipc_receive_raises_the_fifo_irq) {
+    uint8_t ram[16];
+    dq_bus bus;
+    dq_ds_io io;
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+    dq_ipc_enable_peer(&io.ipc);
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_IPCFIFOCNT, DQ_IPC_CNT_ENABLE));
+    CHECK_EQ_INT(dq_guest_irq_read_if(&io.irq), 0u);
+
+    /* Command 13 with argument low six bits 1 is the one command the peer
+     * answers (ARM7 send site 0x0238FA28). Its event word arrives in the
+     * receive FIFO, and IF bit 18 latches. */
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IPCFIFOSEND, DQ_IPC_PEER_REPLY_WORD));
+    CHECK_EQ_INT(dq_guest_irq_read_if(&io.irq), DQ_GUEST_IF_IPC_RECEIVE);
+    CHECK_EQ_INT(io.ipc.peer_words_taken, 1u);
+    CHECK_EQ_INT(io.ipc.peer_replies, 1u);
+
+    uint32_t received = 0u;
+    CHECK(dq_ipc_read_recv(&io.ipc, &received));
+    CHECK_EQ_INT(received, DQ_IPC_PEER_REPLY_WORD);
+    CHECK(!dq_ipc_read_recv(&io.ipc, &received));
+
+    /* IF is the hardware latch; delivery still needs IE and IME. The reset
+     * path's IE is exactly this bit once the IPC handler is installed. */
+    dq_guest_irq_write_ie(&io.irq, DQ_GUEST_IF_IPC_RECEIVE);
+    dq_guest_irq_write_ime(&io.irq, 1u);
+    dq_guest_cpu cpu;
+    CHECK(dq_cpu_init(&cpu));
+    cpu.cpsr = 0x13u; /* SVC, I clear */
+    CHECK_EQ_INT(dq_guest_irq_enter(&io.irq, &cpu, 0x020D184Cu, 0x01FF8000u),
+                 DQ_GUEST_IRQ_ENTERED);
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_IRQ);
+
+    /* A command whose argument is not 1 is not answered: the FIFO stays empty
+     * and no new bit is raised. */
+    dq_guest_irq_acknowledge(&io.irq, DQ_GUEST_IF_IPC_RECEIVE);
+    CHECK_EQ_INT(dq_guest_irq_read_if(&io.irq), 0u);
+    CHECK(dq_bus_write32(&bus, DQ_DS_REG_IPCFIFOSEND,
+                         0x0Du | (2u << 6)));
+    CHECK_EQ_INT(dq_guest_irq_read_if(&io.irq), 0u);
+    CHECK_EQ_INT(io.ipc.peer_replies, 1u);
+}
+
 void test_ds_mmio_all(void);
 void test_ds_mmio_all(void) {
     test_ds_io_reset_values();
     test_ds_io_dispcnt_is_stored_and_named();
+    test_ds_io_ipc_receive_raises_the_fifo_irq();
     test_ds_io_dispcntsub_is_stored_and_named();
     test_ds_io_ime_masks_to_bit_zero();
     test_ds_io_vcount_reads_zero_and_ignores_writes();

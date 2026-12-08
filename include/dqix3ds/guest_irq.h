@@ -82,6 +82,10 @@ extern "C" {
 #define DQ_GUEST_IF_TIMER1 (1u << 4)
 #define DQ_GUEST_IF_TIMER2 (1u << 5)
 #define DQ_GUEST_IF_TIMER3 (1u << 6)
+/* FIFO receive not empty: the ARM9's own SDK defines it as bit 18
+ * (NitroSDK/Interrupts.h: IRQ_MASK_FIFO_RECEIVE_NOT_EMPTY (1 << 18)), and the
+ * reset path's IE at the stop is exactly this bit. */
+#define DQ_GUEST_IF_IPC_RECEIVE (1u << 18)
 
 /* Timer control bits (GBATEK, "GBA Timers"). */
 #define DQ_TIMER_PRESCALE_MASK 0x0003u
@@ -140,6 +144,10 @@ void dq_guest_irq_write_ie(dq_guest_irq *irq, uint32_t mask);
 void dq_guest_irq_write_ime(dq_guest_irq *irq, uint32_t value);
 uint32_t dq_guest_irq_read_if(const dq_guest_irq *irq);
 void dq_guest_irq_acknowledge(dq_guest_irq *irq, uint32_t mask);
+
+/* Raises request bits (latched in IF). The device model that owns the source
+ * calls this; IE/IME still gate delivery, so raising a bit never delivers. */
+void dq_guest_irq_raise(dq_guest_irq *irq, uint32_t bits);
 
 /* Advances every started, non-cascaded timer by `guest_cycles` and raises the
  * timer's IF bit once per overflow when control bit 6 is set. Order is timer

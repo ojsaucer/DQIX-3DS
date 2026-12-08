@@ -75,6 +75,13 @@ void dq_guest_irq_acknowledge(dq_guest_irq *irq, uint32_t mask) {
     irq->iflags &= ~mask;
 }
 
+void dq_guest_irq_raise(dq_guest_irq *irq, uint32_t bits) {
+    if (irq == NULL) {
+        return;
+    }
+    irq->iflags |= bits;
+}
+
 /* Advances one started timer by `ticks` counted increments, applying reload on
  * each wrap. Returns the number of wraps. Split out so the multi-wrap case is
  * arithmetic rather than a loop over guest cycles. */
