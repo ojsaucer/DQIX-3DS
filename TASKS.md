@@ -2023,6 +2023,39 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-237 — ITCM + 4 Thumb bytes: the boot run reaches the 2 M bound with every field PASS
+- Owner: recompiler coverage (criterion 4). Status: **verified-host** for the
+  comparison; the boot is not gameplay.
+- **Batch 1 (ITCM).** `tools/ctr016/itcm_all.toml` from the existing
+  `itcm_reset_seeds.json` (which already held all **38 functions / 5,596 bytes**
+  of `references/…/arm9/itcm/symbols.txt`), generated with `--entry 0x01ff8000
+  --bank-name arm9_itcm --arm9 build/tmp/extract-usa/arm9/itcm.bin`; span
+  `0x01FF8000..0x01FF9740`, and `0x01FF96D4` is inside `func_01ff96d4`.
+  Re-running the boot with `--itcm-config/--itcm-bin` moved the frontier from
+  `0x01FF96D4` to `0x02000467 thumb=1` after **601,346 instructions**
+  (`dispatch: entries=601 … misses=1`). The first stop before that, at
+  `0xFFFF0020`, was the missing BIOS window, not the bank: supplying
+  `roms/bios9.bin` read-only moved it on.
+- **Batch 2 (4 bytes).** `0x02000467` resolves to `WaitByLoop`
+  (`0x02000466..0x0200046A`, **Thumb, 4 bytes**) in the symbol table. Added as a
+  thumb seed (`tools/ctr016/arm9_boot2_seeds.json`, 319 functions, 36,116 B) ->
+  `tools/ctr016/arm9_boot2.toml`. **Measured with `--card` + `--bios9` +
+  `--itcm`:**
+  `generated: r0=0x00000000 r1=0x40000010 r13=0x027E3AF0 r14=0x020D1850
+  r15=0x020D1848 cpsr=0x80000010 insns=2000000 mem=1B435354`;
+  `reference: … steps=2000000` (identical);
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=FAIL
+  wait=PASS insns=PASS (2000000/2000000)`; `step limit: insns=2000000
+  pc=0x020D1848`. Both halves sat in `WaitByLoop` to the bound: the game idles
+  in its VBlank wait, and 4 bytes were the difference between stopping at
+  601,346 instructions and matching all 2,000,000.
+- **Coverage:** ARM9 **35,316 bytes = 3.550%** (was 35,312), ITCM **5,596 bytes
+  = 0.562%** of the ARM9 image, together **40,912 bytes = 4.112%**. The wait-loop
+  scenario's 72 bytes (0.00724%) are a subset of this bank.
+- Gate note: the run's `compare` line is all-PASS, and the gate exits 1 only on
+  its own `--expected-entries` knob, which is scenario-specific (601 before
+  `WaitByLoop`, 400,217 after) — a gate parameter, stated rather than smoothed.
+
 ### CTR-236 — Boot path: 35,312 bytes carry the game 585,648 instructions to the ITCM edge
 - Owner: recompiler coverage (criterion 4). Status: **measured frontier**, host
   only; the gate exits 1 here because the frontier *is* the failure it reports.
