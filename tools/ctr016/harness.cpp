@@ -1659,9 +1659,10 @@ int main(int argc, char** argv) {
                 g_stats.bad_entries, g_stats.dispatch_misses);
     nl_out();
     if (g_ds_io.regs.dma_transfers != 0u || g_ds_io.regs.dma_refusals != 0u) {
-        std::printf("dma: transfers=%u units=%u refusals=%u",
+        std::printf("dma: transfers=%u units=%u refusals=%u refused=%s",
                     g_ds_io.regs.dma_transfers, g_ds_io.regs.dma_units,
-                    g_ds_io.regs.dma_refusals);
+                    g_ds_io.regs.dma_refusals,
+                    dq_ds_dma_refusal_name(g_ds_io.regs.dma_refused));
         nl_out();
     }
     // Say whether the read-only card window was supplied and how much of the

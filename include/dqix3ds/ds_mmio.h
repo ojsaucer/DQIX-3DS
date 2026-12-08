@@ -243,6 +243,22 @@ typedef bool (*dq_ds_dma_read_fn)(void *context, uint32_t address,
 typedef bool (*dq_ds_dma_write_fn)(void *context, uint32_t address,
                                    unsigned width, uint32_t value);
 
+/* Why a DMA enable could not be retired. Every refusal leaves enable set, so
+ * the guest's own wait reaches a measured bound instead of running on invented
+ * data; the name says which condition stopped it. Stable, machine-parsable
+ * ("start-mode", "irq-on-end", "no-memory", "zero-length", "misaligned",
+ * "source-control", "access"), never NULL. */
+typedef enum dq_ds_dma_refusal {
+    DQ_DS_DMA_REFUSED_NONE = 0,
+    DQ_DS_DMA_REFUSED_START_MODE,
+    DQ_DS_DMA_REFUSED_IRQ_ON_END,
+    DQ_DS_DMA_REFUSED_NO_MEMORY,
+    DQ_DS_DMA_REFUSED_ZERO_LENGTH,
+    DQ_DS_DMA_REFUSED_MISALIGNED,
+    DQ_DS_DMA_REFUSED_SOURCE_CONTROL,
+    DQ_DS_DMA_REFUSED_ACCESS
+} dq_ds_dma_refusal;
+
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
@@ -271,6 +287,10 @@ typedef struct dq_ds_io {
     uint32_t dma_transfers;  /* immediate transfers retired */
     uint32_t dma_units;      /* 16/32-bit units copied by them */
     uint32_t dma_refusals;   /* enables that could not be retired honestly */
+    /* Why the most recent enable was refused. A count alone cannot say whether
+     * a guest spinning on enable is waiting on a VBlank start, a missing
+     * memory owner or a misaligned address (CTR-205). */
+    dq_ds_dma_refusal dma_refused;
 
     /* The delivery point's own counters. `deliveries` counts steps whose
      * request was deliverable (IME, IE and CPSR.I permitting); the exception
@@ -340,6 +360,9 @@ const char *dq_ds_io_named_list(void);
  * `dq_ds_io_register_name`. A refusal is then reported as a named device that
  * is refused, which is a different fact from an unnamed address. */
 const char *dq_ds_io_refused_name(uint32_t address);
+
+/* Stable name for a DMA refusal reason (see dq_ds_dma_refusal). */
+const char *dq_ds_dma_refusal_name(dq_ds_dma_refusal reason);
 
 #ifdef __cplusplus
 }

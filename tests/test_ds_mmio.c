@@ -561,6 +561,9 @@ TEST_CASE(test_ds_io_dma_block_stores_channels) {
     /* Channel 3's 0xBEEF above also set enable, with no accessors, so two
      * enables have been refused here. */
     CHECK_EQ_INT(io.dma_refusals, 2u);
+    /* The refusal is named, so a stall can say why instead of only how many
+     * (CTR-205). */
+    CHECK(strcmp(dq_ds_dma_refusal_name(io.dma_refused), "no-memory") == 0);
 
     /* The block ends at +0xE0: one byte further is not a DMA register. */
     const uint32_t faults = bus.fault_count;
@@ -638,6 +641,7 @@ TEST_CASE(test_ds_io_dma_immediate_transfer_retires) {
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA1 + 4u, RAM_BASE + 0x90u));
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA1 + 8u, 0x90000002u));
     CHECK_EQ_INT(io.dma_refusals, 1u);
+    CHECK(strcmp(dq_ds_dma_refusal_name(io.dma_refused), "start-mode") == 0);
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA1 + 10u, &half));
     CHECK_EQ_INT(half, 0x9000u);
     CHECK(dq_bus_read16(&bus, RAM_BASE + 0x90u, &half));
@@ -646,6 +650,9 @@ TEST_CASE(test_ds_io_dma_immediate_transfer_retires) {
     /* A zero length is refused rather than given an invented meaning. */
     CHECK(dq_bus_write32(&bus, DQ_DS_REG_DMA2 + 8u, 0x80000000u));
     CHECK_EQ_INT(io.dma_refusals, 2u);
+    CHECK(strcmp(dq_ds_dma_refusal_name(io.dma_refused), "zero-length") == 0);
+    CHECK(strcmp(dq_ds_dma_refusal_name(DQ_DS_DMA_REFUSED_ACCESS), "access") == 0);
+    CHECK(strcmp(dq_ds_dma_refusal_name(DQ_DS_DMA_REFUSED_NONE), "none") == 0);
     CHECK(dq_bus_read16(&bus, DQ_DS_REG_DMA2 + 10u, &half));
     CHECK_EQ_INT(half, 0x8000u);
 }

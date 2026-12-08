@@ -228,23 +228,39 @@ static void dma_retire_immediate(dq_ds_io *io, unsigned channel) {
      * timing, a DMA-interrupt end and a missing memory owner are refusals: the
      * enable bit stays set, so a guest waiting on it stops at a measured bound
      * instead of running on invented data. */
-    if ((cnt_h & DQ_DS_DMA_START_MASK) != DQ_DS_DMA_START_IMMEDIATE ||
-        (cnt_h & DQ_DS_DMA_IRQ_ON_END) != 0u || io->dma_read == NULL ||
-        io->dma_write == NULL) {
+    if ((cnt_h & DQ_DS_DMA_START_MASK) != DQ_DS_DMA_START_IMMEDIATE) {
         io->dma_refusals++;
+        io->dma_refused = DQ_DS_DMA_REFUSED_START_MODE;
+        return;
+    }
+    if ((cnt_h & DQ_DS_DMA_IRQ_ON_END) != 0u) {
+        io->dma_refusals++;
+        io->dma_refused = DQ_DS_DMA_REFUSED_IRQ_ON_END;
+        return;
+    }
+    if (io->dma_read == NULL || io->dma_write == NULL) {
+        io->dma_refusals++;
+        io->dma_refused = DQ_DS_DMA_REFUSED_NO_MEMORY;
         return;
     }
     const unsigned width = (cnt_h & DQ_DS_DMA_SIZE_32BIT) ? 4u : 2u;
     /* A zero length is not given a meaning here: GBATEK states the field is a
      * unit count but the transfer has not been observed on this path. */
-    if (count == 0u || (sad & (width - 1u)) != 0u || (dad & (width - 1u)) != 0u) {
+    if (count == 0u) {
         io->dma_refusals++;
+        io->dma_refused = DQ_DS_DMA_REFUSED_ZERO_LENGTH;
+        return;
+    }
+    if ((sad & (width - 1u)) != 0u || (dad & (width - 1u)) != 0u) {
+        io->dma_refusals++;
+        io->dma_refused = DQ_DS_DMA_REFUSED_MISALIGNED;
         return;
     }
     const unsigned src = (cnt_h & DQ_DS_DMA_SRC_CONTROL_MASK) >> 7;
     const unsigned dst = (cnt_h & DQ_DS_DMA_DST_CONTROL_MASK) >> 5;
     if (src == 3u) { /* prohibited source address control */
         io->dma_refusals++;
+        io->dma_refused = DQ_DS_DMA_REFUSED_SOURCE_CONTROL;
         return;
     }
     /* 0 increments, 1 decrements, 2 holds. 3 is increment (its reload half has
@@ -259,6 +275,7 @@ static void dma_retire_immediate(dq_ds_io *io, unsigned channel) {
         if (!io->dma_read(io->dma_context, sad, width, &value) ||
             !io->dma_write(io->dma_context, dad, width, value)) {
             io->dma_refusals++;
+            io->dma_refused = DQ_DS_DMA_REFUSED_ACCESS;
             return;
         }
         io->dma_units++;
@@ -488,6 +505,20 @@ const char *dq_ds_io_named_list(void) {
 const char *dq_ds_io_refused_name(uint32_t address) {
     (void)address;
     return NULL;
+}
+
+const char *dq_ds_dma_refusal_name(dq_ds_dma_refusal reason) {
+    switch (reason) {
+        case DQ_DS_DMA_REFUSED_NONE: return "none";
+        case DQ_DS_DMA_REFUSED_START_MODE: return "start-mode";
+        case DQ_DS_DMA_REFUSED_IRQ_ON_END: return "irq-on-end";
+        case DQ_DS_DMA_REFUSED_NO_MEMORY: return "no-memory";
+        case DQ_DS_DMA_REFUSED_ZERO_LENGTH: return "zero-length";
+        case DQ_DS_DMA_REFUSED_MISALIGNED: return "misaligned";
+        case DQ_DS_DMA_REFUSED_SOURCE_CONTROL: return "source-control";
+        case DQ_DS_DMA_REFUSED_ACCESS: return "access";
+    }
+    return "unknown";
 }
 
 void dq_ds_io_set_dma_memory(dq_ds_io *io, dq_ds_dma_read_fn read,
