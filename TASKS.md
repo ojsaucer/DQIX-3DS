@@ -2012,13 +2012,25 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   bank address at all, and no `--start`/`--stop` bound can make the harness
   reach it: the harness would dispatch-miss before executing anything. That is
   the measured blocker for this item, named rather than worked around.
-- **What the differential therefore exposes as the next item:** a comparison at
-  the state's own point needs two things this pipeline does not have yet — the
-  state's 16 MiB MainRAM loaded into the harness (otherwise the same pc is a
-  different program state), and the code at that pc in the bank. Feeding the
-  `.mln`'s MainRAM into `g_mem` and starting at its `r[15]`/`cpsr` is the next
-  step; its first result will be a dispatch miss naming `0x020C9BFC`, which is
-  the coverage figure to act on.
+- **What `0x020C9BFC` actually is** (read-only, from the owner's image; the
+  bytes are not committed): `tools/measure/symbol_at.py
+  references/dqix-decomp/config/usa/arm9/symbols.txt 0x020C9BFC` ->
+  `symbols: 6205 functions, 942130 bytes`; `0x020C9BFC: inside func_020c9bfc
+  (arm, 0x020C9BFC..0x020C9C0C, 16 bytes)`. It is a function **entry**, so the
+  earlier phrasing "not a bank address at all" was too strong and is corrected
+  here: it is not in the 27-entry bank, but it is its own 16-byte leaf.
+  Disassembly of those 16 bytes (`arm-none-eabi-objdump -D -b binary -marm
+  --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
+  the literal `0x04000247`. So the measured state is paused at the entry of an
+  IPC store helper, not in a stable idle loop.
+- **What that means for the differential:** starting the harness at that pc
+  would reproduce the helper's *body*, not the moment — the stored byte writes
+  to DS I/O `0x04000247`, and the return goes to the state's `lr`. pc, cpsr and
+  RAM agreement at that point therefore need the state's registers (at least
+  `lr`) and 16 MiB MainRAM loaded before the run, not just a `--start` bound.
+  That is the next item: load the `.mln`'s CPU words and MainRAM into the
+  harness, then start at its `r[15]`, and let the differential name what
+  differs first.
 - **Corrected in this pass:** `dq_oracle_compare()` used to report `ram` as a
   `MISMATCH` while its meaning line said "memory is not comparable yet", which
   is a comparison it had not made. A pc mismatch now leaves `ram`
