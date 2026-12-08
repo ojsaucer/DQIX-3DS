@@ -349,10 +349,13 @@ git -C "$REF" archive --format=tar HEAD | tar -xf - -C "$SRC"
 git -C "$CORE" archive --format=tar HEAD |
     tar -xf - -C "$SRC/external/arm-recomp-core"
 
+# `patch`, not `git apply`: $SRC lives inside this repository's working tree,
+# so `git apply` resolves the patch paths against the outer repo root and
+# silently skips them ("Skipped patch …", exit 0). `patch -p1` applies
+# relative to $SRC, which is the tree being built.
 (
     cd "$SRC"
-    git apply --check "$PATCH"
-    git apply "$PATCH"
+    patch -p1 --forward --batch <"$PATCH"
 ) || die "tracked patch does not apply to the pinned source"
 
 # Build the one recompiler target directly. The reference checkout's CMake
