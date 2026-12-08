@@ -332,6 +332,29 @@ Alpha, 3bit Color Index)" — index in bits 0-2, alpha in bits 3-7, 8-colour
 palette. Alpha 0 is fully transparent. TEXIMAGE_PARAM bit 29 still clears
 palette colour 0 in both.
 
+#### What the USA asset set actually uses (measured, 2026-12-08)
+
+`tools/measure/nsbtx_survey.c` (`make -f Makefile.host nsbtx-survey`) scans every
+extracted file for `BTX0`/`TEX0` stamps and parses each candidate. Read-only, on
+the owner's extracted set; no asset bytes leave `build/tmp`.
+
+* 2452 files hold a stamp; **1817 sets parsed**; 4375 stamp matches were refused,
+  all `range` (a four-byte match inside unrelated data, or a chunk whose offsets
+  run past its file). Only 4 files yielded more than one parsed set (max 24), so
+  the counts are per-set with negligible duplication.
+* 5632 textures, 5628 palettes.
+* Format histogram: **A5I3 (6) 3609, PAL16 (3) 1079, A3I5 (1) 852, PAL256 (4) 82,
+  PAL4 (2) 7, DIRECT (7) 3, 4x4 compressed (5) 0**.
+* 5533 of 5632 decode; the 99 failures are all `palette`, i.e. a palette format
+  whose set carries no palette at all (the palette lives in another file) — a
+  missing input, not a decoder gap. Decoded per format: 6 → 3609, 3 → 1073,
+  1 → 781, 4 → 60, 2 → 7, 7 → 3.
+* Palette pairing by identical name succeeds for **2998** textures and fails for
+  **2634** (47%), which is the measured reason the material path must use the
+  NSBMD's `TexturePairings`/`PalettePairings` rather than name equality alone.
+  `model_view.c` now uses the set's only palette when the set has exactly one
+  (not a guess) and prints the ambiguity when a set has several and none matches.
+
 #### Format 5 (4x4 block-compressed), implemented
 
 scurest/nsbmd_docs, "Textures & Palettes": the texture's `offset_shr_3` field

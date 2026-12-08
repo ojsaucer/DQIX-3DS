@@ -36,6 +36,7 @@ void test_nsbmd_mesh_all(void);
 void test_nsbtx_all(void);
 void test_scene_all(void);
 void test_mln_state_all(void);
+void test_nsbmd_pairings_all(void);
 
 int main(void) {
     test_core_all();
@@ -71,6 +72,7 @@ int main(void) {
     test_nsbtx_all();
     test_scene_all();
     test_mln_state_all();
+    test_nsbmd_pairings_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;

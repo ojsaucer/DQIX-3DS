@@ -43,6 +43,7 @@ FIXDIR  := build/host/fixtures
 BIN     := build/host/dqix3ds_tests
 PROBE   := build/host/reset_probe
 MLNPROBE := build/host/mln_probe
+NSBTX_SURVEY := build/host/nsbtx_survey
 BUDGET  := build/host/budget_probe
 
 .PHONY: all test clean fixtures python-test check reset-probe budget-probe \
@@ -80,6 +81,12 @@ $(BIN): $(CORE) $(TESTS) | fixtures
 
 # Reset-path bus preflight: no generated bank, no game data. Links the same
 # core the target uses, so the bus is the one generated code will see.
+$(NSBTX_SURVEY): $(CORE) tools/measure/nsbtx_survey.c
+	$(call link,$@,,$(CORE) tools/measure/nsbtx_survey.c)
+
+nsbtx-survey: $(NSBTX_SURVEY)
+	$(call identity,$(NSBTX_SURVEY))
+
 $(MLNPROBE): $(CORE) tools/measure/mln_probe.c
 	$(call link,$@,,$(CORE) tools/measure/mln_probe.c)
 

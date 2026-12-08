@@ -1935,6 +1935,63 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 
 ## Next (unblocked)
 
+### CTR-226 — Material -> texture/palette resolution from the NSBMD's own pairings
+- Owner: assets/rendering. Status: **verified-host** (fixture), unrun on
+  hardware. Priority 8, following the 47% name-miss measurement in CTR-225.
+- `dq_nsbmd_material_pairings()` reads the documented MaterialList
+  (nsbmd_docs): two u16 offsets (texture pairings, palette pairings, relative to
+  the list), then a NameList of materials; each pairing is a NameList whose
+  entries are MaterialIdxList records (u16 offset relative to the record, u8
+  count, u8 dummy, then the indices). The pairing's name is the texture or
+  palette name the materials use. A zero `material_offset` or a zero pairing
+  offset means "none" (count 0, no error); a list past the buffer or an
+  inconsistent entry fails as `materials`; more pairings than the caller's array
+  holds fails as `too-many`.
+- `dq_nsbmd_pairing_for_material()` maps a material index to its pairing; it
+  returns -1 for indices >= 32, and such indices are counted in `over_32` rather
+  than silently dropped.
+- `model_view.c` now asks the pairings first: texture from material 0's texture
+  pairing (by name in the staged set), palette from its palette pairing, then the
+  texture's own name, then the set's only palette. Every fallback prints what it
+  did, so the console never implies a pairing that was not there.
+- Fixture (`tests/test_nsbmd_pairings.c`) builds the whole chain byte by byte and
+  asserts both pairing lists, the material mask, absent pairings and both
+  refusals. Host suite **276,517 checks, 0 failures** (24 new); CTR build links.
+- Not yet done: the mesh is still shape 0 with material 0; multi-material models
+  need per-shape material binding (the render command list's Bind Material
+  opcodes), which is the next slice.
+
+
+### CTR-225 — The real asset survey, and what it says about the material path
+- Owner: assets/rendering. Status: **measured** (read-only survey of the
+  owner's extracted USA set); decoder still **verified-host** only. Priority 8.
+- `tools/measure/nsbtx_survey.c` (`make -f Makefile.host nsbtx-survey`) takes a
+  file list on stdin, finds `BTX0`/`TEX0` stamps, parses each candidate and
+  prints counts only — no asset bytes are copied, and nothing from `build/tmp`
+  is committed.
+- Measured over `build/tmp/extract-usa/files` (7481 files): 2452 hold a stamp,
+  **1817 sets parsed**, 4375 stamp matches refused and **all of them `range`**
+  (four-byte matches in unrelated data, or chunks whose offsets run past the
+  file). Only 4 files yielded more than one parsed set (max 24), so per-set
+  counts are not double-counting in any material way.
+- **5632 textures / 5628 palettes.** Format histogram: **A5I3 (6) 3609,
+  PAL16 (3) 1079, A3I5 (1) 852, PAL256 (4) 82, PAL4 (2) 7, DIRECT (7) 3,
+  4x4 compressed (5) 0.** So 92% of the model textures use the translucent A5I3
+  and A3I5 paths added this session, and format 5 is not used by this set at
+  all — its implementation stays fixture-verified, not data-verified.
+- 5533/5632 decode; the 99 failures are all `palette` (a palette format whose
+  set carries no palette, so the palette lives elsewhere) — a missing input,
+  recorded as such rather than counted as a decoder bug.
+- **Palette pairing by identical name: 2998 hit, 2634 miss (47%).** That is the
+  measured reason `model_view.c` now uses a set's only palette when it has
+  exactly one (not a guess) and prints the count when it has several and none
+  matches by name, instead of silently taking palette 0 as if it were correct.
+- Next item: read the NSBMD `MaterialList`'s documented `TexturePairings` /
+  `PalettePairings` (nsbmd_docs) and resolve material -> texture -> palette from
+  the model rather than by name equality, which the 47% miss rate shows cannot
+  carry the material path on its own.
+
+
 ### CTR-224 — Compressed NSBTX format 5; every texture format now decodes
 - Owner: assets/rendering. Status: **verified-host** (synthetic fixtures); still
   unrun on hardware. Priority 8.

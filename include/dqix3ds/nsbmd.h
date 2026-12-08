@@ -63,7 +63,8 @@ typedef enum dq_nsbmd_error {
     DQ_NSBMD_ERR_RANGE,       /* an offset points outside the buffer */
     DQ_NSBMD_ERR_DICT,        /* dictionary layout is inconsistent */
     DQ_NSBMD_ERR_TOO_MANY,    /* more models or shapes than this view holds */
-    DQ_NSBMD_ERR_SHAPE_DICT   /* shape dictionary data entry is not an offset */
+    DQ_NSBMD_ERR_SHAPE_DICT,  /* shape dictionary data entry is not an offset */
+    DQ_NSBMD_ERR_MATERIALS    /* the material/pairing list is inconsistent */
 } dq_nsbmd_error;
 
 typedef struct dq_nsbmd_shape {
@@ -144,6 +145,34 @@ const char *dq_mesh_error_name(dq_mesh_error error);
 bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
                            const dq_nsbmd_shape *shape, dq_mesh *out,
                            dq_mesh_error *error);
+
+/* ── Material -> texture/palette pairings ──────────────────────────────
+ *
+ * nsbmd_docs, "MaterialList": the list starts with two u16 offsets (texture
+ * pairings, palette pairings, both relative to the MaterialList) followed by a
+ * NameList of the materials. Each pairing is a NameList whose entries are
+ * MaterialIdxList records: u16 offset (relative to the record), u8 count, u8
+ * dummy, and the material indices themselves. The pairing's name is the
+ * texture or palette name the materials use. */
+#define DQ_NSBMD_MAX_PAIRINGS 64u
+
+typedef struct dq_nsbmd_pairing {
+    char name[DQ_NSBMD_NAME_SIZE + 1u];
+    uint32_t materials;       /* bit i set: applies to material i (i < 32) */
+    unsigned over_32;         /* indices >= 32 in this pairing, not masked */
+} dq_nsbmd_pairing;
+
+/* Reads one of the two pairing lists of `model` (palettes selects which).
+ * `material_offset` 0 or a zero pairing offset means "no pairings" and returns
+ * count 0. A malformed list fails by name. */
+bool dq_nsbmd_material_pairings(const dq_nsbmd *bmd,
+                                const dq_nsbmd_model *model, bool palettes,
+                                dq_nsbmd_pairing *out, unsigned max,
+                                unsigned *count, dq_nsbmd_error *error);
+
+/* Index of the pairing covering `material`, or -1. */
+int dq_nsbmd_pairing_for_material(const dq_nsbmd_pairing *pairings,
+                                  unsigned count, unsigned material);
 
 /* Parses `size` bytes at `data` into `out`. On failure `out` is zeroed and
  * `error` names the reason; on success `out` points into `data` and must not

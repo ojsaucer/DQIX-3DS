@@ -179,23 +179,92 @@ bool dq_model_view_run(void) {
         } else if (set.texture_count == 0u) {
             printf("model   nsbtx has no textures\n");
         } else {
-            const dq_nsbtx_texture *t = &set.textures[0];
-            /* Palette pairing: same name when the set has one, else entry 0.
-             * GBATEK notes there is no guaranteed naming scheme, so a mismatch
-             * is reported rather than hidden. */
-            int palette = -1;
-            for (unsigned i = 0; i < set.palette_count; ++i) {
-                if (strncmp(set.palettes[i].name, t->name, DQ_NSBTX_NAME_SIZE) ==
-                    0) {
-                    palette = (int)i;
-                    break;
+            /* Material 0's own texture and palette names, from the NSBMD's
+             * documented pairings. The survey measured that name equality fails
+             * for 47% of the set's textures, so the pairing is consulted first
+             * and the fallbacks say what they did. */
+            dq_nsbmd_pairing tex_pairings[DQ_NSBMD_MAX_PAIRINGS];
+            dq_nsbmd_pairing pal_pairings[DQ_NSBMD_MAX_PAIRINGS];
+            unsigned tex_pairing_count = 0u;
+            unsigned pal_pairing_count = 0u;
+            dq_nsbmd_error perr = DQ_NSBMD_ERR_SHORT;
+            if (!dq_nsbmd_material_pairings(&bmd, model, false, tex_pairings,
+                                            DQ_NSBMD_MAX_PAIRINGS,
+                                            &tex_pairing_count, &perr)) {
+                printf("model   texture pairings unreadable: %s\n",
+                       dq_nsbmd_error_name(perr));
+                tex_pairing_count = 0u;
+            }
+            if (!dq_nsbmd_material_pairings(&bmd, model, true, pal_pairings,
+                                            DQ_NSBMD_MAX_PAIRINGS,
+                                            &pal_pairing_count, &perr)) {
+                printf("model   palette pairings unreadable: %s\n",
+                       dq_nsbmd_error_name(perr));
+                pal_pairing_count = 0u;
+            }
+            const int tex_pair =
+                dq_nsbmd_pairing_for_material(tex_pairings, tex_pairing_count, 0u);
+            const int pal_pair =
+                dq_nsbmd_pairing_for_material(pal_pairings, pal_pairing_count, 0u);
+
+            int texture = 0;
+            if (tex_pair >= 0) {
+                const int found =
+                    dq_nsbtx_find_texture(&set, tex_pairings[tex_pair].name);
+                if (found >= 0) {
+                    texture = found;
+                    printf("model   material 0 pairs with texture '%s'\n",
+                           tex_pairings[tex_pair].name);
+                } else {
+                    printf("model   material 0 pairs with texture '%s', which "
+                           "this set does not hold; using '%s'\n",
+                           tex_pairings[tex_pair].name, set.textures[0].name);
                 }
             }
-            if (palette < 0 && set.palette_count > 0u) {
-                printf("model   no palette named '%s'; using palette 0 ('%s')\n",
+            const dq_nsbtx_texture *t = &set.textures[texture];
+
+            int palette = -1;
+            if (pal_pair >= 0) {
+                for (unsigned i = 0; i < set.palette_count; ++i) {
+                    if (strncmp(set.palettes[i].name, pal_pairings[pal_pair].name,
+                                DQ_NSBTX_NAME_SIZE) == 0) {
+                        palette = (int)i;
+                        printf("model   material 0 pairs with palette '%s'\n",
+                               pal_pairings[pal_pair].name);
+                        break;
+                    }
+                }
+                if (palette < 0) {
+                    printf("model   material 0 pairs with palette '%s', which "
+                           "this set does not hold\n",
+                           pal_pairings[pal_pair].name);
+                }
+            }
+            if (palette < 0) {
+                for (unsigned i = 0; i < set.palette_count; ++i) {
+                    if (strncmp(set.palettes[i].name, t->name,
+                                DQ_NSBTX_NAME_SIZE) == 0) {
+                        palette = (int)i;
+                        break;
+                    }
+                }
+            }
+            if (palette < 0 && set.palette_count == 1u) {
+                /* One palette in the set: the only choice, not a guess. */
+                printf("model   no pairing for '%s'; the set has one palette "
+                       "('%s'), using it\n",
                        t->name, set.palettes[0].name);
                 palette = 0;
+            } else if (palette < 0 && set.palette_count > 1u) {
+                /* Several palettes and none named or paired: a real ambiguity.
+                 * GBATEK documents no naming scheme, so the console says which
+                 * one was used instead of implying a match. */
+                printf("model   no pairings for '%s' among %u palettes; using "
+                       "palette 0 ('%s')\n",
+                       t->name, set.palette_count, set.palettes[0].name);
+                palette = 0;
             }
+
             const size_t need = (size_t)t->width * t->height * 4u;
             decoded = (uint8_t *)malloc(need);
             dq_tex_error terr = DQ_TEX_OK;

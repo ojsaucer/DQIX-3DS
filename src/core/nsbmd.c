@@ -42,6 +42,8 @@ const char *dq_nsbmd_error_name(dq_nsbmd_error error) {
         return "too-many";
     case DQ_NSBMD_ERR_SHAPE_DICT:
         return "shape-dict";
+    case DQ_NSBMD_ERR_MATERIALS:
+        return "materials";
     }
     return "unknown";
 }
@@ -262,5 +264,88 @@ bool dq_nsbmd_parse(const uint8_t *data, size_t size, dq_nsbmd *out,
         }
         out->model_count = i + 1u;
     }
+    return true;
+}
+int dq_nsbmd_pairing_for_material(const dq_nsbmd_pairing *pairings,
+                                  unsigned count, unsigned material) {
+    if (pairings == NULL || material >= 32u) {
+        return -1;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if ((pairings[i].materials & (1u << material)) != 0u) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+bool dq_nsbmd_material_pairings(const dq_nsbmd *bmd,
+                                const dq_nsbmd_model *model, bool palettes,
+                                dq_nsbmd_pairing *out, unsigned max,
+                                unsigned *count, dq_nsbmd_error *error) {
+    dq_nsbmd_error ignored;
+    if (error == NULL) {
+        error = &ignored;
+    }
+    *error = DQ_NSBMD_OK;
+    if (bmd == NULL || model == NULL || out == NULL || count == NULL) {
+        *error = DQ_NSBMD_ERR_SHORT;
+        return false;
+    }
+    *count = 0u;
+    if (model->material_offset == 0u) {
+        return true;
+    }
+    const uint64_t list_at = (uint64_t)model->offset + model->material_offset;
+    if (!in_range(list_at, 4u, bmd->size)) {
+        *error = DQ_NSBMD_ERR_MATERIALS;
+        return false;
+    }
+    const uint16_t pairing_off =
+        rd16(bmd->data + list_at + (palettes ? 2u : 0u));
+    if (pairing_off == 0u) {
+        return true;
+    }
+    const uint64_t pairings_at = list_at + pairing_off;
+    dict_view dict;
+    if (!dict_read(bmd->data, bmd->size, pairings_at, &dict, error)) {
+        *error = DQ_NSBMD_ERR_MATERIALS;
+        return false;
+    }
+    if (dict.count > max) {
+        *error = DQ_NSBMD_ERR_TOO_MANY;
+        return false;
+    }
+    if (dict.count != 0u && dict.entry_size < 4u) {
+        *error = DQ_NSBMD_ERR_MATERIALS;
+        return false;
+    }
+    for (unsigned i = 0; i < dict.count; ++i) {
+        const uint32_t at = dict_entry_at(&dict, i);
+        if (!in_range(at, 4u, bmd->size)) {
+            *error = DQ_NSBMD_ERR_MATERIALS;
+            return false;
+        }
+        /* MaterialIdxList: offset relative to its own record, u8 count. */
+        const uint16_t indices_off = rd16(bmd->data + at);
+        const unsigned indices = bmd->data[at + 2u];
+        const uint64_t indices_at = (uint64_t)at + indices_off;
+        if (!in_range(indices_at, indices, bmd->size)) {
+            *error = DQ_NSBMD_ERR_MATERIALS;
+            return false;
+        }
+        dq_nsbmd_pairing *pairing = &out[i];
+        memset(pairing, 0, sizeof *pairing);
+        dict_name(bmd->data, &dict, i, pairing->name);
+        for (unsigned j = 0; j < indices; ++j) {
+            const unsigned material = bmd->data[indices_at + j];
+            if (material < 32u) {
+                pairing->materials |= 1u << material;
+            } else {
+                pairing->over_32 += 1u;
+            }
+        }
+    }
+    *count = dict.count;
     return true;
 }
