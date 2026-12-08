@@ -98,6 +98,12 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 - FTP copies files; it cannot install. The install is one tap in FBI on the
   console (System → CIA → `/cias/dqix3ds.cia`), which is the route the owner
   chose.
+- Later the same day the card had lost it again: `/cias/` listed empty and
+  `/3ds/dqix3ds/` (the report directory) was gone. The package was re-sent and
+  verified by read-back again (199,616 B, `10573bfc…fe1fc2`). The installed
+  title was unaffected by the loss and still holds the older 169,984 B content,
+  `00000000.app` alongside `00000005.tmd` — a second TMD, i.e. the title has
+  been installed more than once, yet never from the CTR-170 package.
 
 ### CTR-170 — `.spr` pieces are linear, not tiled; and the view loses a second open
 - Owner: coordinator. Status: **verified-host** for the layout.
