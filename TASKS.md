@@ -149,8 +149,8 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   needs a table the runtime does not map yet, so the handler cannot run to a
   return on either side. Registers and CPSR then differ in the handler
   (N flag, r0-r3, r6, r7, r14).
-- The default gate is unaffected by construction (delivery is disabled) and was
-  re-run: see gate-m3-010.
+- Default gate re-run after the change: **PASS**, 601,346/601,346,
+  `entry=off`, `if=0x00040000` still pending, exit 0 (gate-m3-010).
 
 ### M3-004 — the reference half takes the DS exception; both halves now enter, and differ by 19 instructions
 - Owner: coordinator. Status: **implemented-unverified** (the opt-in comparison
