@@ -249,6 +249,7 @@ void runtime_exception_return(uint32_t new_pc);
  * CPU stays in its current mode (r8-r12 are the user bank only in FIQ). */
 uint32_t runtime_mrs_spsr(void);
 void runtime_msr_spsr(uint32_t value, uint32_t mask);
+uint32_t runtime_read_user_reg(uint32_t reg);
 void runtime_write_user_reg(uint32_t reg, uint32_t value);
 
 #ifdef __cplusplus

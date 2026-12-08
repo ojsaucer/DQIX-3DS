@@ -368,12 +368,15 @@ TEST_CASE(test_bank_spsr_and_user_regs) {
     CHECK_EQ_INT(cpu.banked_lr[DQ_CPU_BANK_USER], 0x44444444u);
     CHECK_EQ_INT(cpu.r[13], supervisor_sp);
     CHECK_EQ_INT(cpu.r[14], supervisor_lr);
+    CHECK_EQ_INT(runtime_read_user_reg(13u), 0x33333333u);
+    CHECK_EQ_INT(runtime_read_user_reg(14u), 0x44444444u);
 
     /* r8-r12 are banked only in FIQ: the user view passes beside it. */
     CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_MODE_FIQ));
     cpu.r8_12_user[0] = 0u;
     runtime_write_user_reg(8u, 0x55555555u);
     CHECK_EQ_INT(cpu.r8_12_user[0], 0x55555555u);
+    CHECK_EQ_INT(runtime_read_user_reg(8u), 0x55555555u);
     runtime_write_user_reg(0u, 0x66666666u);
     CHECK_EQ_INT(cpu.r[0], 0x66666666u);
 }

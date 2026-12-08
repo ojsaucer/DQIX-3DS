@@ -637,6 +637,27 @@ void runtime_msr_spsr(uint32_t value, uint32_t mask) {
     (void)dq_cpu_set_spsr(cpu, mode, (spsr & ~bytes) | (value & bytes));
 }
 
+uint32_t runtime_read_user_reg(uint32_t reg) {
+    dq_guest_cpu *cpu = active_cpu();
+    if (!cpu || !dq_cpu_is_initialized(cpu)) {
+        return 0u;
+    }
+    reg &= 15u;
+    if (reg < 8u || reg == 15u) {
+        return cpu->r[reg];
+    }
+    const dq_cpu_mode mode = (dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK);
+    if (reg < 13u) {
+        return mode == DQ_CPU_MODE_FIQ ? cpu->r8_12_user[reg - 8u]
+                                       : cpu->r[reg];
+    }
+    if (mode == DQ_CPU_MODE_USER || mode == DQ_CPU_MODE_SYSTEM) {
+        return cpu->r[reg];
+    }
+    return reg == 13u ? cpu->banked_sp[DQ_CPU_BANK_USER]
+                      : cpu->banked_lr[DQ_CPU_BANK_USER];
+}
+
 void runtime_write_user_reg(uint32_t reg, uint32_t value) {
     dq_guest_cpu *cpu = active_cpu();
     if (!cpu || !dq_cpu_is_initialized(cpu)) {
