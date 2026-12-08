@@ -195,8 +195,8 @@ if [ "$TARGET_NAME" = dqix3ds ]; then
         # Same rule as the Makefile: the stamp names the source tree, so the
         # build outputs this script is about to rewrite do not count as dirty.
         if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no \
-                -- ':(exclude)dqix3ds.elf' ':(exclude)dqix3ds.3dsx' \
-                   ':(exclude)dqix3ds.smdh' ':(exclude)dist/' 2>/dev/null)" ]; then
+                -- ':(exclude,top)dqix3ds.elf' ':(exclude,top)dqix3ds.3dsx' \
+                   ':(exclude,top)dqix3ds.smdh' ':(exclude,top)dist/' 2>/dev/null)" ]; then
             BUILD_ID="$BUILD_ID-dirty"
         fi
     else

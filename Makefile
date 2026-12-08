@@ -110,8 +110,11 @@ else
 # dirty test: dqix3ds.elf, the .3dsx/.cia and dist/ are rewritten by the very
 # build that asks the question, and counting them would make every stamp
 # "-dirty" including a byte-for-byte rebuild of a clean commit.
-BUILD_OUTPUTS := ':(exclude)dqix3ds.elf' ':(exclude)dqix3ds.3dsx' \
-                 ':(exclude)dqix3ds.smdh' ':(exclude)dist/'
+# "top" anchors the pathspecs at the repository root: this makefile is also
+# re-entered from $(BUILD) (build/ctr), where a relative exclude would silently
+# match nothing and mark every stamp dirty.
+BUILD_OUTPUTS := ':(exclude,top)dqix3ds.elf' ':(exclude,top)dqix3ds.3dsx' \
+                 ':(exclude,top)dqix3ds.smdh' ':(exclude,top)dist/'
 GIT_DIRTY   := $(shell git status --porcelain --untracked-files=no \
                 -- $(BUILD_OUTPUTS) 2>/dev/null | head -n 1 | sed 's/.*/-dirty/')
 BUILD_ID    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
