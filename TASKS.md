@@ -2044,10 +2044,11 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   requires `attached == false` **and** `dq_game_runtime_init_reason() ==
   "card-window"`; new `test_report_rom_attach_outcome` pins the serialized
   `"attached":false` / `"attached":true` forms. **276,800 checks, 0 failures.**
-- **Package:** stamp `f52c1a6`-era commit `1e1ef7b`+window commit; built by
-  `make BANK=build/bank/reset-both` + `scripts/build_cia.sh dqix3ds-bank` and
-  uploaded to `/cias/dqix3ds-bank.cia` (hash recorded in the commit and
-  OWNER_ACTIONS).
+- **Package:** stamp `97e94da` (clean tree); `dist/dqix3ds-bank.cia`
+  **3,323,840 B**, sha256
+  `843a362c82d016c3e6f33e69abc05c0bafb4f70c3760698aa94dc5b9d94816ee`, uploaded
+  to `/cias/dqix3ds-bank.cia` (FTP `226`), read-back hash identical. `dist/SHA256SUMS`
+  carries the same values.
 
 ### CTR-249 — Hardware: the guest now runs; it stops in `func_020cd594`, outside the bank
 - Owner: bank coverage. Status: **measured-hardware**, next frontier.
