@@ -25,7 +25,8 @@ extern "C" {
 #define DQ_SCENE_VERTEX_FLOATS 5 /* x, y, z, u, v */
 
 typedef struct dq_scene_draw {
-    uint32_t first_index; /* into the mesh's index array */
+    const dq_mesh *mesh;  /* the mesh this draw indexes */
+    uint32_t first_index; /* into that mesh's index array */
     uint32_t index_count; /* multiple of 3; triangles */
     int32_t texture;      /* renderer texture slot, -1 = none */
     int32_t palette;      /* palette slot within that texture, -1 = none */
@@ -50,6 +51,13 @@ const char *dq_scene_error_name(dq_scene_error error);
 /* Clears `out` and appends one draw covering the whole mesh. */
 bool dq_scene_from_mesh(const dq_mesh *mesh, int32_t texture, int32_t palette,
                         dq_scene *out, dq_scene_error *error);
+
+/* Appends one draw for `mesh` (its whole index array) with its own material
+ * slots. A model whose render commands bind several materials produces one draw
+ * per command, each with its own texture/palette slot. */
+bool dq_scene_add_mesh_draw(dq_scene *scene, const dq_mesh *mesh,
+                            int32_t texture, int32_t palette,
+                            dq_scene_error *error);
 
 /* Validates the range against the scene's mesh before appending it. */
 bool dq_scene_add_draw(dq_scene *scene, uint32_t first_index,

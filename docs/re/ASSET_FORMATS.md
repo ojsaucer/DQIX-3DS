@@ -332,6 +332,40 @@ Alpha, 3bit Color Index)" — index in bits 0-2, alpha in bits 3-7, 8-colour
 palette. Alpha 0 is fully transparent. TEXIMAGE_PARAM bit 29 still clears
 palette colour 0 in both.
 
+#### NSBMD model header and render command list (corrected against nsbmd_docs)
+
+nsbmd_docs' `Model` puts the offsets in this order: `0x00` filesize, **`0x04`
+render command list**, `0x08` material list, `0x0C` mesh list, `0x10` inverse
+bind matrices, `0x14` unknown[3], `0x17` bone-matrix count, `0x18` material
+count, `0x19` mesh count, `0x1A` unknown[2], `0x1C` up scale, `0x20` down scale,
+`0x24` vertices/polygons/triangles/quads, `0x2C` bounding box.
+
+*Correction:* this file and `include/dqix3ds/nsbmd.h` previously called `0x04`
+the "SBC dict" and did not model it. The reader now names it
+`render_cmds_offset`; `0x08` (material list) and `0x0C` (mesh list) keep the
+roles the pairing work already relied on, so no parsed value changed — only the
+record was wrong and is now right.
+
+`RenderCommandList` (same document): u8 opcode + u8 parameters, ended by opcode
+`0x01`. `Bind Material` is `0x04`/`0x24`/`0x44` with the material index and
+`Draw Mesh` is `0x05` with the mesh index; a draw uses the material bound before
+it. Parameter counts implemented: `0x00`/`0x40`/`0x80` 0, `0x01` 0, `0x02` 2,
+`0x03` 1, `0x04`/`0x24`/`0x44` 1, `0x05` 1, `0x06` 3, `0x26`/`0x46` 4, `0x66` 5,
+`0x07` 1, `0x08` 1, `0x0B`/`0x2B` 0, `0x0C`/`0x0D` 2, and `0x09` variable
+(`2 + 3*count`). `0x47` is **refused by name**: the document writes its count as
+"1 parameter (2 for 0x47?)".
+
+Measured on the extracted USA set (`make -f Makefile.host nsbmd-survey`): 1952
+BMD0 containers parsed (6334 stamp matches refused, 5629 of them `range`), 1952
+models — all with a material list, 1798 with draw commands — **17,870 draw
+commands** total (max 32 per model), largest model **32 meshes / 32 materials**.
+Exactly **three** models hit the undocumented `0x47`, at model offsets
+**+0x668, +0x8D0, +0x529**. The survey harness (never the decoder) walked those
+three with the two candidate counts: **1 parameter does not reach `End`; 2
+parameters reaches `End` in all three.** That agrees with the document's
+parenthetical, but the document is still marked uncertain, so the decoder keeps
+refusing `0x47` and the diagnostic reports the opcode and offset instead.
+
 #### What the USA asset set actually uses (measured, 2026-12-08)
 
 `tools/measure/nsbtx_survey.c` (`make -f Makefile.host nsbtx-survey`) scans every

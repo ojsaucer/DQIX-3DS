@@ -60,8 +60,40 @@ bool dq_scene_add_draw(dq_scene *scene, uint32_t first_index,
         return false;
     }
     dq_scene_draw *draw = &scene->draws[scene->draw_count];
+    draw->mesh = scene->mesh;
     draw->first_index = first_index;
     draw->index_count = index_count;
+    draw->texture = texture;
+    draw->palette = palette;
+    scene->draw_count += 1u;
+    return true;
+}
+
+bool dq_scene_add_mesh_draw(dq_scene *scene, const dq_mesh *mesh,
+                            int32_t texture, int32_t palette,
+                            dq_scene_error *error) {
+    dq_scene_error ignored;
+    if (error == NULL) {
+        error = &ignored;
+    }
+    *error = DQ_SCENE_OK;
+    if (scene == NULL || scene->mesh == NULL || mesh == NULL || texture < -1 ||
+        palette < -1) {
+        *error = DQ_SCENE_ERR_ARG;
+        return false;
+    }
+    if (!range_is_valid(mesh, 0u, mesh->index_count)) {
+        *error = DQ_SCENE_ERR_RANGE;
+        return false;
+    }
+    if (scene->draw_count >= DQ_SCENE_MAX_DRAWS) {
+        *error = DQ_SCENE_ERR_FULL;
+        return false;
+    }
+    dq_scene_draw *draw = &scene->draws[scene->draw_count];
+    draw->mesh = mesh;
+    draw->first_index = 0u;
+    draw->index_count = mesh->index_count;
     draw->texture = texture;
     draw->palette = palette;
     scene->draw_count += 1u;

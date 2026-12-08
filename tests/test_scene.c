@@ -95,8 +95,38 @@ TEST_CASE(test_scene_argument_and_capacity_errors) {
     CHECK_EQ_STR(dq_scene_error_name(err), "full");
 }
 
+TEST_CASE(test_scene_draws_can_name_their_own_mesh) {
+    /* A model whose render commands bind two materials produces one draw per
+     * command, each with its own slots over its own mesh. */
+    dq_mesh first = make_quad();
+    dq_mesh second = make_quad();
+    second.vertex_count = 3u;
+    second.index_count = 3u;
+    dq_scene scene;
+    dq_scene_error err = DQ_SCENE_ERR_ARG;
+    CHECK(dq_scene_from_mesh(&first, 0, -1, &scene, &err));
+    CHECK(dq_scene_add_mesh_draw(&scene, &second, 1, 2, &err));
+    CHECK_EQ_INT(scene.draw_count, 2u);
+    CHECK(scene.draws[0].mesh == &first);
+    CHECK(scene.draws[1].mesh == &second);
+    CHECK_EQ_INT(scene.draws[1].first_index, 0u);
+    CHECK_EQ_INT(scene.draws[1].index_count, 3u);
+    CHECK_EQ_INT(scene.draws[1].texture, 1);
+    CHECK_EQ_INT(scene.draws[1].palette, 2);
+
+    /* An invalid second mesh is refused and changes nothing. */
+    dq_mesh broken = make_quad();
+    broken.index_count = 4u;
+    CHECK(!dq_scene_add_mesh_draw(&scene, &broken, 0, 0, &err));
+    CHECK_EQ_STR(dq_scene_error_name(err), "range");
+    CHECK_EQ_INT(scene.draw_count, 2u);
+    CHECK(!dq_scene_add_mesh_draw(&scene, NULL, 0, 0, &err));
+    CHECK_EQ_STR(dq_scene_error_name(err), "arg");
+}
+
 void test_scene_all(void) {
     test_scene_covers_the_mesh();
     test_scene_rejects_bad_ranges();
     test_scene_argument_and_capacity_errors();
+    test_scene_draws_can_name_their_own_mesh();
 }

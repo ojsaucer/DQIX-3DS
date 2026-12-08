@@ -44,6 +44,7 @@ BIN     := build/host/dqix3ds_tests
 PROBE   := build/host/reset_probe
 MLNPROBE := build/host/mln_probe
 NSBTX_SURVEY := build/host/nsbtx_survey
+NSBMD_SURVEY := build/host/nsbmd_survey
 BUDGET  := build/host/budget_probe
 
 .PHONY: all test clean fixtures python-test check reset-probe budget-probe \
@@ -83,6 +84,12 @@ $(BIN): $(CORE) $(TESTS) | fixtures
 # core the target uses, so the bus is the one generated code will see.
 $(NSBTX_SURVEY): $(CORE) tools/measure/nsbtx_survey.c
 	$(call link,$@,,$(CORE) tools/measure/nsbtx_survey.c)
+
+$(NSBMD_SURVEY): $(CORE) tools/measure/nsbmd_survey.c
+	$(call link,$@,,$(CORE) tools/measure/nsbmd_survey.c)
+
+nsbmd-survey: $(NSBMD_SURVEY)
+	$(call identity,$(NSBMD_SURVEY))
 
 nsbtx-survey: $(NSBTX_SURVEY)
 	$(call identity,$(NSBTX_SURVEY))

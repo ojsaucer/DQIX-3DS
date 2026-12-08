@@ -1935,6 +1935,42 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 
 ## Next (unblocked)
 
+### CTR-227 — Per-material draws from the render command list; header field corrected
+- Owner: assets/rendering. Status: **verified-host** (fixtures) plus a measured
+  survey; unrun on hardware. Priority 8 + 9.
+- Corrected record: nsbmd_docs' `Model` has the **render command list at 0x04**,
+  materials at 0x08, meshes at 0x0C. The reader had called 0x04 an "SBC dict";
+  it is now `render_cmds_offset`. No parsed value changed (0x08 and 0x0C already
+  meant materials and meshes), only the name and the comment were wrong.
+- `dq_nsbmd_draw_commands()` walks the documented script and returns one
+  `{mesh, material}` per `Draw Mesh` using the last `Bind Material`. Parameter
+  counts are the document's; `0x09` is variable (`2 + 3*count`); `0x47` is
+  refused by name because the document marks its count uncertain, and a
+  `dq_nsbmd_cmd_diagnostic` reports the opcode and its offset from the model so
+  a real file can be described in bytes. No End inside the model is `command`.
+- `dq_scene` draws now name their own mesh (`dq_scene_add_mesh_draw`), so a
+  multi-material model produces one draw per command with its own texture and
+  palette slots; range validation is unchanged. `model_view.c` submits the
+  commands that reference the decoded mesh, sets texture slot 0 only for
+  material 0 (the one texture actually uploaded), and prints how many commands
+  were drawn versus skipped for meshes with no vertex buffer — no draw silently
+  receives another material's image.
+- Measured (nsbmd survey): 1952 BMD0 containers, 1952 models, all with material
+  lists, 1798 with draw commands, **17,870 commands** (max 32/model), largest
+  model 32 meshes/32 materials. Exactly three models use `0x47`, at
+  **+0x668, +0x8D0, +0x529**; the survey harness shows 1 parameter fails to
+  reach `End` and 2 parameters reaches it in all three, which matches the
+  document's unresolved "(2 for 0x47?)". The decoder still refuses it.
+- Fixtures: `tests/test_nsbmd_draws.c` (bind/draw order, skinning command
+  length, refusal of `0x47`, missing End, too many draws, list outside the
+  buffer) and the new mesh-per-draw scene case. Host suite **276,553 checks, 0
+  failures** (36 new); CTR build links.
+- Measured blocker, recorded: a second texture cannot be uploaded yet — the
+  renderer has one texture and one vertex buffer, so multi-mesh, multi-material
+  models draw only the staged mesh. Per-mesh vertex buffers and per-material
+  texture binding are the next slice.
+
+
 ### CTR-226 — Material -> texture/palette resolution from the NSBMD's own pairings
 - Owner: assets/rendering. Status: **verified-host** (fixture), unrun on
   hardware. Priority 8, following the 47% name-miss measurement in CTR-225.

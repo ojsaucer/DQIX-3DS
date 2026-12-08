@@ -44,6 +44,8 @@ const char *dq_nsbmd_error_name(dq_nsbmd_error error) {
         return "shape-dict";
     case DQ_NSBMD_ERR_MATERIALS:
         return "materials";
+    case DQ_NSBMD_ERR_COMMAND:
+        return "command";
     }
     return "unknown";
 }
@@ -132,7 +134,7 @@ static bool parse_model(const uint8_t *data, uint64_t size, uint64_t model_at,
     const uint8_t *m = data + model_at;
     out->offset = (uint32_t)model_at;
     out->size = rd32(m + 0x00);
-    out->sbc_dict_offset = rd32(m + 0x04);
+    out->render_cmds_offset = rd32(m + 0x04);
     out->material_offset = rd32(m + 0x08);
     out->shape_dict_offset = rd32(m + 0x0C);
     out->inverse_bind_offset = rd32(m + 0x10);
@@ -348,4 +350,118 @@ bool dq_nsbmd_material_pairings(const dq_nsbmd *bmd,
     }
     *count = dict.count;
     return true;
+}
+/* Parameter count for a documented render command opcode. Returns false for an
+ * opcode whose parameter layout the document does not state definitely. */
+static bool command_params(uint8_t opcode, unsigned *params) {
+    switch (opcode) {
+    case 0x00:
+    case 0x40:
+    case 0x80: /* Nop */
+    case 0x01: /* End */
+    case 0x0B:
+    case 0x2B:
+        *params = 0u;
+        return true;
+    case 0x02:
+    case 0x0C:
+    case 0x0D:
+        *params = 2u;
+        return true;
+    case 0x03:
+    case 0x04:
+    case 0x24:
+    case 0x44:
+    case 0x05:
+    case 0x08:
+        *params = 1u;
+        return true;
+    case 0x06:
+        *params = 3u;
+        return true;
+    case 0x26:
+    case 0x46:
+        *params = 4u;
+        return true;
+    case 0x66:
+        *params = 5u;
+        return true;
+    case 0x07:
+        *params = 1u;
+        return true;
+    default:
+        /* 0x09 (variable) is handled by the caller; 0x47 and anything else has
+         * no definite parameter count in the document, so it is refused. */
+        return false;
+    }
+}
+
+bool dq_nsbmd_draw_commands(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
+                            dq_nsbmd_draw *out, unsigned max, unsigned *count,
+                            dq_nsbmd_cmd_diagnostic *diagnostic,
+                            dq_nsbmd_error *error) {
+    dq_nsbmd_error ignored;
+    if (error == NULL) {
+        error = &ignored;
+    }
+    *error = DQ_NSBMD_OK;
+    if (bmd == NULL || model == NULL || out == NULL || count == NULL) {
+        *error = DQ_NSBMD_ERR_SHORT;
+        return false;
+    }
+    *count = 0u;
+    if (model->render_cmds_offset == 0u) {
+        return true;
+    }
+    const uint64_t start = (uint64_t)model->offset + model->render_cmds_offset;
+    const uint64_t limit = (uint64_t)model->offset + model->size;
+    if (!in_range(start, 1u, bmd->size) || limit > bmd->size || start >= limit) {
+        *error = DQ_NSBMD_ERR_RANGE;
+        return false;
+    }
+    uint64_t at = start;
+    unsigned material = 0u;
+    for (;;) {
+        if (at >= limit) {
+            *error = DQ_NSBMD_ERR_COMMAND; /* no End command inside the model */
+            return false;
+        }
+        const uint8_t opcode = bmd->data[at];
+        if (diagnostic != NULL) {
+            diagnostic->opcode = opcode;
+            diagnostic->offset = at - (uint64_t)model->offset;
+        }
+        unsigned params = 0u;
+        if (opcode == 0x09u) {
+            /* Calculate Skinning Equation: store_index, count, then three
+             * parameters per term (nsbmd_docs). */
+            if (!in_range(at, 3u, limit)) {
+                *error = DQ_NSBMD_ERR_RANGE;
+                return false;
+            }
+            params = 2u + 3u * bmd->data[at + 2u];
+        } else if (!command_params(opcode, &params)) {
+            *error = DQ_NSBMD_ERR_COMMAND;
+            return false;
+        }
+        if (!in_range(at, 1u + params, limit)) {
+            *error = DQ_NSBMD_ERR_RANGE;
+            return false;
+        }
+        if (opcode == 0x01u) {
+            return true;
+        }
+        if (opcode == 0x04u || opcode == 0x24u || opcode == 0x44u) {
+            material = bmd->data[at + 1u];
+        } else if (opcode == 0x05u) {
+            if (*count >= max) {
+                *error = DQ_NSBMD_ERR_TOO_MANY;
+                return false;
+            }
+            out[*count].mesh = bmd->data[at + 1u];
+            out[*count].material = (uint8_t)material;
+            *count += 1u;
+        }
+        at += 1u + params;
+    }
 }

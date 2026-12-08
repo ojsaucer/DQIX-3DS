@@ -24,10 +24,11 @@
  *              (0x08), 0x06 u16 data-section offset; at the data section
  *              0x00 u16 entry size, 0x02 u16 data-info size (4 + N*entry), then
  *              N data entries, then N name strings of 16 bytes, NUL padded
- *   model      0x00 u32 size, 0x04 u32 SBC dict, 0x08 u32 material data,
- *              0x0C u32 shape dict, 0x10 u32 inverse-bind dict, 0x17 u8 node
- *              count, 0x18 u8 material count, 0x19 u8 shape count,
- *              0x1A u8 first unused matrix, 0x1C fx32 model scale,
+ *   model      0x00 u32 size, 0x04 u32 render-command list, 0x08 u32 material
+ *              list, 0x0C u32 mesh list, 0x10 u32 inverse-bind list,
+ *              0x17 u8 bone-matrix count, 0x18 u8 material count,
+ *              0x19 u8 mesh count, 0x1A u8[2] unknown, 0x1C fx32 up scale,
+ *              0x20 fx32 down scale,
  *              0x20 fx32 inverse scale, 0x24 u16 vertices, 0x26 u16 polygons,
  *              0x28 u16 triangles, 0x2A u16 quads, 0x2C..0x37 fx16 bounding
  *              box (x, y, z, xSize, ySize, zSize), 0x38 fx32 box scale
@@ -64,7 +65,8 @@ typedef enum dq_nsbmd_error {
     DQ_NSBMD_ERR_DICT,        /* dictionary layout is inconsistent */
     DQ_NSBMD_ERR_TOO_MANY,    /* more models or shapes than this view holds */
     DQ_NSBMD_ERR_SHAPE_DICT,  /* shape dictionary data entry is not an offset */
-    DQ_NSBMD_ERR_MATERIALS    /* the material/pairing list is inconsistent */
+    DQ_NSBMD_ERR_MATERIALS,   /* the material/pairing list is inconsistent */
+    DQ_NSBMD_ERR_COMMAND      /* render command with no documented layout */
 } dq_nsbmd_error;
 
 typedef struct dq_nsbmd_shape {
@@ -75,9 +77,9 @@ typedef struct dq_nsbmd_shape {
 typedef struct dq_nsbmd_model {
     uint32_t offset; /* from MDL0 */
     uint32_t size;
-    uint32_t sbc_dict_offset;
-    uint32_t material_offset;
-    uint32_t shape_dict_offset;
+    uint32_t render_cmds_offset; /* 0x04: the render command list */
+    uint32_t material_offset;    /* 0x08: the material list */
+    uint32_t shape_dict_offset;  /* 0x0C: the mesh list (shapes are meshes) */
     uint32_t inverse_bind_offset;
     uint32_t model_scale; /* fx32: 1.0 == 4096 */
     uint16_t num_nodes;
@@ -173,6 +175,34 @@ bool dq_nsbmd_material_pairings(const dq_nsbmd *bmd,
 /* Index of the pairing covering `material`, or -1. */
 int dq_nsbmd_pairing_for_material(const dq_nsbmd_pairing *pairings,
                                   unsigned count, unsigned material);
+
+/* ── Render command list ───────────────────────────────────────────────
+ *
+ * nsbmd_docs, "RenderCommandList": a script of u8 opcode + u8 parameters, ended
+ * by opcode 0x01. Bind Material (0x04, 0x24, 0x44) takes the material index and
+ * Draw Mesh (0x05) takes the mesh index; a draw uses the material bound before
+ * it. Parameter counts per opcode are the ones the document states, and an
+ * opcode without a definite count (0x47, whose second parameter the document
+ * marks with a question mark) fails by name rather than being skipped. */
+#define DQ_NSBMD_MAX_DRAWS 64u
+
+typedef struct dq_nsbmd_draw {
+    uint8_t mesh;     /* index into the model's shapes/meshes */
+    uint8_t material; /* index into the model's materials */
+} dq_nsbmd_draw;
+
+/* Where a refused command was found: the opcode byte and its offset from the
+ * model's start. Filled only when the walk fails, so a real file's unsupported
+ * opcode can be recorded as bytes rather than described vaguely. */
+typedef struct dq_nsbmd_cmd_diagnostic {
+    uint8_t opcode;
+    uint64_t offset; /* from the model start */
+} dq_nsbmd_cmd_diagnostic;
+
+bool dq_nsbmd_draw_commands(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
+                            dq_nsbmd_draw *out, unsigned max, unsigned *count,
+                            dq_nsbmd_cmd_diagnostic *diagnostic,
+                            dq_nsbmd_error *error);
 
 /* Parses `size` bytes at `data` into `out`. On failure `out` is zeroed and
  * `error` names the reason; on success `out` points into `data` and must not

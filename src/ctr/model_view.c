@@ -385,13 +385,55 @@ bool dq_model_view_run(void) {
     C3D_Tex tex;
     const bool textured = upload_rgba(rgba, tex_w, tex_h, &tex);
 
+    /* The model's own draw list: which mesh each command draws and which
+     * material is bound when it does. */
+    dq_nsbmd_draw cmds[DQ_NSBMD_MAX_DRAWS];
+    unsigned cmd_count = 0u;
+    dq_nsbmd_cmd_diagnostic cmd_diag;
+    memset(&cmd_diag, 0, sizeof cmd_diag);
+    if (!dq_nsbmd_draw_commands(&bmd, model, cmds, DQ_NSBMD_MAX_DRAWS,
+                                &cmd_count, &cmd_diag, &nerr)) {
+        printf("model   render commands unreadable: %s\n",
+               dq_nsbmd_error_name(nerr));
+        cmd_count = 0u;
+    }
+    printf("model   %u draw command(s)\n", cmd_count);
+
     /* The draw list is renderer-independent: this backend submits it, and
-     * nothing about the range validation lives here. */
+     * nothing about the range validation lives here. Only the mesh decoded
+     * above has a vertex buffer, so commands for other meshes are counted and
+     * reported instead of being drawn with the wrong geometry. */
     dq_scene scene;
+    memset(&scene, 0, sizeof scene);
+    scene.mesh = mesh;
     dq_scene_error scene_err = DQ_SCENE_ERR_ARG;
-    if (!dq_scene_from_mesh(mesh, textured ? 0 : -1, -1, &scene, &scene_err)) {
-        printf("model   scene build failed: %s\n",
-               dq_scene_error_name(scene_err));
+    unsigned drawn = 0u;
+    unsigned skipped = 0u;
+    for (unsigned d = 0; d < cmd_count; ++d) {
+        if (cmds[d].mesh != 0u) {
+            skipped += 1u;
+            continue;
+        }
+        /* Texture slot 0 is the single uploaded texture, and only material 0's
+         * was uploaded; any other material is reported as untextured rather
+         * than given the wrong image. */
+        const int32_t slot = (textured && cmds[d].material == 0u) ? 0 : -1;
+        if (dq_scene_add_mesh_draw(&scene, mesh, slot, -1, &scene_err)) {
+            drawn += 1u;
+        }
+    }
+    if (drawn == 0u) {
+        /* No command names mesh 0: draw it once, and say that is what happened. */
+        printf("model   no draw command uses mesh 0; drawing it once anyway\n");
+        if (!dq_scene_from_mesh(mesh, textured ? 0 : -1, -1, &scene,
+                                &scene_err)) {
+            printf("model   scene build failed: %s\n",
+                   dq_scene_error_name(scene_err));
+        }
+    } else {
+        printf("model   drawing %u command(s) for mesh 0, %u for other meshes "
+               "not staged\n",
+               drawn, skipped);
     }
     if (textured) {
         C3D_TexBind(0, &tex);
