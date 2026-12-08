@@ -46,6 +46,33 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-169 — the first sprite decoder and the citro2d view
+- Owner: coordinator. Status: **implemented-unverified** on device;
+  **verified-host** for the decoder.
+- `include/dqix3ds/spr.h`, `src/core/spr.c`: decoder for the `.spr` sprite
+  format, taken from `SPRSprite::LoadFromSPR` in the read-only DQIX decomp
+  (`TextureFileData` is u16 width, u16 height, u32 piece count;
+  `TexturePieceFileData` is u16 x, u16 y, u16 log2 width, u16 log2 height).
+  Portable C, no libctru, so the host test can prove it.
+- Transparency: these palettes spend all 15 bits on colour (`0x7C1F` is a real
+  entry), so the DS opaque bit is not usable; index 0 is the key colour. That
+  is measured, not assumed.
+- Host: `tests/test_spr.c` builds a synthetic 16x16 4bpp sprite with two pieces
+  and checks placement, unpacking, the palette expansion and four refusal
+  paths. Suite 274,867 checks, 0 failures.
+- Host, real data: `al_qu.spr` 24x24, `arrow0.spr` 16x16, `arrow3.spr` 8x8 all
+  decode; `arrow3.spr` renders as a clean symmetric arrow (64 pixels, 32
+  opaque), which is the visual check that the tile/nibble order is right.
+  **Multi-tile pieces are not right yet**: a 16x16 single piece comes out with
+  an 8-pixel-period interleave under every tile ordering, so the first frame
+  uses a single-tile sprite until that layout is resolved.
+- Device: `src/ctr/spr_view.c` draws a decoded sprite on the bottom screen with
+  citro2d (PICA200) when `sdmc:/3ds/dqix3ds/sprite.spr` exists, prints size and
+  RGBA FNV-1a, and exits at START; `Makefile` links `-lcitro2d -lcitro3d`.
+  Builds and links (`dqix3ds.elf` 2,184,416 B, `Tag_CPU_arch v6K`,
+  `Tag_FP_arch VFPv2`, 54 citro2d/citro3d symbols). **Not run on hardware** —
+  no console session; it is labelled unverified for that reason.
+
 ### CTR-168 — PICA200 workstream opened: toolchain and asset path measured
 - Owner: coordinator. Status: **in progress** (prerequisites measured; no
   renderer code yet).
@@ -97,6 +124,33 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   procedure no longer promises them. `records-artifacts` PASS.
 - Still open: the bytes remain in the repository **history** and in forks or
   clones, which cannot be fixed from a working copy. Raised as OA-024.
+
+### M3-005 — the 19-instruction gap is a boundary difference, measured
+- Owner: coordinator. Status: **in progress** (cause measured; the fix it
+  implies is not implemented).
+- Two changes: a diagnostic that records where each half took the exception,
+  and delivery moved from `runtime_dispatch_with_exchange` into
+  `call_generated_at`, so it covers linked branches, calls and fallthroughs and
+  runs after the stop check (the reference loop's order).
+- **Measured (`--irq-entry`, gate-m3-009):**
+  `gen_pc=0x02000467 gen_at=601346 ref_pc=0x020CAF0C ref_at=601327`. The halves
+  do not disagree about *how much* they executed; they take the exception at
+  different program points. `0x020CAF0C` is in the dispatch table (the
+  reference's predicate found it), but the emitted bank executes that address
+  inside a function body and never makes an entry call there, so no delivery
+  hook can see it. The 19 instructions are the work between that point and the
+  next entry the bank does make (`0x02000467`).
+- Consequence: matching the halves needs the *emitter's* boundaries, not more
+  hooks — either the bank must emit a call at every table entry (so both sides
+  share the predicate), or the reference must be told which entries the bank
+  actually dispatches to.
+- Taking the exception also exposed the next real gap: `unmapped io:
+  addr=0xFFFFFFFC pc=0x01FF8004` — the ITCM dispatcher's first instruction
+  needs a table the runtime does not map yet, so the handler cannot run to a
+  return on either side. Registers and CPSR then differ in the handler
+  (N flag, r0-r3, r6, r7, r14).
+- The default gate is unaffected by construction (delivery is disabled) and was
+  re-run: see gate-m3-010.
 
 ### M3-004 — the reference half takes the DS exception; both halves now enter, and differ by 19 instructions
 - Owner: coordinator. Status: **implemented-unverified** (the opt-in comparison

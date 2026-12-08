@@ -758,6 +758,13 @@ unsigned char g_nds_unwinding = 0;
 bool g_step_limit_hit = false;
 /* Exceptions entered at a dispatch boundary (M3-002). */
 static uint32_t g_irq_entries = 0;
+/* Where each half took the exception (M3-005): the interrupted PC and the
+ * instruction count on each side at that moment. A difference here is the
+ * first thing to rule out when the halves disagree only after entry. */
+static uint32_t g_irq_gen_pc = 0;
+static unsigned long long g_irq_gen_insns = 0;
+static uint32_t g_irq_ref_pc = 0;
+static unsigned g_irq_ref_steps = 0;
 /* Delivery is opt-in (--irq-entry). The reference half of the comparison has
  * no exception model, so taking one on the generated side alone makes the two
  * halves disagree; the gate therefore runs with delivery off and the flag
@@ -970,19 +977,29 @@ void runtime_call_cancel_return(uint32_t return_pc) {
         g_return_stack.pop_back();
 }
 
+static bool deliver_irq_before(uint32_t* pc);
+
 // This is the only generated-entry path. It always resolves through the
 // emitted table; there is no per-function switch in the harness.
+//
+// An exception is taken here, before the entry's first instruction, so the
+// generated half delivers at every entry the driver makes — including linked
+// branches, calls and fallthroughs (M3-005). Before that, delivery hung off
+// runtime_dispatch_with_exchange only, so the halves picked different PCs:
+// the reference fires at any bank entry, the bank only at indirect ones. The
+// stop check runs first, which is the reference loop's order too.
 static void call_generated_at(uint32_t pc) {
     if (g_inject_dispatch_miss) {
         runtime_dispatch_miss(pc);
         return;
     }
-    const unsigned thumb = pc & 1u;
-    const uint32_t addr = pc & ~1u;
-    if (g_stop != 0u && addr == (g_stop & ~1u)) {
+    if (g_stop != 0u && (pc & ~1u) == (g_stop & ~1u)) {
         ++g_stats.sentinel_dispatches;
         return;
     }
+    deliver_irq_before(&pc);
+    const unsigned thumb = pc & 1u;
+    const uint32_t addr = pc & ~1u;
     const NdsDispatchEntry* entry = lookup_dispatch(addr, thumb);
     if (!entry) {
         ++g_stats.dispatch_misses;
@@ -1023,10 +1040,13 @@ static bool deliver_irq_before(uint32_t* pc) {
         return false;
     }
     const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
-    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, *pc - 4u, handler) !=
+    const uint32_t interrupted = *pc;
+    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, interrupted - 4u, handler) !=
         DQ_GUEST_IRQ_ENTERED) {
         return false;
     }
+    g_irq_gen_pc = interrupted;
+    g_irq_gen_insns = g_insn_count[0];
     ++g_irq_entries;
     *pc = cpu->r[15];
     return true;
@@ -1037,7 +1057,6 @@ void runtime_dispatch_with_exchange(uint32_t pc) {
         ++g_stats.sentinel_dispatches;
         return;
     }
-    deliver_irq_before(&pc);
     ++g_stats.exchanges;
     call_generated_at(pc);
 }
@@ -1259,6 +1278,8 @@ RefResult run_reference() {
                     ? (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq))
                     : 0u;
             if (pending != 0u) {
+                g_irq_ref_pc = cpu.R[15];
+                g_irq_ref_steps = steps;
                 ref_enter_irq(cpu, cpu.R[15],
                               bus.read32(DQ_GUEST_IRQ_HANDLER_PTR));
                 continue;  // an exception is not an executed instruction
@@ -1703,6 +1724,10 @@ int main(int argc, char** argv) {
                 g_ds_io.regs.irq.ie, dq_guest_irq_read_if(&g_ds_io.regs.irq),
                 g_ds_io.regs.irq.ime, g_irq_entry_enabled ? "on" : "off",
                 g_irq_entries, g_ds_io.regs.irq.timers[0].counter);
+    if (g_irq_entry_enabled) {
+        std::printf(" gen_pc=0x%08X gen_at=%llu ref_pc=0x%08X ref_at=%u",
+                    g_irq_gen_pc, g_irq_gen_insns, g_irq_ref_pc, g_irq_ref_steps);
+    }
     nl_err();
     std::printf("ipc: sent=%u taken=%u send=%u dropped=%u",
                 g_ds_io.regs.ipc.words_sent, g_ds_io.regs.ipc.peer_words_taken,
