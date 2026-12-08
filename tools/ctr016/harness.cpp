@@ -608,6 +608,48 @@ uint32_t ref_cpsr(const armv4t::CPUState& c) {
            static_cast<uint32_t>(c.cpsr.mode & 0x1Fu);
 }
 
+/* DS exception entry for the reference half (M3-004).
+ *
+ * armv4t::Interpreter::enter_irq() jumps to 0x00000018, the ARM ARM vector,
+ * but the DS service routine lives in the BIOS and the ARM9 BIOS trampoline
+ * (0xFFFF0274) calls the handler whose pointer sits at DTCM base + 0x3FFC.
+ * That is the rule the generated side implements, so the reference builds the
+ * same state here instead of using the generic vector. */
+unsigned ref_bank_for_mode(unsigned mode) {
+    switch (mode & 0x1Fu) {
+    case 0x10u:
+    case 0x1Fu:
+        return armv4t::Bank_User;
+    case 0x11u:
+        return armv4t::Bank_FIQ;
+    case 0x12u:
+        return armv4t::Bank_IRQ;
+    case 0x13u:
+        return armv4t::Bank_Supervisor;
+    case 0x17u:
+        return armv4t::Bank_Abort;
+    case 0x1Bu:
+        return armv4t::Bank_Undefined;
+    default:
+        return armv4t::Bank_User;
+    }
+}
+
+void ref_enter_irq(armv4t::CPUState& c, uint32_t return_pc, uint32_t handler) {
+    const unsigned old_bank = ref_bank_for_mode(c.cpsr.mode);
+    c.banked_sp[old_bank] = c.R[13];
+    c.banked_lr[old_bank] = c.R[14];
+    c.banked_spsr[armv4t::Bank_IRQ] = ref_cpsr(c);
+    c.banked_lr[armv4t::Bank_IRQ] = return_pc + 4u;
+    c.R[13] = c.banked_sp[armv4t::Bank_IRQ];
+    c.R[14] = c.banked_lr[armv4t::Bank_IRQ];
+    c.cpsr.mode = 0x12u;
+    c.cpsr.i = true;
+    c.cpsr.t = false;
+    c.thumb = false;
+    c.R[15] = handler;
+}
+
 struct RefBus final : armv4t::Bus {
     std::vector<uint8_t>* mem = nullptr;
 
@@ -1210,6 +1252,18 @@ RefResult run_reference() {
            !(g_stop != 0u && (cpu.R[15] & ~1u) == (g_stop & ~1u)) &&
            !g_unmapped_io && !g_service_boundary &&
            steps < kReferenceStepLimit) {
+        if (g_irq_entry_enabled && (cpu.cpsr.mode & 0x1Fu) != 0x12u &&
+            !cpu.cpsr.i && lookup_dispatch(cpu.R[15], false) != nullptr) {
+            const uint32_t pending =
+                (g_ds_io.regs.irq.ime & 1u) != 0u
+                    ? (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq))
+                    : 0u;
+            if (pending != 0u) {
+                ref_enter_irq(cpu, cpu.R[15],
+                              bus.read32(DQ_GUEST_IRQ_HANDLER_PTR));
+                continue;  // an exception is not an executed instruction
+            }
+        }
         // Decode in the state the CPU is in: the path now enters a THUMB BIOS
         // thunk, and decoding its halfwords as ARM words made the reference
         // execute data.
@@ -1484,7 +1538,6 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--irq-entry") == 0) {
             g_irq_entry_enabled = true;
-            ++i;
             continue;
         }
         if (std::strcmp(argv[i], "--inject-dispatch-miss") == 0) {

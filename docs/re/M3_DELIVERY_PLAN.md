@@ -106,8 +106,10 @@ measured path raises a request: the gate prints `if=0x00000000`.
   clear) — satisfied; the return fixture needs the dispatcher path and stays
   deferred to the cycle that raises a real request.
 - The gate prints the new stop; the old stop stays pinned in the records. The
-  current stop is still 601,346 with the reply pending, because extending the
-  comparison across the exception needs the reference half to model one first.
+  default stop is still 601,346 with the reply pending. With `--irq-entry` the
+  reference half now takes the same DS exception, the stop moves into the
+  dispatcher (`0x01FF8004`, 602 entries) and the halves differ by 19
+  instructions — the open item for the next cycle.
 
 ## Rejected
 

@@ -207,6 +207,10 @@ while [ "$#" -gt 0 ]; do
             BIOS9=$2
             shift 2
             ;;
+        --irq-entry)
+            IRQ_ENTRY=1
+            shift
+            ;;
         --keep)
             KEEP=1
             shift
@@ -480,6 +484,7 @@ run_host_variant() {
     local start_args=()
     if [ -n "$START" ]; then start_args+=(--start "$START"); fi
     if [ -n "$STOP" ]; then start_args+=(--stop "$STOP"); fi
+    if [ "${IRQ_ENTRY:-0}" -eq 1 ]; then start_args+=(--irq-entry); fi
     if [ "$m32" -eq 1 ]; then
         cflags+=(-m32)
         cxxflags+=(-m32)

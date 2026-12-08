@@ -46,6 +46,27 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M3-004 — the reference half takes the DS exception; both halves now enter, and differ by 19 instructions
+- Owner: coordinator. Status: **implemented-unverified** (the opt-in comparison
+  fails); the default gate is unaffected.
+- The reference library's `armv4t::Interpreter::enter_irq` jumps to `0x18`, the
+  ARM ARM vector, which is not the DS rule: the ARM9 BIOS trampoline at
+  `0xFFFF0274` calls the pointer at DTCM + `0x3FFC`. The harness now builds the
+  DS entry itself for the reference (`ref_enter_irq`: banked SP/LR save, SPSR_irq
+  = CPSR, LR_irq = PC + 4, mode `0x12`, I set, T clear, PC = the handler word),
+  at the same boundaries the generated side uses — bank entry points, since a
+  bank cannot be interrupted mid-function.
+- `check_exact_size_boundary.sh` forwards `--irq-entry` (and the harness flag
+  parser was fixed: a valueless flag must not consume the next argument, which
+  had been eating `--itcm`'s path).
+- **Measured with `--irq-entry`:** the derived stop moves from `0x02000467` to
+  `0x01FF8004` with 602 dispatch entries — i.e. the exception is taken on both
+  halves and the run now enters the ITCM dispatcher. The comparison then fails:
+  `registers=FAIL cpsr=FAIL`, `insns 601,347` (generated) vs `601,328`
+  (reference), 19 apart. Not yet explained; the next cycle's job.
+- **Measured without it (default):** `PASS`, 601,346/601,346, `entry=off`,
+  `if=0x00040000` still pending. The gate's pinned meaning is unchanged.
+
 ### M3-003 — the ARM7's readiness event is decoded; the peer answers command 13
 - Owner: coordinator. Status: **verified-host** for the model; the gate entry is
   `implemented-unverified` (see the failing one-sided run below).
