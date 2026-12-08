@@ -69,9 +69,16 @@ extern "C" {
 /* Upper bound on the instructions one `dq_game_runtime_step` may retire. The
  * frame clock asks for a frame's worth of guest cycles, which can be over a
  * million instructions; running that in one slice took 200 ms of a 16.7 ms
- * frame on hardware (CTR-201). A capped step keeps presentation responsive
- * and lets the loop take further steps to catch up. */
-#define DQ_GUEST_MAX_SLICE_INSNS 4096u
+ * frame on hardware (CTR-201). A capped step keeps presentation responsive.
+ *
+ * 4,096 was the first safe value and measured 2,043 us of guest work per
+ * 16,750 us frame (0.499 us/instruction, CTR-202), leaving most of the frame
+ * idle: the run held 600/600 steps with 0 dropped and a 16,753 us maximum, so
+ * the cap, not the budget, was the limit. 16,384 is four times that work
+ * (~8.2 ms at the measured rate), still inside the frame with ~8.5 ms left for
+ * presentation; the next console report's max/p99/dropped decides whether it
+ * holds or comes back down. */
+#define DQ_GUEST_MAX_SLICE_INSNS 16384u
 
 /* The one mirror this path needs: the startup's Supervisor stack at 0x027E3FC0
  * is the uncached view of 0x023E3FC0. The other two DS mirrors are not
