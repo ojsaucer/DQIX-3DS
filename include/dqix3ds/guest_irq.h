@@ -86,6 +86,12 @@ extern "C" {
  * (NitroSDK/Interrupts.h: IRQ_MASK_FIFO_RECEIVE_NOT_EMPTY (1 << 18)), and the
  * reset path's IE at the stop is exactly this bit. */
 #define DQ_GUEST_IF_IPC_RECEIVE (1u << 18)
+/* NDS-Slot Game Card Data Transfer Completion: GBATEK "DS Interrupts" lists bit
+ * 19 as that, and libnds names the same mask IRQ_CARD = BIT(19)
+ * (nds/interrupts.h). The two measured savestates both sit with this bit
+ * pending in IF and not enabled in IE, which is why delivery is refused as
+ * masked rather than raised. */
+#define DQ_GUEST_IF_CARD_COMPLETE (1u << 19)
 
 /* Timer control bits (GBATEK, "GBA Timers"). */
 #define DQ_TIMER_PRESCALE_MASK 0x0003u

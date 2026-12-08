@@ -2047,6 +2047,24 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   (2000000/2000000)`, `oracle: … mainram-fnv1a=0xF9F83E83`, and `dispatch:
   … misses=0`. This is the honest outcome: enabling delivery changes no
   verdict, and the bank needs no IRQ-path bytes for this state.
+- **Bit 19 is now named from a source:** GBATEK "DS Interrupts" lists it as
+  *NDS-Slot Game Card Data Transfer Completion*, and libnds uses
+  `IRQ_CARD = BIT(19)` (`nds/interrupts.h`). Both states therefore sit with a
+  pending **card transfer-completion** flag that IE does not enable
+  (`IE=0x00040F1D` / `0x00060F7D`, neither has bit 19), so `refused=masked-ie`
+  was the correct verdict, not a defect. Recorded as `DQ_GUEST_IF_CARD_COMPLETE`
+  in `include/dqix3ds/guest_irq.h`.
+- **The timer/event state is refused for now, with the measurement that refused
+  it.** The block is meant to follow `IF2` in `NDS::DoSavestate`'s order via
+  PostFlag9/7, PowerControl9/7, ARM7BIOSProt, IPCSync9/7, IPCFIFOCnt9/7,
+  IPCFIFO9/7 (`FIFO<u32,16>`: 12 + 64 bytes each, `src/FIFO.h`), DivCnt, SqrtCnt,
+  CPUStop, then eight 16-byte `Timer` records. That order puts the block at
+  NDSG + 0x10180FA, but `tools/measure/scan_timers.py` finds **no alignment**
+  there (or within +-40 bytes) whose eight `Cnt` words use only bits 0-2 and
+  6-7 with plausible counters; the values read as memory, not control words.
+  So the reader was **not** shipped — an offset that the file contradicts is
+  refused by name rather than corrected by guessing, and the wake-up path stays
+  blocked on that uncertainty rather than on an invented timer value.
 - **Coverage stays at 72 bytes (0.00724%)** — unchanged, and stated as
   unchanged, because the wake-up path was never entered. The earlier `main`
   chain (2,632 B, 0.26455%) and the wide bank (1,232 B, 0.12383%) are not
