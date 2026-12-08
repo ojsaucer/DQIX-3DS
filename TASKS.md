@@ -46,6 +46,42 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-175 — a real game sprite through the PICA200, verified on the console
+- Owner: coordinator. Status: **verified-hardware** for the sprite path; closes
+  the rendering half of CTR-169, CTR-170, CTR-173 and CTR-174.
+- **What the console did.** `sdmc:/3ds/dqix3ds/sprite.spr` (= the owner's USA
+  `data/ani/al_qu.spr`, 494 B) was decoded, uploaded to a `GPU_RGBA8` texture and
+  drawn by citro2d, and the owner's photo shows the question mark on the bottom
+  screen with the transparent margin around it showing the cleared background —
+  i.e. the palette-index-0 transparency rule holds on the device, not just in the
+  host tests.
+- **The three top-screen lines, which also identify the build:**
+  `sprite  sdmc:/3ds/dqix3ds/sprite.spr 24x24 rgba_fnv=0xA0AC41079DF7A2EB`,
+  `sprite  drawing on the bottom screen with citro2d`,
+  `sprite  bottom framebuffer RGB565 -> BGR8 (citro2d presents 4 bytes/px)`.
+  The third line exists only in the CTR-174 package, so this is not the older
+  binary claiming the result — the attribution gap CTR-172 describes did not
+  bite this time.
+- **Reported with the result:** model `new3ds_xl` and launch `cia` (both from the
+  card's own `dqix3ds-report.json`); clock mode is **not recorded** for this run —
+  the view never calls the speedup API, so 804 MHz must not be claimed for it.
+  Workload: one 24x24 sprite, one texture, drawn once per frame until START.
+- **What was already proven elsewhere, now joined up:** the decoder produces the
+  same bytes on host and console (CTR-172's `rgba_fnv`), the texture layout is
+  byte-identical to devkitPro's `tex3ds` (CTR-173), and the bottom framebuffer
+  format matches what citro2d presents (CTR-174). Each of the three was a
+  separate defect; the hardware run is what closed the chain.
+- **Not measured, and not claimed.** Frame pacing and drawing cost of the view
+  (no timing instrumentation on this path), the background colour as rendered —
+  the photo reads as a mid blue rather than the `24,24,40` the code clears to, so
+  either the camera lifts it or the clear is not landing as written; and any
+  sprite other than `al_qu.spr`. A second sprite (`arrow0.spr`, expected
+  `0x0451E86E6D1CEB03`) would cost one FTP copy and one launch if the owner wants
+  the decoder exercised on a second layout.
+- **Leaving the test mode is one file:** deleting `sdmc:/3ds/dqix3ds/sprite.spr`
+  restores the ordinary boot, and the view writes nothing when the file is
+  absent.
+
 ### CTR-174 — the noise was the bottom framebuffer's format, not the sprite
 - Owner: coordinator. Status: fix `implemented-unverified` on the console.
 - **The second photo kept the same top line** (`24x24 rgba_fnv=0xA0AC41079DF7A2EB`)

@@ -10,6 +10,28 @@ whether it should stay public). Every CI job is blocked before it starts by an
 account billing lock (OA-003). A preview install page was deployed earlier from
 the hosted workspace (see "What exists").
 
+## First hardware-verified PICA200 frame (2026-12-08, CTR-175)
+
+The sprite view now works on the console: a real game sprite
+(`data/ani/al_qu.spr` from the owner's USA dump, 494 B) is decoded on the device,
+uploaded into a `GPU_RGBA8` texture and drawn through citro2d, with its
+transparent margin showing the cleared background. The top screen printed
+`24x24 rgba_fnv=0xA0AC41079DF7A2EB` — the value the host decoder computes for the
+same file — and `bottom framebuffer RGB565 -> BGR8`, a line that only exists in
+the package built for CTR-174, so the build that produced the result is named.
+
+This is the first time game-derived pixels have gone through this port's own
+PICA200 path and been seen on the console. Three separate defects had to fall
+before it: the sprite piece layout (CTR-170), the GPU texture layout, which is
+A,B,G,R inside 8x8 Morton blocks and is byte-identical to what devkitPro's
+`tex3ds` emits (CTR-173), and the bottom framebuffer's 2-vs-4 bytes per pixel
+mismatch with what citro2d presents (CTR-174).
+
+What this does **not** establish: any timing (the view carries no clock
+instrumentation, and it does not request the 804 MHz speedup, so no clock mode is
+claimed for it), any sprite other than that one, or the background colour as
+rendered — the photo reads brighter than the `24,24,40` the code clears to.
+
 ## Backup and restore (verified 2026-12-07)
 
 `origin` holds `main` and is the backup. A fresh clone from it was built and
