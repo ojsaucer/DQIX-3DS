@@ -136,6 +136,15 @@ bool dq_game_runtime_init(void) {
     dq_guest_cp15_install(&s_guest_cp15);
 
     dq_ds_io_init(&g_game_io);
+    /* The reset path echoes one IPC nibble and waits for the partner to change
+     * it (0x020CADA4..0x020CADEC); every console report since 046dd16 stops at
+     * 0x020CADD8 inside that wait. CTR-243 measured the consequence: with both
+     * the card (268,435,456 B) and BIOS9 (4,096 B) windows present, the guest
+     * read neither, because the wait can never be satisfied without a partner.
+     * The partner is not invented here -- ipc.c already models the ARM7
+     * firmware's own first send (`mov r5,#8` at 0x02386bdc) and its advances,
+     * and tests/test_ipc.c pins that contract; the device path now enables it. */
+    dq_ipc_enable_peer(&g_game_io.ipc);
     dq_ds_io_set_dma_memory(&g_game_io, game_dma_read, game_dma_write,
                             &g_game_bus);
     if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
@@ -194,6 +203,9 @@ bool dq_game_runtime_reset(void) {
     }
     dq_runtime_reset(&g_game_runtime);
     dq_ds_io_init(&g_game_io);
+    /* dq_ds_io_init clears the IPC block, so the partner is re-armed here for
+     * the same reason the registration word below is re-written. */
+    dq_ipc_enable_peer(&g_game_io.ipc);
     dq_ds_io_set_dma_memory(&g_game_io, game_dma_read, game_dma_write,
                             &g_game_bus);
     dq_ds_vram_init(&g_game_vram);
