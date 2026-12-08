@@ -111,6 +111,14 @@ TEST_CASE(test_mln_reads_the_arm9_registers) {
     CHECK_EQ_INT(cpu.halted, 0u);
     /* R15 sits at section data + 8 + 15*4; the fixture put 0x100 + 15 there. */
     CHECK_EQ_INT(cpu.pc, 0x100u + 15u);
+    CHECK_EQ_INT(cpu.regs[15], cpu.pc);
+    for (unsigned r = 0; r < 16u; ++r) {
+        CHECK_EQ_INT(cpu.regs[r], 0x100u + r);
+    }
+    CHECK_EQ_INT(cpu.regs[14], 0x100u + 14u); /* lr is the return site */
+    /* melonDS stores the fetch pointer: the fixture is ARM mode, so the
+     * executed instruction is R[15] - 4. */
+    CHECK_EQ_INT(cpu.pc_exec, cpu.pc - 4u);
     CHECK_EQ_INT(cpu.cpsr, 0x8000001Fu);
     free(buf);
 }

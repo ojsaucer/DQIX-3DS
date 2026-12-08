@@ -57,8 +57,14 @@ typedef struct dq_mln {
 typedef struct dq_mln_arm9 {
     uint32_t cycles;
     uint32_t halted;
-    uint32_t pc; /* R[15] */
+    uint32_t regs[16]; /* R[0]..R[15], from section data + 8 */
     uint32_t cpsr;
+    uint32_t pc; /* R[15] as stored: the fetch pointer, the same as regs[15] */
+    /* The instruction the core is executing. melonDS keeps R[15] four bytes
+     * (ARM) or two bytes (Thumb) past it: src/ARM.cpp, ARM::GdbCheckB and
+     * ARM::GdbCheckC both compute `pc_real = R[15] - ((CPSR & 0x20) ? 2 : 4)`.
+     * This is that formula and nothing else. */
+    uint32_t pc_exec;
 } dq_mln_arm9;
 
 typedef enum dq_mln_error {

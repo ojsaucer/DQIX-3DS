@@ -141,8 +141,15 @@ bool dq_mln_arm9_cpu(const dq_mln *state, dq_mln_arm9 *out,
     const uint8_t *base = state->data + section->offset;
     out->cycles = rd32(base + 0u);
     out->halted = rd32(base + 4u);
-    out->pc = rd32(base + 8u + 15u * 4u);
+    /* ARM::DoSavestate writes R[16] in order, so r[i] is the u32 at +8+4*i. */
+    for (unsigned i = 0; i < 16u; ++i) {
+        out->regs[i] = rd32(base + 8u + i * 4u);
+    }
     out->cpsr = rd32(base + 8u + 16u * 4u);
+    out->pc = out->regs[15];
+    /* melonDS 1.1 src/ARM.cpp (ARM::GdbCheckB/C): the executed instruction is
+     * R[15] - 2 in Thumb and R[15] - 4 in ARM. */
+    out->pc_exec = out->pc - ((out->cpsr & 0x20u) != 0u ? 2u : 4u);
     return true;
 }
 

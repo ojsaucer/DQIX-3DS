@@ -1,0 +1,32 @@
+{
+ "source": "state r[15]/lr evidence (TASKS CTR-233): exec 0x020C9BF8 in func_020c9bf0, lr 0x020C7C3C -> _Z25InterruptWaitLoopFunctionPv; upward walk via tools/measure/call_path.py",
+ "arm9_sha1": "c7bd3a50bb95fcd0f4b8469d509718c549ffabc1",
+ "load_address": 33554432,
+ "size": 994912,
+ "functions": [
+  {
+   "name": "func_0208d9e8",
+   "addr": 34134504,
+   "size": 24,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z25InterruptWaitLoopFunctionPv",
+   "addr": 34372656,
+   "size": 16,
+   "mode": "arm"
+  },
+  {
+   "name": "_Z19EnableIRQInterruptsv",
+   "addr": 34379496,
+   "size": 20,
+   "mode": "arm"
+  },
+  {
+   "name": "func_020c9bf0",
+   "addr": 34380784,
+   "size": 12,
+   "mode": "arm"
+  }
+ ]
+}

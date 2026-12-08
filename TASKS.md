@@ -2023,6 +2023,49 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-233 — R[15] is a fetch pointer: the state is in the WFI loop, and it matches for 2 M instructions
+- Owner: oracle (priority 10) + interrupt boundary (priority 4). Status:
+  **verified-host**; both real states compare instruction-for-instruction.
+- **Correction of CTR-231/232.** Their text says the state was "paused at the
+  entry of an IPC store helper" at `0x020C9BFC`. That was wrong: melonDS keeps
+  `R[15]` four bytes (ARM) / two bytes (Thumb) past the instruction it is
+  executing — `build/tmp/melonds-src/src/ARM.cpp`, `ARM::GdbCheckB` and
+  `ARM::GdbCheckC`: `pc_real = R[15] - ((CPSR & 0x20) ? 2 : 4)`. The state's
+  stored `R[15]` `0x020C9BFC` is therefore the fetch pointer for `0x020C9BF8`
+  (`bx lr`), inside `func_020c9bf0` (`mov r0,#0; mcr p15,0,r0,c7,c0,4` = wait for
+  interrupt; `bx lr`), with `halted=1`. The `lr` the state carries,
+  `0x020C7C3C`, is the loop instruction after `bl 0x020c9bf0` inside
+  `_Z25InterruptWaitLoopFunctionPv` (`0x020C7C30`: `push {r3,lr}; bl
+  _Z19EnableIRQInterruptsv; loop: bl func_020c9bf0; b loop`). The game was
+  halted in its interrupt-wait loop, not in an IPC store.
+- `dq_mln_arm9` now carries `regs[16]` (R[0] at section data +8, in order) and
+  `pc_exec` computed with exactly that melonDS formula; `mln_probe` prints the
+  register file and both values. Measured: `arm9: pc 0x020C9BFC cpsr 0x0000001F
+  cycles 3 halted 1`, `exec: 0x020C9BF8 lr: 0x020C7C3C`, `r13 0x02111510`,
+  identical in both states. The fixture asserts `regs[i] == 0x100+i`,
+  `regs[14] == 0x100+14` and `pc_exec == pc - 4`.
+- `--mln` now loads all of R[0..14] from the state and starts at `pc_exec`.
+  **Measured** (`arm9_state.toml`, both states):
+  `mln: exec=0x020C9BF8 fetch=0x020C9BFC cpsr=0x0000001F lr=0x020C7C3C
+  sp=0x02111510 … (exec = R[15] - 4, melonDS src/ARM.cpp)`;
+  `generated: … r14=0x020C7C3C r15=0x020C9BF8 cpsr=0x0000001F insns=2000000`;
+  `reference: … r15=0x020C9BF8 steps=2000000`;
+  `dispatch: table=18 entries=2 … return_checks=400000 returns=399999
+  pushes=400000 bad=0 misses=0`;
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=FAIL
+  wait=PASS insns=PASS (2000000/2000000)`. `completion=FAIL` with `wait=PASS`
+  is the honest verdict for a loop that never exits: both halves stopped at the
+  2,000,000-instruction bound on the same pc. `oracle: … mainram-fnv1a` equals
+  each state's own digest (`0xF9F83E83`, `0xBDA7440E`), so the loop changed no
+  MainRAM.
+- **Coverage:** `tools/ctr016/arm9_state_seeds.json` -> `arm9_state.toml`: 4
+  entries, **72 bytes = 0.00724%** of the 994,912-byte image, and that is the
+  whole point — 72 bytes of a real interrupt-wait loop now reproduce 2,000,000
+  instructions exactly. The upward walk from `_Z25InterruptWaitLoopFunctionPv`
+  finds **no BL callers** (it is an indirect entry), so the lr-derived path
+  starts there; the earlier `main` chain (2,632 B, 0.26455%) is a different
+  path that changes no verdict at this point.
+
 ### CTR-232 — The state's own call path in a bank: 0.12% -> 0.26% of the image
 - Owner: oracle (priority 10) + recompiler coverage (criterion 4). Status:
   **verified-host**; the differential passes at the state's own pc.

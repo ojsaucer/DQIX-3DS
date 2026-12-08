@@ -859,8 +859,10 @@ bool g_oracle_tuple = false;
 // point, so the run begins at the instruction the emulator was paused on.
 std::vector<uint8_t> g_mln_file;
 const uint8_t* g_mln_ram = nullptr;
-uint32_t g_mln_pc = 0u;
+uint32_t g_mln_pc = 0u;      // the executed instruction (melonDS's R[15] - 4)
+uint32_t g_mln_fetch = 0u;   // R[15] as stored
 uint32_t g_mln_cpsr = 0u;
+uint32_t g_mln_regs[16]{};   // R[0..15] from the ARM9 section
 bool g_mln_loaded = false;
 /* Exceptions entered at a dispatch boundary (M3-002). */
 static uint32_t g_irq_entries = 0;
@@ -1370,6 +1372,9 @@ GenResult run_generated() {
         // The emulator's own pc and cpsr; unknown register contents (only r[15]
         // and cpsr are serialized for this transfer) stay at the harness's
         // seeds, and --oracle-tuple says so.
+        for (unsigned r = 0; r < 15u; ++r) {
+            g_cpu.R[r] = g_mln_regs[r];
+        }
         g_cpu.R[15] = g_mln_pc;
         g_cpu.cpsr = g_mln_cpsr; /* packed word: mode in bits 0-4, T at 5 */
     }
@@ -1491,6 +1496,9 @@ RefResult run_reference() {
     cpu.cpsr.mode = 0x10;
     cpu.thumb = false;
     if (g_mln_loaded) {
+        for (unsigned r = 0; r < 15u; ++r) {
+            cpu.R[r] = g_mln_regs[r];
+        }
         cpu.R[15] = g_mln_pc;
         cpu.cpsr.mode = g_mln_cpsr & 0x1Fu;
         cpu.thumb = ((g_mln_cpsr >> 5) & 1u) != 0u;
@@ -1850,8 +1858,12 @@ int main(int argc, char** argv) {
                 nl_err();
                 return 2;
             }
-            g_mln_pc = cpu_words.pc;
+            g_mln_pc = cpu_words.pc_exec;
+            g_mln_fetch = cpu_words.pc;
             g_mln_cpsr = cpu_words.cpsr;
+            for (unsigned r = 0; r < 16u; ++r) {
+                g_mln_regs[r] = cpu_words.regs[r];
+            }
             g_mln_loaded = true;
             g_start = g_mln_pc;
             continue;
@@ -2072,9 +2084,12 @@ int main(int argc, char** argv) {
         nl_out();
     }
     if (g_mln_loaded) {
-        std::printf("mln: pc=0x%08X cpsr=0x%08X mainram-bytes=%u started-at="
-                    "0x%08X (unknown registers stay at the harness seeds)",
-                    g_mln_pc, g_mln_cpsr, kMainSize, g_start);
+        std::printf("mln: exec=0x%08X fetch=0x%08X cpsr=0x%08X lr=0x%08X "
+                    "sp=0x%08X mainram-bytes=%u started-at=0x%08X "
+                    "(exec = R[15] - %u, melonDS src/ARM.cpp)",
+                    g_mln_pc, g_mln_fetch, g_mln_cpsr, g_mln_regs[14],
+                    g_mln_regs[13], kMainSize, g_start,
+                    (g_mln_cpsr & 0x20u) != 0u ? 2u : 4u);
         nl_out();
     }
     if (g_oracle_tuple) {

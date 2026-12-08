@@ -61,6 +61,16 @@ int main(int argc, char **argv) {
         printf("arm9: pc 0x%08X cpsr 0x%08X cycles %u halted %u\n",
                (unsigned)cpu.pc, (unsigned)cpu.cpsr, (unsigned)cpu.cycles,
                (unsigned)cpu.halted);
+        /* R[15] is melonDS's fetch pointer; the executed instruction is
+         * R[15] - 2 (Thumb) or R[15] - 4 (ARM), src/ARM.cpp. */
+        printf("  exec: 0x%08X lr: 0x%08X (fetch pointer 0x%08X)\n",
+               (unsigned)cpu.pc_exec, (unsigned)cpu.regs[14],
+               (unsigned)cpu.pc);
+        for (unsigned r = 0; r < 16u; r += 4u) {
+            printf("  r%u..r%u: 0x%08X 0x%08X 0x%08X 0x%08X\n", r, r + 3u,
+                   (unsigned)cpu.regs[r], (unsigned)cpu.regs[r + 1u],
+                   (unsigned)cpu.regs[r + 2u], (unsigned)cpu.regs[r + 3u]);
+        }
     } else {
         printf("arm9: %s\n", dq_mln_error_name(err));
     }
