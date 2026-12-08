@@ -9,9 +9,35 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
-### CTR-220 — NSBTX texture metadata; the texel decoder is refused for a measured reason
-- Owner: assets/rendering. Status: **verified-host** for metadata, **blocked** for
-  texel decode (missing documented rule, named below). Priority 8.
+### CTR-221 — Texel decode from two cited sources; the model's own texture is primary
+- Owner: assets/rendering. Status: **verified-host** (synthetic fixtures), still
+  unrun on hardware. Priority 8.
+- Sources, recorded in `docs/re/ASSET_FORMATS.md`: scurest/apicula
+  `src/nds/decode_texture.rs` for the flat row-major texel stream (no 8x8
+  tiling for formats 1-4, 6, 7) and GBATEK "DS 3D Texture Formats" for the bit
+  packing inside that stream (format 2 2bpp LSB-first, 3 4bpp LSB-first, 4 8bpp,
+  7 16bpp with R in bits 0-4, G 5-9, B 10-14, alpha 15).
+- `dq_nsbtx_decode_rgba8` now decodes formats 2, 3, 4 and 7 (signature gained a
+  `palette_index`; palette formats refuse `palette` when none is supplied rather
+  than defaulting). RGB555 channels expand by bit replication, alpha comes from
+  the format, TEXIMAGE_PARAM bit 29 clears palette colour 0.
+- Each format has a fixture whose expected bytes the test states: 16-colour
+  linear order and nibble order, 4-colour LSB-first, 256-colour indices, direct
+  16bpp red/blue with bit 15 on and off, colour-0 transparency, plus the named
+  refusals (format 5 and missing palettes). One expectation was corrected during
+  the run: palette entry 63 carries only 5 bits per channel, so its expanded red
+  is 255, not `(63<<3)|(63>>2)` — the test now states the 5-bit limit.
+- `model_view.c` decodes the model's own texture (`model.nsbtx`, palette paired
+  by name when present, else palette 0 and says so) and uploads it via
+  `upload_rgba`; a supplied `.spr` is now only the fallback, and the console
+  prints which route it took. Host suite **276,353 checks, 0 failures** (42 new
+  over CTR-220); CTR build links (`dqix3ds.elf`, `dqix3ds.3dsx`).
+- Still open in this area: formats 1 (A3I5), 5 (4x4 compressed) and 6 (A5I3),
+  which are refused by name until their per-texel alpha / block+attribute paths
+  are implemented against fixtures.
+
+### CTR-220 — NSBTX texture metadata (superseded by CTR-221)
+- Owner: assets/rendering. Status: **verified-host** for metadata. Priority 8.
 - `include/dqix3ds/nsbtx.h` + `src/core/nsbtx.c` read the documented TEX0 layout
   (GBATEK, "DS Files - 3D Video BTX0 (.NSBTX Texture Data)"): BTX0 container or a
   bare TEX0 chunk (as embedded in an NSBMD), the texture dictionary with 8-byte
@@ -35,11 +61,8 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   offset out of range, dictionary out of range), and a bare TEX0 chunk. Host
   suite: **276,311 checks, 0 failures** (32 new). CTR build still links
   (`make` -> `dqix3ds.elf`, `dqix3ds.3dsx`), still unrun on hardware.
-- **The measured blocker, precisely:** the texel memory arrangement for TEX0
-  (contiguous rows versus 8x8 blocks) is not documented in any source this
-  workspace holds. The next step is to establish it from a citable source (the
-  DS 3D VRAM/texture section of GBATEK or an equivalent), then decode formats
-  2/3/4/7 against synthetic fixtures whose bytes the test states.
+- The arrangement question this entry left open is now settled by the two
+  sources recorded in CTR-221.
 
 ### CTR-219 — PICA200 model draw: shader, citro3d path and the textured model view
 - Owner: rendering. Status: **implemented-unverified** (builds and links; not run

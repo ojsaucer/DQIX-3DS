@@ -103,10 +103,27 @@ int dq_nsbtx_find_texture(const dq_nsbtx *tx, const char *name);
  * per texel). Returns 0 for an unknown format. */
 uint32_t dq_nsbtx_texture_bits(const dq_nsbtx_texture *texture);
 
-/* Decodes a texture into `rgba` (width*height*4 bytes). Currently returns
- * DQ_TEX_ERR_LAYOUT_UNDOCUMENTED for every format: see the file comment. */
+/* Decodes a texture into `rgba` (width*height*4 bytes, row-major, top-left
+ * origin). `palette_index` selects the palette for the palette formats (2, 3,
+ * 4) and is ignored for format 7; pass -1 when the caller has no palette.
+ *
+ * Decoding rules, with their provenance:
+ *   - texels form a flat linear stream in row-major order — scurest/apicula
+ *     src/nds/decode_texture.rs takes texel n from data[n] in order for formats
+ *     1-4, 6 and 7, with no 8x8 tiling;
+ *   - format 2 is 2 bits per texel, first texel in the LSBs of byte 0; format 3
+ *     is 4 bits; format 4 is 8 bits; format 7 is 16 bits, first texel in the
+ *     first halfword (GBATEK, "DS 3D Texture Formats");
+ *   - format 7 packs Bit0-4 red, Bit5-9 green, Bit10-14 blue, Bit15 alpha;
+ *   - palette colours are 15-bit RGB555 (GBATEK), each 5-bit channel expanded
+ *     to 8 bits by bit replication ((v << 3) | (v >> 2));
+ *   - TEXIMAGE_PARAM bit 29 makes palette colour 0 transparent.
+ * Formats 1, 5 and 6 are refused by name: 5 is 4x4-block compressed with a
+ * separate attribute stream, and 1/6 carry per-texel alpha this decoder does
+ * not implement yet. */
 bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
-                          uint8_t *rgba, dq_tex_error *error);
+                          int palette_index, uint8_t *rgba,
+                          dq_tex_error *error);
 
 #ifdef __cplusplus
 }

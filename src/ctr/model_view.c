@@ -4,9 +4,9 @@
  * reader and decoded into positions/UVs by the host-verified display-list
  * decoder, then drawn with citro3d: an interleaved vertex buffer, the picasso
  * vertex shader compiled into the build, and a GPU_RGBA8 texture uploaded
- * through `dq_tex_rgba8_tiled`. The texture is a supplied sprite file, not the
- * model's material: material -> NSBTX resolution is the next slice, and the
- * console output says so instead of implying the model's own texture.
+ * through `dq_tex_rgba8_tiled`. The texture comes from the model's own NSBTX
+ * set when one is staged at `model.nsbtx`; a supplied `.spr` is the fallback,
+ * and the console prints which of the two it used.
  */
 #include "dqix3ds/ctr/model_view.h"
 
@@ -94,22 +94,22 @@ static void fit_mesh(const dq_mesh *mesh, float *out_scale, float *out_cx,
     *out_cz = (min[2] + max[2]) * 0.5f;
 }
 
-static bool upload_texture(const dq_spr_image *image, C3D_Tex *tex) {
+static bool upload_rgba(const uint8_t *rgba, uint32_t width_in,
+                        uint32_t height_in, C3D_Tex *tex) {
     uint32_t width = 8;
     uint32_t height = 8;
-    while (width < image->width) {
+    while (width < width_in) {
         width <<= 1;
     }
-    while (height < image->height) {
+    while (height < height_in) {
         height <<= 1;
     }
     if (!C3D_TexInit(tex, (u16)width, (u16)height, GPU_RGBA8)) {
         return false;
     }
     C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-    dq_tex_rgba8_tiled(image->rgba, image->width, image->height,
-                       (uint32_t)tex->width, (uint32_t)tex->height,
-                       (uint8_t *)tex->data);
+    dq_tex_rgba8_tiled(rgba, width_in, height_in, (uint32_t)tex->width,
+                       (uint32_t)tex->height, (uint8_t *)tex->data);
     C3D_TexFlush(tex);
     return true;
 }
@@ -158,56 +158,95 @@ bool dq_model_view_run(void) {
            model->shapes[0].name, mesh->vertex_count, mesh->index_count,
            mesh->index_count / 3u);
 
-    /* The model's own texture set. Its metadata is documented and read here;
-     * its texels are not decoded yet (the arrangement of texels in TEX0 memory
-     * is not documented in the sources this project holds), so this reports
-     * what it resolved and then falls back to the supplied sprite. */
+    /* The model's own texture first, when one is staged; the supplied sprite is
+     * the fallback, not the only route. */
+    const uint8_t *rgba = NULL;
+    uint32_t tex_w = 0;
+    uint32_t tex_h = 0;
+    uint8_t *decoded = NULL;
+    dq_spr_image image;
+    memset(&image, 0, sizeof image);
+
     size_t set_size = 0;
     uint8_t *set_bytes = read_whole_file(DQ_MODEL_VIEW_TEXTURE_SET_PATH, &set_size);
     if (set_bytes != NULL) {
         dq_nsbtx set;
         dq_nsbtx_error seterr = DQ_NSBTX_ERR_SHORT;
-        if (dq_nsbtx_parse(set_bytes, set_size, &set, &seterr)) {
-            printf("model   nsbtx: %u texture(s), %u palette(s)\n",
-                   set.texture_count, set.palette_count);
-            if (set.texture_count > 0u) {
-                const dq_nsbtx_texture *t = &set.textures[0];
-                printf("model   material texture '%s' %ux%u format %u, "
-                       "texels not decoded yet (layout undocumented)\n",
-                       t->name, (unsigned)t->width, (unsigned)t->height,
-                       (unsigned)t->format);
-            }
-        } else {
+        if (!dq_nsbtx_parse(set_bytes, set_size, &set, &seterr)) {
             printf("model   nsbtx %s: %s\n", DQ_MODEL_VIEW_TEXTURE_SET_PATH,
                    dq_nsbtx_error_name(seterr));
+        } else if (set.texture_count == 0u) {
+            printf("model   nsbtx has no textures\n");
+        } else {
+            const dq_nsbtx_texture *t = &set.textures[0];
+            /* Palette pairing: same name when the set has one, else entry 0.
+             * GBATEK notes there is no guaranteed naming scheme, so a mismatch
+             * is reported rather than hidden. */
+            int palette = -1;
+            for (unsigned i = 0; i < set.palette_count; ++i) {
+                if (strncmp(set.palettes[i].name, t->name, DQ_NSBTX_NAME_SIZE) ==
+                    0) {
+                    palette = (int)i;
+                    break;
+                }
+            }
+            if (palette < 0 && set.palette_count > 0u) {
+                printf("model   no palette named '%s'; using palette 0 ('%s')\n",
+                       t->name, set.palettes[0].name);
+                palette = 0;
+            }
+            const size_t need = (size_t)t->width * t->height * 4u;
+            decoded = (uint8_t *)malloc(need);
+            dq_tex_error terr = DQ_TEX_OK;
+            if (decoded == NULL) {
+                printf("model   out of memory for a %ux%u texture\n",
+                       (unsigned)t->width, (unsigned)t->height);
+            } else if (!dq_nsbtx_decode_rgba8(&set, t, palette, decoded, &terr)) {
+                printf("model   texture '%s' (%ux%u, format %u) not decoded: %s\n",
+                       t->name, (unsigned)t->width, (unsigned)t->height,
+                       (unsigned)t->format, dq_tex_error_name(terr));
+                free(decoded);
+                decoded = NULL;
+            } else {
+                rgba = decoded;
+                tex_w = t->width;
+                tex_h = t->height;
+                printf("model   texture '%s' %ux%u format %u decoded from NSBTX\n",
+                       t->name, (unsigned)tex_w, (unsigned)tex_h,
+                       (unsigned)t->format);
+            }
         }
         free(set_bytes);
     }
 
-    size_t tex_size = 0;
-    uint8_t *tex_bytes = read_whole_file(DQ_MODEL_VIEW_TEXTURE_PATH, &tex_size);
-    dq_spr_image image;
-    memset(&image, 0, sizeof image);
-    if (tex_bytes == NULL) {
-        printf("model   no texture at %s\n", DQ_MODEL_VIEW_TEXTURE_PATH);
-        free(mesh);
-        free(bytes);
-        return true;
+    if (rgba == NULL) {
+        size_t tex_size = 0;
+        uint8_t *tex_bytes =
+            read_whole_file(DQ_MODEL_VIEW_TEXTURE_PATH, &tex_size);
+        if (tex_bytes == NULL) {
+            printf("model   no texture: %s absent and %s gave nothing\n",
+                   DQ_MODEL_VIEW_TEXTURE_SET_PATH, DQ_MODEL_VIEW_TEXTURE_PATH);
+            free(mesh);
+            free(bytes);
+            return true;
+        }
+        char why[96] = "";
+        const dq_spr_result sres =
+            dq_spr_decode(tex_bytes, tex_size, 0u, &image, why, sizeof why);
+        free(tex_bytes);
+        if (sres != DQ_SPR_OK) {
+            printf("model   texture decode failed: %s (%s)\n",
+                   dq_spr_result_name(sres), why);
+            free(mesh);
+            free(bytes);
+            return true;
+        }
+        rgba = image.rgba;
+        tex_w = image.width;
+        tex_h = image.height;
+        printf("model   texture %ux%u from a supplied sprite (fallback)\n",
+               (unsigned)tex_w, (unsigned)tex_h);
     }
-    char why[96] = "";
-    const dq_spr_result sres =
-        dq_spr_decode(tex_bytes, tex_size, 0u, &image, why, sizeof why);
-    free(tex_bytes);
-    if (sres != DQ_SPR_OK) {
-        printf("model   texture decode failed: %s (%s)\n",
-               dq_spr_result_name(sres), why);
-        free(mesh);
-        free(bytes);
-        return true;
-    }
-    printf("model   texture %ux%u from a supplied sprite (not the model's "
-           "material: NSBTX resolution is not implemented yet)\n",
-           (unsigned)image.width, (unsigned)image.height);
 
     /* Interleaved position + texcoord, and a 16-bit index buffer. */
     model_vertex *vbo = (model_vertex *)linearAlloc(mesh->vertex_count *
@@ -274,7 +313,7 @@ bool dq_model_view_run(void) {
     BufInfo_Add(buf, vbo, sizeof(model_vertex), 2, 0x21);
 
     C3D_Tex tex;
-    const bool textured = upload_texture(&image, &tex);
+    const bool textured = upload_rgba(rgba, tex_w, tex_h, &tex);
     if (textured) {
         C3D_TexBind(0, &tex);
         C3D_TexEnv *env = C3D_GetTexEnv(0);
@@ -319,6 +358,7 @@ bool dq_model_view_run(void) {
     linearFree(vbo);
     linearFree(ibo);
     dq_spr_image_free(&image);
+    free(decoded);
     free(mesh);
     free(bytes);
     printf("model   view exited\n");

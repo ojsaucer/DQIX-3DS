@@ -1,14 +1,19 @@
-/* NSBTX metadata tests (priority 8).
+/* NSBTX metadata and texel-decoding tests (priority 8).
  *
- * The fixture is assembled here from GBATEK's documented BTX0/TEX0 layout; no
- * game file is involved. Layout used below (absolute offsets):
+ * The container is assembled here from GBATEK's documented BTX0/TEX0 layout and
+ * the texel rules are the ones recorded in docs/re/ASSET_FORMATS.md
+ * (scurest/apicula decode_texture.rs for the linear stream; GBATEK for the
+ * per-format bit packing). No game file is involved: every expected byte below
+ * is stated by this test.
+ *
+ * Layout used below (absolute offsets):
  *
  *   0x00 BTX0 header (0x10 bytes), chunk offset at 0x10 -> 0x14
  *   0x14 TEX0 chunk header (0x3C bytes)
  *   0x50 texture dictionary (1 entry, 8-byte entry, name "hero")
  *   0x7C palette dictionary (1 entry, 4-byte entry, name "hero")
- *   0xA0 palette data
- *   0xB0 texture data
+ *   0xA0 palette data (up to 512 bytes)
+ *   0x2A0 texel data (up to 128 bytes)
  */
 #include "harness.h"
 
@@ -17,12 +22,12 @@
 #include <stdint.h>
 #include <string.h>
 
-#define FIXTURE_SIZE 0x200u
+#define FIXTURE_SIZE 0x400u
 #define TEX0_AT 0x14u
 #define TEXDICT_AT 0x50u
 #define PALDICT_AT 0x7Cu
 #define PALDATA_AT 0xA0u
-#define TEXDATA_AT 0xB0u
+#define TEXDATA_AT 0x2A0u
 
 static void put16(uint8_t *p, uint16_t v) {
     p[0] = (uint8_t)(v & 0xFFu);
@@ -58,7 +63,8 @@ static void put_dict(uint8_t *buf, uint32_t at, unsigned count,
     put_name(buf + at + 0x0C + 4u + count * entry_size, name);
 }
 
-static void build_fixture(uint8_t *buf) {
+/* `format` is a TEXIMAGE_PARAM format code; 8x8 texels in every case. */
+static void build_fixture(uint8_t *buf, unsigned format, bool color0_clear) {
     memset(buf, 0, FIXTURE_SIZE);
     memcpy(buf, "BTX0", 4u);
     put16(buf + 4, 0xFEFFu);
@@ -76,22 +82,34 @@ static void build_fixture(uint8_t *buf) {
     put32(buf + TEX0_AT + 0x38, PALDATA_AT - TEX0_AT);
 
     put_dict(buf, TEXDICT_AT, 1u, 8u, "hero");
-    /* TEXIMAGE_PARAM: data offset/8 = 0, S-Size 0 (=8), T-Size 0 (=8),
-     * format 3 (16-colour palette). WidthHeight: 8 x 8. */
-    put32(buf + TEXDICT_AT + 0x0C + 4u, (3u << 26));
+    const uint32_t image_param =
+        (format << 26) | (color0_clear ? (1u << 29) : 0u);
+    put32(buf + TEXDICT_AT + 0x0C + 4u, image_param);
     put32(buf + TEXDICT_AT + 0x0C + 8u, 8u | (8u << 11));
 
     put_dict(buf, PALDICT_AT, 1u, 4u, "hero");
-    put16(buf + PALDICT_AT + 0x0C + 4u, 0u); /* PLTT_BASE: offset/8 = 0 */
+    put16(buf + PALDICT_AT + 0x0C + 4u, 0u);
+}
 
-    /* Palette and texel bytes are irrelevant to the metadata test. */
-    put16(buf + PALDATA_AT, 0x7FFFu);
-    buf[TEXDATA_AT] = 0x10u;
+/* RGB555 word from 5-bit channels. */
+static uint16_t rgb555(unsigned r, unsigned g, unsigned b) {
+    return (uint16_t)((r & 31u) | ((g & 31u) << 5) | ((b & 31u) << 10));
+}
+
+static void put_palette(uint8_t *buf, unsigned colours, unsigned pattern) {
+    for (unsigned i = 0; i < colours; ++i) {
+        /* A recognisable ramp so a wrong index is visible in the assertion. */
+        const uint16_t colour = pattern == 0u
+                                    ? rgb555(i, 0u, 0u)
+                                    : rgb555(0u, i, 0u);
+        put16(buf + PALDATA_AT + i * 2u, colour);
+    }
 }
 
 TEST_CASE(test_nsbtx_reads_textures_and_palettes) {
     uint8_t buf[FIXTURE_SIZE];
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
+    put_palette(buf, 16u, 0u);
 
     dq_nsbtx tx;
     dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
@@ -105,33 +123,157 @@ TEST_CASE(test_nsbtx_reads_textures_and_palettes) {
     CHECK_EQ_INT(tx.textures[0].format, DQ_TEX_FORMAT_PAL16);
     CHECK(!tx.textures[0].color0_transparent);
     CHECK_EQ_INT(tx.textures[0].data_offset, TEXDATA_AT);
-    /* 8x8 texels at 4 bits each. */
-    CHECK_EQ_INT(tx.textures[0].data_size, 32u);
+    CHECK_EQ_INT(tx.textures[0].data_size, 32u); /* 8x8 at 4 bits */
     CHECK_EQ_STR(tx.palettes[0].name, "hero");
     CHECK_EQ_INT(tx.palettes[0].data_offset, PALDATA_AT);
     CHECK_EQ_INT(dq_nsbtx_find_texture(&tx, "hero"), 0);
     CHECK_EQ_INT(dq_nsbtx_find_texture(&tx, "nobody"), -1);
 }
 
-TEST_CASE(test_nsbtx_refuses_to_guess_the_texel_layout) {
+TEST_CASE(test_nsbtx_decodes_16_colour_texels) {
     uint8_t buf[FIXTURE_SIZE];
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
+    put_palette(buf, 16u, 0u);
+    /* 4 bits per texel, first texel in the LSBs of byte 0: byte i holds texels
+     * (2i % 16) and (2i+1 % 16), low nibble first. */
+    for (unsigned i = 0; i < 32u; ++i) {
+        const unsigned low = (2u * i) % 16u;
+        const unsigned high = (2u * i + 1u) % 16u;
+        buf[TEXDATA_AT + i] = (uint8_t)(low | (high << 4));
+    }
     dq_nsbtx tx;
     dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
     CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
 
     uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_STR(dq_tex_error_name(terr), "ok");
+
+    /* Pixel 0 uses palette entry 0 = rgb555(0,0,0): black, fully opaque. */
+    CHECK_EQ_INT(rgba[0], 0);
+    CHECK_EQ_INT(rgba[1], 0);
+    CHECK_EQ_INT(rgba[2], 0);
+    CHECK_EQ_INT(rgba[3], 255);
+    /* Pixel 1 uses entry 1 = rgb555(1,0,0): red channel 1 -> 1*8+0 = 8. */
+    CHECK_EQ_INT(rgba[4], (1u << 3) | (1u >> 2));
+    CHECK_EQ_INT(rgba[5], 0);
+    CHECK_EQ_INT(rgba[7], 255);
+    /* Pixel 15 uses entry 15 = rgb555(15,0,0) -> 15*8+3 = 123. */
+    const unsigned last = 15u * 4u;
+    CHECK_EQ_INT(rgba[last], (15u << 3) | (15u >> 2));
+    /* Pixel 16 wraps to entry 0: the stream is linear, so row 2 starts with the
+     * same colour as row 1's first texel. */
+    CHECK_EQ_INT(rgba[16u * 4u], 0);
+}
+
+TEST_CASE(test_nsbtx_color0_can_be_made_transparent) {
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, true); /* TEXIMAGE_PARAM bit 29 */
+    put_palette(buf, 16u, 0u);
+    memset(buf + TEXDATA_AT, 0, 32u); /* every texel indexes colour 0 */
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK(tx.textures[0].color0_transparent);
+
+    uint8_t rgba[8u * 8u * 4u];
+    memset(rgba, 0x11, sizeof rgba);
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_INT(rgba[0], 0);
+    CHECK_EQ_INT(rgba[3], 0); /* alpha 0: colour 0 is see-through */
+}
+
+TEST_CASE(test_nsbtx_decodes_4_colour_texels_low_bits_first) {
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_PAL4, false);
+    put_palette(buf, 4u, 1u); /* green ramp */
+    /* 2 bits per texel: byte 0 = texels 0..3 in bits 0-1, 2-3, 4-5, 6-7. */
+    buf[TEXDATA_AT] = (uint8_t)(0u | (1u << 2) | (2u << 4) | (3u << 6));
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK_EQ_INT(tx.textures[0].data_size, 16u); /* 8x8 at 2 bits */
+
+    uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_INT(rgba[0], 0);              /* texel 0 = index 0 = rgb555(0,0,0) */
+    CHECK_EQ_INT(rgba[4 + 1], (1u << 3));  /* texel 1 = index 1 = green 1 */
+    CHECK_EQ_INT(rgba[8 + 1], (2u << 3));  /* texel 2 = index 2 */
+    CHECK_EQ_INT(rgba[12 + 1], (3u << 3)); /* texel 3 = index 3 */
+}
+
+TEST_CASE(test_nsbtx_decodes_256_colour_texels) {
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_PAL256, false);
+    put_palette(buf, 256u, 0u);
+    for (unsigned i = 0; i < 64u; ++i) {
+        buf[TEXDATA_AT + i] = (uint8_t)i; /* texel n = index n */
+    }
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK_EQ_INT(tx.textures[0].data_size, 64u); /* 8x8 at 8 bits */
+
+    uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    /* Palette entry 63 holds a 5-bit red of 63 & 31 = 31, so the channel
+     * expands to 255: a palette word cannot carry more than 5 bits per
+     * channel, which the expected byte states rather than the index. */
+    CHECK_EQ_INT(rgba[63u * 4u], 255);
+}
+
+TEST_CASE(test_nsbtx_decodes_direct_colour_texels) {
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_DIRECT, false);
+    /* 16 bits per texel, first texel in halfword 0: bit0-4 R, 5-9 G, 10-14 B,
+     * bit15 alpha (0 = transparent). */
+    put16(buf + TEXDATA_AT, (uint16_t)(rgb555(31u, 0u, 0u) | 0x8000u));
+    put16(buf + TEXDATA_AT + 2u, (uint16_t)rgb555(0u, 0u, 31u)); /* alpha 0 */
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK_EQ_INT(tx.textures[0].data_size, 128u); /* 8x8 at 16 bits */
+
+    uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], -1, rgba, &terr));
+    CHECK_EQ_INT(rgba[0], 255); /* red */
+    CHECK_EQ_INT(rgba[1], 0);
+    CHECK_EQ_INT(rgba[2], 0);
+    CHECK_EQ_INT(rgba[3], 255); /* bit 15 set */
+    CHECK_EQ_INT(rgba[6], 255); /* blue on texel 1 */
+    CHECK_EQ_INT(rgba[7], 0);   /* bit 15 clear: transparent */
+}
+
+TEST_CASE(test_nsbtx_refuses_formats_it_does_not_decode) {
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_COMPRESSED, false);
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    uint8_t rgba[8u * 8u * 4u];
     memset(rgba, 0xAA, sizeof rgba);
     dq_tex_error terr = DQ_TEX_OK;
-    CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], rgba, &terr));
-    CHECK_EQ_STR(dq_tex_error_name(terr), "layout-undocumented");
-    /* The refusal leaves the caller's buffer untouched. */
-    CHECK_EQ_INT(rgba[0], 0xAAu);
+    CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_STR(dq_tex_error_name(terr), "format");
+    CHECK_EQ_INT(rgba[0], 0xAAu); /* the caller's buffer is untouched */
+
+    /* A palette format without a usable palette is refused, not defaulted. */
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], -1, rgba, &terr));
+    CHECK_EQ_STR(dq_tex_error_name(terr), "palette");
+    CHECK(!dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 7, rgba, &terr));
+    CHECK_EQ_STR(dq_tex_error_name(terr), "palette");
 }
 
 TEST_CASE(test_nsbtx_rejects_malformed_files) {
     uint8_t buf[FIXTURE_SIZE];
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
     dq_nsbtx tx;
     dq_nsbtx_error err = DQ_NSBTX_OK;
 
@@ -141,33 +283,30 @@ TEST_CASE(test_nsbtx_rejects_malformed_files) {
     memcpy(buf, "BTX1", 4u);
     CHECK(!dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
     CHECK_EQ_STR(dq_nsbtx_error_name(err), "stamp");
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
 
     put16(buf + 4, 0x1234u);
     CHECK(!dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
     CHECK_EQ_STR(dq_nsbtx_error_name(err), "bom");
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
 
     put32(buf + 0x10, 0xFF00u);
     CHECK(!dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
     CHECK_EQ_STR(dq_nsbtx_error_name(err), "range");
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
 
-    /* A dictionary whose data section lies outside the buffer. */
     put16(buf + TEX0_AT + 0x0E, 0x7FF0u);
     CHECK(!dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
     CHECK_EQ_STR(dq_nsbtx_error_name(err), "range");
 }
 
 TEST_CASE(test_nsbtx_accepts_a_bare_tex0_chunk) {
-    /* Inside an NSBMD the TEX0 chunk is not wrapped in a BTX0 container. */
     uint8_t buf[FIXTURE_SIZE];
-    build_fixture(buf);
+    build_fixture(buf, DQ_TEX_FORMAT_PAL16, false);
     const size_t chunk_size = FIXTURE_SIZE - TEX0_AT;
-    uint8_t chunk[FIXTURE_SIZE];
-    memcpy(chunk, buf + TEX0_AT, chunk_size);
-    /* The chunk's own offsets are already relative to TEX0, so parsing it from
-     * its start yields the same texture. */
+    uint8_t *chunk = buf + TEX0_AT;
+    /* The chunk's offsets are already relative to TEX0, so parsing it from its
+     * own start yields the same texture. */
     dq_nsbtx tx;
     dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
     CHECK(dq_nsbtx_parse(chunk, chunk_size, &tx, &err));
@@ -177,7 +316,12 @@ TEST_CASE(test_nsbtx_accepts_a_bare_tex0_chunk) {
 
 void test_nsbtx_all(void) {
     test_nsbtx_reads_textures_and_palettes();
-    test_nsbtx_refuses_to_guess_the_texel_layout();
+    test_nsbtx_decodes_16_colour_texels();
+    test_nsbtx_color0_can_be_made_transparent();
+    test_nsbtx_decodes_4_colour_texels_low_bits_first();
+    test_nsbtx_decodes_256_colour_texels();
+    test_nsbtx_decodes_direct_colour_texels();
+    test_nsbtx_refuses_formats_it_does_not_decode();
     test_nsbtx_rejects_malformed_files();
     test_nsbtx_accepts_a_bare_tex0_chunk();
 }

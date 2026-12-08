@@ -296,9 +296,30 @@ Format numbers (GBATEK, "DS 3D Texture Formats"): 1 A3I5 (8bpp), 2 4-colour
 (2bpp), 3 16-colour (4bpp), 4 256-colour (8bpp), 5 4x4 compressed, 6 A5I3
 (8bpp), 7 direct 16bpp (bit0-4 R, 5-9 G, 10-14 B, 15 alpha).
 
-**Not documented in any source held here:** whether TEX0 texel rows are
-contiguous or arranged in 8x8 blocks. The bit order *inside* a texel is
-documented; the arrangement of texels in memory is not, and a GBATEK note about
-a different format ("straight Width*Height bitmap ... without splitting into 8x8
-sub-tiles") cannot be generalised. `dq_nsbtx_decode_rgba8` therefore refuses with
-`layout-undocumented` rather than drawing scrambled texels.
+#### Texel arrangement (settled, two independent sources)
+
+1. **scurest/apicula `src/nds/decode_texture.rs`** decodes formats 1, 2, 3, 4, 6
+   and 7 as a flat linear stream in row-major order: `for n in 0..num_texels`,
+   texel n is taken from `data[n]` in order, with no 8x8 tiling. Format 5 is the
+   only block-based one (`block_idx = num_blocks_x*(y/4) + (x/4)`,
+   `texel_off = 2*(4*(y%4) + (x%4))`, per-block mode/offset from the separate
+   16-bit attribute stream: `mode = bits(14,16)`, `pal_addr = bits(0,14) << 1`).
+2. **GBATEK, "DS 3D Texture Formats"** fixes the packing inside that linear
+   stream: format 2 is 2 bits per texel with "the first Texel located in LSBs of
+   1st byte"; format 3 is 4 bits, first texel in the LSBs; format 4 is 8 bits,
+   first texel in the 1st byte; format 7 is 16 bits, first texel in the 1st
+   halfword, `Bit0-4 Red, Bit5-9 Green, Bit10-14 Blue, Bit15 Alpha`. "The
+   S-Direction equals to the horizontal direction of the source bitmap."
+
+Colour rules (GBATEK + apicula): palette entries are 15-bit RGB555 with bit 15
+unused; each 5-bit channel expands to 8 bits; format 7 takes alpha from bit 15
+(0 = transparent); TEXIMAGE_PARAM bit 29 makes palette colour 0 transparent.
+
+`dq_nsbtx_decode_rgba8` implements formats 2 (4-colour), 3 (16-colour), 4
+(256-colour) and 7 (direct 16 bpp) under exactly those rules, and each is proven
+by a fixture in `tests/test_nsbtx.c` whose expected bytes the test states.
+Channel expansion here is bit replication `(v << 3) | (v >> 2)` (0 -> 0,
+31 -> 255); apicula derives alpha from the format rather than the palette word,
+which this decoder matches. Formats 1 (A3I5), 5 (4x4 compressed) and 6 (A5I3)
+remain refused by name (`format`): 5 needs the block/attribute path above, and
+1/6 carry a per-texel alpha field the decoder does not implement yet.

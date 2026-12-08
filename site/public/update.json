@@ -1,0 +1,18 @@
+{
+  "version": "0.1.0-m2",
+  "build_id": "2397cce",
+  "files": [
+    {
+      "name": "dqix3ds.cia",
+      "sha256": "2327a002f82b959dbdd244eadca044c4c2119e27ad3ea0a9bb206dff5adc4958",
+      "size": 200128,
+      "url": "https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.cia"
+    },
+    {
+      "name": "dqix3ds.3dsx",
+      "sha256": "41d4eb2d1ad61ee873597b2821c19d732180f7a096761025e70cad91d9740f3b",
+      "size": 246628,
+      "url": "https://dqix-3ds-test-install-80nx6c-preview.freebuff.site/dqix3ds.3dsx"
+    }
+  ]
+}

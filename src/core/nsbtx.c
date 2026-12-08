@@ -268,8 +268,36 @@ int dq_nsbtx_find_texture(const dq_nsbtx *tx, const char *name) {
     return -1;
 }
 
+/* 5-bit channel to 8 bits by bit replication: exactly 0 -> 0 and 31 -> 255. */
+static uint8_t expand5(uint32_t value) {
+    return (uint8_t)((value << 3) | (value >> 2));
+}
+
+static void decode_rgb555(uint16_t colour, uint8_t *out) {
+    out[0] = expand5((colour >> 0) & 0x1Fu);
+    out[1] = expand5((colour >> 5) & 0x1Fu);
+    out[2] = expand5((colour >> 10) & 0x1Fu);
+    out[3] = 255u; /* RGB555 has no alpha; bit 15 is unused */
+}
+
+static uint32_t texel_bits_for(uint8_t format) {
+    switch (format) {
+    case DQ_TEX_FORMAT_PAL4:
+        return 2u;
+    case DQ_TEX_FORMAT_PAL16:
+        return 4u;
+    case DQ_TEX_FORMAT_PAL256:
+        return 8u;
+    case DQ_TEX_FORMAT_DIRECT:
+        return 16u;
+    default:
+        return 0u;
+    }
+}
+
 bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
-                           uint8_t *rgba, dq_tex_error *error) {
+                           int palette_index, uint8_t *rgba,
+                           dq_tex_error *error) {
     dq_tex_error ignored;
     if (error == NULL) {
         error = &ignored;
@@ -279,13 +307,80 @@ bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
         *error = DQ_TEX_ERR_STATE;
         return false;
     }
-    if (texture->format == DQ_TEX_FORMAT_NONE) {
+    if (texture->width == 0u || texture->height == 0u) {
         *error = DQ_TEX_ERR_FORMAT;
         return false;
     }
-    /* The texel bit order is documented; the arrangement of texels in memory is
-     * not (see the header). Decoding here would be a guess, and a guess draws
-     * scrambled texels that look like a decoder bug. Refuse, by name. */
-    *error = DQ_TEX_ERR_LAYOUT_UNDOCUMENTED;
-    return false;
+    const uint32_t bits = texel_bits_for(texture->format);
+    if (bits == 0u) {
+        /* 1 (A3I5), 5 (4x4 compressed) and 6 (A5I3) are not implemented: the
+         * compressed format has a separate attribute stream, and 1/6 carry a
+         * per-texel alpha field. Named, not guessed. */
+        *error = DQ_TEX_ERR_FORMAT;
+        return false;
+    }
+    uint64_t palette_colours = 0;
+    if (texture->format == DQ_TEX_FORMAT_PAL4) {
+        palette_colours = 4u;
+    } else if (texture->format == DQ_TEX_FORMAT_PAL16) {
+        palette_colours = 16u;
+    } else if (texture->format == DQ_TEX_FORMAT_PAL256) {
+        palette_colours = 256u;
+    }
+
+    const uint64_t texels = (uint64_t)texture->width * texture->height;
+    const uint64_t need = (texels * bits) / 8u;
+    if (!in_range(texture->data_offset, need, tx->size)) {
+        *error = DQ_TEX_ERR_RANGE;
+        return false;
+    }
+
+    const uint8_t *palette = NULL;
+    if (palette_colours != 0u) {
+        if (palette_index < 0 ||
+            (unsigned)palette_index >= tx->palette_count) {
+            *error = DQ_TEX_ERR_PALETTE;
+            return false;
+        }
+        const uint64_t pal_bytes = palette_colours * 2u;
+        if (!in_range(tx->palettes[palette_index].data_offset, pal_bytes,
+                      tx->size)) {
+            *error = DQ_TEX_ERR_PALETTE;
+            return false;
+        }
+        palette = tx->data + tx->palettes[palette_index].data_offset;
+    }
+
+    /* Texels are a flat linear stream in row-major order (apicula's
+     * decode_texture.rs takes texel n from data[n] in order, no 8x8 tiling). */
+    const uint8_t *src = tx->data + texture->data_offset;
+    for (uint64_t n = 0; n < texels; ++n) {
+        uint8_t *out = rgba + n * 4u;
+        if (texture->format == DQ_TEX_FORMAT_DIRECT) {
+            uint16_t colour;
+            memcpy(&colour, src + n * 2u, sizeof colour);
+            out[0] = expand5((colour >> 0) & 0x1Fu);
+            out[1] = expand5((colour >> 5) & 0x1Fu);
+            out[2] = expand5((colour >> 10) & 0x1Fu);
+            /* Bit 15 is the DS's 1-bit alpha: 0 is transparent. */
+            out[3] = (colour & 0x8000u) != 0u ? 255u : 0u;
+            continue;
+        }
+        uint32_t index;
+        if (texture->format == DQ_TEX_FORMAT_PAL4) {
+            index = (src[n / 4u] >> ((n % 4u) * 2u)) & 0x3u;
+        } else if (texture->format == DQ_TEX_FORMAT_PAL16) {
+            index = (src[n / 2u] >> ((n % 2u) * 4u)) & 0xFu;
+        } else {
+            index = src[n];
+        }
+        if (index == 0u && texture->color0_transparent) {
+            out[0] = out[1] = out[2] = out[3] = 0u;
+            continue;
+        }
+        uint16_t colour;
+        memcpy(&colour, palette + index * 2u, sizeof colour);
+        decode_rgb555(colour, out);
+    }
+    return true;
 }
