@@ -70,6 +70,10 @@ typedef struct dq_runtime {
     const dq_generated_bank *bank;
     const dq_generated_bank *banks[DQ_RUNTIME_MAX_BANKS];
     unsigned bank_count;
+    /* Dispatches each registered bank answered, indexed like `banks`. A bank
+     * that never resolved a target stays 0, so "both banks ran" is read off
+     * the report instead of inferred from an absence of faults (CTR-203). */
+    uint32_t bank_hits[DQ_RUNTIME_MAX_BANKS];
 
     uint32_t return_stack[DQ_RUNTIME_RETURN_STACK_DEPTH];
     unsigned return_depth;

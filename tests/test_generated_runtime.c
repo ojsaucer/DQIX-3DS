@@ -397,6 +397,30 @@ static const dq_generated_bank g_overlay_bank = {
     "overlay-30", overlay_lookup, NULL, 1u,
 };
 
+TEST_CASE(test_bank_hits_follow_unregister) {
+    dq_runtime rt;
+    dq_bus bus;
+    dq_guest_cpu cpu;
+    setup(&rt, &bus, &cpu);
+    CHECK(dq_runtime_register_bank(&rt, &g_overlay_bank));
+
+    CHECK(dq_runtime_enter(&rt, 0x02000010u));
+    dq_runtime_dispatch(&rt, 0x03000010u, true);
+    CHECK_EQ_INT(rt.bank_hits[0], 1u);
+    CHECK_EQ_INT(rt.bank_hits[1], 1u);
+
+    /* Removing the active bank shifts the counters with the ids, so a hit
+     * never lands on the wrong bank. */
+    dq_runtime_unregister_bank(&rt);
+    CHECK_EQ_INT(rt.bank_count, 1u);
+    CHECK(rt.banks[0] == &g_overlay_bank);
+    CHECK_EQ_INT(rt.bank_hits[0], 1u);
+    CHECK_EQ_INT(rt.bank_hits[1], 0u);
+
+    dq_runtime_dispatch(&rt, 0x03000010u, true);
+    CHECK_EQ_INT(rt.bank_hits[0], 2u);
+}
+
 TEST_CASE(test_runtime_two_banks_dispatch) {
     dq_runtime rt;
     dq_bus bus;
@@ -423,6 +447,11 @@ TEST_CASE(test_runtime_two_banks_dispatch) {
     CHECK((cpu.cpsr & DQ_CPSR_T_BIT) == 0);
     CHECK_EQ_INT(cpu.r[15], 0x03000010u);
 
+    /* The counters prove which bank answered, rather than inferring it from
+     * the address (CTR-203). */
+    CHECK_EQ_INT(rt.bank_hits[0], 1u); /* synthetic answered 0x02000010 */
+    CHECK_EQ_INT(rt.bank_hits[1], 1u); /* overlay-30 answered 0x03000010 */
+
     /* An address in neither bank is a named miss, not a silent jump. */
     dq_runtime_dispatch(&rt, 0x04000000u, false);
     CHECK_EQ_INT(rt.fault, DQ_RUNTIME_FAULT_DISPATCH);
@@ -431,6 +460,8 @@ TEST_CASE(test_runtime_two_banks_dispatch) {
 
     /* Selecting by id changes which bank answers first; entering uses it. */
     dq_runtime_reset(&rt);
+    CHECK_EQ_INT(rt.bank_hits[0], 0u);
+    CHECK_EQ_INT(rt.bank_hits[1], 0u);
     CHECK(dq_runtime_select_bank(&rt, "overlay-30"));
     CHECK(dq_runtime_active_bank(&rt) == &g_overlay_bank);
     CHECK(!dq_runtime_select_bank(&rt, "not-registered"));
@@ -759,6 +790,7 @@ void test_generated_runtime_all(void) {
     test_runtime_init_and_registration();
     test_runtime_dispatch_and_exchange();
     test_runtime_two_banks_dispatch();
+    test_bank_hits_follow_unregister();
     test_runtime_bank_registry_full();
     test_runtime_requires_bank();
     test_runtime_return_stack();

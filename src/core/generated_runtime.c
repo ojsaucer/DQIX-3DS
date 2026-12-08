@@ -148,6 +148,12 @@ void dq_runtime_unregister_bank(dq_runtime *rt) {
         for (unsigned j = i + 1; j < rt->bank_count; ++j) {
             rt->banks[j - 1] = rt->banks[j];
         }
+        /* The counters are indexed like `banks`; keep them aligned so a
+         * hit never lands on the wrong id. */
+        for (unsigned j = i + 1; j < rt->bank_count; ++j) {
+            rt->bank_hits[j - 1] = rt->bank_hits[j];
+        }
+        rt->bank_hits[rt->bank_count - 1u] = 0u;
         rt->banks[--rt->bank_count] = NULL;
         break;
     }
@@ -175,6 +181,9 @@ void dq_runtime_reset(dq_runtime *rt) {
     rt->fault_detail = NULL;
     rt->depth = 0;
     rt->dispatches = 0;
+    for (unsigned i = 0; i < DQ_RUNTIME_MAX_BANKS; ++i) {
+        rt->bank_hits[i] = 0u;
+    }
     rt->misses = 0;
     rt->pushes = 0;
     rt->returns = 0;
@@ -237,6 +246,13 @@ void dq_runtime_dispatch(dq_runtime *rt, uint32_t pc, bool exchange) {
      * back. Registration order is link order, so the search is
      * deterministic. */
     const dq_generated_bank *active = rt->bank;
+    unsigned hit = 0u;
+    for (unsigned i = 0; i < rt->bank_count; ++i) {
+        if (rt->banks[i] == active) {
+            hit = i;
+            break;
+        }
+    }
     bool resolved = active->lookup(active->context, addr, thumb, &fn) && fn;
     for (unsigned i = 0; i < rt->bank_count && !resolved; ++i) {
         const dq_generated_bank *bank = rt->banks[i];
@@ -244,6 +260,9 @@ void dq_runtime_dispatch(dq_runtime *rt, uint32_t pc, bool exchange) {
             continue;
         }
         resolved = bank->lookup(bank->context, addr, thumb, &fn) && fn;
+        if (resolved) {
+            hit = i;
+        }
     }
     if (!resolved) {
         rt->misses++;
@@ -253,6 +272,9 @@ void dq_runtime_dispatch(dq_runtime *rt, uint32_t pc, bool exchange) {
 
     rt->cpu->r[15] = addr;
     rt->dispatches++;
+    if (hit < DQ_RUNTIME_MAX_BANKS) {
+        rt->bank_hits[hit]++;
+    }
     rt->depth++;
     fn();
     rt->depth--;

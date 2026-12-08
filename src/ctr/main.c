@@ -489,6 +489,20 @@ int main(int argc, char **argv) {
     guest_report.irq_entries = guest_irq_entries;
     guest_report.slice_us =
         (uint32_t)((guest_ticks * 1000ull) / env.ticks_per_ms);
+    /* Every registered bank with the dispatches it answered, read from the
+     * runtime's own counters after the run (CTR-203). */
+    static dq_report_bank s_banks[DQ_RUNTIME_MAX_BANKS];
+    unsigned bank_count = 0u;
+    if (guest_rt != NULL) {
+        for (unsigned i = 0;
+             i < guest_rt->bank_count && i < DQ_RUNTIME_MAX_BANKS; ++i) {
+            s_banks[bank_count].id = guest_rt->banks[i]->id;
+            s_banks[bank_count].hits = guest_rt->bank_hits[i];
+            bank_count++;
+        }
+    }
+    guest_report.banks = bank_count > 0u ? s_banks : NULL;
+    guest_report.bank_count = bank_count;
     report.guest = bank_id != NULL ? &guest_report : NULL;
     report.diag = &diag;
 

@@ -59,6 +59,14 @@ typedef struct dq_report_entry {
  * its exact bytes. `executed` counts steps that ran a banked slice, so a run
  * that only advanced timers cannot read as execution; `bank` is the runtime's
  * own descriptor id, never a copy made by the caller. */
+/* One registered bank and how many dispatches it answered (CTR-203). A bank
+ * with 0 hits never resolved a target in this run, so the array proves which
+ * banks actually executed rather than assuming every linked table ran. */
+typedef struct dq_report_bank {
+    const char *id;   /* registered descriptor id, never a caller's copy */
+    uint32_t hits;    /* dispatches this bank answered */
+} dq_report_bank;
+
 typedef struct dq_report_guest {
     const char *bank;   /* registered bank id, or NULL when none is linked */
     uint32_t pc;        /* guest PC the loop last stopped on */
@@ -70,6 +78,11 @@ typedef struct dq_report_guest {
     uint32_t insns;     /* guest instructions those slices retired */
     uint32_t irq_entries;
     uint32_t slice_us;  /* wall time the loop spent inside bank slices */
+    /* Optional: every registered bank and its hit count, in registration
+     * order. NULL keeps the document byte-identical to a one-bank run that
+     * did not ask for the array. */
+    const dq_report_bank *banks;
+    uint32_t bank_count;
 } dq_report_guest;
 
 typedef struct dq_report {

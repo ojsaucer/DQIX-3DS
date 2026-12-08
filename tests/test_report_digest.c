@@ -367,6 +367,19 @@ TEST_CASE(test_report_guest_object) {
     CHECK(strstr(buffer, "\"insns\":385648,\"irq\":0,\"slice_us\":200497}") !=
           NULL);
 
+    /* Per-bank hit counts: a linked table with 0 hits did not execute, so
+     * the document names which banks actually answered (CTR-203). */
+    dq_report_bank banks[2] = {{"arm9-reset", 612u}, {"itcm-reset", 1488u}};
+    guest.banks = banks;
+    guest.bank_count = 2u;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"banks\":{\"arm9-reset\":612,\"itcm-reset\":1488}") !=
+          NULL);
+    guest.banks = NULL;
+    guest.bank_count = 0u;
+    CHECK(dq_report_write(buffer, sizeof buffer, &report));
+    CHECK(strstr(buffer, "\"banks\"") == NULL);
+
     /* A run that did retire instructions carries the count, not a zero. */
     guest.executed = 600u;
     guest.insns = 1234u;

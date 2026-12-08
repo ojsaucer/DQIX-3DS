@@ -155,6 +155,18 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "insns", guest->insns);
         dq_json_u32(&json, "irq", guest->irq_entries);
         dq_json_u32(&json, "slice_us", guest->slice_us);
+        /* Which banks actually answered a dispatch (CTR-203). A linked table
+         * with 0 hits did not execute, so this array is the proof that both
+         * banks ran rather than an inference from missing faults. */
+        if (guest->banks != NULL && guest->bank_count > 0u) {
+            dq_json_obj_begin(&json, "banks");
+            for (uint32_t i = 0; i < guest->bank_count; ++i) {
+                if (guest->banks[i].id != NULL) {
+                    dq_json_u32(&json, guest->banks[i].id, guest->banks[i].hits);
+                }
+            }
+            dq_json_obj_end(&json);
+        }
         dq_json_obj_end(&json);
     }
 
