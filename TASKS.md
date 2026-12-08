@@ -9,6 +9,34 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-212 — one delivery predicate for host and target, and coverage past the handler's first call
+- Owner: runtime. Status: **verified-host**.
+- **The delivery rule is now one function.** `dq_guest_irq_deliverable()` in
+  `src/core/guest_irq.c` owns "pending (IME & IE & IF) **and** CPSR.I clear
+  **and** mode ≠ IRQ". The target runtime's `dq_guest_irq_step()` had only the
+  CPSR.I half — it would have re-entered an exception while already in IRQ mode
+  — and the harness carried its own copy. Both now call the shared predicate, and
+  the reference half builds the same CPSR value it tests. Tests: **276,192
+  checks / 0 failures**, including "already in IRQ mode is not deliverable".
+- **Coverage past the handler's first call.** The handler's chain called
+  `0x020CAF1C`, a function with a normal prologue (`push {r3,r4,r5,r6,r7,r8,r9,sl,lr}`)
+  that the decompilation has no symbol for. Its extent is measured from the code:
+  it ends with `pop {r3,r4,r5,r6,r7,r8,r9,sl,pc}` at `0x020CB028`, so
+  `0x020CAF1C + 0x110`, and the literal pool follows at `0x020CB02C` (the two
+  `ldr …, [pc, #248]` operands point there). Added as `func_020caf1c` through the
+  new `tools/ctr016/add_seed.py`, which refuses a seed that overlaps an existing
+  one.
+- **Measured after both changes:** exception at `0x020CAF0C` (601,327), handler
+  acknowledges the request (`IF → 0`), and the run advances to **601,371
+  instructions**, PC `0x020CAF80`, `R13 = 0x027E3F50`, `R14 = 0x020CAF64`,
+  memory hash `FA5CABB0`, `registers/cpsr/memory/dispatch/completion/insns` all
+  PASS. The run is still **in IRQ mode**, so the exception return has not been
+  observed yet.
+- **New boundary, named:** `0x020CAF80` is `str r6,[sp]` in the middle of
+  `func_020caf1c`, reached by `beq 0x020CAF7C` from `0x020CAF6C`. The generated
+  body does not cover that block, so the emitter's handling of the branch target
+  after the `bl 0x020C96FC` / `ldr r6,[r7]` pair is the next thing to inspect.
+
 ### CTR-211 — SP_irq resolved from the guest's own constants; the first interrupt is taken, handled and acknowledged
 - Owner: runtime. Status: **verified-host**. The value is the guest's own
   arithmetic, not a chosen number, and the same function serves the harness and
