@@ -89,12 +89,15 @@ clock rate, memory, model and whether the screen and audio paths behaved.
 - **Audio says "unavailable":** that is expected on some consoles; it is
   reported, not an error.
 
-## M2 smoke build (different from the M1 test)
+## M2 smoke build — withdrawn
 
-The smoke build is the same app plus one extra step: before the benchmark it
-runs **one recompiled Dragon Quest IX ARM9 function** on the console's own CPU
-and records the result. It still needs no ROM, reads nothing from your game and
-touches no saves. Both install routes are local — no QR code, no network.
+The smoke build ran one recompiled Dragon Quest IX ARM9 function on the
+console. It was linked with `SMOKE_BANK`, so it carries recompiled code
+generated from the owner's dump; it is **withdrawn from distribution**
+(CTR-167, compliance audit 2026-12-08) and is not offered here. Build it
+yourself with `make SMOKE_BANK=<emitted bank dir>` if you own the image — the
+steps below stay as the record of how that was done, with the binaries local
+only.
 
 ### Route A — Homebrew Launcher (`.3dsx`)
 

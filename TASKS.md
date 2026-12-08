@@ -9,6 +9,25 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-197 — the published install page was serving the withdrawn smoke package
+- Owner: coordinator. Status: **actioned for the exposure**; the history
+  rewrite stays open with the owner (OA-024).
+- Audit: `docs/compliance/DISTRIBUTION_AUDIT_2026-12-08.md` (F1–F7, with the
+  command behind every claim). The hosted preview environment had been
+  published since 2026-12-05 and its asset directory held
+  `dqix3ds-smoke.cia`/`.3dsx` — the packages CTR-167 withdrew for carrying
+  recompiled ROM-derived code.
+- Unpublished the preview through the hosting API (`published: false`,
+  `unpublished_at 2026-12-08T04:03:44.901Z`; deployment, data and URL kept, so
+  republishing is one call). Deleted the three ROM-derived assets from
+  `site/public/`, so a future deploy cannot re-upload them.
+- Repointed the page at the shipping package (`dqix3ds.cia`, `qr-install.png`)
+  and marked the smoke section of `INSTALL.md` withdrawn. `SHA256SUMS` no
+  longer lists the withdrawn packages (`refresh_sums` skips `*-smoke.*`).
+- Found clean: no ROM, save, firmware or extracted asset tracked or in history;
+  fixtures synthetic; `build/`, `roms/`, `savs/`, `.tools/`, `references/`
+  never tracked. The smoke blobs do remain in `origin` history (F2).
+
 ### CTR-196 — the frame loop can hold a bank, and says how much guest code it ran
 - Owner: runtime. Status: **implemented-host** (both builds link, host suite
   green); the device run is what establishes execution.

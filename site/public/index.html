@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DQIX-3DS — M2 smoke test install</title>
+<title>DQIX-3DS — test install</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; font: 16px/1.55 system-ui, -apple-system, Segoe UI, sans-serif;
@@ -23,32 +23,30 @@
            background: #fff; padding: 8px; border-radius: 8px; }
 </style>
 <main>
-  <h1>DQIX-3DS — M2 smoke test</h1>
-  <p class="lede">A 20-second platform test plus one recompiled Dragon Quest IX
-     ARM9 function. No game data is included or needed.</p>
+  <h1>DQIX-3DS — test install</h1>
+  <p class="lede">A 20-second platform test: presentation, timing, audio and a
+     report. No game data is included or needed.</p>
 
   <h2>Install with FBI (QR)</h2>
-  <img class="qr" src="qr-smoke.png" alt="QR code for dqix3ds-smoke.cia">
+  <img class="qr" src="qr-install.png" alt="QR code for dqix3ds.cia">
   <ol>
     <li>Open <strong>FBI</strong> → <strong>Remote Install</strong> →
         <strong>Scan QR Code</strong>.</li>
     <li>Scan the code above (it points at
-        <a href="dqix3ds-smoke.cia">this package</a>).</li>
+        <a href="dqix3ds.cia">this package</a>).</li>
     <li>Confirm the install, then launch <strong>DQIX-3DS</strong> from the
         Home Menu.</li>
   </ol>
   <p>This build uses the same title ID as the earlier M1 test, so it replaces
-     that Home Menu entry rather than adding a second one.
-     <a href="dqix3ds.cia">dqix3ds.cia</a> puts the M1 build back.</p>
+     that Home Menu entry rather than adding a second one.</p>
 
   <h2>Or copy the .3dsx</h2>
-  <p><code>dqix3ds-smoke.3dsx</code> in <code>sdmc:/3ds/</code>, launched from
+  <p><code>dqix3ds.3dsx</code> in <code>sdmc:/3ds/</code>, launched from
      the Homebrew Launcher, is the same app without FBI.</p>
 
   <h2>What it does</h2>
   <ul>
-    <li>Runs one recompiled ARM9 function on the console CPU and records the
-        registers and a memory hash in the report.</li>
+    <li>Prints the build id it was linked from, so a report names its binary.</li>
     <li>Reads model, region, memory and the real system clock rate.</li>
     <li>Draws an RGB565 pattern on the bottom screen and paces 600 frames.</li>
     <li>Writes <code>sdmc:/3ds/dqix3ds/dqix3ds-report.json</code>.</li>

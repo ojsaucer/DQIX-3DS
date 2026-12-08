@@ -265,3 +265,18 @@ visible; no action recommended.
   ancestor check, not by cloning the public repo fresh from this host.
 - Nothing here is legal advice; it measures the repository and deployment
   against the project's own written contract.
+
+## Action taken (2026-12-08, after this audit)
+
+| Finding | Action | Result |
+| --- | --- | --- |
+| F1 | Preview unpublished through the hosting API (`unpublish`, `published: false`) | `unpublished_at 2026-12-08T04:03:44.901Z`; code, data and URL retained, republish is one call |
+| F1 | The three ROM-derived assets deleted from `site/public/` (`dqix3ds-smoke.cia`, `dqix3ds-smoke.3dsx`, `qr-smoke.png`) | a future deploy of that directory can no longer upload them |
+| F3 | `scripts/build_cia.sh` `refresh_sums` skips `*-smoke.*`; `dist/SHA256SUMS` regenerated to the two shipping rows | the withdrawn packages are no longer advertised |
+| F4 | `site/public/index.html` retargeted to `dqix3ds.cia`/`qr-install.png`; `INSTALL.md` smoke section marked withdrawn | no tracked instruction points at a withdrawn package |
+| F2 | Not actionable by the coordinator: rewriting published history needs the owner (OA-024) | the smoke blobs remain in `origin` history |
+| F5, F6 | Deferred | `AGENT_QUEUE.md` wording and the stale `dist/dqix3ds-source.zip` |
+
+The preview was unpublished rather than left up: the standing contract forbids
+distributing game-derived bytes, and this environment served them to anyone
+with the link. Nothing was deleted on the host; the deployment is intact.
