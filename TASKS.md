@@ -9,6 +9,42 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-200 — the reset bank now emits the whole Entry body, so the loop has code
+- Owner: runtime. Status: **verified-host** for the bank change and the reset
+  gate; the console run that would execute it is OA-026.
+- Why: CTR-199's console run retired zero guest instructions because the linked
+  bank's `Entry` body ended at `0x0200084C` with `b 0x02000854` and had no row
+  there. `Entry` is a 76-instruction crt0; the bank emitted 20.
+- Root cause: `scripts/emit_target_bank.sh` applied the pinned
+  `ndsrecomp-60f6652-exact-size-boundaries.patch` with `git apply` **inside the
+  extracted tree**. That tree lives under this repository's work tree, so git
+  resolved the patch paths against the outer repo root and skipped every hunk:
+  `Skipped patch 'recompiler/finder/function_finder.cpp'.`, exit 0. The patch
+  had never been applied, so every exact-size seed stopped at its first branch
+  (4,333 dispatch rows for 312 functions).
+- Fix: both call sites (`scripts/emit_target_bank.sh`,
+  `tools/ctr016/check_exact_size_boundary.sh`) apply it with
+  `patch -p1 --forward --batch`. The regenerated bank has **8,726 dispatch
+  rows** and `Entry` spans `0x02000800`–`0x02000930` (76 rows, `0x02000854`
+  present); the emitted block reads `end=0x02000930 branches=27 indirect`.
+- The fuller body called three runtime symbols the CTR bridge never defined —
+  `runtime_mrs_spsr`, `runtime_msr_spsr`, `runtime_write_user_reg` — so the
+  first relink failed. They are implemented in `src/core/generated_runtime.c`
+  against the guest CPU model (banked SPSR, User bank for r13/r14, r8-r12 user
+  bank only in FIQ) to the same semantics as `tools/ctr016/runtime_shim.c`,
+  declared in the header, and covered by `test_bank_spsr_and_user_regs`.
+- Verification: host suite **276,066 checks / 0 failures** (**276,078** with
+  `DQIX_ARM9_BIN` set). `tools/ctr016/check_reset_path.sh --arm9 …` →
+  **CTR-016 exact-size boundary: PASS**, `insns=PASS (585648/585648)`,
+  registers/cpsr/memory/dispatch/completion PASS, `dispatch … misses=0`, table
+  8,726 rows. This is host evidence, not a hardware result.
+- Package: relinked at `7a43dd0` (clean stamp, no `-dirty`), ELF 38,381,740 B;
+  `build/bank/cia/dqix3ds-bank.cia` 2,852,288 B, sha256 `7ce54cc5…`;
+  uploaded to `/cias/dqix3ds-bank.cia` on the card (FTP `226`, read-back
+  sha256 identical). ROM-derived: owner's card only.
+- Gate fix carried along: `check_exact_size_boundary.sh` read `BIOS9` under
+  `set -u` and aborted when `--bios9` was not passed; it now initialises it.
+
 ### CTR-199 — the report carries the frame loop's bank id and guest counters
 - Owner: runtime. Status: **verified-hardware** for the run and its report;
   the execution it was built to measure is **blocked** on bank coverage (the

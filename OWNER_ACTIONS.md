@@ -877,4 +877,24 @@ Marked resolved only when evidence exists in the repository.
   but the frame loop retires **0** guest instructions: the bank's `Entry` body
   ends at `0x0200084C`, the block it branches to (`0x02000854`) is missing, and
   the guest stops on that uncovered PC. A corrected package will need one more
-  install + launch — still no photo.
+  install + launch — still no photo. See OA-026 for the corrected package.
+
+## OA-026 — Install the corrected bank package and launch it once
+
+- **ID / status:** OA-026 / **open** (raised 2026-12-08).
+- **What you need to do:** install `/cias/dqix3ds-bank.cia` from the SD card
+  (FBI → SD → cias) and launch DQIX-3DS once; let the 600-frame benchmark
+  finish, then close it. No photo is needed.
+  - Same title ID (`0x000400000F093300`), so it replaces the previous package.
+  - Build stamp `7a43dd0`; the console prints `dqix3ds build 7a43dd0` and
+    `bank    ctr016-wide`.
+  - **This package embeds recompiled code generated from your ROM.** Keep it on
+    your console/card: do not share it, copy it to a public host, or commit it.
+- **What changed since OA-025:** the bank now contains the whole `Entry` body
+  (`0x02000800`–`0x02000930`, 76 instructions). The previous package's bank
+  stopped at `0x0200084C` (`b 0x02000854`, no row there), which is why its
+  frame loop retired zero guest instructions.
+- **What it answers:** whether the frame loop now retires guest instructions —
+  `guest insns=` on screen and the `guest` object in
+  `sdmc:/3ds/dqix3ds/dqix3ds-report.json`. The report is collected over the
+  card's FTP server automatically.

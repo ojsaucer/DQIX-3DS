@@ -86,6 +86,30 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-9ae2260.json`,
 document is the `2397cce` run the card still held, so it carries no `guest`
 object.
 
+## Bank coverage fix (2026-12-08, CTR-200)
+
+The bank in the `9ae2260` package could not execute: its `Entry` body stopped
+at `0x0200084C`. The pinned exact-size boundary patch had never been applied,
+because `git apply` ran inside the extracted tree — which sits under this
+repository's work tree — so git resolved the patch paths against the outer
+repo root and skipped every hunk with exit 0. Both scripts now use `patch -p1`.
+
+| | before | after |
+|---|---|---|
+| dispatch rows | 4,333 | 8,726 |
+| `Entry` rows | 20 | 76 (`0x02000800`–`0x02000930`) |
+| row at `0x02000854` | absent | present |
+
+The fuller body needed `runtime_mrs_spsr`, `runtime_msr_spsr` and
+`runtime_write_user_reg`; they are implemented in `src/core/generated_runtime.c`
+with a host test. Host suite 276,066 checks / 0 failures (276,078 with the real
+image), and the reset-path gate passes with 585,648 instructions identical on
+both sides and `misses=0`.
+
+Package: `build/bank/cia/dqix3ds-bank.cia`, 2,852,288 B, sha256 `7ce54cc5…`,
+build `7a43dd0`, uploaded to `/cias/dqix3ds-bank.cia` (read-back identical).
+The console run that would show `insns > 0` is OA-026.
+
 ## Backup and restore (verified 2026-12-07)
 
 `origin` holds `main` and is the backup. A fresh clone from it was built and
