@@ -2,6 +2,10 @@
 
 #include <string.h>
 
+#include "dqix3ds/crc32.h"
+#include "dqix3ds/savestate.h"
+
+
 bool dq_oracle_compare(const dq_mln *state, const dq_oracle_native *native,
                        dq_oracle_diff *out, dq_mln_error *error) {
     dq_mln_error ignored;
@@ -56,5 +60,93 @@ bool dq_oracle_compare(const dq_mln *state, const dq_oracle_native *native,
         out->meaning = "identical at this point: pc, cpsr and the 16 MiB digest "
                        "agree";
     }
+    return true;
+}
+const char *dq_oracle_blob_result_name(dq_oracle_blob_result result) {
+    switch (result) {
+    case DQ_ORACLE_BLOB_OK:
+        return "ok";
+    case DQ_ORACLE_BLOB_SHORT:
+        return "short";
+    case DQ_ORACLE_BLOB_MAGIC:
+        return "magic";
+    case DQ_ORACLE_BLOB_VERSION:
+        return "version";
+    case DQ_ORACLE_BLOB_FLAGS:
+        return "flags";
+    case DQ_ORACLE_BLOB_CPU_BYTES:
+        return "cpu-bytes";
+    case DQ_ORACLE_BLOB_SIZE:
+        return "size";
+    case DQ_ORACLE_BLOB_CRC:
+        return "crc";
+    }
+    return "unknown";
+}
+
+static uint32_t blob_rd32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+bool dq_oracle_native_from_savestate(const void *blob, size_t size,
+                                     dq_oracle_native *out,
+                                     dq_oracle_blob_result *result) {
+    dq_oracle_blob_result ignored;
+    if (result == NULL) {
+        result = &ignored;
+    }
+    *result = DQ_ORACLE_BLOB_OK;
+    if (blob == NULL || out == NULL) {
+        *result = DQ_ORACLE_BLOB_SHORT;
+        return false;
+    }
+    const uint8_t *bytes = (const uint8_t *)blob;
+    if (size < DQ_SAVESTATE_HEADER_BYTES) {
+        *result = DQ_ORACLE_BLOB_SHORT;
+        return false;
+    }
+    if (blob_rd32(bytes) != DQ_SAVESTATE_MAGIC) {
+        *result = DQ_ORACLE_BLOB_MAGIC;
+        return false;
+    }
+    if (blob_rd32(bytes + 4u) != DQ_SAVESTATE_VERSION) {
+        *result = DQ_ORACLE_BLOB_VERSION;
+        return false;
+    }
+    if (blob_rd32(bytes + 8u) != DQ_SAVESTATE_FLAGS) {
+        *result = DQ_ORACLE_BLOB_FLAGS;
+        return false;
+    }
+    const uint32_t cpu_bytes = blob_rd32(bytes + 0x0Cu);
+    if (cpu_bytes != DQ_CPU_ABI_BYTES) {
+        *result = DQ_ORACLE_BLOB_CPU_BYTES;
+        return false;
+    }
+    const uint32_t depth = blob_rd32(bytes + 0x10u);
+    const uint32_t bank_len = blob_rd32(bytes + 0x14u);
+    const uint32_t payload = blob_rd32(bytes + 0x18u);
+    const uint32_t total = blob_rd32(bytes + 0x1Cu);
+    if (bank_len > DQ_SAVESTATE_BANK_ID_MAX ||
+        payload != cpu_bytes + depth * 4u + bank_len ||
+        total != DQ_SAVESTATE_HEADER_BYTES + payload ||
+        size < total) {
+        *result = DQ_ORACLE_BLOB_SIZE;
+        return false;
+    }
+    uint32_t crc = dq_crc32(bytes, 0x20u);
+    crc = dq_crc32_update(crc, bytes + DQ_SAVESTATE_HEADER_BYTES, payload);
+    if (crc != blob_rd32(bytes + 0x20u)) {
+        *result = DQ_ORACLE_BLOB_CRC;
+        return false;
+    }
+
+    const uint8_t *payload_at = bytes + DQ_SAVESTATE_HEADER_BYTES;
+    memset(out, 0, sizeof *out);
+    out->pc = blob_rd32(payload_at + 15u * 4u);
+    out->cpsr = blob_rd32(payload_at + 16u * 4u);
+    out->has_ram = false; /* the blob carries no guest RAM */
+    out->ram_digest = 0u;
+    out->ram_size = 0u;
     return true;
 }

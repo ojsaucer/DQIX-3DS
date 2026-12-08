@@ -20,6 +20,7 @@
 #define DQIX3DS_ORACLE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "dqix3ds/mln_state.h"
@@ -52,6 +53,35 @@ typedef struct dq_oracle_diff {
     /* One of the fixed meanings listed above, never a verdict about gameplay. */
     const char *meaning;
 } dq_oracle_diff;
+
+/* ── The native half: r[15]/cpsr from a native savestate blob ──────────
+ *
+ * Layout from include/dqix3ds/savestate.h (which is the format's only
+ * definition): header 0x00 magic "DQSS", 0x04 version, 0x08 flags, 0x0C
+ * cpu_bytes, 0x10 return_depth, 0x14 bank_id_len, 0x18 payload_bytes, 0x1C
+ * total_bytes, 0x20 CRC-32 (IEEE) over bytes [0x00,0x20) plus the payload. The
+ * payload starts at 0x24 with the 45 CPU words in declaration order, so r[15]
+ * is the word at 0x24 + 15*4 and cpsr at 0x24 + 16*4.
+ *
+ * The digest is left out (has_ram stays false): this format deliberately does
+ * not carry guest RAM, so a RAM digest has to come from whatever owns the
+ * memory rather than from the blob. */
+typedef enum dq_oracle_blob_result {
+    DQ_ORACLE_BLOB_OK = 0,
+    DQ_ORACLE_BLOB_SHORT,     /* smaller than the header's total_bytes */
+    DQ_ORACLE_BLOB_MAGIC,     /* not "DQSS" */
+    DQ_ORACLE_BLOB_VERSION,   /* a version this build does not read */
+    DQ_ORACLE_BLOB_FLAGS,     /* flag word differs */
+    DQ_ORACLE_BLOB_CPU_BYTES, /* cpu_bytes is not the ARM ABI's 180 */
+    DQ_ORACLE_BLOB_SIZE,      /* header sizes disagree with each other */
+    DQ_ORACLE_BLOB_CRC        /* stored CRC does not match the bytes */
+} dq_oracle_blob_result;
+
+const char *dq_oracle_blob_result_name(dq_oracle_blob_result result);
+
+bool dq_oracle_native_from_savestate(const void *blob, size_t size,
+                                     dq_oracle_native *out,
+                                     dq_oracle_blob_result *result);
 
 /* Compares a parsed state with the native tuple. Fails only when the state
  * itself cannot supply pc/cpsr or the MainRAM digest (see `error`). */

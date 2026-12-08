@@ -7,8 +7,10 @@
  */
 #include "harness.h"
 
+#include "dqix3ds/crc32.h"
 #include "dqix3ds/mln_state.h"
 #include "dqix3ds/oracle.h"
+#include "dqix3ds/savestate.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -163,8 +165,102 @@ TEST_CASE(test_oracle_refuses_to_compare_a_different_ram_extent) {
     free(buf);
 }
 
+/* A native savestate blob with no return PCs and no bank id: header, then the
+ * 45 CPU words (r[16], cpsr, the five banked groups). */
+static uint8_t *build_native_blob(uint32_t pc, uint32_t cpsr, size_t *size) {
+    const uint32_t payload = DQ_CPU_ABI_BYTES;
+    const uint32_t total = DQ_SAVESTATE_HEADER_BYTES + payload;
+    uint8_t *buf = (uint8_t *)calloc(1, total);
+    if (buf == NULL) {
+        return NULL;
+    }
+    memcpy(buf, "DQSS", 4u);
+    put32(buf + 4u, DQ_SAVESTATE_VERSION);
+    put32(buf + 8u, DQ_SAVESTATE_FLAGS);
+    put32(buf + 0x0Cu, payload);
+    put32(buf + 0x10u, 0u); /* return depth */
+    put32(buf + 0x14u, 0u); /* bank id length */
+    put32(buf + 0x18u, payload);
+    put32(buf + 0x1Cu, total);
+    uint8_t *words = buf + DQ_SAVESTATE_HEADER_BYTES;
+    for (unsigned r = 0; r < 16u; ++r) {
+        put32(words + r * 4u, 0x200u + r);
+    }
+    put32(words + 15u * 4u, pc);
+    put32(words + 16u * 4u, cpsr);
+    uint32_t crc = dq_crc32(buf, 0x20u);
+    crc = dq_crc32_update(crc, words, payload);
+    put32(buf + 0x20u, crc);
+    *size = total;
+    return buf;
+}
+
+TEST_CASE(test_oracle_reads_a_native_savestate_blob) {
+    size_t size = 0;
+    uint8_t *blob = build_native_blob(FIXTURE_PC, FIXTURE_CPSR, &size);
+    CHECK(blob != NULL);
+    if (blob == NULL) {
+        return;
+    }
+    dq_oracle_native native;
+    dq_oracle_blob_result result = DQ_ORACLE_BLOB_SHORT;
+    CHECK(dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "ok");
+    CHECK_EQ_INT(native.pc, FIXTURE_PC);
+    CHECK_EQ_INT(native.cpsr, FIXTURE_CPSR);
+    CHECK(!native.has_ram); /* the format carries no guest RAM */
+    free(blob);
+}
+
+TEST_CASE(test_oracle_refuses_bad_native_blobs) {
+    size_t size = 0;
+    uint8_t *blob = build_native_blob(FIXTURE_PC, FIXTURE_CPSR, &size);
+    CHECK(blob != NULL);
+    if (blob == NULL) {
+        return;
+    }
+    dq_oracle_native native;
+    dq_oracle_blob_result result = DQ_ORACLE_BLOB_OK;
+
+    CHECK(!dq_oracle_native_from_savestate(blob, 8u, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "short");
+
+    blob[0] = 'X';
+    CHECK(!dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "magic");
+    blob[0] = 'D';
+
+    put32(blob + 4u, 999u);
+    CHECK(!dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "version");
+    put32(blob + 4u, DQ_SAVESTATE_VERSION);
+
+    put32(blob + 8u, 7u);
+    CHECK(!dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "flags");
+    put32(blob + 8u, DQ_SAVESTATE_FLAGS);
+
+    put32(blob + 0x0Cu, 100u);
+    CHECK(!dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "cpu-bytes");
+    put32(blob + 0x0Cu, DQ_CPU_ABI_BYTES);
+
+    put32(blob + 0x1Cu, (uint32_t)size + 4u);
+    CHECK(!dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "size");
+    put32(blob + 0x1Cu, (uint32_t)size);
+
+    /* A single flipped payload byte must fail the stored CRC. */
+    blob[DQ_SAVESTATE_HEADER_BYTES + 8u] ^= 0x40u;
+    CHECK(!dq_oracle_native_from_savestate(blob, size, &native, &result));
+    CHECK_EQ_STR(dq_oracle_blob_result_name(result), "crc");
+    free(blob);
+}
+
 void test_oracle_all(void) {
     test_oracle_identical_tuple_matches();
     test_oracle_names_a_different_execution_point();
     test_oracle_refuses_to_compare_a_different_ram_extent();
+    test_oracle_reads_a_native_savestate_blob();
+    test_oracle_refuses_bad_native_blobs();
 }

@@ -1963,6 +1963,31 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 - Fixtures (`tests/test_oracle.c`) build the synthetic state and assert all four
   outcomes, including that a missing digest is `not comparable` and not a match.
   Host suite **276,584 checks, 0 failures** (31 new).
+- **The native half, read from the blob (CTR-229):**
+  `dq_oracle_native_from_savestate()` reads `r[15]` at payload+60 and `cpsr` at
+  payload+64 (payload = 0x24, per `include/dqix3ds/savestate.h`), after checking
+  magic, version, flags, `cpu_bytes == 180`, `payload == cpu_bytes + depth*4 +
+  bank_id_len`, `total == 0x24 + payload`, the supplied length, and the stored
+  CRC-32 over `[0x00,0x20)` + payload. Each failure has a name (`magic`,
+  `version`, `flags`, `cpu-bytes`, `size`, `crc`, `short`) and returns false;
+  nothing is read from a blob that fails one.
+  `tools/measure/oracle_blob.c` (`make -f Makefile.host oracle-blob`) takes
+  `<state.mln> <native.dqss>` and prints the native tuple, the state's tuple and
+  the three verdicts. Measured with a synthetic 216-byte blob written by
+  `tools/make_native_blob.py` (a fixture, not evidence about a run): pc
+  `0x020C9BFC` / cpsr `0x1F` against `measure-scene.mln` -> `pc: match`,
+  `cpsr: match`, `ram: not comparable`; pc `0x02000000` -> `pc: MISMATCH`,
+  "different execution point (pc differs): memory is not comparable yet".
+- **The RAM half now has a producer:** the harness owns the 16 MiB guest MainRAM
+  (`tools/ctr016/harness.cpp`, `kMainBase 0x02000000`, `kMainSize 0x01000000`),
+  so `--oracle-tuple` prints `oracle: pc=... cpsr=... mainram-bytes=16777216
+  mainram-fnv1a=0x...` computed with the port's own `dq_fnv1a`, the same
+  function the state digest uses. That tuple feeds `dq_oracle_compare`
+  unchanged, which makes `ram` comparable instead of permanently "not
+  comparable". The harness compiles with the flag (`g++ -fsyntax-only` clean);
+  producing an actual tuple needs a harness build and run, which needs the
+  generated bank the gate script builds — that run is the next item, not a
+  claim made here.
 - **Measured blocker:** the native savestate format (`dq_savestate`) serializes
   the 45 CPU words, the return stack and the active bank — deliberately not
   guest RAM. So a native `pc`/`cpsr` tuple can be produced from a native blob

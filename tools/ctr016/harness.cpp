@@ -5,6 +5,10 @@
 #include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/guest_bios.h"
 #include "dqix3ds/guest_irq.h"
+
+extern "C" {
+#include "dqix3ds/crc32.h"
+}
 #include "dqix3ds/ipc.h"
 #include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/ds_vram.h"
@@ -848,6 +852,7 @@ unsigned char g_nds_unwinding = 0;
 /* Set when the generated run reaches kGeneratedStepLimit (a wait loop that
  * never returns to the driver). */
 bool g_step_limit_hit = false;
+bool g_oracle_tuple = false;
 /* Exceptions entered at a dispatch boundary (M3-002). */
 static uint32_t g_irq_entries = 0;
 /* Where each half took the exception (M3-005): the interrupted PC and the
@@ -1747,7 +1752,7 @@ int run_switch_checks() {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--irq-entry] [--inject-dispatch-miss]", argv[0]);
+        std::fprintf(stderr, "usage: %s ARM9.bin [--check-switch|--check-function] [--start ADDR] [--stop ADDR] [--itcm PATH] [--card ROM] [--bios9 BIOS9.bin] [--irq-entry] [--oracle-tuple] [--inject-dispatch-miss]", argv[0]);
         nl_err();
         return 2;
     }
@@ -1760,6 +1765,10 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--check-function") == 0) {
             return run_const_checks();
+        }
+        if (std::strcmp(argv[i], "--oracle-tuple") == 0) {
+            g_oracle_tuple = true;
+            continue;
         }
         if (std::strcmp(argv[i], "--irq-entry") == 0) {
             g_irq_entry_enabled = true;
@@ -1970,6 +1979,16 @@ int main(int argc, char** argv) {
     }
     if (!mem) {
         std::printf("first_mem_diff=0x%08X", first_mem_diff());
+        nl_out();
+    }
+    if (g_oracle_tuple) {
+        /* The native tuple for the differential (TASKS CTR-228/229): the same
+         * fields dq_oracle_compare takes, computed by the harness that owns the
+         * guest memory. Host evidence, never hardware. */
+        const uint32_t ram = dq_fnv1a(g_mem.data(), g_mem.size());
+        std::printf("oracle: pc=0x%08X cpsr=0x%08X mainram-bytes=%u "
+                    "mainram-fnv1a=0x%08X",
+                    gen.r[15], gen.cpsr, (unsigned)g_mem.size(), ram);
         nl_out();
     }
     return (regs && mem && dispatch && insns && (completion || wait_match)) ? 0
