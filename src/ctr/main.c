@@ -15,6 +15,7 @@
 #include "dqix3ds/ctr/audio.h"
 #include "dqix3ds/ctr/display.h"
 #include "dqix3ds/ctr/input.h"
+#include "dqix3ds/ctr/spr_view.h"
 #include "dqix3ds/ctr/sys.h"
 #include "dqix3ds/ctr/update.h"
 #include "dqix3ds/diag.h"
@@ -240,6 +241,16 @@ int main(int argc, char **argv) {
 
     dq_display_init();
     consoleInit(GFX_TOP, NULL);
+
+    /* First PICA200 frame (CTR-168): when the owner has copied one of the
+     * game's sprites to the SD card, draw it through citro2d on the bottom
+     * screen and stop at START instead of running the benchmark. The file is
+     * never part of the build, and its absence keeps the ordinary path. */
+    if (dq_spr_view_wanted()) {
+        dq_spr_view_run();
+        gfxExit();
+        return 0;
+    }
 
     dq_diag_event(&diag, DQ_DIAG_BOOT, 0, dq_sys_now_us());
     dq_diag_event(&diag, DQ_DIAG_ENV_PROBED, (int32_t)env.is_new3ds,

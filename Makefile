@@ -127,7 +127,7 @@ ROOTDIR     := .
 BUILDDIR    := $(BUILD)
 endif
 
-LIBS        := -lctru -lm
+LIBS        := -lcitro2d -lcitro3d -lctru -lm
 LIBDIRS     := $(CTRULIB)
 
 OUTPUT      := $(ROOTDIR)/$(TARGET)
