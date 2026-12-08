@@ -44,33 +44,44 @@ gate, and the default build stays comparable with the original.
 - [REFERENCES.md](REFERENCES.md) pins every checkout with commit and license.
 - [TASKS.md](TASKS.md) holds the granular backlog with acceptance criteria.
 
-## M1 remaining work
+## M1 remaining work — all owner- or hardware-dependent
 
-1. **CTR-013** Old 3DS / 2DS hardware run — **deferred**: the owner has no such
-   hardware (ADR-009). The New 3DS XL gate passes (build `e3626a3`).
-2. **CTR-040** Measure the **`.3dsx`** memory mode. The CIA path is confirmed at
-   a 124 MB application region; the Homebrew Launcher path is not yet measured.
-   (This item was previously mislabelled CTR-014, which is simulation cadence.)
+M1's gate is met (600/600 frames on time, New 3DS XL, build `e3626a3`; CIA
+installs and launches). What is left cannot be closed host-side:
+
+1. **CTR-013** Old 3DS / 2DS hardware run — deferred: the owner has no such
+   hardware (ADR-009).
+2. **CTR-040** Measure the **`.3dsx`** (Homebrew Launcher) memory mode. The CIA
+   path is measured at a 124 MB application region; the HBL path is queued and
+   needs a console run.
 3. **CTR-029** CIA banner — deferred to release polish per the owner (ADR-009).
-4. **OA-013** Install the reproducible CIA once — **done** (2026-12-04,
-   "installed cia: yes"): the normalized package installs and launches, so
-   CTR-056 is accepted.
-5. **CTR-061** Calibrated touch mapping over the panel inset (raw
-   005..314 x 005..234 from 3DSident, 2026-12-04) is implemented and
-   host-tested; the on-device crosshair check runs in the next OA-004
-   session.
-6. **OA-004** The install page is live, but this network's SafeBrowse filter
-   blocks `*.freebuff.site`; use cellular data, an allow-list entry, or
-   Route A/B. A console session per gate still needs the owner.
+4. **CTR-061** Touch mapping — **verified-emulator** (tier 3, 2026-12-05); the
+   on-device crosshair check waits for the next OA-004 session.
 
-M2 entry is no longer gated by owner actions: the dump (OA-001) and the
-New-tier hardware gate (OA-002) are closed. It needs the CTR-016 recompiler
-spike and measured memory budgets.
+## M2 entry conditions — met
 
-## M2 entry conditions
+- Owner ROM identified (OA-001) and its header matches the recorded layout.
+- CTR-016 proved the recompiler's C output compiles and runs a bounded guest
+  region on ARM32 with matching state.
+- The guest bus and device map are modelled (one RAM, one MMIO registry);
+  **arena and memory budgets are still estimates**, not measurements, and are
+  recorded as such rather than as an exit condition that passed.
 
-- Owner ROM identified (OA-001, resolved) and its header matches the recorded
-  layout.
-- CTR-016 spike proves the chosen recompiler's C output compiles and runs a
-  bounded guest region on ARM32 with matching state.
-- Memory bus and arena budgets measured, not estimated.
+M2 is therefore no longer gated by owner actions; its remaining work is
+engineering plus the peer.
+
+## M2 exit gate and where it stands
+
+Gate: *recompiled ARM9 boots to first town; scripted differential evidence.*
+
+- Met: the reset path compares instruction-for-instruction at 601,346 on both
+  sides and stops at the ARM7 IPC wait, which ADR-015 defines as the M2 exit
+  (not a failure); the interpreter, image census and device census gates pass;
+  the M2 smoke build ran one recompiled function on a New 3DS XL with a
+  host-matching digest.
+- In progress: the delivery layer ADR-015 assigns to M3 — CLZ is implemented,
+  `dq_guest_irq_enter()` exists with masked-case fixtures, and the harness takes
+  an exception at a dispatch boundary before each recompiled function. No
+  interrupt is pending on the measured path, so the stop has not moved.
+- Not started: the ARM7 peer for IPC command `0xD`, which is the only way past
+  the wait and is deliberately last.

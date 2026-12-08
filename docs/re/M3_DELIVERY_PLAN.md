@@ -1,9 +1,10 @@
 # M3 delivery layer — plan (first cycle in progress)
 
-Status: **in progress**, first cycle (OA-023 option 1, chosen by the owner
-2026-12-07). Steps 1 and 2 of the first cycle are done at `verified-host`: the
-install site is measured and the entry primitive has its fixtures. The peer
-(step 3) is untouched. No emulator or hardware result exists.
+Status: **in progress**, cycles 1–2 (OA-023 option 1, chosen by the owner
+2026-12-07). The install site is measured, the entry primitive has its
+fixtures, CLZ executes, and the exception is taken at a dispatch boundary in
+the harness (M3-001, M3-002). The peer (step 3) is untouched. No emulator or
+hardware result exists.
 
 ## Why M2 stops where it does
 
@@ -64,27 +65,30 @@ ands r1,[IF];` then `ldr r0,[DTCM + n*4]; bx r0`, acknowledging IF first).
 path; the reset walk's `reset alias 0x027E3FFC->0x023E3FFC value=0x01FF8000 ok`
 line is the same write observed from the guest side.
 
-An entry therefore has a real handler to reach — but the dispatcher itself
-(`func_01ff8000`/`func_01ff8068`) executes `clz` and the scheduler hand-off,
-which nothing on the current path has exercised. The entry primitive is
-delivered and verified; running the dispatcher is the next cycle's problem and
-is not claimed here.
+An entry therefore has a real handler to reach. The dispatcher's first
+instruction is `clz r0, r1` (`0xE16F0F11` at `0x01FF8038`); CLZ now executes in
+the interpreter (M3-002), and the rest of the dispatcher is ordinary code this
+CPU model already covers. It has still never run, because nothing on the
+measured path raises a request: the gate prints `if=0x00000000`.
 
 ## First cycle's scope (option 1 of OA-023)
 
 1. **Done** — the write is `Entry+0xF4..0x104` (`0x02000904`), value
    `0x01FF8000`, measured above.
-2. **Primitive done, wiring not done** — `dq_guest_irq_enter()`
+2. **Done** — `dq_guest_irq_enter()`
    (`src/core/guest_irq.c`, declared in `include/dqix3ds/guest_irq.h`) performs
    the entry and refuses by name: `masked-cpsr-i`, `masked-ime`, `masked-ie`,
    `no-handler`, `invalid-state`. It takes the handler address from the caller
    (the runtime reads `0x027E3FFC`), acknowledges nothing, and does not fetch
    through `0x00000018`. Fixtures: mode 0x12, I set, T clear, SPSR = old CPSR,
    LR_irq = PC + 4, PC = handler, caller's SP/LR bank intact on return, IF still
-   pending, plus one refusal case per name. **No runtime or harness calls it
-   yet**, so no guest path takes an interrupt; the return path (`subs pc, lr, #4`
-   through the BIOS stub) is not executed by any test either.
-3. Only after that wiring, model the peer: a table of ARM9→ARM7 commands whose replies the
+   pending, plus one refusal case per name. `dq_interp_run` delivers at an
+   instruction boundary, and the harness delivers before each recompiled
+   function (a bank cannot be interrupted mid-function); the gate reports
+   `entries=0` because no request is pending. The return path (`subs pc, lr, #4`
+   through the BIOS stub) is still not executed by any test.
+3. Wiring is in place; next is the peer, since only a pending request makes the
+   dispatcher run: a table of ARM9→ARM7 commands whose replies the
    harness (and, later, the runtime) enqueue, starting with `0xD` → argument
    low six bits `= 1`, delivered as a FIFO-receive IRQ.
 
@@ -95,8 +99,8 @@ is not claimed here.
 - No flag, register or memory value is injected without a decoded producer in
   the image: every modelled reply cites the handler that would produce it.
 - A host fixture covers entry and the masked cases (I set, IF clear, IME
-  clear) — satisfied; the return fixture needs the dispatcher path and is
-  deferred to the wiring cycle.
+  clear) — satisfied; the return fixture needs the dispatcher path and stays
+  deferred to the cycle that raises a real request.
 - The gate prints the new stop; the old stop stays pinned in the records.
 
 ## Rejected

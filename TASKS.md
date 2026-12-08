@@ -46,6 +46,37 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### M3-002 — CLZ implemented; the exception is taken at a dispatch boundary
+- Owner: coordinator. Status: **verified-host** (host suite + gates; no hardware).
+  M3 cycle 2 of OA-023 option 1; the IPC peer is still untouched.
+- **CLZ** (`cond 0001 0110 1111 Rd 1111 0001 Rm`) executes in the interpreter,
+  decoded before the media space that shares bits 27-25: a zero operand gives
+  32 (not 31), the flags are untouched, a failing condition is a skip, and R15
+  as either register is a `pc` refusal. The encoding that motivated it is the
+  DS dispatcher's `clz r0, r1` (`0xE16F0F11` at `0x01FF8038`).
+- **Entry is wired at two boundaries.** `dq_interp_run` delivers at an
+  instruction boundary after reading the handler from `0x027E3FFC`; an entered
+  exception consumes no budget and the next iteration executes the handler.
+  The harness delivers before each recompiled function (`runtime_dispatch_
+  with_exchange`), because a generated bank runs a whole function as one C call
+  and cannot be interrupted mid-function without abandoning its stack; the
+  return address there is the PC that has not executed, so entry receives
+  `pc - 4`. `dq_interp_step` never delivers, so a caller chooses its boundary.
+- Fixtures: CLZ values 0/15/0/32 with flags preserved, a failing condition, an
+  R15 refusal; an entry through the real DTCM offset (`0x027E3FFC` inside a
+  16 KiB bank) asserting mode 0x12, I set, SPSR, LR_irq = PC + 4, handler
+  executed and the interrupted instruction not; plus IME-clear and CPSR-I-set
+  masked runs. Unit suite **274,782 checks, 0 failures**.
+- Gates after the change: reset path `PASS`, **601,346/601,346**, stop
+  unchanged (`0x02000467`, the `WaitByLoop` wrapper) and the report line reads
+  `irq: ie=0x00040000 if=0x00000000 ime=1 entries=0` — no request is pending,
+  so the new boundary correctly takes nothing. Opcode census: `refused`
+  8502 → **8467** (35 CLZ encodings now supported); interpreter coverage is
+  unchanged (`executed=1048576 fault_pc=0x020CADD8 end=stop`, image SHA
+  `c7bd3a50…`).
+- Not claimed: the dispatcher at `0x01FF8000` has still never executed (it needs
+  a pending source); the peer is untouched; nothing here is hardware evidence.
+
 ### M3-001 — IRQ install site measured; entry primitive with masked-case fixtures
 - Owner: coordinator. Status: **verified-host** (host unit suite only). M3 cycle 1
   of OA-023 option 1; the IPC peer is deliberately untouched.
