@@ -908,9 +908,13 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-029 — Install the four-times-slice package and launch it once
 
-- **ID / status:** OA-029 / **open** (raised 2026-12-08). Supersedes the install
-  in OA-028: this package contains everything OA-028 asked for, plus the larger
-  slice, so only this one needs installing.
+- **ID / status:** OA-029 / **open, hold** (raised 2026-12-08). Supersedes the
+  install in OA-028. **Wait for the card-window package (OA-030) before
+  installing:** CTR-205 proved the console build still spins in the DMA wait at
+  `0x020C9D58` because it has no card window, so this package would only report
+  the same stall the last three did. The field values it would collect
+  (`guest.banks`, `guest.dispatches`, the larger slice's frame numbers) will be
+  in OA-030's build, so nothing is lost by waiting.
 - **What you need to do:** install `/cias/dqix3ds-bank.cia` (FBI → SD → cias)
   and launch DQIX-3DS once; let the 600-frame benchmark finish, then close it.
   No photo is needed.
