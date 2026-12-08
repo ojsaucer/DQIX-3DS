@@ -46,6 +46,38 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-168 — PICA200 workstream opened: toolchain and asset path measured
+- Owner: coordinator. Status: **in progress** (prerequisites measured; no
+  renderer code yet).
+- The deliverable is authentic DQIX graphics on a physical 3DS without waiting
+  for game initialisation, so the first frame must come from the game's own
+  assets, not a placeholder.
+- **Toolchain, measured on this machine:** `/c/devkitPro` ships `libcitro3d.a`
+  and `libcitro2d.a`; `arm-none-eabi-gcc -march=armv6k … -c` compiles
+  `<3ds.h>` + `<citro3d.h>` + `<citro2d.h>` and `C2D_CreateScreenTarget`
+  resolves. Two consequences:
+  - `picasso`, the PICA200 shader compiler, is **not installed**, so a custom
+    vertex/fragment pair cannot be built here yet. `devkitPro/pacman` can add it
+    (`pacman -S 3ds-picasso`), which is an install on your machine — say the
+    word and I will do it, or keep to citro2d's built-in shader for the first
+    frame.
+  - `Makefile:130` links `-lctru -lm` only; adding citro2d means
+    `-lcitro2d -lcitro3d -lctru`, plus `C3D_Init`/`C2D_Init` alongside the
+    existing `gfxInit` software path in `src/ctr/display.c`.
+- **Asset path, measured:** the local dump has real containers
+  (`build/tmp/extract-usa/files/data/{ani,map,menu,chara,enemy,…}` with `.gp2`,
+  `.spr`, `.pac`), and `tools/dqixgpc.py` already decodes GPC2. So an authentic
+  texture can be produced from disk without the game running — nothing
+  game-derived needs to enter the repository; the loader reads the owner's dump
+  at runtime.
+- **Order of work** (each step verifiable on this host until the last):
+  1. host: decode one GPC2 texture to RGBA8 and pin its hash (pure data path);
+  2. host: unit-test the decode against a small fixture of the format;
+  3. device: citro2d textured sprite on the bottom screen from that texture,
+     `C3D_*` frame, with a screenshot hash printed to the report;
+  4. device: the same path for a `.spr` sheet and a map tile, then the first
+     in-game screen.
+
 ### CTR-167 — public smoke binaries carry game-derived code and are withdrawn
 - Owner: coordinator. Status: **accepted** (remediation done; history needs the
   owner, OA-024).
