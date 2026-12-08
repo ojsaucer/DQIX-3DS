@@ -14,11 +14,13 @@
  *     u8 width, u8 height, u8 piece count, u8 pad
  *     repeated per piece:
  *       u8 log_width, u8 log_height, u8 x, u8 y
- *       raw tiles: (8 << log_width) x (8 << log_height) pixels
+ *       raw pixels: (8 << log_width) x (8 << log_height), rows contiguous
  *   4 bytes: palette entry count, then count * u16 BGR555 entries
  *
- * Pixel order inside a piece is the DS tile order: 8x8 tiles, row-major, and
- * within a tile row-major. 4bpp packs two pixels per byte, low nibble first.
+ * Pixel order inside a piece is row-major with a stride of width/2 bytes at
+ * 4bpp (width at 8bpp): the piece's rows are contiguous, not 8x8 tiles. That
+ * is measured — a 16x16 piece only renders correctly this way (CTR-170). 4bpp
+ * packs two pixels per byte, low nibble first.
  */
 #ifndef DQIX3DS_SPR_H
 #define DQIX3DS_SPR_H

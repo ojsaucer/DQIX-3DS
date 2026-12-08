@@ -7,8 +7,8 @@
  * a hash of the decoded pixels, so a screenshot and the report can be compared
  * against the host decoder.
  *
- * This module is opt-in: dq_spr_view_wanted() reports whether the file exists,
- * and main() only takes this path when it does.
+ * This module is opt-in: dq_spr_view_run() reports whether it took over, so
+ * main() keeps its ordinary boot when the file is absent.
  */
 #include "dqix3ds/ctr/spr_view.h"
 
@@ -62,15 +62,6 @@ static uint64_t fnv1a(const uint8_t *bytes, size_t length) {
     return hash;
 }
 
-bool dq_spr_view_wanted(void) {
-    FILE *file = fopen(DQ_SPR_VIEW_PATH, "rb");
-    if (file == NULL) {
-        return false;
-    }
-    fclose(file);
-    return true;
-}
-
 /* Uploads an RGBA8 image into a PICA texture. The PICA wants power-of-two
  * extents, so the sprite is padded to the next power of two and the sub-texture
  * tells citro2d which part of it to draw. */
@@ -105,12 +96,13 @@ static bool upload_texture(const dq_spr_image *image, C3D_Tex *tex,
     return true;
 }
 
-void dq_spr_view_run(void) {
+bool dq_spr_view_run(void) {
     size_t size = 0;
     uint8_t *bytes = read_whole_file(DQ_SPR_VIEW_PATH, &size);
     if (bytes == NULL) {
-        printf("sprite  %s unreadable\n", DQ_SPR_VIEW_PATH);
-        return;
+        /* Absent or unreadable: take the ordinary boot and say nothing, because
+         * the owner did not ask this build to show a sprite. */
+        return false;
     }
     dq_spr_image image;
     char why[96] = "";
@@ -120,7 +112,7 @@ void dq_spr_view_run(void) {
     if (result != DQ_SPR_OK) {
         printf("sprite  %s: %s (%s)\n", DQ_SPR_VIEW_PATH,
                dq_spr_result_name(result), why);
-        return;
+        return true;
     }
     const uint64_t hash =
         fnv1a(image.rgba, (size_t)image.width * image.height * 4u);
@@ -136,9 +128,7 @@ void dq_spr_view_run(void) {
 
     C3D_Tex tex;
     Tex3DS_SubTexture sub;
-    memset(&tex, 0, sizeof tex);
-    memset(&sub, 0, sizeof sub);
-    bool uploaded = upload_texture(&image, &tex, &sub);
+    const bool uploaded = upload_texture(&image, &tex, &sub);
     if (uploaded) {
         C2D_Image view = {&tex, &sub};
         C2D_Sprite sprite;
@@ -164,4 +154,5 @@ void dq_spr_view_run(void) {
     C3D_Fini();
     dq_spr_image_free(&image);
     printf("sprite  view exited\n");
+    return true;
 }

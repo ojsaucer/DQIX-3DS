@@ -46,6 +46,31 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-170 — `.spr` pieces are linear, not tiled; and the view loses a second open
+- Owner: coordinator. Status: **verified-host** for the layout.
+- CTR-169 assumed a piece is 8x8-tiled. That is only invisible for 8-wide
+  pieces, which is why `arrow3.spr` looked right and a 16x16 sprite did not.
+- **Measured:** ten candidate layouts (8x8 tiles, transposed tiles, linear
+  bitmap; each with both nibble orders) scored by colour smoothness over the
+  real files. `arrow0.spr` scores 99.4 linear against 156.5 tiled, and linear
+  renders a cleanly symmetric 16x16 arrow (vertical and horizontal mask
+  differences both 0). `al_qu.spr` renders as a question mark and
+  `bagonmap.spr` as a coherent bag icon, so the rule holds across pieces and
+  sprite types, not just one file.
+- Fix: a piece's rows are contiguous — stride `width / 2` at 4bpp, `width` at
+  8bpp — and `place_piece` is now a row copy instead of a per-pixel tile walk
+  (one pass, no division per pixel).
+- New hashes after the fix: `arrow0.spr` `0x0451e86e6d1ceb03`,
+  `al_qu.spr` `0xa0ac41079df7a2eb`, `bagonmap.spr` `0xde52706e58cbc262`.
+- Tests now discriminate the two layouts: the synthetic 16-wide piece sets
+  pixel (x,y) to index (x+y) & 15, so a tiled reading fails pixel (8,0).
+- Review cuts in the same cycle: `dq_spr_view_wanted()` removed (it opened the
+  file a second time just to answer a boolean; `dq_spr_view_run()` now returns
+  whether it took over), and two redundant `memset`s removed from the view.
+  Kept: the `why` strings and per-error codes (they are what a failed load
+  prints on the console), and the power-of-two upload padding (the PICA
+  texture path needs it).
+
 ### CTR-169 — the first sprite decoder and the citro2d view
 - Owner: coordinator. Status: **implemented-unverified** on device;
   **verified-host** for the decoder.

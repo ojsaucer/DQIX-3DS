@@ -69,10 +69,12 @@ void dq_spr_image_free(dq_spr_image *image) {
     image->height = 0;
 }
 
-/* Copies one piece's tiles into the indexed bitmap. Tiles are 8x8, laid out
- * row-major inside the piece, and the piece itself sits at (x, y) from the
- * texture's top edge (the file stores y from the top even though the DS side
- * keeps it from the bottom). */
+/* Copies one piece into the indexed bitmap. A piece's rows are contiguous
+ * (stride = width / 2 bytes at 4bpp, width at 8bpp) — measured on
+ * arrow0.spr, a 16x16 piece that only renders as a symmetric arrow this way;
+ * treating it as 8x8 tiles produced an 8-pixel checkerboard. The piece sits at
+ * (x, y) from the texture's top edge (the file stores y from the top even
+ * though the DS side keeps it from the bottom). */
 static bool place_piece(uint8_t *indexed, uint32_t tex_w, uint32_t tex_h,
                         uint32_t x, uint32_t y, uint32_t piece_w,
                         uint32_t piece_h, const uint8_t *src, bool four_bpp) {
@@ -80,26 +82,17 @@ static bool place_piece(uint8_t *indexed, uint32_t tex_w, uint32_t tex_h,
         piece_h > tex_h - y) {
         return false;
     }
+    const size_t stride = four_bpp ? piece_w / 2u : piece_w;
     for (uint32_t py = 0; py < piece_h; ++py) {
+        const uint8_t *row = src + (size_t)py * stride;
+        uint8_t *dst = indexed + (size_t)(y + py) * tex_w + x;
         for (uint32_t px = 0; px < piece_w; ++px) {
-            const uint32_t tile_x = px / 8u;
-            const uint32_t tile_y = py / 8u;
-            const uint32_t tiles_per_row = (piece_w + 7u) / 8u;
-            const uint32_t tile_index = tile_y * tiles_per_row + tile_x;
-            const uint32_t within_x = px % 8u;
-            const uint32_t within_y = py % 8u;
-            uint8_t value;
             if (four_bpp) {
-                const size_t off = (size_t)tile_index * 32u + within_y * 4u +
-                                   within_x / 2u;
-                const uint8_t packed = src[off];
-                value = (uint8_t)((within_x & 1u) ? (packed >> 4) : (packed & 0x0Fu));
+                const uint8_t packed = row[px >> 1];
+                dst[px] = (uint8_t)((px & 1u) ? (packed >> 4) : (packed & 0x0Fu));
             } else {
-                const size_t off =
-                    (size_t)tile_index * 64u + within_y * 8u + within_x;
-                value = src[off];
+                dst[px] = row[px];
             }
-            indexed[(y + py) * tex_w + (x + px)] = value;
         }
     }
     return true;

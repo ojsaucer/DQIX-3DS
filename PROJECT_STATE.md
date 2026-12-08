@@ -137,11 +137,11 @@ CTR-016 exact-size boundary: PASS
 
 | Artifact | Size | Notes |
 |---|---|---|
-| `dqix3ds.3dsx` | 245,752 B | current link, built 2026-12-07 from this tree; the first build that links citro2d/citro3d for the CTR-169 sprite view. The copy published in `dist/` is the same file. sha256 `0c3d2ba8195ba40ea2dca4054a750e38e720bc4bffb669a6b961bed76ef14516` |
-| `dist/dqix3ds.cia` | 200,128 B | rebuilt 2026-12-07 from the current `dqix3ds.elf` with `scripts/build_cia.sh`; sha256 `51e37807836d626ef83c8f8ed4ae2f9aee2a2278c91d3d0bc601cd70438617cf` |
+| `dqix3ds.3dsx` | 245,772 B | current link, built 2026-12-08 from this tree (CTR-170: linear `.spr` pieces, one-open sprite view); the copy in `dist/` is the same file. sha256 `0de0b28f4a3ef3045e2a2808f411f5bfeaf8108e4eb9fb90e8777c3607cdacd1` |
+| `dist/dqix3ds.cia` | 199,616 B | rebuilt 2026-12-08 from the current `dqix3ds.elf` with `scripts/build_cia.sh`; sha256 `10573bfc646d35a968ae5c82b2a8067f48a788c5cd23aa62f3c5c7e1dafe1fc2` |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
-| `dqix3ds.elf` | 2,184,416 B | linked 2026-12-07 from the current tree (CTR-167…CTR-169; `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`, `Tag_ABI_VFP_args VFP registers`), sha256 `21e621617ffde2dc77ebcc1aebdd3374…` |
+| `dqix3ds.elf` | 2,183,580 B | linked 2026-12-08 from this tree (CTR-167…CTR-170; `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`, `Tag_ABI_VFP_args VFP registers`), sha256 `829e570e1838f03b16147875d48f3ced607d4c9b2bb0e750764f757f6545f408` |
 | `dist/dqix3ds-smoke.3dsx` | 216,912 B | the M2 smoke build's 3DSX, last built 2026-12-04, sha256 `adfbb3139ee874d10eee7d8d3458680a77b7b87d7a656b4fd36e63b19f8b5365`; **local only, not distributed** (CTR-167): it was linked with `SMOKE_BANK`, so it contains recompiled code generated from the owner's ROM. It predates CTR-061 and M2-157, so it is not the current link |
 | `.text` / `.data` / `.bss` | 191,060 / 7,600 / 5,176,856 B | |
 | `dist/dqix3ds-smoke.cia` | 177,088 B | M2 smoke build, title `0x000400000F093300`; rebuilt 2026-12-05 from HEAD, sha256 `d509fb1ce40b3dab05aee048502daf5f87d9c254bc22b013f7e606502c4f4572`; **local only, not distributed** (CTR-167, same reason as the 3DSX). The New 3DS XL install recorded 2026-12-02 ran the previous package (`6b214e6d20867fb2…c552989`, 268,736 B) |

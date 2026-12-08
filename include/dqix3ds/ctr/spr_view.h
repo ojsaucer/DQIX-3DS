@@ -14,11 +14,12 @@
 
 #define DQ_SPR_VIEW_PATH "sdmc:/3ds/dqix3ds/sprite.spr"
 
-/* True when DQ_SPR_VIEW_PATH exists and can be opened. */
-bool dq_spr_view_wanted(void);
-
 /* Decodes the sprite, prints its size and RGBA hash on the console, then
- * renders it on the bottom screen until START. Requires gfx to be initialised. */
-void dq_spr_view_run(void);
+ * renders it on the bottom screen until START. Requires gfx to be initialised.
+ *
+ * Returns false when there is nothing to show (the file is absent or cannot be
+ * read), so the caller keeps its ordinary boot; true means the view took over
+ * the bottom screen and has already finished. */
+bool dq_spr_view_run(void);
 
 #endif /* DQIX3DS_CTR_SPR_VIEW_H */

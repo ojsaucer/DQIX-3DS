@@ -246,8 +246,7 @@ int main(int argc, char **argv) {
      * game's sprites to the SD card, draw it through citro2d on the bottom
      * screen and stop at START instead of running the benchmark. The file is
      * never part of the build, and its absence keeps the ordinary path. */
-    if (dq_spr_view_wanted()) {
-        dq_spr_view_run();
+    if (dq_spr_view_run()) {
         gfxExit();
         return 0;
     }
