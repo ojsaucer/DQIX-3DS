@@ -152,6 +152,13 @@ LIBPATHS    := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 CFLAGS      := -g -O2 -Wall -Wextra -Werror -std=gnu11 \
                -mword-relocations -ffunction-sections -fdata-sections \
                $(ARCH)
+# The build id is compiled in, so a change of stamp has to recompile: without
+# this dependency an incremental build keeps the previous stamp in its objects.
+# That happened in CTR-176 — after a clean relink the elf still carried the
+# parent commit's "-dirty" id. The stamp file is rewritten only when its value
+# changes, so an ordinary rebuild still just relinks.
+BUILD_ID_STAMP := $(BUILDDIR)/build-id.stamp
+
 CFLAGS      += $(INCLUDE) -D__3DS__ -DDQIX3DS_BUILD_ID=\"$(strip $(BUILD_ID))\"
 CFLAGS      += $(SMOKE_CFLAGS)
 
@@ -191,7 +198,7 @@ HOST_MAKE   := $(if $(wildcard $(DEVKITPRO)/msys2/usr/bin/make.exe),$(DEVKITPRO)
 
 ifneq ($(CTR_SUBMAKE),1)
 
-.PHONY: all clean bank
+.PHONY: all clean bank FORCE
 
 all: $(BUILD)
 	# The sub-make puts compiler temporaries in $(BUILD)/tmp. Create it on
@@ -236,13 +243,20 @@ CC          := $(TOOLENV) $(CC)
 LD          := $(TOOLENV) $(LD)
 
 $(OUTPUT).3dsx : $(OUTPUT).elf $(_3DSXDEPS)
-$(OFILES_SOURCES) : $(HFILES)
+$(OFILES_SOURCES) : $(HFILES) $(BUILD_ID_STAMP)
 $(OUTPUT).elf : $(OFILES) | $(TMPDIR)
 
 # Declared after the output rules so `make` in the sub-make still builds the
 # application rather than this directory.
 $(TMPDIR):
 	@mkdir -p $@
+
+# Rewritten only when the id changes, so it can be a prerequisite of every
+# object without forcing a full rebuild on each invocation.
+FORCE:
+$(BUILD_ID_STAMP): FORCE | $(TMPDIR)
+	@printf '%s\n' '$(strip $(BUILD_ID))' | cmp -s - $@ || \
+	 printf '%s\n' '$(strip $(BUILD_ID))' > $@
 
 -include $(DEPSDIR)/*.d
 
