@@ -249,6 +249,49 @@ TEST_CASE(test_nsbtx_decodes_direct_colour_texels) {
     CHECK_EQ_INT(rgba[7], 0);   /* bit 15 clear: transparent */
 }
 
+TEST_CASE(test_nsbtx_decodes_a3i5_texels) {
+    /* GBATEK format 1: 8-bit texels, colour index in bits 0-4, 3-bit alpha in
+     * bits 5-7, 32-colour palette. */
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_A3I5, false);
+    put_palette(buf, 32u, 0u); /* red ramp: entry i has red = i & 31 */
+    buf[TEXDATA_AT] = (uint8_t)(1u | (7u << 5));  /* index 1, alpha 7 */
+    buf[TEXDATA_AT + 1u] = (uint8_t)(2u | (0u << 5)); /* index 2, alpha 0 */
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+    CHECK_EQ_INT(tx.textures[0].data_size, 64u); /* 8x8 at 8 bits */
+
+    uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_INT(rgba[0], 8);   /* palette entry 1 -> red 1*8+0 */
+    CHECK_EQ_INT(rgba[3], 255); /* alpha 7 expands to 255 */
+    CHECK_EQ_INT(rgba[4], 16);  /* palette entry 2 -> red 16 */
+    CHECK_EQ_INT(rgba[7], 0);   /* alpha 0 is transparent */
+}
+
+TEST_CASE(test_nsbtx_decodes_a5i3_texels) {
+    /* GBATEK format 6: 8-bit texels, colour index in bits 0-2, 5-bit alpha in
+     * bits 3-7, 8-colour palette. */
+    uint8_t buf[FIXTURE_SIZE];
+    build_fixture(buf, DQ_TEX_FORMAT_A5I3, false);
+    put_palette(buf, 8u, 1u); /* green ramp */
+    buf[TEXDATA_AT] = (uint8_t)(3u | (31u << 3)); /* index 3, alpha 31 */
+    buf[TEXDATA_AT + 1u] = (uint8_t)(1u | (16u << 3)); /* index 1, alpha 16 */
+    dq_nsbtx tx;
+    dq_nsbtx_error err = DQ_NSBTX_ERR_SHORT;
+    CHECK(dq_nsbtx_parse(buf, sizeof buf, &tx, &err));
+
+    uint8_t rgba[8u * 8u * 4u];
+    dq_tex_error terr = DQ_TEX_OK;
+    CHECK(dq_nsbtx_decode_rgba8(&tx, &tx.textures[0], 0, rgba, &terr));
+    CHECK_EQ_INT(rgba[1], 24);  /* palette entry 3 -> green 3*8 */
+    CHECK_EQ_INT(rgba[3], 255); /* alpha 31 expands to 255 */
+    CHECK_EQ_INT(rgba[4 + 1], 8); /* palette entry 1 -> green 8 */
+    CHECK_EQ_INT(rgba[4 + 3], (16u << 3) | (16u >> 2)); /* alpha 16 -> 132 */
+}
+
 TEST_CASE(test_nsbtx_refuses_formats_it_does_not_decode) {
     uint8_t buf[FIXTURE_SIZE];
     build_fixture(buf, DQ_TEX_FORMAT_COMPRESSED, false);
@@ -321,6 +364,8 @@ void test_nsbtx_all(void) {
     test_nsbtx_decodes_4_colour_texels_low_bits_first();
     test_nsbtx_decodes_256_colour_texels();
     test_nsbtx_decodes_direct_colour_texels();
+    test_nsbtx_decodes_a3i5_texels();
+    test_nsbtx_decodes_a5i3_texels();
     test_nsbtx_refuses_formats_it_does_not_decode();
     test_nsbtx_rejects_malformed_files();
     test_nsbtx_accepts_a_bare_tex0_chunk();

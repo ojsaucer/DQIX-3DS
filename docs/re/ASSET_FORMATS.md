@@ -315,11 +315,23 @@ Colour rules (GBATEK + apicula): palette entries are 15-bit RGB555 with bit 15
 unused; each 5-bit channel expands to 8 bits; format 7 takes alpha from bit 15
 (0 = transparent); TEXIMAGE_PARAM bit 29 makes palette colour 0 transparent.
 
-`dq_nsbtx_decode_rgba8` implements formats 2 (4-colour), 3 (16-colour), 4
-(256-colour) and 7 (direct 16 bpp) under exactly those rules, and each is proven
-by a fixture in `tests/test_nsbtx.c` whose expected bytes the test states.
-Channel expansion here is bit replication `(v << 3) | (v >> 2)` (0 -> 0,
-31 -> 255); apicula derives alpha from the format rather than the palette word,
-which this decoder matches. Formats 1 (A3I5), 5 (4x4 compressed) and 6 (A5I3)
-remain refused by name (`format`): 5 needs the block/attribute path above, and
-1/6 carry a per-texel alpha field the decoder does not implement yet.
+`dq_nsbtx_decode_rgba8` implements formats 1 (A3I5), 2 (4-colour), 3
+(16-colour), 4 (256-colour), 6 (A5I3) and 7 (direct 16 bpp) under exactly those
+rules, and each is proven by a fixture in `tests/test_nsbtx.c` whose expected
+bytes the test states. Channel expansion here is bit replication:
+`(v << 3) | (v >> 2)` for 5-bit channels (0 -> 0, 31 -> 255) and
+`(v << 5) | (v << 2) | (v >> 1)` for the 3-bit alpha (0 -> 0, 7 -> 255);
+apicula derives alpha from the format rather than the palette word, which this
+decoder matches.
+
+The translucent formats take their alpha from the texel and their colour index
+from the same byte (GBATEK, "DS 3D Texture Formats"): format 1 is "A3I5
+Translucent Texture (3bit Alpha, 5bit Color Index)" — index in bits 0-4, alpha
+in bits 5-7, 32-colour palette — and format 6 is "A5I3 Translucent Texture (5bit
+Alpha, 3bit Color Index)" — index in bits 0-2, alpha in bits 3-7, 8-colour
+palette. Alpha 0 is fully transparent. TEXIMAGE_PARAM bit 29 still clears
+palette colour 0 in both.
+
+Format 5 (4x4 compressed) is the only format still refused, by name (`format`):
+its blocks take their mode and palette offset from the separate attribute stream
+described in the apicula rules above, which is not implemented here yet.

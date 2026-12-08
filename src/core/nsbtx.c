@@ -273,6 +273,11 @@ static uint8_t expand5(uint32_t value) {
     return (uint8_t)((value << 3) | (value >> 2));
 }
 
+/* 3-bit alpha to 8 bits by bit replication: 7 -> 255, 0 -> 0. */
+static uint8_t expand3(uint32_t value) {
+    return (uint8_t)((value << 5) | (value << 2) | (value >> 1));
+}
+
 static void decode_rgb555(uint16_t colour, uint8_t *out) {
     out[0] = expand5((colour >> 0) & 0x1Fu);
     out[1] = expand5((colour >> 5) & 0x1Fu);
@@ -284,6 +289,10 @@ static uint32_t texel_bits_for(uint8_t format) {
     switch (format) {
     case DQ_TEX_FORMAT_PAL4:
         return 2u;
+    case DQ_TEX_FORMAT_A3I5:
+    case DQ_TEX_FORMAT_A5I3:
+        /* GBATEK: A3I5 and A5I3 texels each occupy 8 bits. */
+        return 8u;
     case DQ_TEX_FORMAT_PAL16:
         return 4u;
     case DQ_TEX_FORMAT_PAL256:
@@ -313,9 +322,9 @@ bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
     }
     const uint32_t bits = texel_bits_for(texture->format);
     if (bits == 0u) {
-        /* 1 (A3I5), 5 (4x4 compressed) and 6 (A5I3) are not implemented: the
-         * compressed format has a separate attribute stream, and 1/6 carry a
-         * per-texel alpha field. Named, not guessed. */
+        /* Format 5 (4x4 compressed) is the only one left: its blocks carry
+         * their mode and palette offset in a separate attribute stream. Named,
+         * not guessed. */
         *error = DQ_TEX_ERR_FORMAT;
         return false;
     }
@@ -326,6 +335,10 @@ bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
         palette_colours = 16u;
     } else if (texture->format == DQ_TEX_FORMAT_PAL256) {
         palette_colours = 256u;
+    } else if (texture->format == DQ_TEX_FORMAT_A3I5) {
+        palette_colours = 32u; /* 5-bit index: GBATEK */
+    } else if (texture->format == DQ_TEX_FORMAT_A5I3) {
+        palette_colours = 8u; /* 3-bit index: GBATEK */
     }
 
     const uint64_t texels = (uint64_t)texture->width * texture->height;
@@ -367,12 +380,25 @@ bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
             continue;
         }
         uint32_t index;
+        uint32_t alpha = 255u;
         if (texture->format == DQ_TEX_FORMAT_PAL4) {
             index = (src[n / 4u] >> ((n % 4u) * 2u)) & 0x3u;
         } else if (texture->format == DQ_TEX_FORMAT_PAL16) {
             index = (src[n / 2u] >> ((n % 2u) * 4u)) & 0xFu;
-        } else {
+        } else if (texture->format == DQ_TEX_FORMAT_PAL256) {
             index = src[n];
+        } else if (texture->format == DQ_TEX_FORMAT_A3I5) {
+            /* GBATEK format 1: 5-bit colour index in bits 0-4, 3-bit alpha in
+             * bits 5-7. */
+            const uint32_t texel = src[n];
+            index = texel & 0x1Fu;
+            alpha = expand3((texel >> 5) & 0x7u);
+        } else { /* DQ_TEX_FORMAT_A5I3 */
+            /* GBATEK format 6: 3-bit colour index in bits 0-2, 5-bit alpha in
+             * bits 3-7. */
+            const uint32_t texel = src[n];
+            index = texel & 0x7u;
+            alpha = expand5((texel >> 3) & 0x1Fu);
         }
         if (index == 0u && texture->color0_transparent) {
             out[0] = out[1] = out[2] = out[3] = 0u;
@@ -381,6 +407,7 @@ bool dq_nsbtx_decode_rgba8(const dq_nsbtx *tx, const dq_nsbtx_texture *texture,
         uint16_t colour;
         memcpy(&colour, palette + index * 2u, sizeof colour);
         decode_rgb555(colour, out);
+        out[3] = (uint8_t)alpha;
     }
     return true;
 }

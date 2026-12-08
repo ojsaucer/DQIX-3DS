@@ -1953,12 +1953,44 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 - Priority 10, measured on this machine (no fabrication): the melonDS 1.1 core
   and two real savestates already exist in the ignored `build/tmp`.
   `measure-scene.mln` and `throughput_state.mln` are each **19,301,495 bytes**;
-  the header reads `MELN` + u32 **13** (savestate version) + u32 **19,301,495**
-  (which equals the file size) + u32 0, followed by `NDSG`. Those bytes are read
-  from the owner's state, which stays untracked and uncompressed by this repo.
-- Next here: parse the version-13 component table from
-  `build/tmp/melonds-src/src/Savestate.cpp` and extract the ARM9 PC / a RAM
-  digest from a state so the native side has an oracle point to diff against.
+  the header reads `MELN`, u16 **13** (major), u16 **0** (minor), u32
+  **19,301,495** (equals the file size), u32 0. *Correction:* this entry first
+  recorded those two version fields as one u32 13; melonDS 1.1
+  `Savestate.cpp` writes u16 major then u16 minor, and the bytes
+  `0d 00 00 00` are 13 followed by 0. Those bytes are read from the owner's
+  state, which stays untracked and uncompressed by this repo.
+
+### CTR-223 — melonDS state reader; the oracle point is measured
+- Owner: oracle (priority 10). Status: **verified-host** for the reader,
+  **measured** for the two real states. No hardware or emulator claim.
+- `include/dqix3ds/mln_state.h` + `src/core/mln_state.c` read the pinned melonDS
+  1.1 format (never linked, never shipped): header `MELN`/u16 major/u16 minor/u32
+  length that must equal the buffer/u32 reserved; then a flat section table from
+  0x10 where each 16-byte header is magic + u32 length *including* the header.
+  The reader refuses `magic`, `version` (major != 13 or minor > 0), `length`,
+  `range` (a section past the buffer, or trailing bytes), `missing` and
+  `section` by name, and defaults nothing.
+- ARM9 registers come from the `ARM9` section written by `ARM::DoSavestate`
+  (`Cycles`, `Halted`, `R[16]`, `CPSR`): R15 is the u32 at section data + 68 and
+  CPSR at +72. MainRAM is the 16 MiB block after the `NDSG` config word
+  (`MainRAMMaxSize = 0x1000000`), hashed with FNV-1a 32-bit.
+- Measured on the two existing states (`tools/measure/mln_probe.c`, read-only
+  tool built by `make -f Makefile.host mln-probe`): both are version **13.0**,
+  19,301,495 bytes, **27 sections** (NDSG, DMA0-7, ARM9, CP15, ARM7, NDSC, NDCS,
+  GBAC, GPUG, GP2A, GP2B, GP3D, SPU., MIC., SPIG, SPPW, SPFW, SPTS, RTC., WIFI).
+  Both report ARM9 **pc 0x020C9BFC**, cpsr 0x0000001F, cycles 3, halted 1 — an
+  idle/halted capture point.
+  `measure-scene.mln` MainRAM FNV-1a **0xF9F83E83**;
+  `throughput_state.mln` MainRAM FNV-1a **0xBDA7440E**. Same CPU point, different
+  RAM: the two states are different scenes, which is exactly what the native
+  differential needs as its first oracle point.
+- Fixture coverage (`tests/test_mln_state.c`): header/section table, ARM9
+  registers, the 16 MiB digest against a constant from an independent
+  implementation (`tools/fnv_ref.py`), a single-byte change moving the digest,
+  and every refusal. Host suite **276,481 checks, 0 failures**.
+- Next here: make the native runtime reach the same halted point and compare
+  (pc, cpsr, MainRAM digest) as the first real differential — it needs the
+  owner's ROM path, which the ignored `build/tmp` states already assume.
 
 
 ### CTR-054 — Opt-in battle speed
