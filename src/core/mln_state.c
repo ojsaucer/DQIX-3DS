@@ -153,6 +153,36 @@ bool dq_mln_arm9_cpu(const dq_mln *state, dq_mln_arm9 *out,
     return true;
 }
 
+bool dq_mln_nds_irq(const dq_mln *state, dq_mln_irq *out, dq_mln_error *error) {
+    dq_mln_error ignored;
+    if (error == NULL) {
+        error = &ignored;
+    }
+    *error = DQ_MLN_OK;
+    if (state == NULL || out == NULL) {
+        *error = DQ_MLN_ERR_STATE;
+        return false;
+    }
+    const int index = dq_mln_find(state, "NDSG");
+    if (index < 0) {
+        *error = DQ_MLN_ERR_MISSING;
+        return false;
+    }
+    const dq_mln_section *section = &state->sections[index];
+    /* Offsets inside the section's data, as NDS::DoSavestate writes it. */
+    const uint32_t ime_at = 4u + 0x1000000u + 0x8000u + 0x10000u + 4u + 16u + 16u + 2u;
+    const uint32_t if2_end = ime_at + 8u + 8u + 8u + 4u + 4u;
+    if (section->length < if2_end) {
+        *error = DQ_MLN_ERR_SECTION;
+        return false;
+    }
+    const uint8_t *base = state->data + section->offset;
+    out->ime = rd32(base + ime_at);
+    out->ie = rd32(base + ime_at + 8u);
+    out->iflags = rd32(base + ime_at + 16u);
+    return true;
+}
+
 bool dq_mln_main_ram(const dq_mln *state, const uint8_t **ram,
                      uint32_t *size, dq_mln_error *error) {
     dq_mln_error ignored;

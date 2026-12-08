@@ -863,6 +863,12 @@ uint32_t g_mln_pc = 0u;      // the executed instruction (melonDS's R[15] - 4)
 uint32_t g_mln_fetch = 0u;   // R[15] as stored
 uint32_t g_mln_cpsr = 0u;
 uint32_t g_mln_regs[16]{};   // R[0..15] from the ARM9 section
+// ARM9 IME/IE/IF from the state's "NDSG" section (index 0), so an --irq-entry
+// run starts from the interrupt state the emulator had.
+uint32_t g_mln_ime = 0u;
+uint32_t g_mln_ie = 0u;
+uint32_t g_mln_if = 0u;
+bool g_mln_irq_loaded = false;
 bool g_mln_loaded = false;
 /* Exceptions entered at a dispatch boundary (M3-002). */
 static uint32_t g_irq_entries = 0;
@@ -1385,6 +1391,11 @@ GenResult run_generated() {
     g_stats = {};
     g_unmapped_io = false;
     dq_ds_io_init(&g_ds_io.regs);
+    if (g_mln_irq_loaded) {
+        dq_guest_irq_write_ime(&g_ds_io.regs.irq, g_mln_ime);
+        dq_guest_irq_write_ie(&g_ds_io.regs.irq, g_mln_ie);
+        dq_guest_irq_raise(&g_ds_io.regs.irq, g_mln_if);
+    }
     dq_ds_io_set_dma_memory(&g_ds_io.regs, dma_read_cb, dma_write_cb,
                             &g_dma_gen);
     dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
@@ -1472,6 +1483,11 @@ RefResult run_reference() {
     }
     g_unmapped_io = false;
     dq_ds_io_init(&g_ds_io.regs);
+    if (g_mln_irq_loaded) {
+        dq_guest_irq_write_ime(&g_ds_io.regs.irq, g_mln_ime);
+        dq_guest_irq_write_ie(&g_ds_io.regs.irq, g_mln_ie);
+        dq_guest_irq_raise(&g_ds_io.regs.irq, g_mln_if);
+    }
     dq_ipc_enable_peer(&g_ds_io.regs.ipc);  // the reset path waits for this handshake
     // POSTFLG bit 0: a direct boot is already complete, like the runtime's seed.
     dq_ds_io_set_postflag(&g_ds_io.regs, DQ_DS_POSTFLG_BOOT_COMPLETE);
@@ -1858,6 +1874,18 @@ int main(int argc, char** argv) {
                 nl_err();
                 return 2;
             }
+            dq_mln_irq irq_state{};
+            if (dq_mln_nds_irq(&state, &irq_state, &mln_err)) {
+                g_mln_ime = irq_state.ime;
+                g_mln_ie = irq_state.ie;
+                g_mln_if = irq_state.iflags;
+                g_mln_irq_loaded = true;
+            } else {
+                std::fprintf(stderr, "state IRQ refused: %s",
+                             dq_mln_error_name(mln_err));
+                nl_err();
+                return 2;
+            }
             g_mln_pc = cpu_words.pc_exec;
             g_mln_fetch = cpu_words.pc;
             g_mln_cpsr = cpu_words.cpsr;
@@ -2084,6 +2112,9 @@ int main(int argc, char** argv) {
         nl_out();
     }
     if (g_mln_loaded) {
+        std::printf("mln irq: ime=0x%08X ie=0x%08X if=0x%08X (index 0, NDSG)",
+                    g_mln_ime, g_mln_ie, g_mln_if);
+        nl_out();
         std::printf("mln: exec=0x%08X fetch=0x%08X cpsr=0x%08X lr=0x%08X "
                     "sp=0x%08X mainram-bytes=%u started-at=0x%08X "
                     "(exec = R[15] - %u, melonDS src/ARM.cpp)",

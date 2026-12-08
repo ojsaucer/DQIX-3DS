@@ -92,6 +92,20 @@ int dq_mln_find(const dq_mln *state, const char *magic);
 bool dq_mln_arm9_cpu(const dq_mln *state, dq_mln_arm9 *out,
                      dq_mln_error *error);
 
+/* ARM9 interrupt registers from the "NDSG" section. melonDS 1.1
+ * src/NDS.cpp, NDS::DoSavestate writes, inside "NDSG" and in this order:
+ *   u32 config, MainRAM (MainRAMMaxSize 0x1000000), SharedWRAM (0x8000),
+ *   ARM7WRAM (0x10000), ExMemCnt (2 u16), ROMSeed0/1 (2 x 16 bytes),
+ *   WifiWaitCnt (u16), IME[2], IE[2], IF[2], IE2, IF2 (u32 each).
+ * Index 0 is ARM9, index 1 is ARM7. Sizes are from src/MemConstants.h. */
+typedef struct dq_mln_irq {
+    uint32_t ime;
+    uint32_t ie;
+    uint32_t iflags;
+} dq_mln_irq;
+
+bool dq_mln_nds_irq(const dq_mln *state, dq_mln_irq *out, dq_mln_error *error);
+
 /* FNV-1a (32-bit) over the 16 MiB MainRAM block at "NDSG" + 4. */
 bool dq_mln_main_ram_digest(const dq_mln *state, uint32_t *digest,
                             dq_mln_error *error);

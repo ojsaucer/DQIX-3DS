@@ -75,6 +75,15 @@ int main(int argc, char **argv) {
         printf("arm9: %s\n", dq_mln_error_name(err));
     }
 
+    dq_mln_irq irq;
+    if (dq_mln_nds_irq(&state, &irq, &err)) {
+        printf("arm9 irq: ime 0x%08X ie 0x%08X if 0x%08X (IME/IE/IF index 0, "
+               "NDS::DoSavestate order)\n",
+               (unsigned)irq.ime, (unsigned)irq.ie, (unsigned)irq.iflags);
+    } else {
+        printf("arm9 irq: %s\n", dq_mln_error_name(err));
+    }
+
     uint32_t digest = 0;
     if (dq_mln_main_ram_digest(&state, &digest, &err)) {
         printf("mainram: %u bytes fnv1a32 0x%08X\n",

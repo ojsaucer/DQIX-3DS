@@ -2023,6 +2023,35 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-234 — The state's own IE/IF cannot wake the wait loop, and that is measured
+- Owner: oracle (priority 10) + interrupt boundary (priority 4). Status:
+  **verified-host**; the delivery gate refuses by name and the match is unchanged.
+- `dq_mln_nds_irq()` reads ARM9 `IME`/`IE`/`IF` from the "NDSG" section at the
+  offsets `NDS::DoSavestate` writes them (build/tmp/melonds-src/src/NDS.cpp:
+  config, MainRAM, SharedWRAM 0x8000, ARM7WRAM 0x10000, ExMemCnt, ROMSeed0/1,
+  WifiWaitCnt, then IME[2], IE[2], IF[2], IE2, IF2; sizes from
+  src/MemConstants.h). A section that ends before IF2 is refused as `section`.
+  Measured on the two real states:
+  `arm9 irq: ime 0x00000001 ie 0x00040F1D if 0x00080000` and
+  `ime 0x00000001 ie 0x00060F7D if 0x00080000`.
+- `--mln` now loads those into the harness model; measured with `--irq-entry`:
+  `mln irq: ime=0x00000001 ie=0x00040F1D if=0x00080000 (index 0, NDSG)`,
+  `irq: ie=0x00040F1D if=0x00080000 ime=1 entry=on irqs=0 … refused=masked-ie`.
+  **IE & IF = 0**: the pending bit is 19, and the enabled bits (bit 18 among
+  them) are not pending, so nothing is deliverable and the core is meant to
+  stay halted. Our documented table names bit 0, 3-6 and bit 18 (NitroSDK
+  `IRQ_MASK_FIFO_RECEIVE_NOT_EMPTY`); bit 19 is left **unnamed** here rather
+  than labelled from memory.
+- The run is therefore unchanged and still matches: `compare: registers=PASS
+  cpsr=PASS memory=PASS dispatch=PASS completion=FAIL wait=PASS insns=PASS
+  (2000000/2000000)`, `oracle: … mainram-fnv1a=0xF9F83E83`, and `dispatch:
+  … misses=0`. This is the honest outcome: enabling delivery changes no
+  verdict, and the bank needs no IRQ-path bytes for this state.
+- **Coverage stays at 72 bytes (0.00724%)** — unchanged, and stated as
+  unchanged, because the wake-up path was never entered. The earlier `main`
+  chain (2,632 B, 0.26455%) and the wide bank (1,232 B, 0.12383%) are not
+  involved in this comparison.
+
 ### CTR-233 — R[15] is a fetch pointer: the state is in the WFI loop, and it matches for 2 M instructions
 - Owner: oracle (priority 10) + interrupt boundary (priority 4). Status:
   **verified-host**; both real states compare instruction-for-instruction.

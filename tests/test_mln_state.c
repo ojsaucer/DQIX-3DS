@@ -168,6 +168,51 @@ TEST_CASE(test_mln_exposes_the_main_ram_block_it_digests) {
     free(buf);
 }
 
+/* A state whose "NDSG" section runs as far as IF2, so the IME/IE/IF reader has
+ * the fields NDS::DoSavestate writes: config, MainRAM, SharedWRAM, ARM7WRAM,
+ * ExMemCnt, ROMSeed0/1, WifiWaitCnt, IME[2], IE[2], IF[2], IE2, IF2. */
+#define IRQ_IME_AT (4u + 0x1000000u + 0x8000u + 0x10000u + 4u + 16u + 16u + 2u)
+#define IRQ_DATA (IRQ_IME_AT + 8u + 8u + 8u + 4u + 4u)
+
+TEST_CASE(test_mln_reads_the_arm9_interrupt_registers) {
+    const size_t total = 16u + 16u + IRQ_DATA;
+    uint8_t *buf = (uint8_t *)calloc(1, total);
+    CHECK(buf != NULL);
+    if (buf == NULL) {
+        return;
+    }
+    memcpy(buf, "MELN", 4u);
+    put16(buf + 4u, DQ_MLN_MAJOR);
+    put16(buf + 6u, DQ_MLN_MINOR);
+    put32(buf + 8u, (uint32_t)total);
+    memcpy(buf + 16u, "NDSG", 4u);
+    put32(buf + 20u, (uint32_t)(16u + IRQ_DATA));
+    uint8_t *data = buf + 32u;
+    put32(data + 0u, 0x00000001u); /* config */
+    put32(data + IRQ_IME_AT + 0u, 0x00000001u); /* IME[0] ARM9 */
+    put32(data + IRQ_IME_AT + 8u, 0x00040F1Du); /* IE[0] */
+    put32(data + IRQ_IME_AT + 16u, 0x00080000u); /* IF[0] */
+
+    dq_mln state;
+    dq_mln_error err = DQ_MLN_ERR_SHORT;
+    CHECK(dq_mln_parse(buf, total, &state, &err));
+    dq_mln_irq irq;
+    CHECK(dq_mln_nds_irq(&state, &irq, &err));
+    CHECK_EQ_INT(irq.ime, 0x00000001u);
+    CHECK_EQ_INT(irq.ie, 0x00040F1Du);
+    CHECK_EQ_INT(irq.iflags, 0x00080000u);
+    /* IE & IF is empty here: the state's own pair asks for nothing. */
+    CHECK_EQ_INT(irq.ie & irq.iflags, 0u);
+
+    /* A section that ends before IF2 is refused by name, not read short. */
+    put32(buf + 20u, (uint32_t)(16u + IRQ_IME_AT));
+    put32(buf + 8u, (uint32_t)(16u + 16u + IRQ_IME_AT));
+    CHECK(dq_mln_parse(buf, 16u + 16u + IRQ_IME_AT, &state, &err));
+    CHECK(!dq_mln_nds_irq(&state, &irq, &err));
+    CHECK_EQ_STR(dq_mln_error_name(err), "section");
+    free(buf);
+}
+
 TEST_CASE(test_mln_rejects_states_it_cannot_read) {
     uint8_t *buf = build_fixture();
     CHECK(buf != NULL);
@@ -226,5 +271,6 @@ void test_mln_state_all(void) {
     test_mln_reads_the_arm9_registers();
     test_mln_main_ram_digest_matches_the_reference();
     test_mln_exposes_the_main_ram_block_it_digests();
+    test_mln_reads_the_arm9_interrupt_registers();
     test_mln_rejects_states_it_cannot_read();
 }
