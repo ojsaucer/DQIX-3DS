@@ -9,6 +9,39 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-216 — per-instruction counter cost measured; the emitter change is sized before it is made
+- Owner: emitter. Status: **in progress** (measurement done, patch not written).
+  Priorities 5 and 7.
+- The emitted hot path (arm-recomp-core `profiles/armv5te_nds/arm_codegen.cpp`, the
+  `runtime_should_yield()` / `++g_insn_count[g_nds_active]` /
+  `if (g_insn_hook_armed)` triple) already has the upstream lean yield: the fast
+  limit makes the poll a compare, so priority 5's scaffolding is in the build.
+  What remains per guest instruction is one **64-bit global read-modify-write**
+  (`NDS_STATIC_CPU` folds the index, so it is a load/add/store to an absolute
+  address) plus the hook-flag load. There is no localized-counter path in
+  `generated_runtime.c` or `runtime_abi.c` today.
+- **Measured before changing anything** (`tools/ctr016/counter_cost.c`, host
+  micro-benchmark of the two counter shapes over 604,710 guest instructions —
+  the count the `--irq-entry` gate retires — 2,000 repetitions, `cc -O2`):
+
+  | shape | ns / guest instruction |
+  |---|---|
+  | global RMW (`++g_insn_count[0]`) | 1.7302, 1.7954, 1.8122 |
+  | register-local, flush at threshold + exit | 0.8706, 0.8740, 0.8833 |
+
+  ~50% of the counter cost, about 0.9 ns per guest instruction **on this host**.
+  This is a host micro-benchmark of the counter shape: it is not a game
+  benchmark, not a target measurement, and says nothing about ARM11.
+- **Design constraint found while sizing it:** a register-local counter must be
+  flushed at every emitted `return`, and the emitted bank contains **23,677
+  static `return;` sites**, produced by ~54 emission templates in that one file.
+  The flush is what makes the shape identical to the global one; skipping it
+  would let a caller observe a stale count and move the interrupt boundary.
+  That is the change the next commit makes, in the tracked patch
+  (`tools/ctr016/patches/ndsrecomp-60f6652-exact-size-boundaries.patch`, whose
+  SHA-256 is pinned in `scripts/emit_target_bank.sh`), with the gate as proof
+  that the 604,710-instruction result and the `0x020CAF0C` boundary are unchanged.
+
 ### CTR-215 — exception return modelled; the return half of acceptance criterion 1 is measured
 - Owner: runtime. Status: **verified-host**. Closes the return half of
   acceptance criterion 1 (entry, handler, acknowledgement and return all measured
