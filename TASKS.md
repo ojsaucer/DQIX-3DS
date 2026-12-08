@@ -1935,6 +1935,32 @@ bounded generated run that reports a wait instead of hanging (M2-206).
 
 ## Next (unblocked)
 
+### CTR-222 — Renderer-neutral draw list; melonDS savestate header measured
+- Owner: rendering (priority 9 first slice) + oracle (priority 10 start).
+  Status: **verified-host** for the draw list; **measured** for the state header.
+- `include/dqix3ds/scene.h` + `src/core/scene.c`: a `dq_scene` is a validated
+  list of draws (index range + texture/palette slots) over a borrowed `dq_mesh`,
+  plus the shared interleaved vertex layout (`DQ_SCENE_VERTEX_FLOATS 5` = xyz+uv,
+  stride 20 bytes). `dq_scene_add_draw` rejects an empty range, a count that is
+  not whole triangles, a range past the index array, and any index that names a
+  vertex the mesh does not have, so a decoder slip surfaces as `range` instead of
+  a renderer reading past its buffer. `model_view.c` now submits the list (one
+  `C3D_DrawElements` per draw) rather than a single implicit range, so another
+  backend can consume the same scene without the CTR path's assumptions.
+- Tests: `tests/test_scene.c` (whole-mesh coverage, every rejection path, slots,
+  capacity, stride). Host suite **276,421 checks, 0 failures** (68 new); CTR build
+  links. Nothing here is hardware evidence; the PICA200 path is still unrun.
+- Priority 10, measured on this machine (no fabrication): the melonDS 1.1 core
+  and two real savestates already exist in the ignored `build/tmp`.
+  `measure-scene.mln` and `throughput_state.mln` are each **19,301,495 bytes**;
+  the header reads `MELN` + u32 **13** (savestate version) + u32 **19,301,495**
+  (which equals the file size) + u32 0, followed by `NDSG`. Those bytes are read
+  from the owner's state, which stays untracked and uncompressed by this repo.
+- Next here: parse the version-13 component table from
+  `build/tmp/melonds-src/src/Savestate.cpp` and extract the ARM9 PC / a RAM
+  digest from a state so the native side has an oracle point to diff against.
+
+
 ### CTR-054 — Opt-in battle speed
 - Owner: gameplay/runtime. Status: queued (owner intent recorded 2026-12-03).
   Depends: CTR-014 (cadence assumption), M10 fixed-step clock.

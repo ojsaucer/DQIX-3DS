@@ -12,6 +12,7 @@
 
 #include "dqix3ds/nsbmd.h"
 #include "dqix3ds/nsbtx.h"
+#include "dqix3ds/scene.h"
 #include "dqix3ds/spr.h"
 #include "dqix3ds/tex_upload.h"
 
@@ -314,6 +315,15 @@ bool dq_model_view_run(void) {
 
     C3D_Tex tex;
     const bool textured = upload_rgba(rgba, tex_w, tex_h, &tex);
+
+    /* The draw list is renderer-independent: this backend submits it, and
+     * nothing about the range validation lives here. */
+    dq_scene scene;
+    dq_scene_error scene_err = DQ_SCENE_ERR_ARG;
+    if (!dq_scene_from_mesh(mesh, textured ? 0 : -1, -1, &scene, &scene_err)) {
+        printf("model   scene build failed: %s\n",
+               dq_scene_error_name(scene_err));
+    }
     if (textured) {
         C3D_TexBind(0, &tex);
         C3D_TexEnv *env = C3D_GetTexEnv(0);
@@ -344,8 +354,11 @@ bool dq_model_view_run(void) {
         C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x202030FF, 0);
         C3D_FrameDrawOn(top);
         C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
-        C3D_DrawElements(GPU_TRIANGLES, mesh->index_count, C3D_UNSIGNED_SHORT,
-                         ibo);
+        for (unsigned d = 0; d < scene.draw_count; ++d) {
+            const dq_scene_draw *draw = &scene.draws[d];
+            C3D_DrawElements(GPU_TRIANGLES, (int)draw->index_count,
+                             C3D_UNSIGNED_SHORT, ibo + draw->first_index);
+        }
         C3D_FrameEnd(0);
     }
 
