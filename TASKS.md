@@ -9,6 +9,42 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-201 — ARM9 and ITCM execute together, and a stall names itself
+- Owner: runtime. Status: **verified-host** for the paired bank, the two-bank
+  gate and the report fields; the console run is OA-027.
+- Both banks are emitted from the pinned images in one pass
+  (`emit_target_bank.sh --arm9 … --itcm … --profile reset`): ARM9 **8,726
+  rows** (`Entry` 76, `0x02000854` present), ITCM **1,399 rows / 38
+  functions**. The ITCM table is registered automatically: `smoke_bank.c`
+  declares it weak, so a build that links it registers a second bank through
+  the same row lookup, and a build without it still links. Bank ids come from
+  coverage (`arm9-reset` when the table covers `0x02000800`, else
+  `ctr016-wide`) plus `itcm-reset`.
+- `guest` now carries `pc`, `mode`, `fault`, `fault_pc` and `slice_us`, read
+  from the runtime's own CPU and fault record, so a stall is named by the
+  report instead of inferred from a host run.
+- Pacing: `DQ_GUEST_MAX_SLICE_INSNS` (4,096) caps one step, after the first
+  real slice took 200 ms of a 16.7 ms frame. `slice_us` measures the guest's
+  own wall time, so `insns / slice_us` is ARM11 throughput directly rather
+  than an inference from frame time.
+- Host evidence: suite **276,072 checks / 0 failures**. Two-bank reset gate:
+  **PASS (bounded wait at `0x020C9D58`)** with 2,000,000 instructions retired
+  (the gate's budget), registers/cpsr/memory/dispatch PASS and
+  `completion=FAIL` at that wait. The run shows an ITCM call/return
+  (`r14=0x01FF8524`, `pc=0x020C9D58`, `ime=1`, `ie=0x00040000`, `if=0`).
+- That is the next blocker, and it is objective 4: the guest now parks on an
+  interrupt it waits for, not on a coverage hole, and the generated and
+  reference sides disagree on completion exactly there. A shared
+  execution-boundary strategy for IRQ delivery is the next task.
+- Package: relinked at `046dd16` (clean stamp), ELF 44,464,996 B;
+  `build/bank/cia/dqix3ds-bank.cia` 3,303,360 B, sha256 `aa6c3fc4…`, uploaded
+  to `/cias/dqix3ds-bank.cia` (FTP `226`, read-back identical). ROM-derived:
+  owner's card only.
+- Queued from the same brief, not started: textured DQIX model through
+  PICA200 and game-driven rendering, recompiler-optimisation verification with
+  a representative ARM11 throughput figure, application/linear-memory
+  measurement on hardware, and host/target runtime consolidation.
+
 ### CTR-200 — the reset bank now emits the whole Entry body, so the loop has code
 - Owner: runtime. Status: **verified-hardware** — the console ran it and the
   frame loop retired guest instructions for the first time. It now stops at

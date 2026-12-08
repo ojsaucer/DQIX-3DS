@@ -133,6 +133,32 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## Paired banks (2026-12-08, CTR-201)
+
+ARM9 and ITCM are emitted from their pinned images in one pass and both are
+registered: the ITCM table is a weak symbol, so linking it registers a second
+bank through the same row lookup and omitting it still links.
+
+| bank | functions | dispatch rows |
+|---|---|---|
+| ARM9 reset | 315 | 8,726 (`Entry` 76, `0x02000854` present) |
+| ITCM | 38 | 1,399 |
+
+The two-bank reset gate retires the full 2,000,000-instruction budget and ends
+at `0x020C9D58` with `ime=1`, `ie=0x00040000`, `if=0` and `r14=0x01FF8524` (a
+return into ITCM) — a bounded interrupt wait, not a coverage miss. Registers,
+CPSR, memory and dispatch compare PASS; `completion` is the one FAIL, at that
+wait, which is objective 4's IRQ-boundary question.
+
+The `guest` object now carries `pc`, `mode`, `fault`, `fault_pc` and
+`slice_us`, so the console names its own stall and its own throughput
+(`insns / slice_us`). One step is capped at 4,096 instructions
+(`DQ_GUEST_MAX_SLICE_INSNS`) after a single 385,648-instruction slice cost
+200 ms of a frame.
+
+Package: `build/bank/cia/dqix3ds-bank.cia`, 3,303,360 B, sha256 `aa6c3fc4…`,
+build `046dd16`, uploaded to `/cias/dqix3ds-bank.cia` (read-back identical).
+
 ## Backup and restore (verified 2026-12-07)
 
 `origin` holds `main` and is the backup. A fresh clone from it was built and

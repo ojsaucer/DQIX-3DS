@@ -904,4 +904,23 @@ Marked resolved only when evidence exists in the repository.
   `0x01FF96D4`, the first branch target outside the ARM9 bank (ITCM code), and
   the rest of the run idles there. That single slice also took 200 ms of one
   frame (1 missed frame, 8 dropped steps). No further install is needed for
-  this task; the ITCM bank is the next engineering step.
+  this task; the ITCM bank is the next engineering step. Follow-up: OA-027.
+
+## OA-027 — Install the two-bank package and launch it once
+
+- **ID / status:** OA-027 / **open** (raised 2026-12-08).
+- **What you need to do:** install `/cias/dqix3ds-bank.cia` (FBI → SD → cias)
+  and launch DQIX-3DS once; let the 600-frame benchmark finish, then close it.
+  No photo is needed.
+  - Build stamp `046dd16`; the console prints `dqix3ds build 046dd16` and
+    `bank    arm9-reset`, and the report's `guest.bank` is `arm9-reset` with the
+    ITCM bank registered beside it as `itcm-reset`.
+  - **This package embeds recompiled code generated from your ROM.** Keep it on
+    your console/card: do not share it, copy it to a public host, or commit it.
+- **What changed since OA-026:** the build links the ARM9 *and* ITCM banks and
+  registers both, and a step is capped at 4,096 instructions so one slice
+  cannot hold a frame for 200 ms. The report's `guest` object now carries the
+  guest PC, mode, fault, fault address and the measured slice time.
+- **What it answers:** how far the guest runs with both banks (the report's
+  `guest.pc`/`fault` name the next blocker), and ARM11 throughput as
+  `guest.insns / guest.slice_us`. The report is collected over FTP.
