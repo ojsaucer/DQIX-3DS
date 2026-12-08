@@ -46,6 +46,46 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-176 — the build stamp is the git hash, and the console says it
+- Owner: coordinator. Status: **verified-host** for the stamp; the next report
+  from the console is what proves it end to end.
+- **Why every report said `m2-2026-12-05.1`.** The Makefile already fell back to
+  `git rev-parse --short HEAD`, but a leftover untracked `build-id.txt` held the
+  M2 label and *won* over the hash. The precedence is now inverted: in a git tree
+  the hash always wins, and `build-id.txt` is consulted only when there is no
+  repository at all (an unpacked zip build labels itself `local` instead of
+  inventing a hash). The stale file is deleted, `scripts/build_cia.sh` derives
+  the identical string for `update.json`, and `benchmarks/PROTOCOL.md` now states
+  the rule instead of only implying it.
+- **Printed on the console.** `main.c` already printed `DQIX-3DS <version>
+  (<build>)` at boot, but the sprite view takes over before that line runs, which
+  is why no photo ever showed it. The view now prints
+  `dqix3ds build <build_id> (<version>)` as its first line.
+- **Two build defects found while proving it**, both of which produced a stamp
+  that did not name the source:
+  - the tracked build outputs (`dqix3ds.elf`, `dist/*.3dsx`, `dist/*.cia`) are
+    rewritten by the build that computes the stamp, so every build was
+    `-dirty`, including a byte-identical rebuild of a clean commit; they are now
+    excluded from the dirty test on the stated grounds that the stamp names the
+    source tree;
+  - the nested make runs from `build/ctr`, where a relative `:(exclude)` pathspec
+    matches nothing, so the *compiling* make still saw a dirty tree while the
+    top-level one did not. The pathspecs are now anchored with
+    `:(exclude,top)`.
+- **And one stale-stamp trap.** Relinking does not recompile, so after a commit
+  the elf kept the previous id (`673d394-dirty` observed). Objects now depend on
+  `build/ctr/build-id.stamp`, which is rewritten only when its value changes, so
+  a change of stamp recompiles and an ordinary rebuild still just relinks.
+- **Verified on the host.** `make` writes `87991c2` into
+  `build/ctr/build-id.stamp`; the elf contains `87991c2` and no `-dirty`
+  (`grep -c` 1 and 0); a second `make` leaves the stamp unchanged; `dist/update.json`
+  lists `build_id` `87991c2`; host suite unchanged at 276,036 checks / 0 failures.
+  Rebuilt package: `dist/dqix3ds.cia` 200,128 B (`8fd03063…`), uploaded to
+  `/cias/dqix3ds.cia` and verified by read-back.
+- **Still to be seen:** a report from this binary should carry `build_id`
+  `87991c2` and the console should print it before the sprite lines. If the card
+  still shows `m2-2026-12-05.1`, the installed title is not this package.
+
 ### CTR-175 — a real game sprite through the PICA200, verified on the console
 - Owner: coordinator. Status: **verified-hardware** for the sprite path; closes
   the rendering half of CTR-169, CTR-170, CTR-173 and CTR-174.
