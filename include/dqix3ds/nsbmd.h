@@ -104,6 +104,47 @@ typedef struct dq_nsbmd {
     dq_nsbmd_model models[DQ_NSBMD_MAX_MODELS];
 } dq_nsbmd;
 
+/* ── Shapes as meshes ──────────────────────────────────────────────────
+ *
+ * A shape's display list is decoded into triangles. Only the commands whose
+ * parameter layouts are documented in docs/re/ASSET_FORMATS.md are accepted;
+ * an unknown opcode fails the decode instead of being skipped, because a mesh
+ * with silently missing vertices would draw as a wrong model rather than as an
+ * error. Nothing is invented: an unsupported list returns no mesh. */
+#define DQ_MESH_MAX_VERTICES 2048u
+#define DQ_MESH_MAX_INDICES 6144u
+
+typedef struct dq_mesh_vertex {
+    float x, y, z;    /* 1.3.12 fixed point, divided by 4096 */
+    float u, v;       /* TEXCOORD, 12 fractional bits */
+    float nx, ny, nz; /* NORMAL, 1.9 fixed point */
+} dq_mesh_vertex;
+
+typedef struct dq_mesh {
+    unsigned vertex_count;
+    unsigned index_count;
+    dq_mesh_vertex vertices[DQ_MESH_MAX_VERTICES];
+    uint16_t indices[DQ_MESH_MAX_INDICES];
+} dq_mesh;
+
+typedef enum dq_mesh_error {
+    DQ_MESH_OK = 0,
+    DQ_MESH_ERR_RANGE,     /* display list runs past the buffer */
+    DQ_MESH_ERR_COMMAND,   /* opcode with no documented layout here */
+    DQ_MESH_ERR_TRUNCATED, /* list ends inside a primitive */
+    DQ_MESH_ERR_NO_SPACE,  /* more vertices or indices than the mesh holds */
+    DQ_MESH_ERR_STATE       /* NULL view, model or shape */
+} dq_mesh_error;
+
+const char *dq_mesh_error_name(dq_mesh_error error);
+
+/* Decodes `shape` of `model` (both from a successful dq_nsbmd_parse) into `out`.
+ * `out` is cleared first. The display-list offset is relative to the model, as
+ * the format stores it. */
+bool dq_nsbmd_decode_shape(const dq_nsbmd *bmd, const dq_nsbmd_model *model,
+                           const dq_nsbmd_shape *shape, dq_mesh *out,
+                           dq_mesh_error *error);
+
 /* Parses `size` bytes at `data` into `out`. On failure `out` is zeroed and
  * `error` names the reason; on success `out` points into `data` and must not
  * outlive it. */

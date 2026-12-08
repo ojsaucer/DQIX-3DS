@@ -9,6 +9,38 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-218 — display lists decode to a mesh; wrong claim about picasso corrected
+- Owner: rendering. Status: **verified-host** for the decoder; the PICA200 draw
+  is **queued**. Priority 8, console-free half.
+- `dq_nsbmd_decode_shape()` (`src/core/nsbmd_mesh.c`) turns a shape's display
+  list into triangle indices over a `dq_mesh` (positions, UVs, normals), using
+  only the packing and fixed-point rules recorded with their sources in
+  `docs/re/ASSET_FORMATS.md`: four 8-bit opcodes per word, parameters after the
+  word in command order, a dummy word when the last command takes none,
+  `0x23 VTX_16` (x | y<<16 then z, 12 fractional bits), `0x24 VTX_10`
+  (three signed 10-bit, 6 fractional), `0x22 TEXCOORD` (two signed 16-bit, 12
+  fractional), `0x21 NORMAL` (1.9), and `0x40 BEGIN_VTXS` primitive types 0-3.
+  An opcode whose layout is not documented here **fails** the decode
+  (`command`) instead of being skipped, and a list that ends mid-primitive
+  reports `truncated`; neither returns a partial mesh.
+- A measured format detail worth keeping: a 1.9 normal in ten bits cannot
+  represent 1.0 — the largest positive value is 511/512. The first test encoded
+  512 and the decoder read it as -1.0 because bit 9 is the sign; the test now
+  asserts 511/512, and the field's range is documented rather than "fixed" by
+  scaling.
+- Tests (`tests/test_nsbmd_mesh.c`) encode their own display lists: a triangle
+  list, a triangle strip (winding flip on the second triangle), an undocumented
+  matrix opcode, and a list that ends mid-primitive. Host suite: **276,279
+  checks, 0 failures** (32 new).
+- **Correction to CTR-168.** That entry says `picasso`, the PICA200 shader
+  compiler, is not installed. On this host it is:
+  `C:\devkitPro\tools\bin\picasso.exe` (and `tex3ds.exe`) are present, and
+  `libctru/lib` holds `libcitro3d.a` and `libcitro2d.a`. A custom shader is
+  therefore not blocked by tooling; the earlier claim is corrected here and must
+  not be repeated as a blocker.
+- Next: a `.pica` vertex/fragment pair, a citro3d draw of the decoded mesh with
+  its texture through TEV, and texture reference resolution (material → NSBTX).
+
 ### CTR-217 — NSBMD container/model/shape reader, verified against a synthetic container
 - Owner: assets/rendering. Status: **verified-host** for the container level;
   geometry is **queued**. Priority 8 (console-free half).

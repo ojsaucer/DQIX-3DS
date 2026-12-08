@@ -32,6 +32,7 @@ void test_anim_speed_all(void);
 void test_spr_all(void);
 void test_tex_upload_all(void);
 void test_nsbmd_all(void);
+void test_nsbmd_mesh_all(void);
 
 int main(void) {
     test_core_all();
@@ -63,6 +64,7 @@ int main(void) {
     test_spr_all();
     test_tex_upload_all();
     test_nsbmd_all();
+    test_nsbmd_mesh_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;
