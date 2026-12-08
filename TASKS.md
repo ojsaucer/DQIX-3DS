@@ -2023,6 +2023,43 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-241 — Console reports collected: build 32e3bbe runs the 600-frame gate, the ROM window is absent
+- Owner: hardware evidence (criteria 1 and 5). Status: **verified-hardware** for
+  what the report states; read from the owner's console over FTP
+  (`10.0.0.194:5021/3ds/dqix3ds/`), raw JSON kept out of the repository.
+- **Installed build is `32e3bbe`** (`version 0.1.0-m2`) — the OA-030 package, so
+  the earlier `upload 226` did land and the stale `dce1904c…` CIA is gone.
+  The previous run in `dqix3ds-report.prev.json` is `37d54f4`.
+- **Frame result, build 32e3bbe:** `result=pass`, `workload
+  synthetic-4:3-pattern-600f`, `frames=600`, `sim_steps=604`,
+  `dropped_steps=0`, `budget_us=16750`, `p50=p95=p99=16750`, `min=16660`,
+  `max=50122`, `mean=16818`, `missed=4`, `on_time_bp=9933`. Caveat stated as
+  measured: a p50 equal to p95 equal to p99 and equal to the budget means the
+  frame is paced to the 60 Hz tick, so this is a **pacing** result with 4 late
+  frames (max 50.1 ms), not a rendering-cost number. Previous build `37d54f4`:
+  `missed=3`, `on_time_bp=9949`, `min=16667`.
+- **Device:** `new3ds_xl`, `launch=cia`, `new3ds=true`, speedup requested and
+  enabled, `app_mem_kb=126976` (124 MB mode), `ticks_per_ms=268217`
+  (`268209` on the previous run), `cpu_mhz_nominal=804`,
+  `display_mode=top-console/bottom-rgb565`.
+- **Guest:** `bank=itcm-reset`, `pc=0x020CADD8`, `steps=604`, `executed=604`,
+  `insns=9895936` (604 × 16,384 — the M2-197 step budget), `dispatches=1214`,
+  `irq=0`, `slice_us=4037211`, `banks={itcm-reset:397, arm9-reset:816}`. So the
+  console retires ~9.9 M guest instructions and still parks in the IPC echo
+  helper at `0x020CADD8`: it cannot reach the game, because
+  `card.present=false` and `bios9.present=false` with zero reads and zero
+  refusals — the windows are absent, not refused.
+- **Entry/smoke:** `entry.pc=0x02000800`, `executed=0`, `fault=none`;
+  `smoke=state fault-dispatch`, `fault_pc=0x0208D9E8` (the harness's own entry,
+  which the `itcm-reset` bank does not contain), `misses=1`, `r0=0x02100000`,
+  `r13=0x022FFF00`, `r14=0xFFFF0000`, `mem_hash=0xB2B50AD4`. That is the
+  expected verdict for a bank without the harness entry, not a new fault.
+- **Action taken from the report:** uploaded `roms/bios9.bin` (4,096 B) to
+  `/3ds/dqix3ds/bios9.bin` on the SD; the directory now lists it. The ROM is
+  **not** uploaded by this agent — a ROM copy stays the owner's action
+  (OA-030) — so `/3ds/dqix3ds/rom.nds` is still missing and `card.present` will
+  stay false until it is there.
+
 ### CTR-240 — The ARM9 math unit, modelled from the map: the boot leaves its device gap
 - Owner: device fidelity (criterion 1/4). Status: **verified-host** module + gate
   run; not hardware.

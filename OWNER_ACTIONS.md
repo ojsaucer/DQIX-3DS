@@ -908,8 +908,14 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-030 — Put your ROM on the card and install one package
 
-- **ID / status:** OA-030 / **open** (raised 2026-12-08). **This is the only
-  install that matters now**; OA-029 is superseded by it.
+- **ID / status:** OA-030 / **open, one step left** (raised 2026-12-08,
+  updated by CTR-241). **Install is done:** the console's own report reads
+  `build_id=32e3bbe`, so the package is in place. **`bios9.bin` is done:** the
+  agent uploaded your `roms/bios9.bin` (4,096 B) to `/3ds/dqix3ds/bios9.bin`
+  over the console's FTP and the directory now lists it. **Only the ROM is
+  left:** copy your USA ROM to `/3ds/dqix3ds/rom.nds` (a ROM copy is yours to
+  make; this agent will not upload game data). OA-029 is superseded by this
+  one.
 - **Which package:** build `32e3bbe`, sha256
   `474af22e…` (the package the console should end up with — it carries the card
   **and** BIOS9 windows). The console's FTP was unreachable when it was built,
@@ -941,6 +947,17 @@ Marked resolved only when evidence exists in the repository.
   dispatch fault, the console is executing the same startup the host gate
   already completes; if `refused` is nonzero, the addresses it names are the
   next gap.
+- **State measured on 2026-12-08 (CTR-241), build `32e3bbe`:**
+  `card={"present":false,"size":0,"reads":0,"refused":0}`,
+  `bios9={"present":false,"size":0,…}` (before the upload above), guest
+  `bank=itcm-reset pc=0x020CADD8 steps=604 insns=9895936 dispatches=1214 irq=0`,
+  frames `600`, `dropped_steps=0`, `missed=4`, `p50=16750 µs`. So the console
+  runs the build and the bank, and parks in the IPC echo helper because both
+  ROM windows are missing files, not because of a refusal.
+- **After you copy the ROM:** launch once more and let the 600-frame benchmark
+  finish. The next report should show `"card":{"present":true,"size":…}`
+  and a `guest.pc` that is no longer inside `0x020CAD…`; that run is the one
+  that answers whether the console startup matches the host gate.
 
 ## OA-029 — Install the four-times-slice package and launch it once
 
