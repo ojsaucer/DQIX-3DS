@@ -331,14 +331,19 @@ TEST_CASE(test_game_runtime_executes_reset_entry) {
                                                              1000u));
                     const dq_interp *real = dq_game_runtime_interp();
                     CHECK(real != NULL);
-                    CHECK_EQ_INT(rt->fault, DQ_RUNTIME_FAULT_UNIMPLEMENTED);
-                    /* Measured on the owner's image: the entry executes 6
-                     * instructions (mov, IME store, the VCOUNT halfword
-                     * read, the count compare, the not-taken branch and the
-                     * call) and stops at the CP15 control read. */
-                    CHECK_EQ_INT(rt->fault_pc, 0x02000AB0u);
-                    CHECK_EQ_STR(rt->fault_detail, "coprocessor");
-                    CHECK_EQ_INT(real->executed, 6u);
+                    CHECK_EQ_INT(rt->fault, DQ_RUNTIME_FAULT_STOP);
+                    /* Measured on the owner's image (2026-12-08): with the
+                     * guest CP15 model installed, the entry passes the VCOUNT
+                     * poll and the CP15 setup at 0x02000AB0, sets the three
+                     * mode stacks, and is cut off by the 1000-instruction
+                     * budget inside the first 16 KiB word-fill loop at
+                     * 0x02000958. It is a truncation, not a fault. The
+                     * console's own report for build 2397cce carries the same
+                     * four values, so this is the runtime's behaviour and not
+                     * a host-only path. */
+                    CHECK_EQ_INT(rt->fault_pc, 0x02000958u);
+                    CHECK_EQ_STR(rt->fault_detail, "budget");
+                    CHECK_EQ_INT(real->executed, 1000u);
                     free(bytes);
                 }
             }

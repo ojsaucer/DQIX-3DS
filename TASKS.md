@@ -9,6 +9,39 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-198 — the console ran build `2397cce`, and its own documents came back
+- Owner: coordinator. Status: **verified-hardware** for the run, the report
+  pair and the trace; the bank path is still unmeasured.
+- Device and mode: New 3DS XL (`new3ds_xl`), launch `cia`, app memory 126,976 kB
+  (124 MB mode), 804 MHz requested and enabled, top console / bottom RGB565,
+  workload `synthetic-4:3-pattern-600f`, build `2397cce`.
+- Two consecutive 600-frame runs, both `result: pass`, 0 missed steps and 0
+  dropped steps. p50/p95/p99 = 16,750 µs against the measured 16,750 µs VBlank
+  budget, mean 16,706 µs; spread 16,685–16,729 µs and 16,697–16,717 µs. The
+  three digests are identical across the two runs (`cpu c95e8fd1…`, `memory
+  79d41f75…`, `render 7804042c…`), so this path is deterministic run to run.
+- Collected over the card's FTP server (`dqix3ds-report.json` 1,170 B,
+  `dqix3ds-report.prev.json` 1,170 B, `dqix3ds-trace.json` 500 B) and tracked
+  as `benchmarks/2026-12-08-dqix3ds-{report,report.prev,trace}.cia-2397cce.json`.
+- `scripts/check_m2_gate.sh --trace … --report …` → `verdict: consistent`,
+  exit 0, 3 digests compared and equal. The gate's own evidence line still
+  reads "host-only scaffolding": that line describes the checker, and these
+  inputs are the console's same-run pair.
+- The report's `entry` object is the first console measurement of the reset
+  entry: `pc 0x02000800`, `executed 1000` (the configured budget), `fault
+  stop`, `detail budget`, `fault_pc 0x02000958`, `ime 0`. That is past the
+  VCOUNT poll and the CP15 setup which stopped the run at `0x02000AB0` before
+  the guest CP15 model existed, and inside the crt0's first 16 KiB word-fill
+  loop. It is a truncation, not a fault: a larger budget continues.
+- **A stale host assertion fell out of it.** `tests/test_game_runtime.c` still
+  expected the CTR-101 stop (`0x02000AB0`, `coprocessor`, 6 instructions). It
+  runs only when `DQIX_ARM9_BIN` is set, which the gate does not set, so the
+  drift was invisible. With the image named it reproduces the console's four
+  values exactly, and the assertion now states them.
+- What this does **not** establish: the bank path (this package links no bank,
+  so its frame loop has nothing to execute and retires zero guest
+  instructions), any console text (no photo was taken), or a scene.
+
 ### CTR-197 — the published install page was serving the withdrawn smoke package
 - Owner: coordinator. Status: **actioned for the exposure**; the history
   rewrite stays open with the owner (OA-024).

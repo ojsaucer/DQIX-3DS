@@ -1,6 +1,6 @@
 # Project state
 
-Updated: 2026-12-07. Branch `main`, fresh local history starting at `593f9cb`;
+Updated: 2026-12-08. Branch `main`, fresh local history starting at `593f9cb`;
 the old `freebuff/710e3da86c73d0f2ad8b4a7a` history was not transferred and was
 deliberately not recreated. The `origin` remote is
 `https://github.com/ojsaucer/DQIX-3DS.git`; it is **public**, not private as
@@ -31,6 +31,33 @@ What this does **not** establish: any timing (the view carries no clock
 instrumentation, and it does not request the 804 MHz speedup, so no clock mode is
 claimed for it), any sprite other than that one, or the background colour as
 rendered — the photo reads brighter than the `24,24,40` the code clears to.
+
+## Console reports for build `2397cce` (2026-12-08, CTR-198)
+
+The owner installed the CIA and ran it twice; the console's own documents came
+back over the card's FTP server and are tracked under `benchmarks/`.
+
+| Run | Frames | p50/p95/p99 | mean | spread | missed |
+|---|---|---|---|---|---|
+| `dqix3ds-report.json` | 600 | 16,750 µs | 16,706 µs | 16,685–16,729 µs | 0 |
+| `dqix3ds-report.prev.json` | 600 | 16,750 µs | 16,706 µs | 16,697–16,717 µs | 0 |
+
+Device `new3ds_xl`, launch `cia`, app memory 126,976 kB (124 MB mode), 804 MHz
+requested and enabled, top console / bottom RGB565, workload
+`synthetic-4:3-pattern-600f`. All three digests are identical across the two
+runs, and `scripts/check_m2_gate.sh` accepts the trace/report pair as
+`consistent`.
+
+The report's `entry` object is the first console measurement of the reset
+entry: 1000 instructions (the configured budget), stop/`budget` at
+`0x02000958`, IME 0 — past the VCOUNT poll and the CP15 setup that stopped it
+at `0x02000AB0` before the guest CP15 model existed, inside the crt0's first
+16 KiB word-fill loop. It is a truncation, not a fault.
+
+This package links no bank, so its frame loop has nothing to execute and
+retires zero guest instructions. The bank-linked build
+(`dqix3ds-bank.3dsx`, ROM-derived, owner's console only) has still never run;
+that is the open measurement.
 
 ## Backup and restore (verified 2026-12-07)
 
@@ -160,7 +187,7 @@ CTR-016 exact-size boundary: PASS
 | Artifact | Size | Notes |
 |---|---|---|
 | `dqix3ds.3dsx` | 246,628 B | current link, built 2026-12-08 from commit `2397cce` (CTR-176 git-hash build stamp; CTR-196 bank registration and loop accounting); the copy in `dist/` is the same file. sha256 `41d4eb2d1ad61ee873597b2821c19d732180f7a096761025e70cad91d9740f3b` |
-| `dist/dqix3ds.cia` | 200,128 B | rebuilt 2026-12-08 from the current `dqix3ds.elf` with `scripts/build_cia.sh`; `dist/update.json` carries the same `build_id` `2397cce`; **not yet copied to the card** — the card still holds the `87991c2` package at `/cias/dqix3ds.cia`; sha256 `2327a002f82b959dbdd244eadca044c4c2119e27ad3ea0a9bb206dff5adc4958` |
+| `dist/dqix3ds.cia` | 200,128 B | rebuilt 2026-12-08 from the current `dqix3ds.elf` with `scripts/build_cia.sh`; `dist/update.json` carries the same `build_id` `2397cce`; the owner installed and ran this package on 2026-12-08 — the console's own report says `launch: cia`, `build_id: 2397cce` (CTR-198); sha256 `2327a002f82b959dbdd244eadca044c4c2119e27ad3ea0a9bb206dff5adc4958` |
 | `dist/qr-install.png` | 530 B | QR v5/ECC-M (70 chars) of the hosted CIA URL, regenerated 2026-12-05; the URL did not move, so it still points at the same file name |
 | `dist/dqix3ds-source.zip` | 162,383 B | source archive; **stale** (built 2026-12-02): `scripts/make_source_zip.sh` needs `zip`, which is not installed on this PC, so it predates the calibrated touch mapping |
 | `dqix3ds.elf` | 2,189,344 B | linked 2026-12-08 from commit `2397cce` (CTR-176, CTR-196; `Tag_CPU_arch v6K`, `Tag_FP_arch VFPv2`, `Tag_ABI_VFP_args VFP registers`), build id compiled in as `2397cce` (no `-dirty`), sha256 `e1688989c32d32035fcdda182827710722c4a949231aea2bfae25d5367561291` |
