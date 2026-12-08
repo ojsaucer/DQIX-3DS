@@ -4,6 +4,7 @@
  * here while tools/m2/replay.cpp covers real generated code. */
 #include "harness.h"
 
+#include "dqix3ds/card_window.h"
 #include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/frame_clock.h"
 #include "dqix3ds/game_runtime.h"
@@ -89,6 +90,34 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_0 - DQ_GAME_RAM_BASE, DQ_GAME_RAM_SIZE);
+}
+
+/* The card window the reset path's DMA reads (CTR-206). Registered before init,
+ * it becomes a read-only bus region at 0x08000000; without it the same access is
+ * unmapped, which is the refusal the guest spins on. */
+TEST_CASE(test_game_runtime_card_window) {
+    static const uint8_t image[0x40] = {0x40u, 0x41u, 0x42u, 0x43u};
+    dq_card_window card;
+    dq_card_window_init(&card);
+    CHECK(dq_card_window_attach_memory(&card, image, sizeof image));
+    dq_game_runtime_set_card(&card);
+    CHECK(dq_game_runtime_init());
+
+    dq_bus *bus = dq_game_runtime_bus();
+    CHECK(bus != NULL);
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(bus, DQ_CARD_BASE, &word));
+    CHECK_EQ_INT(word, 0x43424140u);
+    CHECK_EQ_INT(card.reads, 1u);
+    /* Past the image the region ends, so the access is unmapped, not zero. */
+    CHECK(!dq_bus_read8(bus, DQ_CARD_BASE + 0x40u, (uint8_t *)&word));
+    /* A write is refused: the card is read-only. */
+    CHECK(!dq_bus_write8(bus, DQ_CARD_BASE, 0x00u));
+
+    /* Registering clears the pointer the next init uses; the region already on
+     * this bus stays (the bus has no detach), which is why the absence case is
+     * proved at the module level with its own bus rather than here. */
+    dq_game_runtime_set_card(NULL);
 }
 
 TEST_CASE(test_game_runtime_ds_bus_map) {
@@ -683,6 +712,7 @@ void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
     test_game_runtime_owns_one_cpu_object();
+    test_game_runtime_card_window();
     test_game_runtime_ds_bus_map();
     test_game_runtime_reset_contract();
     test_game_runtime_ram_window();

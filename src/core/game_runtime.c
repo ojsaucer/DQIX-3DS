@@ -1,5 +1,6 @@
 #include "dqix3ds/game_runtime.h"
 #include "dqix3ds/anim_speed.h"
+#include "dqix3ds/card_window.h"
 #include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/runtime_abi.h"
 
@@ -25,6 +26,19 @@ static dq_ds_io g_game_io;
 static dq_ds_vram g_game_vram;
 static dq_runtime g_game_runtime;
 static bool g_game_ready;
+/* Registered before init so every bus build (including a reset-triggered one)
+ * carries the card window. Owned by the caller. */
+static dq_card_window *s_card;
+
+void dq_game_runtime_set_card(dq_card_window *card) {
+    s_card = card;
+    /* A caller may register after init (the console opens the ROM before the
+     * first guest step but after system init), so attach to the bus that already
+     * exists instead of waiting for an init that will not happen again. */
+    if (card != NULL && g_game_ready) {
+        (void)dq_card_window_attach_bus(card, &g_game_bus);
+    }
+}
 static uint32_t g_irq_entries; /* IRQ exceptions entered since init/reset */
 /* Experimental and off unless a caller configures it: the animation-delta scale
  * from docs/re/OVERLAY_025_ANIMATION.md (Hook A). Zeroed address and identity
@@ -109,6 +123,14 @@ bool dq_game_runtime_init(void) {
                             &g_game_bus);
     if (dq_ds_io_attach(&g_game_io, &g_game_bus) != DQ_DS_IO_REGION_COUNT) {
         return false;
+    }
+    /* The card window, when a caller registered one before init. Without it the
+     * reset path's card-header DMA is refused and the guest spins on the
+     * channel's enable bit (CTR-205); with it the same path completes. A failed
+     * attach leaves the card absent, which is the same refusal as no card, never
+     * a silently zero-filled window. */
+    if (s_card != NULL) {
+        (void)dq_card_window_attach_bus(s_card, &g_game_bus);
     }
     dq_ds_vram_init(&g_game_vram);
     if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {

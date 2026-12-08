@@ -89,6 +89,16 @@ typedef struct dq_report_guest {
     uint32_t bank_count;
 } dq_report_guest;
 
+/* The card image the run served reads from (CTR-206). `present` is whether an
+ * image was actually open when the guest ran, so a spin on a card DMA can be
+ * told apart from a spin on something else without guessing. */
+typedef struct dq_report_card {
+    bool present;
+    uint32_t size;
+    uint32_t reads;
+    uint32_t refused;
+} dq_report_card;
+
 typedef struct dq_report {
     const char *test_id;
     const char *workload;
@@ -114,6 +124,8 @@ typedef struct dq_report {
     const dq_report_entry *entry;
     /* Optional: only when a bank was registered for the frame loop. */
     const dq_report_guest *guest;
+    /* Optional: omitted when the run never looked for a card image. */
+    const dq_report_card *card;
 } dq_report;
 
 /* Writes a complete JSON document. Returns false when the buffer was too small

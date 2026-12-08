@@ -171,6 +171,15 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_obj_end(&json);
     }
 
+    if (report->card != NULL) {
+        dq_json_obj_begin(&json, "card");
+        dq_json_bool(&json, "present", report->card->present);
+        dq_json_u32(&json, "size", report->card->size);
+        dq_json_u32(&json, "reads", report->card->reads);
+        dq_json_u32(&json, "refused", report->card->refused);
+        dq_json_obj_end(&json);
+    }
+
     dq_json_obj_begin(&json, "events");
     if (report->diag) {
         for (unsigned code = 0; code < DQ_DIAG_CODE_MAX; code++) {

@@ -24,6 +24,7 @@
 #include "dqix3ds/generated_runtime.h"
 #include "dqix3ds/guest_interp.h"
 #include "dqix3ds/input_map.h"
+#include "dqix3ds/card_window.h"
 #include "dqix3ds/report.h"
 #include "dqix3ds/report_digest.h"
 #include "dqix3ds/smoke.h"
@@ -120,6 +121,11 @@ static void draw_overlay(dq_surface *surface, uint32_t frame,
  * VCOUNT poll after two instructions: this exercises the entry, it does not
  * complete a boot. */
 #define DQ_BOOT_ARM9_PATH "/3ds/dqix3ds/boot/arm9.bin"
+/* The owner's own ROM, on the owner's SD card. Nothing here embeds or ships game
+ * data: without the file the card is simply absent and every card access is a
+ * named refusal (CTR-206). */
+#define DQ_CARD_ROM_PATH "/3ds/dqix3ds/rom.nds"
+static dq_card_window s_card;
 #define DQ_BOOT_ENTRY_PC 0x02000800u
 #define DQ_BOOT_INSN_BUDGET 1000u
 
@@ -238,6 +244,19 @@ int main(int argc, char **argv) {
 
     const bool sd_ok = dq_sys_init();
     env.sdmc_available = sd_ok;
+
+    /* The card window, before any guest code runs: the reset path's own DMA
+     * reads the ROM header and then waits for it, so a missing file must be
+     * visible here and in the report rather than inferred from a stall. */
+    dq_card_window_init(&s_card);
+    size_t card_size = 0u;
+    if (sd_ok && dq_card_window_open(&s_card, DQ_CARD_ROM_PATH, &card_size)) {
+        dq_game_runtime_set_card(&s_card);
+        printf("card    %u bytes (%s)\n", (unsigned)card_size,
+               DQ_CARD_ROM_PATH);
+    } else {
+        printf("card    none (put the ROM at %s)\n", DQ_CARD_ROM_PATH);
+    }
 
     dq_display_init();
     consoleInit(GFX_TOP, NULL);
@@ -468,6 +487,15 @@ int main(int argc, char **argv) {
     /* The frame loop's own accounting (CTR-199). Emitted only when a bank was
      * registered, so a no-bank document keeps its exact bytes; the id is the
      * runtime's descriptor, the same one `bank <id>` printed. */
+    dq_report_card card_report;
+    memset(&card_report, 0, sizeof card_report);
+    const dq_card_stats card_stats = dq_card_window_stats(&s_card);
+    card_report.present = card_stats.present;
+    card_report.size = card_stats.size;
+    card_report.reads = card_stats.reads;
+    card_report.refused = card_stats.refused;
+    report.card = &card_report;
+
     dq_report_guest guest_report;
     memset(&guest_report, 0, sizeof guest_report);
     guest_report.bank = bank_id;

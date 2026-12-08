@@ -238,6 +238,15 @@ dq_interp *dq_game_runtime_interp(void);
 /* Borrowed views of the owned state, or NULL before init. The bus and runtime
  * are stable for the process lifetime; callers must not replace the storage. */
 dq_bus *dq_game_runtime_bus(void);
+
+/* Registers the card window a later `dq_game_runtime_init` maps at
+ * 0x08000000. Pass NULL to detach the registration (the bus window, once
+ * attached, stays attached: it is rebuilt by the next init). The caller owns the
+ * window and must keep it alive while the runtime uses it. Why it matters: the
+ * reset path's own DMA reads the ROM header at 0x08000080 and then polls for
+ * completion, so with no card the guest spins there (CTR-205). */
+struct dq_card_window;
+void dq_game_runtime_set_card(struct dq_card_window *card);
 dq_guest_cpu *dq_game_runtime_cpu(void);
 dq_runtime *dq_game_runtime_state(void);
 
