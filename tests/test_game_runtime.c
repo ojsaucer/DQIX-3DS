@@ -81,11 +81,11 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->ram_base, DQ_GAME_RAM_BASE);
     CHECK_EQ_INT(bus->ram_size, DQ_GAME_RAM_SIZE);
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_COUNT);
-    CHECK_EQ_INT(bus->io_count,
-                 (int)(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT));
-    /* Twelve I/O regions (DMA in M2-204, VRAMCNT in M2-208, POSTFLG) plus two
-     * VRAM windows. */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT, 15);
+    CHECK_EQ_INT(bus->io_count, (int)(DQ_DS_IO_REGION_COUNT +
+                                     DQ_DS_VRAM_REGION_COUNT + 1u));
+    /* The DS I/O block (DMA in M2-204, VRAMCNT in M2-208, POSTFLG, IPCFIFORECV),
+     * two VRAM windows and the divider block (CTR-250). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 1, 16);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
@@ -124,6 +124,28 @@ TEST_CASE(test_game_runtime_card_window) {
      * proved at the module level with its own bus rather than here. */
     dq_game_runtime_set_card(NULL);
     CHECK(!dq_game_runtime_card_attached());
+}
+
+/* CTR-250: func_020cd594's first real reads are the ARM9 divider block, so the
+ * modeled divider must answer through the game bus, not only in its own test. */
+TEST_CASE(test_game_runtime_math_block_is_on_the_bus) {
+    dq_bus *bus = dq_game_runtime_bus();
+    CHECK(bus != NULL);
+
+    /* DIVCNT=0 (32/32 signed), NUMER=100, DENOM=7 -> quotient 14, remainder 2. */
+    CHECK(dq_bus_write16(bus, 0x04000280u, 0u));
+    CHECK(dq_bus_write32(bus, 0x04000290u, 100u));
+    CHECK(dq_bus_write32(bus, 0x04000294u, 0u));
+    CHECK(dq_bus_write32(bus, 0x04000298u, 7u));
+    CHECK(dq_bus_write32(bus, 0x0400029Cu, 0u));
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(bus, 0x040002A0u, &word));
+    CHECK_EQ_INT(word, 14u);
+    CHECK(dq_bus_read32(bus, 0x040002A8u, &word));
+    CHECK_EQ_INT(word, 2u);
+
+    /* The block ends where the model says it does. */
+    CHECK(!dq_bus_read32(bus, 0x040002C0u, &word));
 }
 
 static uint32_t blocker_read(void *context, uint32_t address, unsigned width) {
@@ -765,6 +787,7 @@ void test_game_runtime_all(void) {
     test_game_runtime_step_executes();
     test_game_runtime_step_loop_contract();
     test_game_runtime_irq_vector_and_return();
+    test_game_runtime_math_block_is_on_the_bus();
     /* Last: it fills the shared bus's I/O table to prove a refusal is named. */
     test_game_runtime_names_a_refused_window();
 }

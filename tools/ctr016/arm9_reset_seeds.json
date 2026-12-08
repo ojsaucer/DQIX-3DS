@@ -1485,6 +1485,13 @@
    "mode": "arm"
   },
   {
+   "name": "func_020cd594",
+   "addr": 34395540,
+   "size": 64,
+   "mode": "arm",
+   "reason": "dispatch miss measured on hardware (report 97e94da: guest fault 'dispatch' at 0x020CD594 after SendCommandToArm7iib); extent 0x40 from symbols.txt and confirmed by disassembly: arm-none-eabi-objdump over 0x020CD594..0x020CD5D3 has no B/BL/BLX (leaf), returns with bx lr at 0x020CD5CC, and the literal pool word at 0x020CD5D0 is 0x04000290 (DIV_NUMER) so the pool belongs to this function"
+  },
+  {
    "name": "func_020ce270",
    "addr": 34398832,
    "size": 152,

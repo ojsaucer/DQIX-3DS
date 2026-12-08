@@ -5,7 +5,7 @@
  * refused and init fails at "vram", which is exactly what the console report
  * named on build 22e50d2 with the old 16-entry table. */
 _Static_assert(DQ_BUS_MAX_IO_REGIONS >=
-                   DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 2u,
+                   DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 3u,
                "bus I/O table must hold the device's own regions");
 #include "dqix3ds/anim_speed.h"
 #include "dqix3ds/rom_window.h"
@@ -17,6 +17,7 @@ _Static_assert(DQ_BUS_MAX_IO_REGIONS >=
 #include "dqix3ds/ds_mmio.h"
 #include "dqix3ds/ds_vram.h"
 #include "dqix3ds/ipc.h"
+#include "dqix3ds/nds_math.h"
 
 /* The generated-code ABI object. The symbol name is load-bearing: a generated
  * bank declares `extern ArmCpuState g_cpu;` (C++ linkage for a C symbol of the
@@ -32,6 +33,11 @@ static uint8_t g_game_itcm[DQ_GAME_ITCM_SIZE];
 static dq_bus g_game_bus;
 static dq_ds_io g_game_io;
 static dq_ds_vram g_game_vram;
+/* The ARM9 divider/square-root block at 0x04000280 (CTR-250). CTR-249's stop at
+ * func_020cd594 is a function whose first real reads are DIV_NUMER/DIV_DENOM
+ * (0x04000290) and DIVCNT (0x04000280), so the modeled block must be on the bus
+ * or the dispatch miss becomes a bus fault one instruction later. */
+static dq_nds_math g_game_math;
 static dq_runtime g_game_runtime;
 static bool g_game_ready;
 /* Which init step refused, for the console report (CTR-245). Before this the
@@ -51,6 +57,28 @@ static dq_rom_window *s_bios9;
  * the same silence that hid the VRAM refusal until the report named it. */
 static bool s_card_attached;
 static bool s_bios9_attached;
+
+/* The math block's region is exactly the modeled window, so a read inside it
+ * always resolves; the guard only keeps a caller outside the block from
+ * reading uninitialized memory. */
+static uint32_t game_math_read(void *context, uint32_t address, unsigned width) {
+    dq_nds_math *math = (dq_nds_math *)context;
+    uint32_t value = 0u;
+    if ((address - DQ_NDS_MATH_BASE) >= DQ_NDS_MATH_SIZE) {
+        return 0u;
+    }
+    (void)dq_nds_math_read(math, address, width, &value);
+    return value;
+}
+
+static void game_math_write(void *context, uint32_t address, uint32_t value,
+                            unsigned width) {
+    dq_nds_math *math = (dq_nds_math *)context;
+    if ((address - DQ_NDS_MATH_BASE) >= DQ_NDS_MATH_SIZE) {
+        return;
+    }
+    (void)dq_nds_math_write(math, address, width, value);
+}
 
 /* True when there was nothing to attach, so init can tell "no window" from
  * "window refused". A refusal of a present window becomes the init reason
@@ -208,6 +236,18 @@ bool dq_game_runtime_init(void) {
         return false;
     }
     dq_ds_vram_init(&g_game_vram);
+    dq_nds_math_reset(&g_game_math);
+    dq_bus_io_region math_region;
+    memset(&math_region, 0, sizeof math_region);
+    math_region.base = DQ_NDS_MATH_BASE;
+    math_region.size = DQ_NDS_MATH_SIZE;
+    math_region.read = game_math_read;
+    math_region.write = game_math_write;
+    math_region.context = &g_game_math;
+    if (!dq_bus_attach_io(&g_game_bus, &math_region)) {
+        g_game_init_refused = "math";
+        return false;
+    }
     if (dq_ds_vram_attach(&g_game_vram, &g_game_bus) != DQ_DS_VRAM_REGION_COUNT) {
         /* Both VRAM blocks or nothing: a half-attached pair grew the report's
          * "vram" refusal on hardware (CTR-247). */
@@ -267,6 +307,10 @@ bool dq_game_runtime_reset(void) {
     dq_ds_io_set_dma_memory(&g_game_io, game_dma_read, game_dma_write,
                             &g_game_bus);
     dq_ds_vram_init(&g_game_vram);
+    /* The divider's inputs and derived answers are part of the reset contract:
+     * a guest that reads DIV_RESULT after a reset must not see the previous
+     * run's quotient. */
+    dq_nds_math_reset(&g_game_math);
     /* Re-apply the peer's registration word after a reset, for the same reason
      * init writes it: the mask lives in guest RAM, which a reset does not
      * otherwise clear. */
