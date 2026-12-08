@@ -354,7 +354,7 @@ if [ -n "$ITCM_FUNCTIONS" ]; then
 fi
 printf '  manifest:   %s\n' "$OUT/manifest.txt"
 if [ -n "$COVERAGE" ]; then
-    printf '  coverage:   %s of the 4 MiB ARM9 window\n' "$COVERAGE"
+    printf '  coverage:   %s\n' "$COVERAGE"
 fi
 if [ "$PROFILE" = wide ]; then
     printf '\nlink it:  make BANK=%s\n' "$OUT"

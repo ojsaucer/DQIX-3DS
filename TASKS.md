@@ -547,6 +547,49 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   vertices/texels and writes nothing. The PICA200 draw stays
   `implemented-unverified` until a device run shows it.
 
+## CTR-256 — The frontier batch, and a manifest the emitter accepts (2026-12-08)
+
+- `tools/ctr016/seed_batch.py --from 0x020CD5D4 --depth 8 --reachable
+  --limit 200 --apply` inserted **197 functions / 14,808 B**, ordered by distance
+  from the hardware report's dispatch miss, none overlapping an existing seed.
+- Two manifest conflicts surfaced only at emit time, so the rule now lives in
+  the seeder instead of in a cleanup pass:
+  - an escape `_fadd -> 0x0200CAB0` stopped being an escape once the batch banked
+    `func_0200cab0`; the emitter refuses the manifest as an inter-function
+    branch. Escapes whose target a batch has just banked are now pruned.
+  - `_fdiv` (`0x0200C1C0`, `0x3B8` B) has in-body branches that leave its own
+    extent (`-> 0x01B07644`, `0x00EFB5C8`, `0x002AED80`) when its literal pool
+    decodes as code. A batch is now only written when the emitter's own
+    `decode_escapes` accepts it (`keep_branch_safe`, re-checked until stable),
+    and `_fdiv` was dropped.
+- **Measured after emit:** **634 ARM9 functions, 65,712 B = 6.605%** of the
+  994,912 B window (was 51,856 B / 5.212%), 38 ITCM functions unchanged. The
+  figure is printed by `scripts/emit_target_bank.sh` from the manifest and TOML
+  it has just written.
+- New python tests `tools/tests/test_seed_batch.py` (7 cases) pin the overlap
+  rule, the escape prune and the branch guard against synthetic images.
+
+## CTR-257 — Texel digest on real ROM data (2026-12-08)
+
+- The texture set is the **BMD0's own second chunk, `TEX0`** (measured on every
+  `data/enemy/z077a_*` container). No `BTX0` exists anywhere under `data/` in
+  the dump, which is why the earlier BTX0-only search found none.
+- `tools/measure/nsbmd_textured.c` now scans the container's `TEX0` stamps,
+  walks the model's own draw commands, and follows the first draw whose bound
+  material's pairing resolves in some set; the palette comes from the pairing,
+  with the set's first palette as fallback. `dq_nsbtx_parse` already accepted a
+  bare `TEX0` at offset 0, so this reuses the Asset Explorer's reading rather
+  than adding a second one.
+- **Measured over 150 BMD0 containers:** 113 decode a mesh; **51 decode a
+  material's texture to RGBA8** — format 3 (16-colour) 40, format 6 (A5I3) 6,
+  format 4 (256-colour) 5. The other 62 containers' drawn material has **no
+  texture pairing at all** (flat-colour materials; `data/bin/icon.nsarc` is one).
+- Example: `data/enemy/z077a_e2.chr` polygon0 98 vertices / 174 indices, vertex
+  digest `0xB4AE539566532792`, texture `z028b_02` 32x64 format 3 palette 1,
+  texel digest `0x6DAD3A9A36733095`.
+- The PICA200 draw of this data is still `implemented-unverified`: the host
+  path proves the bytes, not the GPU.
+
 ## Next (unblocked)
 
 - Batch bank expansion is now the loop: `tools/ctr016/seed_batch.py

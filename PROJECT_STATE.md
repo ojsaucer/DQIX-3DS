@@ -14,10 +14,11 @@ the hosted workspace (see "What exists").
 
 The single status line for the bank loop; everything else here is history.
 
-- **Shipped bank:** 438 ARM9 functions, **46,260 B = 4.650%** of the 994,912 B
+- **Shipped bank:** 634 ARM9 functions, **65,712 B = 6.605%** of the 994,912 B
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
-  **51,856 B = 5.212%**. Measured from the emitted TOML by
-  `tools/ctr016/emitted_coverage.py`, not from seed sizes (CTR-251).
+  **71,308 B = 7.167%**. Measured from the emitted TOML by
+  `tools/ctr016/emitted_coverage.py`, printed by the emit script itself
+  (CTR-251, CTR-256), not from seed sizes.
 - **Last hardware report** `7e0f3f2`: guest ran to `0x020CD5D4` (one function
   past the previous stop) with 403,189 instructions and 652 dispatches; both ROM
   windows attached; 600 frames, 2 missed (CTR-252).
@@ -30,15 +31,16 @@ The single status line for the bank loop; everything else here is history.
   the vector-table stub is gone. DTCM is modelled at `0x027E0000` with the
   `0x02400000` mirror split around it, and a Thumb interrupt returns to
   `interrupted + 2`. Host tests: **276,836 checks, 0 failures**.
-- **Graphics (CTR-255):** textured NSBMD reaches the mesh headlessly. Two layout
-  bugs were found by measurement: shape entries are relative to the shape
-  **dictionary**, and the display list hangs off the shape record's `+0x08`.
-  With both fixed, `data/enemy/z077a_e2.chr` decodes its six shapes to the
-  model's own 709 vertices / 403 triangles, and of 150 BMD0 containers **113
-  decode** (4,055 triangles; the other 37 have no shapes at all). `MTX_SCALE`
-  takes three parameters — measured over 51 shapes. Texel decode waits on
-  finding the texture sets: no `BTX0` member exists under `data/` in this dump.
-  Host suite: **276,854 checks, 0 failures**.
+- **Graphics (CTR-255, CTR-257):** textured NSBMD works headlessly end to end.
+  Shape entries are relative to the shape **dictionary** and the display list
+  hangs off the shape record's `+0x08` (both measured); `MTX_SCALE` takes three
+  parameters. Of 150 BMD0 containers **113 decode a mesh** (4,055 triangles; the
+  other 37 have no shapes) and **51 decode a material's texture to RGBA8** —
+  formats 3/6/4 — because the texture set is the BMD0's own **TEX0** chunk, not
+  a `BTX0` (there are none under `data/`). The other 62 have flat-colour
+  materials with no texture pairing.
+- **Tests:** host suite **276,854 checks, 0 failures**; python **629 tests OK
+  (17 skipped)**, seven of them new for the batch rules.
 - **Next:** a device run of this 438-function package to see which frontier the
   guest reaches next, and the list-base fix that unblocks textured geometry.
 

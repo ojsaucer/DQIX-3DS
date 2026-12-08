@@ -90,6 +90,27 @@
       "mode": "arm"
     },
     {
+      "name": "func_0200216c",
+      "addr": 33562988,
+      "size": 460,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020023b8",
+      "addr": 33563576,
+      "size": 612,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020026b4",
+      "addr": 33564340,
+      "size": 68,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_02003418",
       "addr": 33567768,
       "size": 2084,
@@ -126,6 +147,20 @@
       "mode": "arm"
     },
     {
+      "name": "strcpy",
+      "addr": 33570600,
+      "size": 172,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "strcmp",
+      "addr": 33570928,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "strchr",
       "addr": 33571256,
       "size": 60,
@@ -138,10 +173,87 @@
       "mode": "arm"
     },
     {
+      "name": "_ffix",
+      "addr": 33605116,
+      "size": 52,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_fflt",
+      "addr": 33605232,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ffltu",
+      "addr": 33605304,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_fmul",
+      "addr": 33605588,
+      "size": 480,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_fsub",
+      "addr": 33606308,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0200cab0",
+      "addr": 33606320,
+      "size": 620,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0200cda0",
+      "addr": 33607072,
+      "size": 316,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ll_udiv",
+      "addr": 33607388,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ull_mod",
+      "addr": 33607400,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_s32_div_f",
       "addr": 33607492,
       "size": 524,
       "mode": "arm"
+    },
+    {
+      "name": "_u32_div_f",
+      "addr": 33608016,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0200d158",
+      "addr": 33608024,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0200d890",
@@ -162,10 +274,24 @@
       "mode": "arm"
     },
     {
+      "name": "func_0200ef44",
+      "addr": 33615684,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "__register_global_object",
       "addr": 33615824,
       "size": 32,
       "mode": "arm"
+    },
+    {
+      "name": "__clear",
+      "addr": 33616756,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_ZN9GameState11GetInstanceEv",
@@ -186,10 +312,24 @@
       "mode": "arm"
     },
     {
+      "name": "func_0200fb08",
+      "addr": 33618696,
+      "size": 56,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0200fb40",
       "addr": 33618752,
       "size": 68,
       "mode": "arm"
+    },
+    {
+      "name": "func_0200fb94",
+      "addr": 33618836,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0200fb9c",
@@ -198,10 +338,38 @@
       "mode": "arm"
     },
     {
+      "name": "func_0200fd48",
+      "addr": 33619272,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0200ff94",
+      "addr": 33619860,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "ResetGameSpeedAndDeltaTime_02010124",
       "addr": 33620260,
       "size": 44,
       "mode": "arm"
+    },
+    {
+      "name": "func_020103f0",
+      "addr": 33620976,
+      "size": 212,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020104cc",
+      "addr": 33621196,
+      "size": 212,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_02010828",
@@ -210,16 +378,72 @@
       "mode": "arm"
     },
     {
+      "name": "func_02010890",
+      "addr": 33622160,
+      "size": 72,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020108d8",
+      "addr": 33622232,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02011544",
+      "addr": 33625412,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0201155c",
+      "addr": 33625436,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02011570",
+      "addr": 33625456,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_020115a8",
       "addr": 33625512,
       "size": 12,
       "mode": "arm"
     },
     {
+      "name": "func_020115b4",
+      "addr": 33625524,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020115c0",
+      "addr": 33625536,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_020118fc",
       "addr": 33626364,
       "size": 52,
       "mode": "arm"
+    },
+    {
+      "name": "func_02012010",
+      "addr": 33628176,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0201201c",
@@ -234,10 +458,38 @@
       "mode": "arm"
     },
     {
+      "name": "func_02012224",
+      "addr": 33628708,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10KeyManager10InitializeEv",
+      "addr": 33628740,
+      "size": 84,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN10KeyManagerC1Ev",
       "addr": 33628824,
       "size": 4,
       "mode": "arm"
+    },
+    {
+      "name": "_ZN10KeyManagerD1Ev",
+      "addr": 33629068,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10KeyManager15SetInputEnabledEb",
+      "addr": 33629480,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_ZN10TouchInputC1Ev",
@@ -246,10 +498,108 @@
       "mode": "arm"
     },
     {
+      "name": "_ZN10TouchInputD1Ev",
+      "addr": 33629492,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10TouchInput14ClearMoveFlagsEv",
+      "addr": 33630080,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10TouchInput10InitializeEv",
+      "addr": 33630252,
+      "size": 108,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10TouchInput25InternalClearCurrentInputEv",
+      "addr": 33630364,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10TouchInput7UnpauseEv",
+      "addr": 33630520,
+      "size": 120,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN10TouchInput15SetInputEnabledEb",
+      "addr": 33631144,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z24TouchInputMessageHandlerihh",
+      "addr": 33631164,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02012bd8",
+      "addr": 33631192,
+      "size": 84,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_02012c34",
       "addr": 33631284,
       "size": 228,
       "mode": "arm"
+    },
+    {
+      "name": "func_02012d18",
+      "addr": 33631512,
+      "size": 100,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02012d88",
+      "addr": 33631624,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02012da4",
+      "addr": 33631652,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02012db0",
+      "addr": 33631664,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02012dbc",
+      "addr": 33631676,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02012de4",
+      "addr": 33631716,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_02012fa4",
@@ -264,6 +614,13 @@
       "mode": "arm"
     },
     {
+      "name": "func_02013750",
+      "addr": 33634128,
+      "size": 156,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0201c014",
       "addr": 33669140,
       "size": 212,
@@ -276,10 +633,31 @@
       "mode": "arm"
     },
     {
+      "name": "func_0201c108",
+      "addr": 33669384,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0201c124",
+      "addr": 33669412,
+      "size": 140,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0201e248",
       "addr": 33677896,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_020269d0",
+      "addr": 33712592,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_020280b0",
@@ -306,6 +684,20 @@
       "mode": "arm"
     },
     {
+      "name": "func_02028cfc",
+      "addr": 33721596,
+      "size": 48,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02028d2c",
+      "addr": 33721644,
+      "size": 40,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0202ae18",
       "addr": 33730072,
       "size": 12,
@@ -316,6 +708,20 @@
       "addr": 33730240,
       "size": 308,
       "mode": "arm"
+    },
+    {
+      "name": "func_0202b0f4",
+      "addr": 33730804,
+      "size": 252,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202b1f4",
+      "addr": 33731060,
+      "size": 52,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0202bcbc",
@@ -336,10 +742,24 @@
       "mode": "arm"
     },
     {
+      "name": "func_0202c1c0",
+      "addr": 33735104,
+      "size": 40,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0202c288",
       "addr": 33735304,
       "size": 216,
       "mode": "arm"
+    },
+    {
+      "name": "func_0202c3e0",
+      "addr": 33735648,
+      "size": 48,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0202c794",
@@ -348,10 +768,73 @@
       "mode": "arm"
     },
     {
+      "name": "func_0202c7a8",
+      "addr": 33736616,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0202c7bc",
       "addr": 33736636,
       "size": 88,
       "mode": "arm"
+    },
+    {
+      "name": "func_0202c814",
+      "addr": 33736724,
+      "size": 52,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202c848",
+      "addr": 33736776,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202d614",
+      "addr": 33740308,
+      "size": 76,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202d664",
+      "addr": 33740388,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202d6a8",
+      "addr": 33740456,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202dd28",
+      "addr": 33742120,
+      "size": 100,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202dd98",
+      "addr": 33742232,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0202df10",
+      "addr": 33742608,
+      "size": 64,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_ZN16BackgroundLoader11GetInstanceEv",
@@ -360,16 +843,107 @@
       "mode": "arm"
     },
     {
+      "name": "_ZN16BackgroundLoader21FreeAllocationsGlobalEv",
+      "addr": 33748904,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN16BackgroundLoader13AddLockGlobalEv",
+      "addr": 33748936,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN16BackgroundLoader16RemoveLockGlobalEv",
+      "addr": 33748968,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN16BackgroundLoader10RemoveTaskEi",
+      "addr": 33751496,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN6Script10InitializeEv",
+      "addr": 33752628,
+      "size": 56,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN6Script15SetOpcodeLookupEPNS_17OpcodeLookupEntryE",
+      "addr": 33752684,
+      "size": 200,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN6Script4LoadEPKvj",
+      "addr": 33752884,
+      "size": 64,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN6Script7ExecuteEv",
+      "addr": 33752948,
+      "size": 92,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN6Script24ExecuteSingleInstructionEb",
+      "addr": 33753040,
+      "size": 76,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN13SafeAllocator21ResetAllocatorPointerEv",
       "addr": 33760380,
       "size": 12,
       "mode": "arm"
     },
     {
+      "name": "_ZN13SafeAllocator11CreateTypeAEPvj",
+      "addr": 33760496,
+      "size": 80,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13SafeAllocator8AllocateEj",
+      "addr": 33760580,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13SafeAllocator5ResetEv",
+      "addr": 33760904,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_020328bc",
       "addr": 33761468,
       "size": 1384,
       "mode": "arm"
+    },
+    {
+      "name": "func_02032e24",
+      "addr": 33762852,
+      "size": 48,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_02039e7c",
@@ -384,10 +958,59 @@
       "mode": "arm"
     },
     {
+      "name": "func_0203a54c",
+      "addr": 33793356,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0203a878",
       "addr": 33794168,
       "size": 92,
       "mode": "arm"
+    },
+    {
+      "name": "func_0203a8d4",
+      "addr": 33794260,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0203a914",
+      "addr": 33794324,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0203a974",
+      "addr": 33794420,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0203aa64",
+      "addr": 33794660,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0203aa98",
+      "addr": 33794712,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z15ApplyBrightnessP13GameResources",
+      "addr": 33796224,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0203bd24",
@@ -400,6 +1023,13 @@
       "addr": 33799780,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_0203be78",
+      "addr": 33799800,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0203be8c",
@@ -426,6 +1056,13 @@
       "mode": "arm"
     },
     {
+      "name": "func_0203c75c",
+      "addr": 33802076,
+      "size": 52,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0203cf58",
       "addr": 33804120,
       "size": 92,
@@ -450,10 +1087,45 @@
       "mode": "arm"
     },
     {
+      "name": "func_020421c4",
+      "addr": 33825220,
+      "size": 708,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02042804",
+      "addr": 33826820,
+      "size": 308,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02042944",
+      "addr": 33827140,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02042998",
+      "addr": 33827224,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_020466d0",
       "addr": 33842896,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_02046708",
+      "addr": 33842952,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_02046724",
@@ -466,6 +1138,20 @@
       "addr": 33842992,
       "size": 12,
       "mode": "arm"
+    },
+    {
+      "name": "_Z21GetPACInnerFileHeaderPvPKc",
+      "addr": 33843004,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z12GetFileInPACPvPKcPj",
+      "addr": 33843136,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_ZN9SPRSprite5ResetEv",
@@ -486,6 +1172,20 @@
       "mode": "arm"
     },
     {
+      "name": "_ZN7BGLayer13CharacterData5ResetEv",
+      "addr": 33859628,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZNK7BGLayer13CharacterData11GetVRAMSizeEv",
+      "addr": 33860168,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN15LightingManager10InitializeEv",
       "addr": 33887612,
       "size": 268,
@@ -504,10 +1204,24 @@
       "mode": "arm"
     },
     {
+      "name": "func_02057978",
+      "addr": 33913208,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_02058704",
       "addr": 33916676,
       "size": 56,
       "mode": "arm"
+    },
+    {
+      "name": "func_0205873c",
+      "addr": 33916732,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_02059cb4",
@@ -528,6 +1242,13 @@
       "mode": "arm"
     },
     {
+      "name": "func_0205e180",
+      "addr": 33939840,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0205e18c",
       "addr": 33939852,
       "size": 88,
@@ -540,10 +1261,52 @@
       "mode": "arm"
     },
     {
+      "name": "func_0205e324",
+      "addr": 33940260,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0205e88c",
+      "addr": 33941644,
+      "size": 72,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0205e944",
+      "addr": 33941828,
+      "size": 172,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0205e9f4",
+      "addr": 33942004,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0205ea20",
+      "addr": 33942048,
+      "size": 116,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0205ec2c",
       "addr": 33942572,
       "size": 4,
       "mode": "arm"
+    },
+    {
+      "name": "func_0205ec30",
+      "addr": 33942576,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0205facc",
@@ -588,6 +1351,13 @@
       "mode": "arm"
     },
     {
+      "name": "func_0206ee70",
+      "addr": 34008688,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0206efc4",
       "addr": 34009028,
       "size": 20,
@@ -604,6 +1374,13 @@
       "addr": 34015668,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_02071688",
+      "addr": 34018952,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_Z11GetBTRandomv",
@@ -636,10 +1413,73 @@
       "mode": "arm"
     },
     {
+      "name": "func_02075090",
+      "addr": 34033808,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z18LoadFileIntoMemoryPKcPvPj",
+      "addr": 34033816,
+      "size": 220,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z24StringReplaceLanguageTagPKcPci",
+      "addr": 34035636,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020758a0",
+      "addr": 34035872,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020758a4",
+      "addr": 34035876,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020758a8",
+      "addr": 34035880,
+      "size": 92,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02075910",
+      "addr": 34035984,
+      "size": 432,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02075acc",
+      "addr": 34036428,
+      "size": 456,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_02079fc8",
       "addr": 34054088,
       "size": 76,
       "mode": "arm"
+    },
+    {
+      "name": "func_0207a014",
+      "addr": 34054164,
+      "size": 76,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_ZN20AtmosphericEffectSet5ResetEv",
@@ -684,16 +1524,37 @@
       "mode": "arm"
     },
     {
+      "name": "func_0207de1c",
+      "addr": 34070044,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN7Model3DC1Ev",
       "addr": 34071100,
       "size": 20,
       "mode": "arm"
     },
     {
+      "name": "_ZN7Model3DD1Ev",
+      "addr": 34071120,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN7Model3D5ClearEv",
       "addr": 34071140,
       "size": 124,
       "mode": "arm"
+    },
+    {
+      "name": "_ZN7Model3D12Func0207e2e0Ev",
+      "addr": 34071264,
+      "size": 36,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_020827c4",
@@ -798,6 +1659,13 @@
       "mode": "arm"
     },
     {
+      "name": "func_0208f4d0",
+      "addr": 34141392,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0208f7ec",
       "addr": 34142188,
       "size": 52,
@@ -810,10 +1678,45 @@
       "mode": "arm"
     },
     {
+      "name": "_ZNK17ActiveGrottoClass14BlankFunction2Ev",
+      "addr": 34145204,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN8FloorMap5ClearEv",
       "addr": 34155052,
       "size": 60,
       "mode": "arm"
+    },
+    {
+      "name": "_ZN8FloorMap6Clear2Ev",
+      "addr": 34155112,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02094a10",
+      "addr": 34163216,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02094a20",
+      "addr": 34163232,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02094a24",
+      "addr": 34163236,
+      "size": 140,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_02094d00",
@@ -834,10 +1737,38 @@
       "mode": "arm"
     },
     {
+      "name": "func_020984ac",
+      "addr": 34178220,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_02099898",
       "addr": 34183320,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_020998ac",
+      "addr": 34183340,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02099cac",
+      "addr": 34184364,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_02099cb8",
+      "addr": 34184376,
+      "size": 112,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "ClearSkillTable_0209a338",
@@ -864,6 +1795,34 @@
       "mode": "arm"
     },
     {
+      "name": "func_0209c174",
+      "addr": 34193780,
+      "size": 152,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0209c290",
+      "addr": 34194064,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0209c2e0",
+      "addr": 34194144,
+      "size": 196,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_0209ca70",
+      "addr": 34196080,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_0209cbb8",
       "addr": 34196408,
       "size": 20,
@@ -874,6 +1833,13 @@
       "addr": 34196984,
       "size": 4,
       "mode": "arm"
+    },
+    {
+      "name": "func_0209cdfc",
+      "addr": 34196988,
+      "size": 4,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_0209ce00",
@@ -912,10 +1878,24 @@
       "mode": "arm"
     },
     {
+      "name": "func_020a18f4",
+      "addr": 34216180,
+      "size": 64,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_020a1940",
       "addr": 34216256,
       "size": 256,
       "mode": "arm"
+    },
+    {
+      "name": "func_020a1bb4",
+      "addr": 34216884,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_020a1ffc",
@@ -936,6 +1916,202 @@
       "mode": "arm"
     },
     {
+      "name": "func_020aba5c",
+      "addr": 34257500,
+      "size": 132,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020abb64",
+      "addr": 34257764,
+      "size": 76,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac494",
+      "addr": 34260116,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac4c0",
+      "addr": 34260160,
+      "size": 56,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac4f8",
+      "addr": 34260216,
+      "size": 284,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac614",
+      "addr": 34260500,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac644",
+      "addr": 34260548,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac6b8",
+      "addr": 34260664,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ac910",
+      "addr": 34261264,
+      "size": 152,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN19SignedAllocatorList10InitializeEt",
+      "addr": 34270920,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN19SignedAllocatorList18DoInitialInsertionEP21SignedAllocatorHeader",
+      "addr": 34270944,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN19SignedAllocatorList11InsertAtEndEP21SignedAllocatorHeader",
+      "addr": 34270988,
+      "size": 84,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN19SignedAllocatorList12ElementAfterEP21SignedAllocatorHeader",
+      "addr": 34271348,
+      "size": 24,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13AllocatorTree9GetParentEP19SignedAllocatorListP21SignedAllocatorHeader",
+      "addr": 34271464,
+      "size": 104,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13AllocatorTree26GetListContainingAllocatorEP21SignedAllocatorHeader",
+      "addr": 34271568,
+      "size": 36,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13AllocatorTree26InsertNewAndPopulateHeaderEP21SignedAllocatorHeaderjPvS2_t",
+      "addr": 34271608,
+      "size": 116,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13HPXEAllocator22MemoryRangeDescription11CreateBlockEt",
+      "addr": 34271888,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13HPXEAllocator14CreateInRegionEPvS0_t",
+      "addr": 34271932,
+      "size": 108,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13HPXEAllocator16CreateAtLocationEPvjt",
+      "addr": 34273028,
+      "size": 56,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13HMRFAllocator14CreateInRegionEPvS0_t",
+      "addr": 34273336,
+      "size": 68,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN13HMRFAllocator16CreateAtLocationEPvjt",
+      "addr": 34273652,
+      "size": 56,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN14AllocatorUnion8AllocateEj",
+      "addr": 34274924,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN14AllocatorUnion4FreeEPv",
+      "addr": 34274944,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN14AllocatorUnion15InitializeTypeBEP13HPXEAllocatori",
+      "addr": 34274964,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_ZN14AllocatorUnion15InitializeTypeAEP13HMRFAllocatori",
+      "addr": 34274988,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z20Nitro2D_GetCharacterPvPP16Nitro2DCharacter",
+      "addr": 34275748,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z18Nitro2D_GetPalettePvPP14Nitro2DPalette",
+      "addr": 34275824,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z31Nitro2D_GetInnerFileBySignaturePvj",
+      "addr": 34275976,
+      "size": 72,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "_ZN19Nitro3DRenderConfig14SetLightVectorEjsss",
       "addr": 34289840,
       "size": 60,
@@ -946,6 +2122,41 @@
       "addr": 34289900,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_020bbd14",
+      "addr": 34323732,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020bbf34",
+      "addr": 34324276,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020bc078",
+      "addr": 34324600,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020bc180",
+      "addr": 34324864,
+      "size": 28,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020bec74",
+      "addr": 34335860,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "func_020c36ec",
@@ -2544,10 +3755,157 @@
       "reason": "NitroSDK boot services cluster (touch, NitroVM, CardReadManager, resource mutex) reached by the reset walk: in the depth-12 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
+      "name": "func_020db0c4",
+      "addr": 34451652,
+      "size": 44,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db0f0",
+      "addr": 34451696,
+      "size": 292,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db228",
+      "addr": 34452008,
+      "size": 56,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db264",
+      "addr": 34452068,
+      "size": 36,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db3f4",
+      "addr": 34452468,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db5ec",
+      "addr": 34452972,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db814",
+      "addr": 34453524,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db844",
+      "addr": 34453572,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db894",
+      "addr": 34453652,
+      "size": 20,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db964",
+      "addr": 34453860,
+      "size": 64,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020db9a8",
+      "addr": 34453928,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dbae0",
+      "addr": 34454240,
+      "size": 296,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dbc0c",
+      "addr": 34454540,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
       "name": "func_020dbc48",
       "addr": 34454600,
       "size": 20,
       "mode": "arm"
+    },
+    {
+      "name": "func_020dc034",
+      "addr": 34455604,
+      "size": 60,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "_Z26CancelVRAMStagingOperationi",
+      "addr": 34456040,
+      "size": 16,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dde3c",
+      "addr": 34463292,
+      "size": 36,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dde64",
+      "addr": 34463332,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dde84",
+      "addr": 34463364,
+      "size": 12,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dde90",
+      "addr": 34463376,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020dde98",
+      "addr": 34463384,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+    },
+    {
+      "name": "func_020ddff4",
+      "addr": 34463732,
+      "size": 8,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "InitItemData_020de1d4",
@@ -2560,6 +3918,13 @@
       "addr": 34465828,
       "size": 36,
       "mode": "arm"
+    },
+    {
+      "name": "func_020de848",
+      "addr": 34465864,
+      "size": 32,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "_ZN10StringListC1Ev",
@@ -2578,6 +3943,13 @@
       "addr": 34471560,
       "size": 56,
       "mode": "arm"
+    },
+    {
+      "name": "func_020e1114",
+      "addr": 34476308,
+      "size": 52,
+      "mode": "arm",
+      "reason": "Frontier 0x020CD5D4 (hardware report 7e0f3f2): the call graph within eight edges of that miss, address-ordered: in the depth-8 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
       "name": "__sinit_020e5920",
@@ -2832,14 +4204,7 @@
       "mode": "arm"
     }
   ],
-  "escapes": [
-    {
-      "name": "_fadd",
-      "pc": 33601988,
-      "target": 33606320,
-      "reason": "branch to 0x0200CAB0 outside every banked extent; the startup trace never visits the target before the ITCM boundary, so the branch is not taken on the reset path but would leave labelled code"
-    }
-  ],
+  "escapes": [],
   "unsupported": [
     {
       "name": "Entry",

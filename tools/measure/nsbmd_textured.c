@@ -209,11 +209,13 @@ int main(int argc, char **argv) {
     const char *model_path = argv[1];
     const char *set_path = NULL;
     unsigned material = 0u;
+    unsigned material_from_cli = 0u;
     for (int i = 2; i < argc; ++i) {
         if (strcmp(argv[i], "--nsbtx") == 0 && i + 1 < argc) {
             set_path = argv[++i];
         } else if (strcmp(argv[i], "--material") == 0 && i + 1 < argc) {
             material = (unsigned)strtoul(argv[++i], NULL, 0);
+            material_from_cli = 1u;
         } else {
             fprintf(stderr, "unknown option: %s\n", argv[i]);
             return 2;
@@ -283,23 +285,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    static dq_mesh mesh;
-    dq_mesh_error merr = DQ_MESH_ERR_STATE;
-    dq_mesh_cmd_diagnostic mdiag;
-    memset(&mdiag, 0, sizeof mdiag);
-    if (!dq_nsbmd_decode_shape_ex(&bmd, model, &model->shapes[0], &mesh, &merr,
-                                 &mdiag)) {
-        printf("mesh    '%s' decode failed: %s (opcode 0x%02X at +0x%llX)\n",
-               model->shapes[0].name, dq_mesh_error_name(merr),
-               (unsigned)mdiag.opcode, (unsigned long long)mdiag.offset);
-        free(bytes);
-        return 1;
-    }
-    printf("mesh    '%s' vertices=%u indices=%u digest=0x%016llX\n",
-           model->shapes[0].name, mesh.vertex_count, mesh.index_count,
-           (unsigned long long)fnv1a64(mesh.vertices,
-                                       mesh.vertex_count * sizeof *mesh.vertices));
-
+    /* What the model actually draws decides which shape and material to
+     * follow, and where its texture set lives. A container's models each carry
+     * their own TEX0 chunk, and the drawn material is bound by the command list
+     * rather than implied by material 0, so this walks the draws and takes the
+     * first one whose texture resolves in some TEX0 of the container. */
     dq_nsbmd_draw draws[DQ_NSBMD_MAX_DRAWS];
     unsigned draw_count = 0u;
     dq_nsbmd_cmd_diagnostic diag;
@@ -314,93 +304,142 @@ int main(int argc, char **argv) {
     }
     printf("draws   %u\n", draw_count);
 
-    /* Material -> texture/palette names, from the model's own pairing lists. */
     static dq_nsbmd_pairing tex_pairs[DQ_NSBMD_MAX_PAIRINGS];
     static dq_nsbmd_pairing pal_pairs[DQ_NSBMD_MAX_PAIRINGS];
     unsigned tex_count = 0u;
     unsigned pal_count = 0u;
     if (!dq_nsbmd_material_pairings(&bmd, model, false, tex_pairs,
-                                    DQ_NSBMD_MAX_PAIRINGS, &tex_count, &err)) {
-        printf("pair    texture pairings: %s\n", dq_nsbmd_error_name(err));
-        free(bytes);
-        return 1;
-    }
-    if (!dq_nsbmd_material_pairings(&bmd, model, true, pal_pairs,
+                                    DQ_NSBMD_MAX_PAIRINGS, &tex_count, &err) ||
+        !dq_nsbmd_material_pairings(&bmd, model, true, pal_pairs,
                                     DQ_NSBMD_MAX_PAIRINGS, &pal_count, &err)) {
-        printf("pair    palette pairings: %s\n", dq_nsbmd_error_name(err));
+        printf("pair    pairing lists failed: %s\n",
+               dq_nsbmd_error_name(err));
         free(bytes);
         return 1;
     }
-    const int tex_pair = dq_nsbmd_pairing_for_material(tex_pairs, tex_count,
-                                                       material);
-    const int pal_pair = dq_nsbmd_pairing_for_material(pal_pairs, pal_count,
-                                                       material);
-    printf("pair    material %u -> texture '%s' palette '%s'\n", material,
-           tex_pair >= 0 ? tex_pairs[tex_pair].name : "(none)",
-           pal_pair >= 0 ? pal_pairs[pal_pair].name : "(none)");
 
+    /* Candidate texture sets: a --nsbtx file, then every TEX0 stamp in the
+     * container (the model's own chunk is one of them). */
     size_t set_size = 0u;
     uint8_t *set_bytes = set_path != NULL ? read_whole(set_path, &set_size)
                                           : NULL;
-    /* A `.pac` carries its texture set beside the model; use the BTX0 in the
-     * same container when no separate set was supplied. */
-    if (set_bytes == NULL) {
-        scan_blob tex_blob;
-        if (pick_stream(bytes, size, "BTX0", &tex_blob)) {
-            size_t tex_at = 0u;
-            while (tex_at + 4u <= tex_blob.size &&
-                   memcmp(tex_blob.bytes + tex_at, "BTX0", 4u) != 0) {
-                ++tex_at;
-            }
-            set_bytes = (uint8_t *)malloc(tex_blob.size - tex_at);
-            if (set_bytes != NULL) {
-                memcpy(set_bytes, tex_blob.bytes + tex_at,
-                       tex_blob.size - tex_at);
-                set_size = tex_blob.size - tex_at;
-                if (tex_blob.member >= 0) {
-                    printf("tex     BTX0 in member %d%s\n", tex_blob.member,
-                           tex_blob.compressed ? " (LZ10)" : "");
-                }
-            }
+    const uint8_t *set_candidates[8];
+    size_t set_lens[8];
+    unsigned set_n = 0u;
+    if (set_bytes != NULL) {
+        set_candidates[set_n] = set_bytes;
+        set_lens[set_n] = set_size;
+        ++set_n;
+    }
+    for (size_t stamp_at = 0u; stamp_at + 4u <= size && set_n < 8u;
+         ++stamp_at) {
+        if (memcmp(bytes + stamp_at, "TEX0", 4u) == 0) {
+            set_candidates[set_n] = bytes + stamp_at;
+            set_lens[set_n] = size - stamp_at;
+            ++set_n;
+            stamp_at += 3u;
         }
     }
-    if (set_bytes == NULL) {
-        printf("tex     no NSBTX set supplied\n");
+    if (set_n == 0u) {
+        printf("tex     no texture set: no TEX0 in the container, no --nsbtx\n");
         free(bytes);
         return 0;
     }
+
     dq_nsbtx set;
-    dq_nsbtx_error seterr = DQ_NSBTX_ERR_SHORT;
-    if (!dq_nsbtx_parse(set_bytes, set_size, &set, &seterr)) {
-        printf("tex     set parse failed: %s\n", dq_nsbtx_error_name(seterr));
-        free(set_bytes);
-        free(bytes);
-        return 1;
-    }
     int texture = -1;
-    if (tex_pair >= 0) {
-        texture = dq_nsbtx_find_texture(&set, tex_pairs[tex_pair].name);
-    }
-    if (texture < 0) {
-        printf("tex     material %u's texture is not in the set (%u textures)\n",
-               material, set.texture_count);
-        free(set_bytes);
-        free(bytes);
-        return 1;
-    }
     int palette = -1;
-    if (pal_pair >= 0) {
-        for (unsigned i = 0; i < set.palette_count; ++i) {
-            if (strncmp(set.palettes[i].name, pal_pairs[pal_pair].name,
-                        DQ_NSBTX_NAME_SIZE) == 0) {
-                palette = (int)i;
-                break;
+    unsigned shape_index = 0u;
+    unsigned drawn_material = material;
+    long set_at = -1;
+    const unsigned tries = draw_count > 0u ? draw_count : 1u;
+    for (unsigned d = 0; d < tries && texture < 0; ++d) {
+        const unsigned mesh_i = draw_count > 0u ? draws[d].mesh : 0u;
+        const unsigned mat = (material_from_cli != 0u || draw_count == 0u)
+                                 ? material
+                                 : draws[d].material;
+        if (mesh_i >= model->num_shapes) {
+            continue;
+        }
+        const int tp = dq_nsbmd_pairing_for_material(tex_pairs, tex_count, mat);
+        if (tp < 0) {
+            continue;
+        }
+        for (unsigned s = 0; s < set_n && texture < 0; ++s) {
+            dq_nsbtx candidate;
+            dq_nsbtx_error cerr = DQ_NSBTX_ERR_SHORT;
+            if (!dq_nsbtx_parse(set_candidates[s], set_lens[s], &candidate,
+                               &cerr)) {
+                continue;
+            }
+            const int found =
+                dq_nsbtx_find_texture(&candidate, tex_pairs[tp].name);
+            if (found < 0) {
+                continue;
+            }
+            set = candidate;
+            texture = found;
+            shape_index = mesh_i;
+            drawn_material = mat;
+            set_at = (long)s;
+            palette = -1;
+            const int pp =
+                dq_nsbmd_pairing_for_material(pal_pairs, pal_count, mat);
+            if (pp >= 0) {
+                for (unsigned k = 0; k < set.palette_count; ++k) {
+                    if (strncmp(set.palettes[k].name, pal_pairs[pp].name,
+                                DQ_NSBTX_NAME_SIZE) == 0) {
+                        palette = (int)k;
+                        break;
+                    }
+                }
+            }
+            if (palette < 0 && set.palette_count > 0u) {
+                palette = 0;
             }
         }
     }
-    if (palette < 0 && set.palette_count == 1u) {
-        palette = 0;
+    if (texture < 0) {
+        /* Not a tool failure: some containers (the icon atlas, for one) name a
+         * texture their own TEX0 chunks do not carry, so the set lives
+         * elsewhere. Say which of the two it is rather than a generic miss. */
+        const int tp0 = dq_nsbmd_pairing_for_material(tex_pairs, tex_count,
+                                                      material);
+        if (tp0 < 0) {
+            printf("tex     material %u has no texture pairing (%u pairings)\n",
+                   material, tex_count);
+        } else {
+            printf("tex     pairing '%s' is in none of the container's %u "
+                   "TEX0 set(s)\n", tex_pairs[tp0].name, set_n);
+        }
+        free(set_bytes);
+        free(bytes);
+        return 0;
     }
+    printf("drawn   shape %u material %u, TEX0 set %ld\n", shape_index,
+           drawn_material, set_at);
+
+    static dq_mesh mesh;
+    dq_mesh_error merr = DQ_MESH_ERR_STATE;
+    dq_mesh_cmd_diagnostic mdiag;
+    memset(&mdiag, 0, sizeof mdiag);
+    if (!dq_nsbmd_decode_shape_ex(&bmd, model, &model->shapes[shape_index],
+                                 &mesh, &merr, &mdiag)) {
+        printf("mesh    '%s' decode failed: %s (opcode 0x%02X at +0x%llX)\n",
+               model->shapes[shape_index].name, dq_mesh_error_name(merr),
+               (unsigned)mdiag.opcode, (unsigned long long)mdiag.offset);
+        free(bytes);
+        return 1;
+    }
+    printf("mesh    '%s' vertices=%u indices=%u digest=0x%016llX\n",
+           model->shapes[shape_index].name, mesh.vertex_count,
+           mesh.index_count,
+           (unsigned long long)fnv1a64(mesh.vertices,
+                                       mesh.vertex_count * sizeof *mesh.vertices));
+    printf("pair    material %u -> texture '%s', palette %d of %u\n",
+           drawn_material, set.textures[texture].name, palette,
+           (unsigned)set.palette_count);
+
     const dq_nsbtx_texture *t = &set.textures[texture];
     const size_t need = (size_t)t->width * t->height * 4u;
     uint8_t *rgba = (uint8_t *)malloc(need);

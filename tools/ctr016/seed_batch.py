@@ -42,6 +42,7 @@ for path in (TOOLS, HERE):
 
 import collect_arm9_symbols  # noqa: E402
 import dqixboot  # noqa: E402
+import gen_wide_bank  # noqa: E402
 import reach_closure  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -131,6 +132,32 @@ def plan(image: bytes, sizes: dict[int, int], names: dict[int, str],
                        "mode": "arm", "depth": item["depth"]})
         if len(chosen) >= limit:
             break
+    return keep_branch_safe(image, manifest, chosen)
+
+
+def keep_branch_safe(image: bytes, manifest: dict,
+                     chosen: list[dict]) -> list[dict]:
+    """Drop candidates whose body branches out of every selected extent.
+
+    The emitter refuses a manifest with an undeclared in-body branch, and one
+    seed can undo a whole batch that way (`_fdiv` at 0x0200C1C0 branches to
+    three addresses far outside its 0x3B8-byte extent when its literal pool is
+    decoded as code). Checking here means a batch is only written when the
+    emitter would accept it; dropping one candidate can expose another's
+    branch, so this repeats until nothing changes.
+    """
+
+    trial = dict(manifest)
+    while chosen:
+        trial["functions"] = list(manifest["functions"]) + chosen
+        escapes = gen_wide_bank.decode_escapes(image, trial)
+        if not escapes:
+            break
+        offenders = {row["name"] for row in escapes}
+        kept = [item for item in chosen if item["name"] not in offenders]
+        if len(kept) == len(chosen):
+            break
+        chosen = kept
     return chosen
 
 
@@ -150,6 +177,22 @@ def apply_batch(path: Path, batch: list[dict], reason: str,
             "reason": f"{reason}: {how} (CTR-253)",
         })
     data["functions"].sort(key=lambda f: f["addr"])
+    # An escape is a branch that left every banked extent. Banking the function
+    # it pointed at turns that branch into an internal one, and the emitter then
+    # refuses the manifest as an inter-function branch (`_fadd` -> 0x0200CAB0
+    # did exactly this when the frontier batch banked func_0200cab0), so drop
+    # the escapes the new batch has just resolved.
+    banked = [(f["addr"], f["size"]) for f in data["functions"]]
+    kept = []
+    for escape in data.get("escapes", []):
+        target = escape.get("target")
+        if isinstance(target, int) and any(
+                addr <= target < addr + size for addr, size in banked):
+            continue
+        kept.append(escape)
+    if len(kept) != len(data.get("escapes", [])):
+        print(f"pruned {len(data.get('escapes', [])) - len(kept)} resolved escape(s)")
+    data["escapes"] = kept
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
