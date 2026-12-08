@@ -13,6 +13,7 @@
 #include "dqix3ds/ctr/spr_view.h"
 
 #include "dqix3ds/spr.h"
+#include "dqix3ds/tex_upload.h"
 
 #include <3ds.h>
 #include <citro2d.h>
@@ -79,13 +80,11 @@ static bool upload_texture(const dq_spr_image *image, C3D_Tex *tex,
         return false;
     }
     C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
-    uint8_t *dst = (uint8_t *)tex->data;
-    const uint32_t dst_stride = (uint32_t)tex->width * 4u;
-    memset(dst, 0, (size_t)dst_stride * tex->height);
-    for (uint32_t y = 0; y < image->height; ++y) {
-        memcpy(dst + (size_t)y * dst_stride, image->rgba + (size_t)y * image->width * 4u,
-               (size_t)image->width * 4u);
-    }
+    /* A row copy here draws noise: GPU_RGBA8 wants A,B,G,R inside 8x8 Morton
+     * blocks, which dq_tex_rgba8_tiled writes and the host tests pin down. */
+    dq_tex_rgba8_tiled(image->rgba, image->width, image->height,
+                       (uint32_t)tex->width, (uint32_t)tex->height,
+                       (uint8_t *)tex->data);
     C3D_TexFlush(tex);
     sub->width = (u16)image->width;
     sub->height = (u16)image->height;

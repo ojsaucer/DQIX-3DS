@@ -46,6 +46,51 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-173 — the sprite drew as noise: GPU_RGBA8 is tiled and stores A,B,G,R
+- Owner: coordinator. Status: fix `implemented-unverified` on the console; the
+  decode that produced the picture is `verified-hardware`.
+- **What the photo showed, and what it proves.** The top screen printed
+  `sprite sdmc:/3ds/dqix3ds/sprite.spr 24x24 rgba_fnv=0xA0AC41079DF7A2EB`,
+  character for character the value the host decoder computes for that file
+  (`0xA0AC41079DF7A2EB`, CTR-172). So `dq_spr_decode` is now
+  **verified-hardware** for `al_qu.spr`: the same bytes, the same 24x24 extent,
+  the same hash, computed on the console. The bottom screen showed full-screen
+  coloured noise instead of a question mark, so the fault is between the decoded
+  pixels and the PICA200, not in the decoder.
+- **The cause.** `upload_texture` copied the rows linearly into `tex->data`. A
+  PICA200 `GPU_RGBA8` texture wants two things a row copy does not give it: each
+  pixel stored **A, B, G, R** (the 32-bit word is RGBA read little-endian), and
+  memory laid out as **8x8 blocks in row-major order with Morton order inside a
+  block** (x in the even bits, y in the odd bits). At 8x the sampling error is
+  full-screen noise, which is what the screenshot shows.
+- **How the layout was established, rather than assumed.** devkitPro's `tex3ds`
+  (installed at `/c/devkitPro/tools/bin/tex3ds.exe`) converted a synthetic 32x32
+  image whose every pixel was distinct (`-z none -f rgba8`); reading back where
+  each pixel landed gave the block grid, the in-block order and the channel
+  order. The probe turned up one more thing the code had wrong by implication:
+  the converter's pixel data starts at byte 21, not at the 13 the header layout
+  suggests, so offsets were measured, not parsed.
+- **The fix.** New libctru-free module `src/core/tex_upload.c` +
+  `include/dqix3ds/tex_upload.h` (`dq_tex_rgba8_tiled`, `dq_tex_rgba8_bytes`);
+  `src/ctr/spr_view.c` now calls it instead of the row copy. The module fills the
+  whole padded texture, so the 24x24-to-32x32 margin is transparent black
+  rather than stale bytes, and it skips pixels outside the extent instead of
+  writing past the end.
+- **Verification on the host.** `tests/test_tex_upload.c` pins the two measured
+  facts separately: A,B,G,R order, the six in-block positions that separate
+  Morton from a row copy, block order in a 16x16 texture, transparent padding,
+  a bijection over a 32x32 texture (no dropped or overwritten pixel) and
+  clipping. Host suite: **276,036 checks, 0 failures** (was 274,865).
+  Stronger than the test: a probe links `dq_tex_rgba8_tiled` and compares its
+  whole 4096-byte output against `tex3ds`'s — **0 byte differences** at offset
+  21.
+- **Rebuilt and re-sent.** `dqix3ds.elf` 2,187,288 B (`eb771682…3ebe9ec`),
+  `dqix3ds.3dsx` 246,068 B (`c07a11bd…e168491`), `dist/dqix3ds.cia` 200,128 B
+  (`254e591f…1608c261`), uploaded to `/cias/dqix3ds.cia` and verified by
+  read-back. The owner's install is the step that would move the render from
+  `implemented-unverified` to `verified-hardware`; until then the noise is the
+  last thing seen on the console, not this build.
+
 ### CTR-172 — the card's reports are the old binary's, and nothing attributes a report to a build
 - Owner: coordinator. Status: **in progress** — the reports are collected and
   archived; the launch that would produce CTR-170 evidence has not happened.

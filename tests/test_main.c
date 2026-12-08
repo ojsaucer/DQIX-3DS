@@ -29,6 +29,7 @@ void test_ipc_all(void);
 void test_guest_bios_all(void);
 void test_anim_speed_all(void);
 void test_spr_all(void);
+void test_tex_upload_all(void);
 
 int main(void) {
     test_core_all();
@@ -57,6 +58,7 @@ int main(void) {
     test_guest_bios_all();
     test_anim_speed_all();
     test_spr_all();
+    test_tex_upload_all();
 
     printf("%d checks, %d failures\n", dq_test_checks, dq_test_failures);
     return dq_test_failures == 0 ? 0 : 1;
