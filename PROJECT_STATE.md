@@ -133,6 +133,27 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## Paired banks on hardware (2026-12-08, CTR-202)
+
+Report `046dd16` from the owner's new3ds_xl, launch `cia`, speedup on, 804 MHz:
+the guest ran **600/600 steps, 2,457,600 instructions**, ended at
+`pc 0x020CADD8` in ARM mode with **no fault and no IRQ entries**, having passed
+both `0x01FF96D4` (the ARM9-only stop) and the `0x020C9D58` bounded wait. No
+dispatch failed to resolve, so the ITCM table executed (the crt0's ITCM call
+would otherwise fault; host gate shows the return at `r14=0x01FF8524`).
+
+| measure | value |
+|---|---|
+| throughput | 2.005 M instructions/s (0.499 µs/insn) |
+| per step | 4,096 — the cap is binding on every step |
+| guest work per frame | 2,043 µs of 16,750 (12 %) |
+| frame | 600 frames, 0 dropped, 1 missed, mean 16,707 µs, max 16,753 |
+| digests | cpu `8cdbc2d8…`, memory `50584329…`, render `7804042c…` |
+
+At 0.499 µs per instruction the whole 16.7 ms budget buys ~33.5k instructions
+against the ~558k a 33.5 MHz frame wants, so the loop is ~17× short of real
+time: per-instruction cost is the next blocker (CTR-202, objective 5).
+
 ## Paired banks (2026-12-08, CTR-201)
 
 ARM9 and ITCM are emitted from their pinned images in one pass and both are

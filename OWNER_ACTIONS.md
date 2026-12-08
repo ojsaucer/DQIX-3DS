@@ -908,7 +908,9 @@ Marked resolved only when evidence exists in the repository.
 
 ## OA-027 — Install the two-bank package and launch it once
 
-- **ID / status:** OA-027 / **open** (raised 2026-12-08).
+- **ID / status:** OA-027 / **done** (2026-12-08; report `046dd16` collected:
+  600/600 steps, 2,457,600 instructions, `pc 0x020CADD8`, no fault, 0 dropped
+  frames, 2.005 M instructions/s). Recorded in CTR-202; no further action.
 - **What you need to do:** install `/cias/dqix3ds-bank.cia` (FBI → SD → cias)
   and launch DQIX-3DS once; let the 600-frame benchmark finish, then close it.
   No photo is needed.

@@ -9,6 +9,38 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-202 — the paired bank runs 2.46M instructions on hardware at 2.0 MIPS, cap-bound
+- Owner: runtime. Status: **verified-hardware** for the guest loop, the frame
+  budget and the report fields (report `046dd16`, collected over FTP).
+- Build `046dd16`, new3ds_xl, launch `cia`, speedup on, 804 MHz nominal,
+  `ticks_per_ms 268202`, app memory 126,976 KB. Workload
+  `synthetic-4:3-pattern-600f`, `result: pass`.
+- `guest`: **600/600 steps executed**, **2,457,600 instructions** retired, bank
+  registered `arm9-reset` + `itcm-reset` (the report's `bank` names the one left
+  active by registration order, `itcm-reset`), `pc 0x020CADD8`, `mode arm`,
+  `fault none`, `irq 0`, `slice_us 1,225,747`. The guest passed both
+  `0x01FF96D4` (where the ARM9-only bank used to stop) and the bounded wait at
+  `0x020C9D58`, and no address it dispatched failed to resolve — which is the
+  visible evidence that the ITCM table executed, since the crt0's ITCM call
+  would otherwise fault (host gate: `r14=0x01FF8524`).
+- Derived throughput: **2.005 M instructions/s**, **4,096 per step** (the cap is
+  binding on every step), **2,043 µs of guest work per frame** (12 % of the
+  16.7 ms budget), **0.499 µs per instruction**.
+- Frame: 600 frames, 600 sim steps, **0 dropped**, 1 missed, mean 16,707 µs,
+  p50/p95/p99 16,750, max 16,753, min 16,663, `on_time_bp 9983`. The 200 ms
+  slice that broke a frame in `7a43dd0` is gone.
+- Digests: cpu `8cdbc2d8…`, memory `50584329…`, render `7804042c…`; the M2 gate
+  reports `consistent` with all three equal between report and trace.
+- Next blocker, named by these numbers: **per-instruction cost**, not coverage
+  or paging. A DQIX frame at 33.5 MHz wants ~558k instructions; the 16.7 ms
+  budget can hold ~33.5k at the measured 0.499 µs/insn, so even at full budget
+  the loop is ~17× short of real time. That is objective 5 — verify the
+  recompiler optimisations are in this build and measure them — and it is now
+  the top of the queue.
+- Reporting gap to close with it: `guest.bank` names one bank; it should list
+  every registered bank and a per-bank dispatch count, so "both banks executed"
+  is read off the report instead of inferred.
+
 ### CTR-201 — ARM9 and ITCM execute together, and a stall names itself
 - Owner: runtime. Status: **verified-host** for the paired bank, the two-bank
   gate and the report fields; the console run is OA-027.
