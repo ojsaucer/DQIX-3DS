@@ -583,6 +583,90 @@ uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
     return 0u;
 }
 
+/* MSR/MRS SPSR and the LDM/STM-with-S user-register form (CTR-200). No bank
+ * body reached these three until the exact-size boundary patch let an
+ * authoritative seed decode past its first branch; their semantics are the
+ * ones the host twin (tools/ctr016/runtime_shim.c) compares against, which is
+ * also what the ARM ARM says for each. */
+static uint32_t spsr_byte_mask(uint32_t mask) {
+    uint32_t bytes = 0u;
+    if (mask & 1u) {
+        bytes |= 0x000000FFu;
+    }
+    if (mask & 2u) {
+        bytes |= 0x0000FF00u;
+    }
+    if (mask & 4u) {
+        bytes |= 0x00FF0000u;
+    }
+    if (mask & 8u) {
+        bytes |= 0xFF000000u;
+    }
+    return bytes;
+}
+
+uint32_t runtime_mrs_spsr(void) {
+    dq_guest_cpu *cpu = active_cpu();
+    if (!cpu || !dq_cpu_is_initialized(cpu)) {
+        return 0u;
+    }
+    const dq_cpu_mode mode = (dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK);
+    uint32_t spsr = 0u;
+    /* User and System have no SPSR; the instruction is undefined there, so it
+     * reads as zero rather than inventing a register. */
+    if (!dq_cpu_get_spsr(cpu, mode, &spsr)) {
+        return 0u;
+    }
+    return spsr;
+}
+
+void runtime_msr_spsr(uint32_t value, uint32_t mask) {
+    dq_guest_cpu *cpu = active_cpu();
+    if (!cpu || !dq_cpu_is_initialized(cpu)) {
+        return;
+    }
+    const uint32_t bytes = spsr_byte_mask(mask);
+    if (bytes == 0u) {
+        return;
+    }
+    const dq_cpu_mode mode = (dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK);
+    uint32_t spsr = 0u;
+    if (!dq_cpu_get_spsr(cpu, mode, &spsr)) {
+        return; /* User/System: no SPSR to write. */
+    }
+    (void)dq_cpu_set_spsr(cpu, mode, (spsr & ~bytes) | (value & bytes));
+}
+
+void runtime_write_user_reg(uint32_t reg, uint32_t value) {
+    dq_guest_cpu *cpu = active_cpu();
+    if (!cpu || !dq_cpu_is_initialized(cpu)) {
+        return;
+    }
+    reg &= 15u;
+    if (reg < 8u || reg == 15u) {
+        cpu->r[reg] = value;
+        return;
+    }
+    const dq_cpu_mode mode = (dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK);
+    if (reg < 13u) {
+        /* r8-r12 are banked only in FIQ; elsewhere the user view is the
+         * active one. */
+        if (mode == DQ_CPU_MODE_FIQ) {
+            cpu->r8_12_user[reg - 8u] = value;
+        } else {
+            cpu->r[reg] = value;
+        }
+        return;
+    }
+    if (mode == DQ_CPU_MODE_USER || mode == DQ_CPU_MODE_SYSTEM) {
+        cpu->r[reg] = value;
+    } else if (reg == 13u) {
+        cpu->banked_sp[DQ_CPU_BANK_USER] = value;
+    } else {
+        cpu->banked_lr[DQ_CPU_BANK_USER] = value;
+    }
+}
+
 void runtime_exception_return(uint32_t new_pc) {
     dq_guest_cpu *cpu = active_cpu();
     if (!cpu || !dq_cpu_is_initialized(cpu)) {

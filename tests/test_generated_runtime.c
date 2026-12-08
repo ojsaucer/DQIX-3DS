@@ -333,6 +333,51 @@ TEST_CASE(test_runtime_psr_and_coprocessor) {
     CHECK_EQ_INT(cpu.r[15], 0x02000200u);
 }
 
+/* CTR-200: the bank's MSR/MRS SPSR and LDM/STM-with-S user-register helpers.
+ * No emitted body reached them until an authoritative seed decoded past its
+ * first branch, so they enter the bridge with their own checks. */
+TEST_CASE(test_bank_spsr_and_user_regs) {
+    dq_runtime rt;
+    dq_bus bus;
+    dq_guest_cpu cpu;
+    setup(&rt, &bus, &cpu);
+    CHECK(dq_runtime_enter(&rt, 0x02000010u));
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_CPSR_RESET));
+
+    /* Byte-granular SPSR write: only the bytes the mask selects change. */
+    CHECK(dq_cpu_set_spsr(&cpu, DQ_CPU_MODE_SUPERVISOR, 0x11223344u));
+    runtime_msr_spsr(0xAABBCCDDu, 0x3u);
+    CHECK_EQ_INT(runtime_mrs_spsr(), 0x1122CCDDu);
+    runtime_msr_spsr(0u, 0xCu);
+    CHECK_EQ_INT(runtime_mrs_spsr(), 0x0000CCDDu);
+
+    /* User/System have no SPSR: the read is zero and the write is ignored. */
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_MODE_USER));
+    runtime_msr_spsr(0xFFFFFFFFu, 0xFu);
+    CHECK_EQ_INT(runtime_mrs_spsr(), 0u);
+
+    /* LDM/STM^ user view: r13/r14 address the User bank, not the active one. */
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_CPSR_RESET));
+    cpu.banked_sp[DQ_CPU_BANK_USER] = 0x11111111u;
+    cpu.banked_lr[DQ_CPU_BANK_USER] = 0x22222222u;
+    const uint32_t supervisor_sp = cpu.r[13];
+    const uint32_t supervisor_lr = cpu.r[14];
+    runtime_write_user_reg(13u, 0x33333333u);
+    runtime_write_user_reg(14u, 0x44444444u);
+    CHECK_EQ_INT(cpu.banked_sp[DQ_CPU_BANK_USER], 0x33333333u);
+    CHECK_EQ_INT(cpu.banked_lr[DQ_CPU_BANK_USER], 0x44444444u);
+    CHECK_EQ_INT(cpu.r[13], supervisor_sp);
+    CHECK_EQ_INT(cpu.r[14], supervisor_lr);
+
+    /* r8-r12 are banked only in FIQ: the user view passes beside it. */
+    CHECK(dq_cpu_set_cpsr(&cpu, DQ_CPU_MODE_FIQ));
+    cpu.r8_12_user[0] = 0u;
+    runtime_write_user_reg(8u, 0x55555555u);
+    CHECK_EQ_INT(cpu.r8_12_user[0], 0x55555555u);
+    runtime_write_user_reg(0u, 0x66666666u);
+    CHECK_EQ_INT(cpu.r[0], 0x66666666u);
+}
+
 /* M2-102: a second bank's lookup, so both banks can be linked into one
  * binary and each resolves through dispatch. */
 static bool overlay_lookup(void *context, uint32_t addr, unsigned thumb,
@@ -719,6 +764,7 @@ void test_generated_runtime_all(void) {
     test_runtime_budget_and_stop();
     test_runtime_active_cpu_and_flags();
     test_runtime_psr_and_coprocessor();
+    test_bank_spsr_and_user_regs();
     test_abi_link_slots_dispatch_literally();
     test_abi_call_stack_and_cancel();
     test_abi_unknown_dispatch_records_fault();

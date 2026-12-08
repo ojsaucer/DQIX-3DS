@@ -243,6 +243,14 @@ uint32_t runtime_coproc_read(uint32_t cp_num, uint32_t op1, uint32_t crn,
                              uint32_t crm, uint32_t op2);
 void runtime_exception_return(uint32_t new_pc);
 
+/* MSR/MRS SPSR and LDM/STM-with-S. `mask` is the same byte selector as
+ * runtime_msr_cpsr. User and System have no SPSR: the read is zero and the
+ * write is ignored. The user-register form addresses the User bank while the
+ * CPU stays in its current mode (r8-r12 are the user bank only in FIQ). */
+uint32_t runtime_mrs_spsr(void);
+void runtime_msr_spsr(uint32_t value, uint32_t mask);
+void runtime_write_user_reg(uint32_t reg, uint32_t value);
+
 #ifdef __cplusplus
 }
 #endif
