@@ -756,11 +756,20 @@ const NdsDispatchEntry* lookup_dispatch(uint32_t pc, unsigned thumb) {
 // instruction (0x020CAF0C, 601,327), so the `--irq-entry` gate failed on
 // registers and instruction count for a reason that had nothing to do with
 // interrupts: the two sides disagreed about *when* a pending request is taken.
+/* Pending mask whose delivery was refused, so it is not retried at every
+ * instruction (the refusal does not change on its own). */
+static uint32_t g_irq_refused_mask = 0;
+
 static bool irq_would_deliver(void) {
     if ((g_cpu.cpsr & DQ_CPSR_I_BIT) != 0u) return false;
     if ((g_cpu.cpsr & 0x1Fu) == 0x12u) return false;
     if ((g_ds_io.regs.irq.ime & 1u) == 0u) return false;
-    return (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq)) != 0u;
+    const uint32_t pending =
+        g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq);
+    /* A refusal is remembered for exactly the pending mask that caused it: the
+     * guest cannot make it deliverable by executing more instructions, but a new
+     * request (or a stack that appears later) must be tried again (CTR-210). */
+    return pending != 0u && pending != g_irq_refused_mask;
 }
 
 }  // namespace
@@ -789,6 +798,9 @@ static uint32_t g_irq_ref_pc = 0;
 static unsigned g_irq_ref_steps = 0;
 /* Latched instruction boundary for the generated half (CTR-209): the PC of the
  * instruction that has not run, and its instruction count. */
+unsigned g_dbg_sw_to_irq = 0;
+/* Last entry verdict, so a refusal is named in the report (CTR-210). */
+static dq_guest_irq_entry_result g_irq_verdict = DQ_GUEST_IRQ_ENTERED;
 static bool g_irq_yield = false;
 static uint32_t g_irq_deliver_pc = 0;
 static unsigned long long g_irq_deliver_insns = 0;
@@ -1083,8 +1095,9 @@ static bool deliver_irq_before(uint32_t* pc) {
     }
     const uint32_t interrupted = *pc;
     const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
-    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, interrupted, handler) !=
-        DQ_GUEST_IRQ_ENTERED) {
+    g_irq_verdict =
+        dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, interrupted, handler);
+    if (g_irq_verdict != DQ_GUEST_IRQ_ENTERED) {
         return false;
     }
     g_irq_gen_pc = interrupted;
@@ -1105,10 +1118,19 @@ static void take_latched_irq(void) {
         return;
     }
     const uint32_t handler = bus_read_u32_slow(DQ_GUEST_IRQ_HANDLER_PTR);
-    if (dq_guest_irq_enter(&g_ds_io.regs.irq, cpu, g_irq_deliver_pc, handler) !=
-        DQ_GUEST_IRQ_ENTERED) {
+    g_irq_verdict = dq_guest_irq_enter(&g_ds_io.regs.irq, cpu,
+                                       g_irq_deliver_pc, handler);
+    if (g_irq_verdict != DQ_GUEST_IRQ_ENTERED) {
+        /* A refusal is a fact, not a stop: remember it and carry on from the
+         * instruction that was about to run, so the two halves stay identical
+         * (CTR-210). */
+        g_irq_refused_mask =
+            g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq);
+        const unsigned rthumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;
+        call_generated_at(g_irq_deliver_pc | rthumb);
         return;
     }
+    g_irq_refused_mask = 0;
     g_irq_gen_pc = g_irq_deliver_pc;
     g_irq_gen_insns = g_irq_deliver_insns;
     ++g_irq_entries;
@@ -1336,7 +1358,7 @@ RefResult run_reference() {
            !g_unmapped_io && !g_service_boundary &&
            steps < kReferenceStepLimit) {
         if (g_irq_entry_enabled && (cpu.cpsr.mode & 0x1Fu) != 0x12u &&
-            !cpu.cpsr.i) {
+            !cpu.cpsr.i && cpu.banked_sp[armv4t::Bank_IRQ] != 0u) {
             const uint32_t pending =
                 (g_ds_io.regs.irq.ime & 1u) != 0u
                     ? (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq))
@@ -1794,6 +1816,15 @@ int main(int argc, char** argv) {
     if (g_irq_entry_enabled) {
         std::printf(" gen_pc=0x%08X gen_at=%llu ref_pc=0x%08X ref_at=%u",
                     g_irq_gen_pc, g_irq_gen_insns, g_irq_ref_pc, g_irq_ref_steps);
+    }
+    /* Where the guest keeps its banked stacks (CTR-210). The reset path writes
+     * SP in IRQ mode at 0x02000840, so an entry that pushes to 0xFFFFFFFC means
+     * this bank did not keep that write. */
+    std::printf(" sp=user:0x%08X svc:0x%08X irq:0x%08X sw_to_irq=%u",
+                g_cpu.banked_sp[0], g_cpu.banked_sp[3], g_cpu.banked_sp[2],
+                g_dbg_sw_to_irq);
+    if (g_irq_verdict != DQ_GUEST_IRQ_ENTERED) {
+        std::printf(" refused=%s", dq_guest_irq_entry_name(g_irq_verdict));
     }
     nl_err();
     std::printf("ipc: sent=%u taken=%u send=%u dropped=%u",

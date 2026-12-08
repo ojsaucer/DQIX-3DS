@@ -9,6 +9,48 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-210 — the IRQ stack is firmware-supplied and absent from every file we hold
+- Owner: runtime. Status: **verified-host** for the analysis; the refusal is
+  `implemented-unverified` on hardware.
+- **The guest does write an IRQ stack — but not on this path.** The crt0 does it
+  at `0x02000830`–`0x02000850`: `msr CPSR_c,#0x12` (SVC→IRQ), `ldr r0,[0x02000930]`,
+  `add r0,#0x3FC0`, `sub r0,#0x40`, `sub sp, r0, #4`, then bit-2 alignment. That
+  block sits **after** `bl 0x02000AB0` at `0x02000814`, and the measured run never
+  reaches it: `sw_to_irq=0`, `sp=user:0x027E3AD0 svc:0x00000000 irq:0x00000000`.
+  The user SP in that reading is the harness's own synthetic stack, so**no banked
+  stack is set anywhere in this run**. The banked-SP path is not the culprit: zero
+  transitions into IRQ mode happened at all (the shim's counter is only bumped on
+  a real bank switch), so nothing overwrote a value the guest had written.
+- **Both consumers of SP_irq expect the firmware to have supplied it.**
+  - BIOS9 IRQ vector `0xFFFF0018` → `0xFFFF0274`, whose first instruction is
+    `push {r0,r1,r2,r3,ip,lr}`; it then reads the ITCM base through CP15 and jumps
+    to the guest word there.
+  - The guest's own trampoline at `0x01FF8000` (the value the crt0 stores at
+    `0x027E3FFC`) starts with `push {lr}`, and its first store landed at
+    `0xFFFFFFFC` — the observed `unmapped io: addr=0xFFFFFFFC pc=0x01FF8004`.
+  - Those are the only SP consumers reached; no instruction in the 4 KiB BIOS9
+    dump writes SP_irq (`0xFFFF00C0` loads SP from `0x027FFD9C` on the
+    exception-dump path, not for IRQ).
+- **Data gap, named:** the value of SP_irq at game launch comes from the
+  firmware/boot chain, which is not in this workspace (only the 4 KiB ARM9 BIOS
+  is). It is not derivable from the guest image, and a fabricated value would be
+  indistinguishable from a guess.
+- **What the port does instead of guessing:** `dq_guest_irq_enter` now refuses
+  with `DQ_GUEST_IRQ_REFUSED_NO_STACK` (`"no-irq-stack"`) when the IRQ bank's SP
+  is still 0, and the harness's reference half applies the same rule, so a run
+  reports `irq: … refused=no-irq-stack` rather than executing into an unmapped
+  address. A refusal is remembered for exactly the pending mask that caused it
+  and the run resumes from the instruction that was about to execute, so the two
+  halves stay identical instead of stalling at the refusal point.
+- **Measured on the same card+BIOS9 run:** `irq: ie=0x00040000 if=0x00040000
+  ime=1 entry=on irqs=0 … sp=user:0x00000000 svc:0x00000000 irq:0x00000000
+  sw_to_irq=0 refused=no-irq-stack`, `compare: registers=PASS cpsr=PASS
+  memory=PASS dispatch=PASS completion=PASS wait=n/a insns=PASS
+  (601346/601346)`, both halves stopping at PC `0x02000466` with memory hash
+  `1B435354`, boundary gate PASS. Was: `unmapped io: addr=0xFFFFFFFC
+  pc=0x01FF8004`. Tests: **276,181 checks / 0 failures**, including the refusal,
+  its name, and the unchanged entry behaviour once a stack is present.
+
 ### CTR-209 — one delivery boundary for both halves; `--irq-entry` now PASSES
 - Owner: runtime. Status: **verified-host**. The CTR-208 failure is fixed and
   the gate is green.

@@ -179,6 +179,12 @@ typedef enum dq_guest_irq_entry_result {
     DQ_GUEST_IRQ_MASKED_IME,         /* IME bit 0 clear */
     DQ_GUEST_IRQ_MASKED_IE,          /* IE & IF has no bit */
     DQ_GUEST_IRQ_REFUSED_NO_HANDLER, /* handler address is 0: no trampoline */
+    /* The IRQ bank's SP is still 0, so the handler's first push would write at
+     * 0xFFFFFFFC (CTR-210). On hardware the BIOS IRQ entry pushes to SP_irq
+     * before it jumps to the guest's trampoline, so this stack is supplied by
+     * the firmware, not by the guest on this path; the port refuses rather than
+     * guess a value. */
+    DQ_GUEST_IRQ_REFUSED_NO_STACK,
     DQ_GUEST_IRQ_REFUSED_STATE       /* NULL irq, or invalid CPU state */
 } dq_guest_irq_entry_result;
 

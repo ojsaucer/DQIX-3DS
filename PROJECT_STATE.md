@@ -151,10 +151,17 @@ taken. The reference tests the same condition at the same place, and the
 return-address off-by-one (the generated half built LR one instruction early)
 is gone.
 
-The run now stops on a model gap, identical on both sides:
-`unmapped io: addr=0xFFFFFFFC pc=0x01FF8004` — the guest's ITCM IRQ trampoline
-pushes to an **uninitialised IRQ-mode stack** (`SP_irq = 0`). Nothing has
-written SP_irq by this point in the reset path.
+The run used to stop on `unmapped io: addr=0xFFFFFFFC pc=0x01FF8004`: the
+guest's ITCM IRQ trampoline pushes to an unset IRQ-mode stack. Measured cause
+(CTR-210): the guest *does* set SP_irq, at `0x02000830`–`0x02000850`, but that
+block sits after `bl 0x02000AB0` at `0x02000814` and the run never reaches it
+(`sw_to_irq=0`, all three banked SPs 0). Both consumers of SP_irq expect the
+**firmware** to have supplied it — the BIOS9 entry `0xFFFF0274` pushes first,
+and so does the guest trampoline at `0x01FF8000` — and that value is not in any
+file this project holds. The port therefore refuses the entry by name
+(`refused=no-irq-stack`) and resumes, instead of executing into 0xFFFFFFFC; the
+run continues to the normal stop with every comparison passing (601,346
+instructions).
 
 ## Card window (2026-12-08, CTR-206)
 

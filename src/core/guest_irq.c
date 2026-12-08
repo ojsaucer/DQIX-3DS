@@ -175,6 +175,8 @@ const char *dq_guest_irq_entry_name(dq_guest_irq_entry_result result) {
         return "masked-ie";
     case DQ_GUEST_IRQ_REFUSED_NO_HANDLER:
         return "no-handler";
+    case DQ_GUEST_IRQ_REFUSED_NO_STACK:
+        return "no-irq-stack";
     case DQ_GUEST_IRQ_REFUSED_STATE:
         return "invalid-state";
     }
@@ -199,6 +201,14 @@ dq_guest_irq_entry_result dq_guest_irq_enter(dq_guest_irq *irq,
     }
     if (handler == 0u) {
         return DQ_GUEST_IRQ_REFUSED_NO_HANDLER;
+    }
+    /* Both the BIOS IRQ entry (0xFFFF0274 `push {r0,r1,r2,r3,ip,lr}`) and the
+     * guest's own trampoline (0x01FF8000 `push {lr}`) push before doing anything
+     * else, so entering with an unset IRQ bank SP sends the first store to
+     * 0xFFFFFFFC. The stack is the firmware's to supply and no file this project
+     * holds defines it (CTR-210), so refuse with a name instead of guessing. */
+    if (cpu->banked_sp[dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ)] == 0u) {
+        return DQ_GUEST_IRQ_REFUSED_NO_STACK;
     }
 
     const uint32_t saved_cpsr = cpu->cpsr;

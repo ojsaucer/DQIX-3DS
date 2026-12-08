@@ -1449,6 +1449,9 @@ TEST_CASE(test_interp_irq_entry_at_boundary) {
     CHECK(dq_cpu_init(&cpu));
     cpu.cpsr = 0x13u; /* SVC, I clear */
     cpu.r[15] = 0x027E0000u;
+    /* The firmware-supplied IRQ stack: the BIOS entry and the guest trampoline
+     * push to it before anything else (CTR-210). */
+    cpu.banked_sp[DQ_CPU_BANK_IRQ] = 0x027E3F00u;
     CHECK(dq_interp_init(&it, &cpu, &dtcm_bus));
     it.stop_pc = 0x027E0018u;
     CHECK(dq_bus_write32(&dtcm_bus, 0x027E0000u, 0xE3A00001u)); /* mov r0,#1 */

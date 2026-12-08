@@ -788,6 +788,8 @@ TEST_CASE(test_ds_io_ipc_receive_raises_the_fifo_irq) {
     dq_guest_cpu cpu;
     CHECK(dq_cpu_init(&cpu));
     cpu.cpsr = 0x13u; /* SVC, I clear */
+    /* The firmware-supplied IRQ stack the BIOS entry pushes to (CTR-210). */
+    cpu.banked_sp[DQ_CPU_BANK_IRQ] = 0x027E3F00u;
     CHECK_EQ_INT(dq_guest_irq_enter(&io.irq, &cpu, 0x020D184Cu, 0x01FF8000u),
                  DQ_GUEST_IRQ_ENTERED);
     CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_IRQ);

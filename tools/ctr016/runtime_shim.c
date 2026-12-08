@@ -18,6 +18,10 @@
 
 #include "dqix3ds/memory.h"
 
+/* Counts mode switches into IRQ mode, so a banked stack the guest wrote can be
+ * told apart from one it never wrote (CTR-210). Defined by the harness. */
+extern unsigned g_dbg_sw_to_irq;
+
 /* Mode -> bank. User (0x10) and System (0x1F) share the user bank. */
 static unsigned mode_to_bank(uint32_t cpsr) {
     switch (cpsr & 0x1Fu) {
@@ -125,6 +129,7 @@ void runtime_msr_cpsr(uint32_t value, uint32_t mask) {
     if (old_bank != new_bank) {
         bank_out(old_bank);
         bank_in(new_bank);
+        if (new_bank == 2u) ++g_dbg_sw_to_irq;
     }
 }
 

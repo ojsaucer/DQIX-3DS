@@ -22,6 +22,9 @@ TEST_CASE(test_guest_irq_entry_builds_the_exception_state) {
     cpu.cpsr = 0x1Fu; /* System mode, I clear */
     cpu.r[13] = 0x027E1000u;
     cpu.r[14] = 0x02000FF0u; /* the caller's LR must survive in its bank */
+    /* The firmware-supplied IRQ stack: both the BIOS entry and the guest's
+     * trampoline push before doing anything else (CTR-210). */
+    cpu.banked_sp[DQ_CPU_BANK_IRQ] = 0x027E3F00u;
 
     irq.ime = 1u;
     irq.ie = DQ_GUEST_IF_TIMER0;
@@ -85,6 +88,17 @@ TEST_CASE(test_guest_irq_entry_is_masked) {
     CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0u),
                  DQ_GUEST_IRQ_REFUSED_NO_HANDLER);
     CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, 0x1Fu);
+
+    /* No IRQ stack yet: the handler's first push would go to 0xFFFFFFFC, so the
+     * entry is refused with a name instead of corrupting memory (CTR-210). */
+    cpu.banked_sp[DQ_CPU_BANK_IRQ] = 0u;
+    CHECK_EQ_INT(dq_guest_irq_enter(&irq, &cpu, 0x02001000u, 0x01FF8000u),
+                 DQ_GUEST_IRQ_REFUSED_NO_STACK);
+    CHECK_EQ_STR(dq_guest_irq_entry_name(DQ_GUEST_IRQ_REFUSED_NO_STACK),
+                 "no-irq-stack");
+    CHECK_EQ_INT(cpu.cpsr & DQ_CPSR_MODE_MASK, 0x1Fu);
+    CHECK_EQ_INT(cpu.r[15], 0u);
+    cpu.banked_sp[DQ_CPU_BANK_IRQ] = 0x027E3F00u;
 
     /* No CPU / no model. */
     CHECK_EQ_INT(dq_guest_irq_enter(&irq, NULL, 0x02001000u, 0x01FF8000u),
