@@ -9,6 +9,55 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-205 — the reset path completes: the blocker was a card read, not the bank
+- Owner: runtime. Status: **verified-host** for the differential run; the card
+  window does not exist on the console yet, so nothing here is a hardware result.
+- **Correction to CTR-201/CTR-202.** `completion=FAIL` at the bounded wait was
+  read as the two sides disagreeing. It is not: the harness reports completion
+  FAIL when *neither* side completed, and `wait=PASS` is its explicit verdict
+  for "both stopped at the same bound with the same PC and count"
+  (`tools/ctr016/harness.cpp`: the gate accepts `completion || wait_match`). The
+  gate's own line always said `PASS (bounded wait at 0x020C9D58)`. Objective 4's
+  "discrepancy" was a misreading of a designed verdict, now corrected.
+- **The real stall, named with a number.** The same gate reports
+  `dma: transfers=0 units=0 refusals=2`, and the new named refusal says why:
+  `refused=access at=0x08000080 w=0` — the guest's synchronous DMA **reads the
+  card image's ROM header** (`0x08000000 + 0x80`), and no card window is mapped.
+  The transfer is refused, enable stays set, and the guest spins at the
+  `0x020C9D58` poll until the step bound. So CTR-202's hardware run was the same
+  spin, not crt0 progress: its 2.4 M instructions were the poll loop.
+- **With the card mapped, the reset path completes.**
+  `check_reset_path.sh --card roms/…(USA).ens.nds`:
+
+  | | generated | reference |
+  |---|---|---|
+  | instructions | 600,262 | 600,262 |
+  | PC | `0x020CA41C` | `0x020CA41C` |
+  | R0 / R14 | `0xFFFF0024` / `0x020D1820` | identical |
+  | memory hash | `6F4F798B` | `6F4F798B` |
+
+  `compare: registers=PASS cpsr=PASS memory=PASS dispatch=PASS completion=PASS
+  insns=PASS (600262/600262)` and `CTR-016 exact-size boundary: PASS` with no
+  bounded-wait caveat. `dma: transfers=1 units=32` is exactly the 64-byte header
+  copy. Both banks took part (601 entries, 584 exchanges, 0 misses).
+- **The next stop is named too:** `unmapped io: addr=0xFFFF0020 pc=0x020CA41C`
+  — the guest reads the BIOS9 window, which the gate maps only with `--bios9`.
+  That is a data question (a BIOS9 dump the workspace does not carry), not a
+  coverage hole.
+- **What it means.** The ARM9+ITCM banks execute the entire reset path to a
+  terminal stop, differentially identical to the reference interpreter, once the
+  card is present. The console package cannot do this yet because it has no card
+  window; that is the next structural task and it needs a data-source decision
+  (below), not more banking.
+- Instrumentation kept: `dq_ds_dma_refusal` names every refusal site
+  (`start-mode`, `irq-on-end`, `no-memory`, `zero-length`, `misaligned`,
+  `source-control`, `access`) and records the address and direction of a refused
+  access; the harness prints `dma: transfers=… refusals=… refused=<name>
+  at=0x… w=…`. Tests: **276,106 checks / 0 failures**.
+- One refusal remains in the completing run: `at=0x00000000 w=0`, a channel
+  enabled with a zero source that never blocks execution. Left as a named
+  refusal rather than given an invented behaviour.
+
 ### CTR-204 — the lookup is not the cost, so the frame gets four times the guest work
 - Owner: runtime. Status: **verified-host** for the dispatch measurement and the
   host suite; the larger slice is **implemented-unverified** until OA-029.

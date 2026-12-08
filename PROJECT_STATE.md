@@ -133,6 +133,21 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
+## The reset path completes (2026-12-08, CTR-205)
+
+With the card image mapped (`check_reset_path.sh --card …(USA).nds`) the ARM9 +
+ITCM banks run the whole reset path to a terminal stop and match the reference
+exactly: **600,262 instructions**, PC `0x020CA41C`, memory hash `6F4F798B`,
+`registers/cpsr/memory/dispatch/completion/insns` all PASS.
+
+Without the card the same run stalls: the guest's synchronous DMA reads the ROM
+header at `0x08000080`, the bus refuses it (`refused=access at=0x08000080 w=0`),
+enable never clears, and the guest spins at the `0x020C9D58` poll. CTR-202's
+hardware 2.4 M instructions were that spin, not startup progress.
+
+Next stop, also named: `unmapped io: addr=0xFFFF0020 pc=0x020CA41C` — a BIOS9
+window read, which needs a BIOS9 dump rather than more banking.
+
 ## Frame budget and dispatch frequency (2026-12-08, CTR-204)
 
 Dispatch frequency, measured on the gate's generated run: 593 resolved entries
