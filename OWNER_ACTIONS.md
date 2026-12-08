@@ -836,3 +836,22 @@ Marked resolved only when evidence exists in the repository.
   needed; no ROM or save is involved.
 - **Do not:** treat any emulator run as hardware evidence, or have an agent
   fabricate the IPC reply to move the stop — ADR-015 forbids it.
+
+## OA-024 — Rewrite the public history that still contains game-derived binaries
+
+- **ID / status:** OA-024 / **open** (raised 2026-12-07).
+- **What you need to decide or do:** CTR-167 withdrew `dist/dqix3ds-smoke.3dsx`
+  and `dist/dqix3ds-smoke.cia` from the current tree, because a smoke build is
+  linked with `SMOKE_BANK` and therefore embeds recompiled code generated from
+  your ROM. `git rm --cached` stops future distribution; it does not remove the
+  blobs from history, and this repository is **public** (OA-021). Anyone who
+  cloned or forked has them.
+- **Options:**
+  1. Rewrite history and force-push (`git filter-repo --path
+     dist/dqix3ds-smoke.3dsx --path dist/dqix3ds-smoke.cia --invert-paths`),
+     accepting that every clone must be re-cloned. Recommended if the repo stays
+     public.
+  2. Make the repository private (OA-021) and leave history as it is.
+  3. Leave both as they are, accepting the distribution.
+- **What agents cannot do:** force-push over rewritten history, delete forks, or
+  change repository visibility. All three need your GitHub account.

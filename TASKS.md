@@ -46,6 +46,26 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-167 — public smoke binaries carry game-derived code and are withdrawn
+- Owner: coordinator. Status: **accepted** (remediation done; history needs the
+  owner, OA-024).
+- Audit of every tracked build product against the contract's ban on
+  distributing generated game-derived code:
+  - `dist/dqix3ds.3dsx`, `dist/dqix3ds.cia`, `dqix3ds.elf` — clean. They come
+    from the default `make`, which links a generated bank **only** when
+    `SMOKE_BANK`/`BANK` is set (`Makefile:42-73`); `nm` finds no bank symbols.
+  - `dist/dqix3ds-smoke.3dsx` (216,912 B, sha256 `adfbb313…`) and
+    `dist/dqix3ds-smoke.cia` (177,088 B, sha256 `d509fb1c…`) — **not clean**.
+    Both were linked through `SMOKE_BANK`, so they embed recompiled ARM9 code
+    generated from the owner's ROM, and both were tracked in a public repo.
+- Remediation: both files are removed from the index (`git rm --cached`), stay
+  local for provenance, and are named in `.gitignore` so a later `git add`
+  cannot re-add them. `dist/SHA256SUMS` now lists only the two distributed
+  products; the records rows say "local only, not distributed" and the restore
+  procedure no longer promises them. `records-artifacts` PASS.
+- Still open: the bytes remain in the repository **history** and in forks or
+  clones, which cannot be fixed from a working copy. Raised as OA-024.
+
 ### M3-004 — the reference half takes the DS exception; both halves now enter, and differ by 19 instructions
 - Owner: coordinator. Status: **implemented-unverified** (the opt-in comparison
   fails); the default gate is unaffected.

@@ -40,12 +40,13 @@ __pycache__/
 # without a compiler. Everything else in dist/ is a convenience copy.
 !dist/dqix3ds.3dsx
 !dist/dqix3ds.cia
-# The M2 smoke build is the package that was installed once, and the records
-# name it by size and hash (PROJECT_STATE artifact rows, dist/SHA256SUMS). It is
-# tracked so a clean clone carries the evidence the records point at:
-# `scripts/check_records_artifacts.sh` fails in a clone without it.
-!dist/dqix3ds-smoke.3dsx
-!dist/dqix3ds-smoke.cia
+# The M2 smoke build is NOT distributed (CTR-167): it was linked with
+# SMOKE_BANK, so it contains recompiled code generated from the owner's ROM,
+# which the contract forbids committing or uploading. The file stays in a local
+# `dist/` for provenance; it is listed here so a later `git add` cannot pick it
+# up again.
+dist/dqix3ds-smoke.3dsx
+dist/dqix3ds-smoke.cia
 # The linked ELF is the artifact PROJECT_STATE hashes and the ELF audit reads;
 # without it a clone cannot verify that row and `make check`'s records gate
 # reports it as a missing file.
