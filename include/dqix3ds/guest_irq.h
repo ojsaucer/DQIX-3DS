@@ -157,6 +157,23 @@ void dq_guest_irq_advance(dq_guest_irq *irq, uint32_t guest_cycles);
 /* Gated request mask, lowest pending source, and the full step decision. */
 uint32_t dq_guest_irq_pending(const dq_guest_irq *irq);
 uint32_t dq_guest_irq_next(const dq_guest_irq *irq);
+
+/* Where the guest's crt0 reads the base it builds its stacks from: the word at
+ * 0x02000930 holds the DTCM base (0x027E0000 in the USA image). */
+#define DQ_GUEST_IRQ_STACK_CONST_PTR 0x02000930u
+
+/* The IRQ-mode SP the guest's own crt0 computes, from that base word.
+ *
+ * 0x02000830-0x02000850 is `msr cpsr_c,#0x12` (SVC->IRQ), `ldr r0,[0x02000930]`,
+ * `add r0,#0x3FC0`, `sub r0,#0x40`, `sub sp,r0,#4`, then a bit-2 alignment
+ * step. With the USA image's base the result is 0x027E3F7C, whose bit 2 is set,
+ * so the align branch is not taken. Returns 0 for a zero base, which lets the
+ * caller keep the `no-irq-stack` refusal instead of entering with a bad bank.
+ *
+ * This is the guest's arithmetic, not a chosen value: the firmware supplies
+ * SP_irq before the entry point, and the reset path reaches its first interrupt
+ * (WaitByLoop, 0x02000466) before this block runs (CTR-210/211). */
+uint32_t dq_guest_irq_stack_from_constants(uint32_t dtcm_base);
 dq_guest_irq_step_info dq_guest_irq_step(dq_guest_irq *irq,
                                         uint32_t guest_cycles, bool cpsr_i);
 

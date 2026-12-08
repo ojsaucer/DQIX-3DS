@@ -760,6 +760,21 @@ const NdsDispatchEntry* lookup_dispatch(uint32_t pc, unsigned thumb) {
  * instruction (the refusal does not change on its own). */
 static uint32_t g_irq_refused_mask = 0;
 
+// The IRQ stack the guest's own crt0 installs (CTR-211). At 0x02000830-0x02000850
+// it switches to IRQ mode and computes SP from constants in its own image:
+//   [0x02000930] = 0x027E0000 (DTCM base), + 0x3FC0, - 0x40, - 4, and the
+//   bit-2 alignment step. 0x027E0000 + 0x3FC0 - 0x40 - 4 = 0x027E3F7C, whose
+//   bit 2 is set, so the align branch is not taken.
+// The firmware supplies SP_irq before the game's entry point, and this run
+// reaches its first interrupt (WaitByLoop, 0x02000466) before the crt0's own
+// stack block, so both halves seed the value the guest itself computes rather
+// than an invented pointer. A zero base leaves the bank unset, which keeps the
+// "no-irq-stack" refusal for images without that constant.
+static uint32_t guest_irq_stack_from_image(void) {
+    const uint32_t base = bus_read_u32_slow(DQ_GUEST_IRQ_STACK_CONST_PTR);
+    return dq_guest_irq_stack_from_constants(base);
+}
+
 static bool irq_would_deliver(void) {
     if ((g_cpu.cpsr & DQ_CPSR_I_BIT) != 0u) return false;
     if ((g_cpu.cpsr & 0x1Fu) == 0x12u) return false;
@@ -1274,6 +1289,7 @@ GenResult run_generated() {
     g_step_limit_hit = false;
     init_generated_bus();
     fixture(g_mem.data());
+    g_cpu.banked_sp[2] = guest_irq_stack_from_image();
 
     call_generated_at(g_start);
 
@@ -1351,6 +1367,7 @@ RefResult run_reference() {
     cpu.R[15] = g_start;
     cpu.cpsr.mode = 0x10;
     cpu.thumb = false;
+    cpu.banked_sp[armv4t::Bank_IRQ] = guest_irq_stack_from_image();
 
     unsigned steps = 0;
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u) &&

@@ -256,6 +256,17 @@ static bool take_irq(void) {
     if (!cpu) {
         return false;
     }
+    /* The firmware supplies SP_irq before the game's entry point, and the reset
+     * path reaches its first interrupt before the crt0's own stack block runs
+     * (CTR-210/211). Seed the bank with the value that block would install,
+     * derived from the guest's own constant word — never a chosen number. */
+    if (cpu->banked_sp[DQ_CPU_BANK_IRQ] == 0u) {
+        uint32_t base = 0u;
+        if (dq_bus_read32(&g_game_bus, DQ_GUEST_IRQ_STACK_CONST_PTR, &base)) {
+            cpu->banked_sp[DQ_CPU_BANK_IRQ] =
+                dq_guest_irq_stack_from_constants(base);
+        }
+    }
     const uint32_t interrupted_cpsr = cpu->cpsr;
     const uint32_t return_address =
         cpu->r[15] +

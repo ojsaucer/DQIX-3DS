@@ -183,6 +183,19 @@ const char *dq_guest_irq_entry_name(dq_guest_irq_entry_result result) {
     return "unknown";
 }
 
+uint32_t dq_guest_irq_stack_from_constants(uint32_t dtcm_base) {
+    if (dtcm_base == 0u) {
+        return 0u;
+    }
+    /* The crt0's own operands: +0x3FC0, -0x40, -4 (0x02000838-0x02000840). */
+    uint32_t sp = dtcm_base + 0x3FC0u - 0x40u - 4u;
+    /* `tst sp,#4; beq ...; sub sp,sp,#4` (0x02000844-0x02000850). */
+    if ((sp & 4u) == 0u) {
+        sp -= 4u;
+    }
+    return sp;
+}
+
 dq_guest_irq_entry_result dq_guest_irq_enter(dq_guest_irq *irq,
                                              dq_guest_cpu *cpu,
                                              uint32_t interrupted_pc,

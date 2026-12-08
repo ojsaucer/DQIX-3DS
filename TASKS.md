@@ -9,6 +9,44 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
 70 entries — is archived verbatim in `docs/archive/TASKS_COMPLETED.md`;
 `PROJECT_STATE.md` carries the state that work left behind.
 
+### CTR-211 — SP_irq resolved from the guest's own constants; the first interrupt is taken, handled and acknowledged
+- Owner: runtime. Status: **verified-host**. The value is the guest's own
+  arithmetic, not a chosen number, and the same function serves the harness and
+  the CTR runtime (priority 1 and 2 of the new directive).
+- **Evidence for the value.** At `0x02000830`–`0x02000850` the crt0 switches to
+  IRQ mode and computes SP from constants in its own image:
+  `ldr r0,[0x02000930]` = **0x027E0000** (DTCM base), `add #0x3FC0`,
+  `sub #0x40`, `sub sp,r0,#4`, then `tst sp,#4` alignment. 0x027E0000 + 0x3FC0
+  - 0x40 - 4 = **0x027E3F7C**, bit 2 set, so the align branch is not taken. The
+  neighbouring constant `[0x02000934]` = 0x400 is the SVC→System delta, which
+  cross-checks the reading of that pool.
+- **One implementation, two consumers.** `dq_guest_irq_stack_from_constants()`
+  in `src/core/guest_irq.c` holds the arithmetic and the pool address
+  (`DQ_GUEST_IRQ_STACK_CONST_PTR`). The harness calls it, and the CTR runtime's
+  `take_irq()` seeds the bank with it when the bank is still 0 and the constant
+  is present. A zero base still yields 0, so the `no-irq-stack` refusal remains
+  for images without that pool.
+- **Measured on the card+BIOS9 run (`--irq-entry`, all categories PASS):**
+
+  | | value |
+  |---|---|
+  | exception entered at | `0x020CAF0C`, instruction **601,327** (both halves) |
+  | IRQ stack seeded | `0x027E3F7C` |
+  | after the handler pushed | `R13 = 0x027E3F78` |
+  | IF after the handler | `0x00000000` — the request was **acknowledged** |
+  | | `irqs=1`, memory hash `A616C437` (the handler wrote), identical both sides |
+  | run advanced to | **601,349** instructions, PC `0x020CAF1C`, all PASS |
+
+  The guest's own dispatcher ran: the trampoline at `0x01FF8000` pushed `LR`, the
+  handler acknowledged the IPC interrupt, and the halves stayed instruction-
+  identical throughout. Previous boundary: refused entry at `0x01FF8004` with the
+  first store to `0xFFFFFFFC`.
+- **New boundary, named:** the run now stops on a dispatch miss at `0x020CAF1C`
+  (`bxeq lr`, mid-function) — the bank's extent for the covering function ends at
+  `0x020CAF18`, and 602 dispatch entries were derived from the miss run. The
+  **return** half of the interrupt therefore has not been observed yet; that is
+  the next thing to reach.
+
 ### CTR-210 — the IRQ stack is firmware-supplied and absent from every file we hold
 - Owner: runtime. Status: **verified-host** for the analysis; the refusal is
   `implemented-unverified` on hardware.

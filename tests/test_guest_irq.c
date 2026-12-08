@@ -108,6 +108,17 @@ TEST_CASE(test_guest_irq_entry_is_masked) {
     CHECK_EQ_INT(DQ_GUEST_IRQ_HANDLER_PTR, 0x027E3FFCu);
 }
 
+TEST_CASE(test_guest_irq_stack_from_constants) {
+    /* The USA image's DTCM base, and the crt0's own operands (CTR-211). */
+    CHECK_EQ_INT(dq_guest_irq_stack_from_constants(0x027E0000u), 0x027E3F7Cu);
+    CHECK_EQ_INT(dq_guest_irq_stack_from_constants(0u), 0u);
+    /* 0x027E0008 -> 0x027E3F84, bit 2 set: no align step, like the real base. */
+    CHECK_EQ_INT(dq_guest_irq_stack_from_constants(0x027E0008u), 0x027E3F84u);
+    /* 0x027E0004 -> 0x027E3F80, bit 2 clear: the align step subtracts 4. */
+    CHECK_EQ_INT(dq_guest_irq_stack_from_constants(0x027E0004u), 0x027E3F7Cu);
+    CHECK_EQ_INT(DQ_GUEST_IRQ_STACK_CONST_PTR, 0x02000930u);
+}
+
 TEST_CASE(test_guest_irq_reset_values) {
     dq_guest_irq irq;
     dq_guest_irq_init(&irq);
@@ -338,6 +349,7 @@ TEST_CASE(test_guest_timer_out_of_range_index_is_ignored) {
 void test_guest_irq_all(void) {
     test_guest_irq_entry_builds_the_exception_state();
     test_guest_irq_entry_is_masked();
+    test_guest_irq_stack_from_constants();
     test_guest_irq_reset_values();
     test_guest_timer_start_edge_loads_reload();
     test_guest_timer_prescaler();

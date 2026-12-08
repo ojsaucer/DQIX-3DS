@@ -133,7 +133,7 @@ Evidence: `benchmarks/2026-12-08-dqix3ds-report.cia-7a43dd0.json` and its
 `.prev`/trace companions. Next: link the ITCM bank beside the ARM9 bank, and
 carry the loop's guest PC and fault in the `guest` object.
 
-## Interrupt boundary unified (2026-12-08, CTR-209)
+## Interrupt stack resolved from the guest image (2026-12-08, CTR-211)
 
 With card + BIOS9 mapped the reset path runs **601,346 instructions** and both
 sides agree exactly (`completion=PASS`, all categories PASS), parking with a
@@ -158,10 +158,20 @@ block sits after `bl 0x02000AB0` at `0x02000814` and the run never reaches it
 (`sw_to_irq=0`, all three banked SPs 0). Both consumers of SP_irq expect the
 **firmware** to have supplied it — the BIOS9 entry `0xFFFF0274` pushes first,
 and so does the guest trampoline at `0x01FF8000` — and that value is not in any
-file this project holds. The port therefore refuses the entry by name
-(`refused=no-irq-stack`) and resumes, instead of executing into 0xFFFFFFFC; the
-run continues to the normal stop with every comparison passing (601,346
-instructions).
+file this project holds. The port refuses the entry by name
+(`refused=no-irq-stack`) and resumes rather than executing into 0xFFFFFFFC.
+
+**Resolved (CTR-211):** the crt0's own arithmetic is the evidence — DTCM base
+`0x027E0000` from `[0x02000930]`, `+0x3FC0`, `-0x40`, `-4`, bit-2 alignment —
+which gives **SP_irq = 0x027E3F7C**. `dq_guest_irq_stack_from_constants()` holds
+that arithmetic once and serves both the harness and the CTR runtime's
+`take_irq()`. With it the run takes the interrupt at `0x020CAF0C` (601,327) on
+both halves, the guest's trampoline pushes to `0x027E3F7C`, the handler
+**acknowledges** the request (`IF 0x00040000 → 0`), the memory hash moves to
+`A616C437` identically on both sides, and the run advances to **601,349
+instructions**, stopping on a dispatch miss at the new boundary `0x020CAF1C`
+with every comparison passing. The interrupt is executed and handled; its
+**return** is the next thing to reach.
 
 ## Card window (2026-12-08, CTR-206)
 
