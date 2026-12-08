@@ -120,6 +120,23 @@ bool dq_spr_view_run(void) {
            (unsigned long long)hash);
     printf("sprite  drawing on the bottom screen with citro2d\n");
 
+    /* citro2d presents a GPU_RGBA8 target with GX_TRANSFER_OUT_FORMAT(RGB8),
+     * i.e. four bytes per pixel, but dq_display_init() boots both screens as
+     * RGB565 for the M1 pattern path. Writing 1280 bytes per row into a
+     * 640-byte framebuffer scrambles the whole screen, which is what the first
+     * two hardware photos showed: interference everywhere rather than a clear
+     * background with a sprite on it (CTR-174). The format has to match before
+     * any target exists. */
+    const GSPGPU_FramebufferFormat was = gfxGetScreenFormat(GFX_BOTTOM);
+    if (was != GSP_BGR8_OES) {
+        /* The switch reallocates both framebuffers at 4 bytes per pixel; GSP is
+         * re-pointed by the swap C3D_FrameEnd performs, so no present is needed
+         * here and presenting now would only flash uninitialised memory. */
+        gfxSetScreenFormat(GFX_BOTTOM, GSP_BGR8_OES);
+        printf("sprite  bottom framebuffer %s -> BGR8 (citro2d presents 4 bytes/px)\n",
+               was == GSP_RGB565_OES ? "RGB565" : "other");
+    }
+
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
     C2D_Prepare();

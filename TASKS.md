@@ -46,6 +46,40 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-174 — the noise was the bottom framebuffer's format, not the sprite
+- Owner: coordinator. Status: fix `implemented-unverified` on the console.
+- **The second photo kept the same top line** (`24x24 rgba_fnv=0xA0AC41079DF7A2EB`)
+  and the same full-screen interference, so the decoded data was still right and
+  the tiling was still not the cause. The installed title's content is
+  **170,496 B**, exactly the package's `content_size`, with the TMD at
+  `00000007` — so the CTR-173 build is what ran, and CTR-173 is not the bug.
+- **The cause, from the libraries' own source.** `C2D_CreateScreenTarget`
+  presents with `GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8)` — citro3d writes
+  **four bytes per pixel** into the LCD framebuffer. `dq_display_init()` calls
+  `gfxInit(GSP_RGB565_OES, GSP_RGB565_OES, false)` for the M1 pattern path, so
+  the bottom framebuffer is two bytes per pixel and libctru's
+  `gfxPresentFramebuffer` derives its stride from that format. A 1280-byte row
+  written into a 640-byte buffer is scanned out as interference across the whole
+  screen — which is precisely what both photos show, including why the hardware
+  background colour is nowhere to be seen.
+- **The fix.** Before any target exists, `spr_view.c` switches the bottom screen
+  to `GSP_BGR8_OES` when it is not already; `C3D_FrameEnd`'s own swap then
+  re-points the GSP at the reallocated 4bpp buffers with the right stride, so no
+  extra present is needed (an extra one would only flash uninitialised memory).
+  The top screen keeps its RGB565 console, which is why the diagnostics stayed
+  readable throughout.
+- **Attribution is now the weak point, again (CTR-172).** This build's
+  `content_size` is still 170,496 B, identical to the last one, so the installed
+  `.app` size no longer separates the two packages. The only marker is the new
+  console line `sprite  bottom framebuffer RGB565 -> BGR8 (citro2d presents 4
+  bytes/px)`: if the next photo shows it, this build ran; if it is absent, the
+  previous package is still installed. That is a worse situation than a build
+  stamp in the report, and CTR-172 is the fix.
+- Rebuilt: `dqix3ds.elf` 2,187,776 B (`8a3c9cce…`), `dqix3ds.3dsx` 246,220 B, `dist/dqix3ds.cia`
+  200,128 B (`143e0763…`), uploaded to `/cias/dqix3ds.cia` and verified by read-back.
+  Host suite unchanged at 276,036 checks / 0 failures: this is a device-side
+  display fix and no host test covers it.
+
 ### CTR-173 — the sprite drew as noise: GPU_RGBA8 is tiled and stores A,B,G,R
 - Owner: coordinator. Status: fix `implemented-unverified` on the console; the
   decode that produced the picture is `verified-hardware`.
