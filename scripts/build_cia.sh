@@ -182,19 +182,24 @@ if [ "$TARGET_NAME" = dqix3ds ]; then
         echo "      python3 -m pip install segno" >&2
     fi
     # The in-app updater reads site/public/update.json: the version comes
-    # from version.h and the build id from build-id.txt, the same file the
-    # Makefile passes as DQIX3DS_BUILD_ID (falling back to the git hash), so a
-    # check from the app compares like for like. It is written after the
-    # two-build reproducibility gate, from the bytes that were just published.
+    # from version.h and the build id from the git short hash, the same string
+    # the Makefile compiles in as DQIX3DS_BUILD_ID, so a check from the app
+    # compares like for like (CTR-176: the hash wins over build-id.txt, which is
+    # a zip-build fallback only). It is written after the two-build
+    # reproducibility gate, from the bytes that were just published.
     VERSION=$(sed -n 's/^#define DQIX3DS_VERSION "\(.*\)"$/\1/p' \
         "$ROOT/include/dqix3ds/version.h")
-    BUILD_ID=$(sed -n '1s/[[:space:]]*$//p' "$ROOT/build-id.txt" 2>/dev/null)
-    if [ -z "$BUILD_ID" ]; then
+    if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
         BUILD_ID=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null \
             || echo local)
         if ! git -C "$ROOT" diff --quiet 2>/dev/null || \
            ! git -C "$ROOT" diff --cached --quiet 2>/dev/null; then
             BUILD_ID="$BUILD_ID-dirty"
+        fi
+    else
+        BUILD_ID=$(sed -n '1s/[[:space:]]*$//p' "$ROOT/build-id.txt" 2>/dev/null)
+        if [ -z "$BUILD_ID" ]; then
+            BUILD_ID="local"
         fi
     fi
     if [ -z "$VERSION" ]; then

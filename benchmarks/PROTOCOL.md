@@ -16,6 +16,15 @@ Written by the console to `sdmc:/3ds/dqix3ds/dqix3ds-report.json`; the previous
 run is preserved as `dqix3ds-report.prev.json`. The file contains no ROM,
 save, credential or identifying data.
 
+`build_id` is the **git short hash of the tree the binary was linked from**,
+with `-dirty` appended when tracked files differ from that commit, and `local`
+only for a tree with no git repository at all. It is never a hand-maintained
+label: the Makefile derives it at link time and `scripts/build_cia.sh` derives
+the same string for `update.json` (CTR-176). The app says it out loud as well —
+`DQIX-3DS <version> (<build_id>)` on the console at boot, and
+`dqix3ds build <build_id> (<version>)` as the first line of the sprite view —
+so a screenshot of the screen names the binary even when no report was written.
+
 ```json
 {
   "schema": 1,

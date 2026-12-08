@@ -14,6 +14,7 @@
 
 #include "dqix3ds/spr.h"
 #include "dqix3ds/tex_upload.h"
+#include "dqix3ds/version.h"
 
 #include <3ds.h>
 #include <citro2d.h>
@@ -115,6 +116,7 @@ bool dq_spr_view_run(void) {
     }
     const uint64_t hash =
         fnv1a(image.rgba, (size_t)image.width * image.height * 4u);
+    printf("dqix3ds build %s (%s)\n", DQIX3DS_BUILD_ID, DQIX3DS_VERSION);
     printf("sprite  %s %ux%u rgba_fnv=0x%016llX\n", DQ_SPR_VIEW_PATH,
            (unsigned)image.width, (unsigned)image.height,
            (unsigned long long)hash);

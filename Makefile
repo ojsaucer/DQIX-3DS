@@ -88,22 +88,26 @@ APP_AUTHOR      := DQIX-3DS contributors
 #---------------------------------------------------------------------------------
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mfpu=vfp -mtp=soft
 
-# Build identity: a tracked build-id.txt wins over the git hash, so a test
-# package can look newer than the installed one without a commit. It must stay
-# a valid manifest build id (under 24 of [A-Za-z0-9._-]); the same file is read
-# by scripts/build_cia.sh for update.json, so app and manifest never disagree.
-# The sub-make runs inside $(BUILD) (build/ctr), so the file is named
-# relative to the tree root it is invoked from, not to the recipe's cwd.
+# Build identity: the git short hash of the tree the binary was linked from,
+# plus "-dirty" when tracked files differ from that commit (CTR-176). The hash
+# has to win, because a build stamp is only useful if it names the source: a
+# stale local label claiming a build is how every report came to say
+# "m2-2026-12-05.1" for weeks (CTR-172). build-id.txt is therefore consulted
+# only when there is no git repository at all, i.e. an unpacked zip build, which
+# then labels itself "local" rather than inventing a hash. The value must stay
+# a valid manifest build id (under 24 of [A-Za-z0-9._-]) and
+# scripts/build_cia.sh derives the same string for update.json, so app and
+# manifest never disagree. The sub-make runs inside $(BUILD) (build/ctr), so the
+# fallback file is named relative to the tree root, not to the recipe's cwd.
+ifeq ($(shell git rev-parse --git-dir 2>/dev/null),)
 BUILD_ID_FILE := $(if $(filter 1,$(CTR_SUBMAKE)),../../, )build-id.txt
 BUILD_ID    := $(shell sed -n '1s/[[:space:]]*$$//p' $(BUILD_ID_FILE) 2>/dev/null)
 ifeq ($(strip $(BUILD_ID)),)
-# Local (zip) builds have no .git; label them "local" instead of a fake hash.
-ifeq ($(shell git rev-parse --git-dir 2>/dev/null),)
 BUILD_ID    := local
+endif
 else
 GIT_DIRTY   := $(shell git diff --quiet 2>/dev/null && git diff --cached --quiet 2>/dev/null || echo -dirty)
 BUILD_ID    := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(GIT_DIRTY)
-endif
 endif
 
 #---------------------------------------------------------------------------------
