@@ -1616,3 +1616,12 @@ CTR-069 (coverage growth) is **verified-host** for the ARM9 image (586 /
 12,896, `banked-not-reachable=0`); the ITCM's static closure is 9 of 38 from
 the six ARM9 entries (CTR-069b), and the remaining work is its
 runtime-dispatched methods.
+
+## Card transfer (2026-12-08, CTR-171)
+
+The console is `3ds.local` = `10.0.0.194`. Its FTP server listens on **5021**
+(not the `ftpd` default 5000, which is actively refused), anonymous login, and
+the SD card root is the FTP root; `/cias/` is where installable packages go.
+A scan of every port on that host found no other listener. Every earlier
+"FTP server did not answer" note in this file was made against port 5000 and is
+therefore about the probe, not the console.

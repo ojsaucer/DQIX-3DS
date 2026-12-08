@@ -46,6 +46,24 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   a **conditional aid** (types/returns, declaration-vs-use), not as a general
   replacement for `rg`; AGENTS.md was corrected accordingly.
 
+### CTR-171 — the console's FTP is on port 5021, and the package is on the card
+- Owner: coordinator. Status: **accepted** for the copy; the install is the
+  owner's (FBI, from `sdmc:/cias/`).
+- `3ds.local` resolves to `10.0.0.194`, and a full-port scan of that host found
+  exactly one listener: **5021**, banner `220 NSA FTP. SD card root; NSA's
+  files are in /nsa/`. Port 5000 (`ftpd`'s default) is actively refused, and a
+  /24 sweep on 21, 5000 and 50000 found nothing — which explains the "FTP
+  server did not answer" notes in the earlier cycles: they were probing the
+  wrong port, not a console that was down.
+- Login is anonymous (`230 Logged in.`); the path is `/cias/`.
+- `dist/dqix3ds.cia` (199,616 B, sha256
+  `10573bfc646d35a968ae5c82b2a8067f48a788c5cd23aa62f3c5c7e1dafe1fc2`,
+  CTR-170 build) was uploaded over FTP, replacing an older 170,432 B copy, and
+  verified by reading it back: same size, same sha256.
+- FTP copies files; it cannot install. The install is one tap in FBI on the
+  console (System → CIA → `/cias/dqix3ds.cia`), which is the route the owner
+  chose.
+
 ### CTR-170 — `.spr` pieces are linear, not tiled; and the view loses a second open
 - Owner: coordinator. Status: **verified-host** for the layout.
 - CTR-169 assumed a piece is 8x8-tiled. That is only invisible for 8-wide
