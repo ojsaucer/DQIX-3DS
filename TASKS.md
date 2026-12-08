@@ -11,6 +11,64 @@ The most recent entries are below, newest first. Everything older than
 work left behind. This file holds records, not status: the coverage figure and
 the frontier live in the latest entry and in `PROJECT_STATE.md`.
 
+### CTR-259 — The console ran `dcc36de`: the bank stops at `0x020CD5D4`, and that leaf is banked
+- Owner: bank coverage / hardware. Status: **verified-hardware** (the report),
+  **verified-host** for the new bank.
+- **The report is new.** `build_id: dcc36de-dirty` is the package uploaded last
+  turn, `test_id: m1-presentation`, `result: pass`, `device.new3ds_xl`,
+  `launch: cia`. `guest`: `bank: itcm-reset`, `pc 0x020CD5D4`, `mode arm`,
+  `fault: dispatch`, `fault_pc 0x020CD5D4`, `executed 25`, `insns 403,189`,
+  `dispatches 652`, `slice_us 494,483`, `irq 0`.
+- **That address is the frontier, and it was not banked.** The 634-function
+  manifest grows *out of* a frontier, so the function at `0x020CD5D4` itself was
+  never a seed. The bytes there are a real ARM prologue (`E92D0010 push {r4}`,
+  `E59F102C ldr r1,[pc,#0x2C]`, `E890101C ldmia r0,{r2-r4}` …) and the graph
+  walk from it names exactly one body: itself, `0x3C` long, no branches — a
+  leaf struct-copy, reached only through an indirect call, which is why the
+  static reset closure never saw it.
+- **Seeded** with `seed_batch.py --from 0x020CD5D4 --depth 6` (graph mode, so
+  the frontier itself is a candidate) → 1 function, 60 B. Re-emitted:
+  **635 ARM9 functions**, ITCM 38, `emitted_coverage.py` reads
+  **arm9 60,176 B = 6.048%**, **itcm 5,596 B**, **together 65,772 B = 6.611%**
+  of the 994,912 B window.
+- **Measurement discrepancy, recorded rather than papered over:** the previous
+  turn's `65,712 B = 6.605%` for 634 functions does not reproduce. The manifest
+  at `HEAD` declares 60,916 B of extents and the emitted TOML links 60,176 B
+  (the 800 B trim of CTR-251); adding today's 60 B gives the figures above. The
+  `65,712 / 7.167%` pair is therefore retired and the tool's own output is the
+  number carried forward.
+
+### CTR-258 — The first textured NSBMD drawn by PICA200, with the host's own digests
+- Owner: graphics. Status: **verified-emulator**, `implemented-unverified` is off.
+- **What is drawn:** `data/enemy/z077a_e2.chr` → NARC member 3 (`BMD0`, 32,020 B)
+  staged as `sdmc:/3ds/dqix3ds/model.nsbmd`; shape `polygon0`, 98 vertices, 174
+  indices, one draw command for mesh 0 (5 for other meshes are counted and
+  skipped), textured from the model's own `TEX0` chunk with material 0's paired
+  palette.
+- **The device and the host agree digit for digit.** The view writes its own
+  numbers to `sdmc:/3ds/dqix3ds/model-view.txt`, so they are readable off a
+  console whose stdout is not:
+  `shape=polygon0 verts=98 indices=174 vertex_digest=0xB4AE539566532792
+  texture=z028b_02 32x64 format=3 palette=1 texel_digest=0x6DAD3A9A36733095` —
+  exactly what `tools/measure/nsbmd_textured.c` prints for the same file. Same
+  decoder, same palette choice, same bytes handed to the GPU.
+- **Two defects fixed on the way:** (1) `model_view.c` only used a separately
+  staged `model.nsbtx`; it now falls back to the BMD0's own `TEX0` chunk, which
+  is where the game keeps it (CTR-257). (2) `BufInfo_Add(..., 2, 0x21)` named
+  buffers 1 and 2 for attributes 0 and 1 after registering a single interleaved
+  buffer, so both loaders read an unset descriptor and the draw emitted no
+  pixels at all — the first capture was the clear colour and nothing else. With
+  the permutation `0x10` the same run draws 4.4% of the top screen in textured
+  triangles.
+- **Evidence:** `tools/azahar/model_frame.py` (new) stages a container, launches
+  the `.3dsx` in Azahar, waits for a frame that differs from the clear colour,
+  writes it, prints its digest, and reads the note file back. Frame at
+  `build/azahar/model-frame3.png` (SHA-256 prefix `fc2ec912918bc35e` of the top
+  screen's RGB, 4.38% non-background). Local only: the frame is ROM-derived.
+- **Not claimed:** any hardware draw — this run is Azahar's GPU; any timing;
+  the other five meshes of this model; texture filtering, tinting or alpha as
+  the console would show them.
+
 ### CTR-253 — One rebuild now buys a subsystem: a 120-function batch, and coverage from the emitted code
 - Owner: bank coverage / records. Status: **verified-host** (bank emits and
   links; no console run of this package yet).
@@ -597,17 +655,20 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   batch, `scripts/emit_target_bank.sh` re-emits, and
   `tools/ctr016/emitted_coverage.py` prints the coverage that build carries.
   The next batch starts from the frontier in the newest report entry.
-- Graphics workstream: the display-list **base** is the open item (CTR-255).
-  The decoder and its headless tool are in place and widened; the shape header
-  points at bytes that are not a command word, so the next step is to settle
-  where a model's list really starts, then re-run the digests on a game model.
-- A device run of the **634-function** package: it is uploaded as
-  `/cias/dqix3ds-bank.cia` (5,446,592 B, sha256 `03e5a1b2…`) and needs an install
-  plus a launch on the console. No report file exists on it yet; the newest one
-  read is still `build 01cc3e1 / m1-presentation`.
-- Textured coverage: 51 of the 113 decoded models resolve a texture; the other 62
-  draw flat-colour materials with no texture pairing. Next is the PICA200 draw of
-  a decoded mesh+texel pair, then the same figures over the whole `data/` tree.
+- Graphics: the PICA200 draw of one textured mesh is done (CTR-258). Next is
+  more than one mesh per model — `z077a_e2` has 6 shapes and the view draws only
+  mesh 0, so the five skipped commands are the next geometry step — and then the
+  same figures over the whole `data/` tree (51 of 113 decoded models resolve a
+  texture; the other 62 draw flat-colour materials with no pairing).
+- A device run of the **635-function** package: `dist/dqix3ds-bank.cia`
+  (5,453,760 B, sha256 `4fca38d5…`) was built but **not uploaded** — the
+  console's FTP server refused the connection at 15:00 (`curl 28`), so
+  `/cias/dqix3ds-bank.cia` still holds the 634-function package the console ran
+  as `dcc36de`. Upload again when the FTP answers, then install and launch.
+  `0x020CD5D4` is banked now, so the next report should name a new frontier
+  rather than the same one.
+- The `65,712 B / 7.167%` coverage pair does not reproduce (CTR-259); the figures
+  the tool prints now are the ones to quote.
 
 ## Record maintenance
 

@@ -32,6 +32,8 @@
 
 #define DQ_MODEL_VIEW_PATH "sdmc:/3ds/dqix3ds/model.nsbmd"
 #define DQ_MODEL_VIEW_TEXTURE_PATH "sdmc:/3ds/dqix3ds/model_texture.spr"
+/* Written by the view itself: this build's digests and the frames it drew. */
+#define DQ_MODEL_VIEW_NOTE_PATH "sdmc:/3ds/dqix3ds/model-view.txt"
 
 /* Returns false when there is nothing to show (either file is absent or one
  * fails to parse), so the caller keeps its ordinary boot. True means the view

@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Capture one model-view frame from Azahar and report a digest.
+
+The PICA200 draw path (`src/ctr/model_view.c`) is host-unverifiable: the mesh and
+texel bytes are proven by the headless tool, but whether PICA200 turns them into
+pixels needs a GPU. Azahar runs the same `.3dsx` the console runs, so its
+composited frame is `verified-emulator` evidence — never `verified-hardware`,
+and its frame pacing is the emulator's, so nothing here is a timing claim.
+
+The app draws the model before anything else when `model.nsbmd` is staged, so a
+capture a few seconds after launch lands on the model view.
+
+    python3 tools/azahar/model_frame.py --artifact build/ctr-bank/dqix3ds-bank.3dsx \
+        --stage build/tmp/extract-usa/files/data/enemy/z077a_e2.chr \
+        --out build/azahar/model-frame.png
+
+Nothing ROM-derived is written into the repository: `--out` is expected to point
+into the ignored `build/` tree, and the staged copy is removed unless
+`--keep-stage` is given.
+"""
+
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import smoke  # noqa: E402
+
+MODEL_REL = Path("3ds") / "dqix3ds" / "model.nsbmd"
+NOTE_REL = Path("3ds") / "dqix3ds" / "model-view.txt"
+BG = (0x20, 0x20, 0x30)  # the view's clear colour, model_view.c
+
+
+def top_screen(width, height, color, rows):
+    """Azahar composites both screens; the top one is the upper half."""
+    half = height // 2
+    return width, half, color, rows[:half]
+
+
+def fraction_off(width, rows, colour):
+    """Share of pixels that differ from `colour` (RGB rows, 3 bytes a pixel)."""
+    off = total = 0
+    for row in rows:
+        for x in range(0, len(row) - 2, 3):
+            total += 1
+            if (row[x], row[x + 1], row[x + 2]) != colour:
+                off += 1
+    return (off / float(total)) if total else 0.0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifact", required=True, help="the .3dsx to run")
+    parser.add_argument("--stage", required=True,
+                        help="a container holding a BMD0 (copied to model.nsbmd)")
+    parser.add_argument("--out", required=True, help="PNG to write (use build/)")
+    parser.add_argument("--azahar", default=None)
+    parser.add_argument("--wait", type=float, default=8.0,
+                        help="seconds between launch and capture")
+    parser.add_argument("--keep-stage", action="store_true")
+    args = parser.parse_args(argv)
+
+    exe = smoke.find_azahar(args.azahar)
+    if exe is None:
+        print("error: azahar.exe not found", file=sys.stderr)
+        return 2
+    artifact = Path(args.artifact).resolve()
+    if not artifact.is_file():
+        print("error: no artifact at " + str(artifact), file=sys.stderr)
+        return 2
+    stage = Path(args.stage)
+    if not stage.is_file():
+        print("error: no model container at " + str(stage), file=sys.stderr)
+        return 2
+
+    smoke.ensure_profile(exe)
+    sdmc = smoke.resolve_sdmc(exe, None)
+    target = sdmc / MODEL_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(stage, target)
+    print("stage:    %s -> %s" % (stage.name, target))
+
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    log_path = out.with_suffix(".log")
+    proc = None
+    try:
+        with open(log_path, "wb") as log:
+            proc = subprocess.Popen([str(exe), "-w", str(artifact)],
+                                    cwd=str(exe.parent), stdout=log,
+                                    stderr=subprocess.STDOUT)
+        client = None
+        frame = None
+        problem = "RPC did not answer"
+        deadline = time.time() + args.wait + 20.0
+        while time.time() < deadline:
+            time.sleep(2.0)
+            if proc.poll() is not None:
+                problem = "the app exited before the capture"
+                break
+            try:
+                if client is None:
+                    client = smoke.rpc_client(exe)
+                frame = smoke.grab_frame(client)
+            except Exception as exc:  # RPC is up only once a title is running
+                problem = "%s: %s" % (type(exc).__name__, exc)
+                frame = None
+                continue
+            # A capture taken while the app is still bringing up the display is
+            # a real frame of the wrong moment, not evidence: wait for one that
+            # shows something other than the clear colour.
+            if fraction_off(frame[0], frame[3][: frame[1] // 2], BG) > 0.001:
+                break
+            if time.time() > deadline:
+                break
+            frame = None
+        if frame is None:
+            print("error: no frame (%s); log: %s" % (problem, log_path),
+                  file=sys.stderr)
+            return 1
+
+        full_w, full_h, color, full_rows = frame
+        width, height, color, rows = top_screen(*frame)
+        flat = b"".join(bytes(row) for row in rows)
+        top = fraction_off(width, rows, BG)
+        bottom = fraction_off(full_w, full_rows[full_h // 2:], BG)
+        out.write_bytes(smoke.png_encode(width, height, color, rows))
+        out.with_name(out.stem + "-full.png").write_bytes(
+            smoke.png_encode(full_w, full_h, color, full_rows))
+        print("frame:    %dx%d composite, %dx%d top screen"
+              % (full_w, full_h, width, height))
+        print("digest:   %s (SHA-256 prefix of the top screen's RGB)"
+              % hashlib.sha256(flat).hexdigest()[:16])
+        print("fraction: top %.4f / bottom %.4f differ from the clear colour"
+              % (top, bottom))
+        print("png:      " + str(out))
+        note = sdmc / NOTE_REL
+        if note.is_file():
+            print("note:     " + " | ".join(note.read_text().split()))
+            note.unlink()
+        else:
+            print("note:     the app wrote no %s" % NOTE_REL.as_posix())
+        return 0 if top > 0.001 else 1
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if not args.keep_stage:
+            try:
+                target.unlink()
+                print("stage:    removed " + str(target))
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

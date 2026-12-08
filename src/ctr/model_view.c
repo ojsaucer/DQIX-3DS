@@ -35,6 +35,31 @@ typedef struct model_vertex {
     float texcoord[2];
 } model_vertex;
 
+/* The run's numbers go to the card as well as the console: a 3DS console's
+ * stdout is not readable from a PC, and a captured frame alone cannot say what
+ * was uploaded. This file is written next to the staged model and holds only
+ * this build's own figures, never game bytes. */
+static void write_note(const char *text) {
+    FILE *fp = fopen(DQ_MODEL_VIEW_NOTE_PATH, "wb");
+    if (fp == NULL) {
+        return;
+    }
+    fputs(text, fp);
+    fclose(fp);
+}
+
+/* FNV-1a 64, the same function `tools/measure/nsbmd_textured.c` prints, so a
+ * run's vertex and texel digests can be compared with the host decode. */
+static uint64_t model_digest(const void *bytes, size_t size) {
+    const uint8_t *p = (const uint8_t *)bytes;
+    uint64_t hash = 1469598103934665603ull;
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= p[i];
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 static uint8_t *read_whole_file(const char *path, size_t *size_out) {
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
@@ -155,9 +180,13 @@ bool dq_model_view_run(void) {
         free(bytes);
         return true;
     }
-    printf("model   shape '%s': %u vertices, %u indices (%u triangles)\n",
+    printf("model   shape '%s': %u vertices, %u indices (%u triangles), "
+           "vertex digest 0x%016llX\n",
            model->shapes[0].name, mesh->vertex_count, mesh->index_count,
-           mesh->index_count / 3u);
+           mesh->index_count / 3u,
+           (unsigned long long)model_digest(mesh->vertices,
+                                            mesh->vertex_count *
+                                                sizeof *mesh->vertices));
 
     /* The model's own texture first, when one is staged; the supplied sprite is
      * the fallback, not the only route. */
@@ -170,12 +199,22 @@ bool dq_model_view_run(void) {
 
     size_t set_size = 0;
     uint8_t *set_bytes = read_whole_file(DQ_MODEL_VIEW_TEXTURE_SET_PATH, &set_size);
-    if (set_bytes != NULL) {
+    /* DQ9 keeps a model's texture set inside the model file: the BMD0's own
+     * second chunk is TEX0, not a separate BTX0 (measured on the cartridge,
+     * CTR-257). When nothing is staged at `model.nsbtx`, that chunk is used in
+     * place, which is the same bytes the host tool decodes. */
+    const uint8_t *set_source = set_bytes;
+    if (set_source == NULL && bmd.has_tex0) {
+        set_source = bmd.data + bmd.tex0_offset;
+        set_size = bmd.size - bmd.tex0_offset;
+        printf("model   texture set: the BMD0's own TEX0 chunk at +0x%X\n",
+               (unsigned)bmd.tex0_offset);
+    }
+    if (set_source != NULL) {
         dq_nsbtx set;
         dq_nsbtx_error seterr = DQ_NSBTX_ERR_SHORT;
-        if (!dq_nsbtx_parse(set_bytes, set_size, &set, &seterr)) {
-            printf("model   nsbtx %s: %s\n", DQ_MODEL_VIEW_TEXTURE_SET_PATH,
-                   dq_nsbtx_error_name(seterr));
+        if (!dq_nsbtx_parse(set_source, set_size, &set, &seterr)) {
+            printf("model   texture set: %s\n", dq_nsbtx_error_name(seterr));
         } else if (set.texture_count == 0u) {
             printf("model   nsbtx has no textures\n");
         } else {
@@ -281,9 +320,26 @@ bool dq_model_view_run(void) {
                 rgba = decoded;
                 tex_w = t->width;
                 tex_h = t->height;
-                printf("model   texture '%s' %ux%u format %u decoded from NSBTX\n",
+                printf("model   texture '%s' %ux%u format %u palette %d "
+                       "decoded, digest 0x%016llX\n",
                        t->name, (unsigned)tex_w, (unsigned)tex_h,
-                       (unsigned)t->format);
+                       (unsigned)t->format, palette,
+                       (unsigned long long)model_digest(decoded, need));
+                char note[320];
+                snprintf(note, sizeof note,
+                         "build=%s shape=%s verts=%u indices=%u "
+                         "vertex_digest=0x%016llX texture=%s %ux%u format=%u "
+                         "palette=%d texel_digest=0x%016llX\n",
+                         DQIX3DS_BUILD_ID, model->shapes[0].name,
+                         (unsigned)mesh->vertex_count,
+                         (unsigned)mesh->index_count,
+                         (unsigned long long)model_digest(
+                             mesh->vertices,
+                             mesh->vertex_count * sizeof *mesh->vertices),
+                         t->name, (unsigned)tex_w, (unsigned)tex_h,
+                         (unsigned)t->format, palette,
+                         (unsigned long long)model_digest(decoded, need));
+                write_note(note);
             }
         }
         free(set_bytes);
@@ -380,7 +436,11 @@ bool dq_model_view_run(void) {
 
     C3D_BufInfo *buf = C3D_GetBufInfo();
     BufInfo_Init(buf);
-    BufInfo_Add(buf, vbo, sizeof(model_vertex), 2, 0x21);
+    /* Permutation nibbles name the buffer each attribute reads, counted from
+     * zero: attribute 0 from buffer 0, attribute 1 from buffer 1. `0x21` named
+     * buffers 1 and 2 of a single registration, so both loaders read an
+     * unset descriptor and the draw produced no pixels under Azahar. */
+    BufInfo_Add(buf, vbo, sizeof(model_vertex), 2, 0x10);
 
     C3D_Tex tex;
     const bool textured = upload_rgba(rgba, tex_w, tex_h, &tex);
@@ -448,8 +508,24 @@ bool dq_model_view_run(void) {
                   C3D_AspectRatioTop, 0.01f, 100.0f, false);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &projection);
 
+    {
+        char note[160];
+        snprintf(note, sizeof note,
+                 "draws=%u skipped=%u indices=%u textured=%d scale=%.6f "
+                 "centre=(%.3f,%.3f,%.3f)\n",
+                 (unsigned)scene.draw_count, skipped,
+                 (unsigned)mesh->index_count, textured ? 1 : 0,
+                 (double)scale, (double)cx, (double)cy, (double)cz);
+        FILE *fp = fopen(DQ_MODEL_VIEW_NOTE_PATH, "ab");
+        if (fp != NULL) {
+            fputs(note, fp);
+            fclose(fp);
+        }
+    }
     printf("model   drawing on the top screen through PICA200 (START to exit)\n");
+    unsigned frames = 0u;
     while (aptMainLoop()) {
+        frames += 1u;
         hidScanInput();
         if ((hidKeysDown() & KEY_START) != 0u) {
             break;
@@ -485,6 +561,15 @@ bool dq_model_view_run(void) {
     free(decoded);
     free(mesh);
     free(bytes);
-    printf("model   view exited\n");
+    printf("model   view exited after %u frame(s)\n", frames);
+    {
+        char note[96];
+        snprintf(note, sizeof note, "frames=%u\n", frames);
+        FILE *fp = fopen(DQ_MODEL_VIEW_NOTE_PATH, "ab");
+        if (fp != NULL) {
+            fputs(note, fp);
+            fclose(fp);
+        }
+    }
     return true;
 }

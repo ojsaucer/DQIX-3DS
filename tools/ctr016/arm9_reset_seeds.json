@@ -3060,6 +3060,13 @@
       "reason": "dispatch miss measured on hardware (report 97e94da: guest fault 'dispatch' at 0x020CD594 after SendCommandToArm7iib); extent 0x40 from symbols.txt and confirmed by disassembly: arm-none-eabi-objdump over 0x020CD594..0x020CD5D3 has no B/BL/BLX (leaf), returns with bx lr at 0x020CD5CC, and the literal pool word at 0x020CD5D0 is 0x04000290 (DIV_NUMER) so the pool belongs to this function"
     },
     {
+      "name": "func_020cd5d4",
+      "addr": 34395604,
+      "size": 60,
+      "mode": "arm",
+      "reason": "the console's dispatch miss at 0x020CD5D4 (build dcc36de): a leaf struct-copy reached by an indirect call, so only the graph walk from it names it: reached from the 0x020cd5d4 frontier by a depth-6 branch walk (CTR-253)"
+    },
+    {
       "name": "_Z21InitializeTouchSystemv",
       "addr": 34396304,
       "size": 20,
