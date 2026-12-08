@@ -916,13 +916,15 @@ Marked resolved only when evidence exists in the repository.
   `Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds`, which
   the build does not read; the agent renamed it in place to
   `/3ds/dqix3ds/rom.nds` over FTP (same 268,435,456 bytes, name only). No ROM
-  bytes were uploaded.   **Newest package on the card (CTR-246):** `/cias/dqix3ds-bank.cia`, build
-  stamp `22e50d2`, 3,323,840 B, sha256 `9d51d4dd…`; the FTP read-back matches
-  that hash. It keeps the ARM7 IPC partner from CTR-244 and adds the `runtime`
-  object to the report, which names the start-up step that refused instead of
-  leaving the cause out of the document. **Steps left:** reinstall that CIA
-  (FBI → SD → cias), launch DQIX-3DS once and let the 600-frame benchmark
-  finish. OA-029 is superseded by this one.
+  bytes were uploaded.   **Newest package on the card (CTR-247):** `/cias/dqix3ds-bank.cia`, build
+  stamp `1e1ef7b`, 3,323,328 B, sha256 `bceb1af9…`; the FTP read-back matches
+  that hash. The `22e50d2` run answered the open question — its report says
+  `"runtime":{"init":"vram",…}` — the bus I/O table ran out of slots while
+  attaching palette/OAM, so init refused before any bank or reset. This build
+  raises the table and should reach `"init":"ok"`, `"register_bank":"ok"`.
+  **Steps left:** reinstall that CIA (FBI → SD → cias), launch DQIX-3DS once
+  and let the 600-frame benchmark finish, then leave it running for the report
+  collection. OA-029 is superseded by this one.
 - **Which package:** build `32e3bbe`, sha256
   `474af22e…` (the package the console should end up with — it carries the card
   **and** BIOS9 windows). The console's FTP was unreachable when it was built,

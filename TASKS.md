@@ -2023,6 +2023,46 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-247 — `runtime.init:"vram"` on hardware: the I/O table, not the peer
+- Owner: memory/runtime. Status: **root cause measured, fix host-verified**, package
+  uploaded; **not yet confirmed on hardware** (needs the reinstall + relaunch).
+- **Measurement.** Collected `/3ds/dqix3ds/dqix3ds-report.json` from the console
+  (`1136 B`, stamp `22e50d2`):
+  `"runtime":{"init":"vram","register_bank":"skipped","reset":"skipped",
+  "ready":false,"banks":0}`. So `dq_game_runtime_init` reached step 6 and
+  `dq_ds_vram_attach()` returned fewer than `DQ_DS_VRAM_REGION_COUNT` (2); the
+  bank was never registered and the reset never attempted — the ARM7 peer change
+  of CTR-244 was **never reached**, so CTR-245's "peer regression" reading was
+  wrong and is corrected here.
+- **Cause, from code and git:** `src/core/ds_vram.c:55` attaches palette then OAM
+  and stops at the first `dq_bus_attach_io` refusal; `src/core/memory.c:199`
+  refuses once `io_count >= DQ_BUS_MAX_IO_REGIONS`. Before init the device already
+  holds ds_io's regions (`src/core/ds_mmio.c:602`, 13 slots) plus the card and
+  BIOS9 windows (`src/core/rom_window.c:168`, 1 each) = 15, so palette took the
+  16th slot and OAM had none. `git log -S"DQ_DS_IO_REGION_COUNT 13"` shows the
+  13th region arrived in `d987e40` (IPCFIFORECV); `32e3bbe` — whose guest did run
+  — is an ancestor of it, at 12 regions + 2 + 2 = exactly 16. The build that lost
+  the guest is the first one carrying the 13th region, which is why the failure
+  appeared between those two runs.
+- **Fix.** `DQ_BUS_MAX_IO_REGIONS` 16 → **24** (room for the 17 known regions plus
+  later DS-slot windows), with a comment carrying that arithmetic; a
+  `_Static_assert` in `src/core/game_runtime.c` now fails the build if the table
+  ever drops below `DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 2`.
+- **Test.** `tests/test_ds_vram.c:test_ds_vram_attach_fits_the_device_budget`
+  fills the bus with the 15 regions the device attaches first and then requires
+  both VRAM blocks to attach (the old table attached 0 and had to be caught here).
+  **276,782 checks, 0 failures.**
+- **Package:** `make BANK=build/bank/reset-both` + `scripts/build_cia.sh
+  dqix3ds-bank`, stamp `1e1ef7b` (clean tree); `dist/dqix3ds-bank.cia`
+  **3,323,328 B**, sha256
+  `bceb1af92ac625a7f42aeb34c7491980d975aaefcf04db9db0b553fd824d39ad`. Uploaded
+  to `/cias/dqix3ds-bank.cia` (FTP `226`); read-back sha256 equals the local file.
+- Coverage unchanged: ARM9 36,240 B = 3.643%, ITCM 5,596 B, together 41,836 B =
+  4.205%.
+- **Next run answers it:** `runtime.init` should be `ok`, `register_bank` `ok`,
+  and `guest`/`smoke`/`entry` should reappear; if init stops at another step, the
+  report names it the same way.
+
 ### CTR-246 — The report now names the refusing start-up step, and the package carries it
 - Owner: runtime/reporting. Status: **implemented-unverified** on hardware
   (built, uploaded, read back); **verified-host** for the document shape.
