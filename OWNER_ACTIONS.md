@@ -910,10 +910,17 @@ Marked resolved only when evidence exists in the repository.
 
 - **ID / status:** OA-030 / **open** (raised 2026-12-08). **This is the only
   install that matters now**; OA-029 is superseded by it.
+- **Which package:** build `32e3bbe`, sha256
+  `474af22e…` (the package the console should end up with — it carries the card
+  **and** BIOS9 windows). The console's FTP was unreachable when it was built,
+  so this transfer is still pending; if `/cias/dqix3ds-bank.cia` reads back as
+  `dce1904c…` it is the older card-only build and the upload needs to happen
+  first.
 - **Why:** CTR-205 proved the guest's own DMA reads the ROM header at
   `0x08000080` and then waits for it, so a build with no card spins there no
-  matter how much bank coverage it has. This package can serve those reads from
-  a file **you** put on the SD card. Nothing ROM-derived is inside the package.
+  matter how much bank coverage it has. CTR-207 showed the next stop is the
+  BIOS9 read at `0xFFFF0020`. This package serves both from files **you** put on
+  the SD card. Nothing ROM-derived is inside the package.
 - **What you need to do (two steps, no photo):**
   1. Copy two files from your own dump onto the SD card, at these exact paths
      (the same `SD:/` root the app already reads `3ds/dqix3ds/boot/arm9.bin`

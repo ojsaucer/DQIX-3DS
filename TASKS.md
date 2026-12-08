@@ -58,6 +58,13 @@ The most recent entries are below. Everything earlier — `CTR-189` and older,
   exception because this runtime records the decision without entering one
   (the long-standing G1 gap). Objective 4 has a concrete, measurable test now:
   the harness has `--irq-entry`, so the next run delivers it.
+- **Package status (blocked, not failed).** Rebuilt after the window refactor at
+  `32e3bbe` (clean stamp); `build/bank/cia/dqix3ds-bank.cia` 3,305,920 B, sha256
+  `474af22e…`. **The upload did not happen**: the console's FTP at
+  `10.0.0.194:5021` answered `000` to both a directory probe and the transfer
+  (the console was off or asleep), so `/cias/dqix3ds-bank.cia` still holds the
+  earlier card-only build `dce1904c`. The file is local and ready; OA-030 says
+  which hash to expect.
 - **Runtime side.** The card module became `rom_window` (one read-only image
   type with a base address) so the same counted, bounded semantics serve the
   card at `0x08000000` and BIOS9 at `0xFFFF0000`; `dq_game_runtime_set_bios9()`
