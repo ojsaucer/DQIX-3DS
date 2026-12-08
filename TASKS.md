@@ -2023,6 +2023,40 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-246 — The report now names the refusing start-up step, and the package carries it
+- Owner: runtime/reporting. Status: **implemented-unverified** on hardware
+  (built, uploaded, read back); **verified-host** for the document shape.
+- **Change 1 — init names its own failure.** `src/core/game_runtime.c` records
+  the init step that refused (`bus`, `ram-alias`, `itcm`, `ds-io`, `vram`,
+  `ipc-mask`, `cpu`, `bind`, `runtime`) in `g_game_init_refused` and exposes it
+  as `dq_game_runtime_init_reason()` (`"ok"` on success). Each of the nine
+  init failure returns sets its own name, so the next console document does not
+  need the section-absence inference CTR-245 had to make.
+- **Change 2 — the document carries the outcome.** New
+  `dq_report_runtime {init, register_bank, reset, ready, banks}` in
+  `include/dqix3ds/report.h`, serialized by `src/core/report.c` as
+  `"runtime":{"init":…,"register_bank":…,"reset":…,"ready":…,"banks":…}`.
+  `src/ctr/main.c` captures `dq_game_runtime_init()`, its reason, readiness and
+  a reset **before** the smoke/entry steps, prints them as
+  `runtime init=… reset=… ready=…`, and fills the object after the frame loop;
+  `register_bank`/`reset` read `skipped` when init never succeeded, which is
+  the distinction the 08bf2e0 document could not make.
+- **Tests:** `tests/test_assets.c` gains
+  `test_report_runtime_names_the_refusing_step`, pinning the exact serialized
+  form and that a document without the object keeps its earlier bytes.
+  **276,755 checks, 0 failures.**
+- **Package:** `make BANK=build/bank/reset-both` + `scripts/build_cia.sh
+  dqix3ds-bank`, stamp `22e50d2` (clean tree); `dist/dqix3ds-bank.cia`
+  **3,323,840 B**, sha256
+  `9d51d4ddcb943c3ff6b00e03a88192e683049cb98804c65e936bef074a625e61`.
+  Uploaded to `/cias/dqix3ds-bank.cia` (FTP `226`); the read-back sha256 equals
+  the local file. The linked ELF carries the new strings (`register_bank` and
+  `ipc-mask` both present), so this is not a repackaged older binary.
+- Coverage unchanged: ARM9 36,240 B = 3.643%, ITCM 5,596 B, together 41,836 B
+  = 4.205%.
+- **Next run answers CTR-245 by measurement:** `runtime.init` names the step (or
+  `ok`), and `register_bank`/`reset` say whether they were attempted.
+
 ### CTR-245 — The peer build runs, but its guest runtime never initialised
 - Owner: hardware. Status: **verified-hardware** for what the report contains;
   the cause is **not yet proven**, and is not guessed below.
