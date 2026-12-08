@@ -158,6 +158,14 @@ void dq_guest_irq_advance(dq_guest_irq *irq, uint32_t guest_cycles);
 uint32_t dq_guest_irq_pending(const dq_guest_irq *irq);
 uint32_t dq_guest_irq_next(const dq_guest_irq *irq);
 
+/* The one delivery rule both the host comparison and the CTR runtime use: a
+ * pending request (IME & IE & IF) is deliverable only when the CPU is not
+ * masking interrupts and is not already in IRQ mode. Writing it once keeps the
+ * two halves from disagreeing about *when* an exception may be taken, which is
+ * exactly what made the earlier `--irq-entry` gate fail for a non-interrupt
+ * reason. */
+bool dq_guest_irq_deliverable(const dq_guest_irq *irq, uint32_t cpsr);
+
 /* Where the guest's crt0 reads the base it builds its stacks from: the word at
  * 0x02000930 holds the DTCM base (0x027E0000 in the USA image). */
 #define DQ_GUEST_IRQ_STACK_CONST_PTR 0x02000930u

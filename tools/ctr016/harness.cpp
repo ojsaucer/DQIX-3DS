@@ -776,9 +776,8 @@ static uint32_t guest_irq_stack_from_image(void) {
 }
 
 static bool irq_would_deliver(void) {
-    if ((g_cpu.cpsr & DQ_CPSR_I_BIT) != 0u) return false;
-    if ((g_cpu.cpsr & 0x1Fu) == 0x12u) return false;
-    if ((g_ds_io.regs.irq.ime & 1u) == 0u) return false;
+    /* The runtime's own predicate, not a harness copy (CTR-212). */
+    if (!dq_guest_irq_deliverable(&g_ds_io.regs.irq, g_cpu.cpsr)) return false;
     const uint32_t pending =
         g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq);
     /* A refusal is remembered for exactly the pending mask that caused it: the
@@ -1374,12 +1373,13 @@ RefResult run_reference() {
            !(g_stop != 0u && (cpu.R[15] & ~1u) == (g_stop & ~1u)) &&
            !g_unmapped_io && !g_service_boundary &&
            steps < kReferenceStepLimit) {
-        if (g_irq_entry_enabled && (cpu.cpsr.mode & 0x1Fu) != 0x12u &&
-            !cpu.cpsr.i && cpu.banked_sp[armv4t::Bank_IRQ] != 0u) {
+        if (g_irq_entry_enabled && cpu.banked_sp[armv4t::Bank_IRQ] != 0u &&
+            dq_guest_irq_deliverable(
+                &g_ds_io.regs.irq,
+                (uint32_t)(cpu.cpsr.mode & 0x1Fu) |
+                    (cpu.cpsr.i ? DQ_CPSR_I_BIT : 0u))) {
             const uint32_t pending =
-                (g_ds_io.regs.irq.ime & 1u) != 0u
-                    ? (g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq))
-                    : 0u;
+                g_ds_io.regs.irq.ie & dq_guest_irq_read_if(&g_ds_io.regs.irq);
             if (pending != 0u) {
                 g_irq_ref_pc = cpu.R[15];
                 g_irq_ref_steps = steps;

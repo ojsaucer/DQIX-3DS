@@ -153,13 +153,30 @@ uint32_t dq_guest_irq_next(const dq_guest_irq *irq) {
     return pending & (0u - pending);
 }
 
+bool dq_guest_irq_deliverable(const dq_guest_irq *irq, uint32_t cpsr) {
+    if (irq == NULL) {
+        return false;
+    }
+    if ((cpsr & DQ_CPSR_I_BIT) != 0u) {
+        return false;
+    }
+    if ((cpsr & DQ_CPSR_MODE_MASK) == (uint32_t)DQ_CPU_MODE_IRQ) {
+        return false;
+    }
+    return dq_guest_irq_pending(irq) != 0u;
+}
+
 dq_guest_irq_step_info dq_guest_irq_step(dq_guest_irq *irq,
                                         uint32_t guest_cycles, bool cpsr_i) {
     dq_guest_irq_step_info info;
     dq_guest_irq_advance(irq, guest_cycles);
     info.pending = dq_guest_irq_pending(irq);
     info.source = dq_guest_irq_next(irq);
-    info.deliverable = info.pending != 0u && !cpsr_i;
+    /* Same rule as the host comparison (dq_guest_irq_deliverable): the mode test
+     * needs the caller's live CPSR, which this signature does not carry, so only
+     * the CPSR.I half is applied here and the entry itself re-checks the rest. */
+    info.deliverable =
+        dq_guest_irq_deliverable(irq, cpsr_i ? DQ_CPSR_I_BIT : 0u);
     return info;
 }
 

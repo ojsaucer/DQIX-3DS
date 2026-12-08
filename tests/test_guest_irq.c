@@ -108,6 +108,29 @@ TEST_CASE(test_guest_irq_entry_is_masked) {
     CHECK_EQ_INT(DQ_GUEST_IRQ_HANDLER_PTR, 0x027E3FFCu);
 }
 
+TEST_CASE(test_guest_irq_deliverable_rule) {
+    dq_guest_irq irq;
+    dq_guest_irq_init(&irq);
+    irq.ime = 1u;
+    irq.ie = DQ_GUEST_IF_TIMER0;
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+    /* Deliverable in SVC with I clear. */
+    CHECK(dq_guest_irq_deliverable(&irq, (uint32_t)DQ_CPU_MODE_SUPERVISOR));
+    /* Masked by CPSR.I. */
+    CHECK(!dq_guest_irq_deliverable(&irq, (uint32_t)DQ_CPU_MODE_SUPERVISOR |
+                                              DQ_CPSR_I_BIT));
+    /* Already in IRQ mode: a second exception would abandon the first. */
+    CHECK(!dq_guest_irq_deliverable(&irq, (uint32_t)DQ_CPU_MODE_IRQ));
+    /* Nothing pending. */
+    irq.iflags = 0u;
+    CHECK(!dq_guest_irq_deliverable(&irq, (uint32_t)DQ_CPU_MODE_SYSTEM));
+    /* IME gates the whole thing. */
+    irq.iflags = DQ_GUEST_IF_TIMER0;
+    irq.ime = 0u;
+    CHECK(!dq_guest_irq_deliverable(&irq, (uint32_t)DQ_CPU_MODE_SYSTEM));
+    CHECK(!dq_guest_irq_deliverable(NULL, (uint32_t)DQ_CPU_MODE_SYSTEM));
+}
+
 TEST_CASE(test_guest_irq_stack_from_constants) {
     /* The USA image's DTCM base, and the crt0's own operands (CTR-211). */
     CHECK_EQ_INT(dq_guest_irq_stack_from_constants(0x027E0000u), 0x027E3F7Cu);
@@ -349,6 +372,7 @@ TEST_CASE(test_guest_timer_out_of_range_index_is_ignored) {
 void test_guest_irq_all(void) {
     test_guest_irq_entry_builds_the_exception_state();
     test_guest_irq_entry_is_masked();
+    test_guest_irq_deliverable_rule();
     test_guest_irq_stack_from_constants();
     test_guest_irq_reset_values();
     test_guest_timer_start_edge_loads_reload();
