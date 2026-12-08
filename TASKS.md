@@ -2023,6 +2023,55 @@ bounded generated run that reports a wait instead of hanging (M2-206).
   --adjust-vma=0x020C9BFC`): `ldr r1,[pc,#4]` / `strb r0,[r1]` / `bx lr` with
   the literal `0x04000247`. So the measured state is paused at the entry of an
   IPC store helper, not in a stable idle loop.
+### CTR-250 — func_020cd594 seeded (leaf, no callees) and the divider block put on the guest bus
+- Owner: bank coverage / memory. Status: **implemented-unverified** on hardware
+  (built, uploaded, read back); **verified-host** for the bus mapping.
+- **Collected report `97e94da`** (the build from CTR-248): `runtime` `init ok` /
+  `register_bank ok` / `reset ok` / `ready true` / `banks 2`; `card`
+  `{present true, reads 2, refused 0, attached true}` and `bios9`
+  `{present true, reads 0, refused 0, attached true}` — the new `attached` field
+  reads correctly on hardware. 600 frames / 603 sim steps, `missed 2`,
+  `on_time_bp 9966`, `min 16659 us`, `max 50102 us`, `mean 16786 us`. Guest
+  unchanged from CTR-249: `fault dispatch` at **0x020CD594**, `insns 403,143`,
+  `dispatches 651` (itcm 397, arm9 253).
+- **Callees: none, from disassembly.** `arm-none-eabi-objdump -D -b binary -m arm
+  --adjust-vma=0x020CD594` over the owner's image (`build/tmp/extract-usa/arm9/arm9.bin`,
+  sha1 `c7bd3a50…`, the identity the bank pins) shows 0x020CD594..0x020CD5D3 is a
+  leaf: no `b`/`bl`/`blx`, `bx lr` at 0x020CD5CC, and the literal at 0x020CD5D0 is
+  `0x04000290` (DIV_NUMER), so the pool belongs to this function. Extent 0x40 is
+  symbols.txt's own size and the pool word sits inside it.
+- **Seed:** `tools/ctr016/arm9_reset_seeds.json` gains `func_020cd594`
+  (0x020CD594, 0x40, arm) via `tools/ctr016/add_seed.py`, with that evidence in
+  its `reason`. Regenerated with `scripts/emit_target_bank.sh --arm9 …
+  --itcm … --profile reset --out build/bank/reset-both --force`: **318 ARM9
+  functions** (was 315), config sha256 `b8a31f25…`.
+- **The function needed its registers.** Its first real instructions are
+  `ldm r1,{r2,r3,r4,ip}` at 0x04000290 and `ldrh ip,[r1,#-16]` at 0x04000280, so
+  the modeled divider (`src/core/nds_math.c`, already tested) is now attached to
+  the game bus as region `0x04000280`+0x40 with read/write wrappers, reset in both
+  `dq_game_runtime_init` and `dq_game_runtime_reset`, and a refused attach names
+  itself as init step `math`. Without this the seed would turn the dispatch miss
+  into a bus fault on its second instruction.
+- **Tests:** new `test_game_runtime_math_block_is_on_the_bus` divides 100/7
+  through the bus (quotient 14 at 0x040002A0, remainder 2 at 0x040002A8) and
+  refuses 0x040002C0; the bus-map test now expects 16 regions (13 ds_io + 2 VRAM
+  + 1 divider). **276,810 checks, 0 failures.**
+- **Package:** stamp `7e0f3f2` (clean tree); `dist/dqix3ds-bank.cia`
+  **3,361,728 B**, sha256
+  `1e18126ba45802a60f511f93a780ef799395348333f2f523ab8cd5ec4e3847ea`; uploaded to
+  `/cias/dqix3ds-bank.cia` (FTP `226`), read-back hash identical. The ELF carries
+  `020cd594` (bank symbol and dispatch entry), so the seed is linked.
+- **Coverage, measured from this emission's TOML entry extents:** ARM9 318 fn
+  **35,352 B = 3.553%** (was 315 fn / 35,288 B, so +0x40 exactly), ITCM 38 fn
+  5,596 B = 0.562%, together **40,948 B = 4.116%** of 994,912. Correction: earlier
+  entries quoted 36,240 B / 3.643%; that number cannot be reproduced from the
+  current seeds (which sum to 36,152 B) or from any tracked TOML (boot4 is 35,440 B
+  for 321 fn), and the emitter trims data-in-code pools out of extents (`Entry`
+  0x154 in the seeds, 0x130 in the TOML), so figures from before this entry are
+  marked superseded rather than compared.
+- **Next run answers it:** the guest should pass 0x020CD594 and stop somewhere
+  new; `runtime.init` would say `math` if that attach ever refuses.
+
 ### CTR-248 — Both ROM window outcomes are recorded, named and reported
 - Owner: runtime/reporting. Status: **implemented-unverified** on hardware
   (package uploaded, read back); **verified-host** for the refusal path and the

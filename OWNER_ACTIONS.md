@@ -916,17 +916,15 @@ Marked resolved only when evidence exists in the repository.
   `Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds`, which
   the build does not read; the agent renamed it in place to
   `/3ds/dqix3ds/rom.nds` over FTP (same 268,435,456 bytes, name only). No ROM
-  bytes were uploaded.   **Newest package on the card (CTR-248):** `/cias/dqix3ds-bank.cia`, build
-  stamp `97e94da`, 3,323,840 B, sha256 `843a362c…`; the FTP read-back matches
-  that hash. The `1e1ef7b` run proved the vram fix on hardware
-  (`"runtime":{"init":"ok","register_bank":"ok","reset":"ok","ready":true,
-  "banks":2}`) and moved the stop to `0x020CD594` — `func_020cd594`, which the
-  bank does not contain (CTR-249). This build adds `card.attached` /
-  `bios9.attached` and a `windows card=… bios9=…` line, so the next report says
-  whether each ROM window is really on the bus. **Steps left:** reinstall that
-  CIA (FBI → SD → cias), launch DQIX-3DS once and let the 600-frame benchmark
-  finish, then leave it running for the report collection. OA-029 is superseded
-  by this one.
+  bytes were uploaded.   **Newest package on the card (CTR-250):** `/cias/dqix3ds-bank.cia`, build
+  stamp `7e0f3f2`, 3,361,728 B, sha256 `1e18126b…`; the FTP read-back matches
+  that hash. The `97e94da` run confirmed `card.attached`/`bios9.attached` both
+  true on hardware and left the guest stopped at `0x020CD594`. This build seeds
+  that leaf function into the bank (318 ARM9 functions) and maps the ARM9
+  divider block it reads, so the guest should get past that address. **Steps
+  left:** reinstall that CIA (FBI → SD → cias), launch DQIX-3DS once and let the
+  600-frame benchmark finish, then leave it running for the report collection.
+  OA-029 is superseded by this one.
 - **Which package:** build `32e3bbe`, sha256
   `474af22e…` (the package the console should end up with — it carries the card
   **and** BIOS9 windows). The console's FTP was unreachable when it was built,
