@@ -434,3 +434,29 @@ coverage unit is the function at `0x020C6D1C`.
 The walk's `fault_pc` still names `0x01FF96D4`: the fault record keeps the first
 fault of the run rather than the last stop, so read the `pc=` field for the real
 one.
+
+# CTR-373: the stop was the IPC register, not the bank
+
+CTR-372 read the stop at `0x020CAD7C` as the end of the bank. That was wrong.
+The run now prints the fault that actually ended it:
+
+```
+walk[0] entry=0x02000800 reason=bus fault insns=598326 pc=0x020CAD7C
+        last_fault_pc=0x020CAD78 last_fault_addr=0x04000184
+walk[0] io_reads=1162 io_writes=1161 io_service_stop=0x04000184
+step[0]: regs=PASS cpsr=PASS memory=PASS insns=598326/598326 PASS
+```
+
+The guest writes IPCFIFOCNT (`strh r2,[r1]`, value `0xC408`) at
+`pc=0x020CAD78`. That register must be answered by the ARM7, so the harness
+stops the run there by design. It is a two-CPU wait, not missing code.
+
+`fault_pc` keeps the first fault of a run because fault parity compares the
+state at that instruction; a separate `last_fault_pc/addr` pair now names the
+stop, and the step note prints the bus-fault address.
+
+The unit at the call target, `0x020C6D1C`
+(`_Z29AcknowledgeSpecificInterruptsj`, 0x2c bytes), was already in the bank: it
+walks alone in 10 instructions and returns to the sentinel, `insns=10/10
+regs=PASS`. Its caller `0x020CAD24` extends to `0x020CAE24`, so no body is cut
+mid-block. Nothing was added to the bank, because nothing was missing.

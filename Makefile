@@ -298,3 +298,15 @@ $(BUILD_ID_STAMP): FORCE | $(TMPDIR)
 -include $(DEPSDIR)/*.d
 
 endif
+
+#---------------------------------------------------------------------------------
+# CTR-373: devkitPro's make strips TMP and TEMP from the recipe environment on
+# this host (the compiler child saw both empty), so gcc fell back to
+# C:\WINDOWS and could not create its temporary files ("Cannot create temporary
+# file in C:\WINDOWS: Permission denied"). Every compile and link below runs
+# with the project's own temp folder instead. $(abspath) yields a native path,
+# which the Windows toolchain accepts; the folder is created at parse time.
+#---------------------------------------------------------------------------------
+BUILD_TMP := $(abspath $(ROOTDIR)/build/tmp)
+$(shell mkdir -p "$(BUILD_TMP)")
+CC := TMP=$(BUILD_TMP) TEMP=$(BUILD_TMP) $(CC)

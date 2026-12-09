@@ -1308,7 +1308,6 @@ view_hold:
     }
     note("exit: start\n");
 
-view_done:
     /* CTR-336: the held summary. It is printed last, stays on the screen and
      * holds what a photo has to answer: how many shapes, why the loop ended,
      * and whether a frame ever completed. */

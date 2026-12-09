@@ -1214,8 +1214,9 @@ static dq_interp_result coprocessor(dq_interp *it, uint32_t insn,
 static dq_interp_result exception_return(dq_interp *it, uint32_t pc,
                                          uint32_t target) {
     if (getenv("DQ_EXC_DEBUG") != NULL) {
-        fprintf(stderr, "exc pc=%08X target=%08X cpsr=%08X\n", pc, target,
-                it->cpu->cpsr);
+        /* uint32_t is `unsigned long` on arm-none-eabi; cast for %X (CTR-373). */
+        fprintf(stderr, "exc pc=%08X target=%08X cpsr=%08X\n", (unsigned)pc,
+                (unsigned)target, (unsigned)it->cpu->cpsr);
     }
     dq_guest_cpu *cpu = it->cpu;
     const unsigned mode = cpu->cpsr & DQ_CPSR_MODE_MASK;

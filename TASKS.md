@@ -2351,3 +2351,39 @@ configuration that has ever stalled is the project shader program.
   the lab and look for `stage=triangle begin program=model` followed by
   `stage=triangle result=submitted`; the centre of the top screen must not be
   the clear colour `#101020`.
+
+### CTR-373 - The app links again, and the next unit was already covered (C)
+- Build configuration, three parts:
+  1. **Temp folder.** devkitPro's make strips `TMP` and `TEMP` from the recipe
+     environment on this host: a probe recipe printed both empty, so `gcc` fell
+     back to `C:\WINDOWS` and failed with `Cannot create temporary file in
+     C:\WINDOWS: Permission denied`. `Makefile` now creates `$(abspath
+     $(ROOTDIR)/build/tmp)` and passes it through `CC` as `TMP=… TEMP=…`, so every
+     compile and link has the project's own temp folder. No file outside the
+     project is used.
+  2. **Warnings as errors: fixed, not scoped.** There were seven warnings, all
+     the same real fault: `%X` with `uint32_t`, which is `unsigned long` on
+     arm-none-eabi (`src/core/arm7.c:171`, four arguments;
+     `src/core/guest_interp.c:1217`, three), plus one unused label
+     `view_done` in `src/ctr/model_view.c`. All are cast or removed, so `-Werror`
+     stays on for every source and no graphics-only exemption was added.
+  3. Result: `make` links `dqix3ds.elf` (2,591,460 B, sha256 `b24e038b…`) and
+     `dqix3ds.3dsx` (299,444 B, sha256
+     `220518c88108a44c52684b5b914f7529ebce489130e163298c6ad04d6aaf5389`), with
+     `build/ctr/model_shbin.h` regenerated from `src/ctr/shaders/model.v.pica`.
+- Card: uploaded to `sdmc:/3ds/dqix3ds.3dsx`, FTP `226`; read back 299,444 B and
+  the same sha256. **No claim about how it draws**; that needs Jay's run.
+- Coverage: the unit at `0x020C6D1C` (`_Z29AcknowledgeSpecificInterruptsj`,
+  size 0x2c) was **already in the bank**. Walked alone: 10 instructions,
+  `stop-request` at `0xDEADBEEE`, `insns=10/10 regs=PASS`, diff PASS. Nothing
+  was truncated there: the caller `0x020CAD24` has `end=0x020CAE24`, and every
+  executed instruction is inside it.
+- The entry run's real stop, now visible: `io_service_stop=0x04000184` — the
+  guest writes IPCFIFOCNT (`strh r2,[r1]`, value `0xC408` at
+  `pc=0x020CAD78`), a register the ARM7 must answer. That is a two-CPU wait, not
+  a coverage edge. Count unchanged: **598,326**, `regs=PASS cpsr=PASS
+  memory=PASS`, diff PASS.
+- Correction to CTR-372: it said the bank "ends at 0x020CAD7C". It does not; the
+  bridge stops on the IPC register. The walk now prints `last_fault_pc/addr`
+  because `fault_pc` keeps the first fault of the run, and the step note names
+  the bus-fault address instead of claiming a bank edge.

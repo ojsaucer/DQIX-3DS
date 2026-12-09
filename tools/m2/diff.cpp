@@ -319,7 +319,15 @@ int g_walk_probe_flag = 0;
 // CTR-367: set only by `--bench`, around the timed loops.
 bool g_hash_off = false;
 
+// CTR-373: `g_fault` keeps the first fault of a run, because fault parity
+// compares the state at that first instruction. The walk also needs the fault
+// that actually ended the run, so the last one is recorded separately.
+uint32_t g_fault_last_pc = 0;
+uint32_t g_fault_last_addr = 0;
+
 void capture_fault(bool dispatch, uint32_t pc, uint32_t addr) {
+    g_fault_last_pc = pc;
+    g_fault_last_addr = addr;
     if (dispatch && g_walk_probe_flag != 0 && !g_fault.valid) {
         std::printf("jump: kind=unresolved pc=0x%08X lr=0x%08X chain_addr=0x%08X "
                     "sp=0x%08X\n",
@@ -1491,10 +1499,21 @@ Verdict evaluate(const Snapshot &gen, const Snapshot &ref, char *note,
             std::strcmp(ref.failure, "instruction limit") == 0 &&
             ref.insns == gen.insns;
         if (bounded_ref) {
-            std::snprintf(note, note_size,
-                          "guest left the generated bank at 0x%08X; both "
-                          "stopped at %u instructions",
-                          gen.r[15], gen.insns);
+            // CTR-373: the first fault is not always the stop. When the run ended
+            // on a bus fault registered later (the ARM7 IPC block, for example),
+            // name that address instead of calling it a bank edge.
+            if (gen.failure != nullptr &&
+                std::strcmp(gen.failure, "bus fault") == 0) {
+                std::snprintf(note, note_size,
+                              "bridge bus fault at 0x%08X (pc=0x%08X); both "
+                              "stopped at %u instructions",
+                              g_fault_last_addr, g_fault_last_pc, gen.insns);
+            } else {
+                std::snprintf(note, note_size,
+                              "guest left the generated bank at 0x%08X; both "
+                              "stopped at %u instructions",
+                              gen.r[15], gen.insns);
+            }
             return {Outcome::Skipped, equal, note};
         }
         if (ref.fault.valid) {
@@ -1660,6 +1679,8 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     // script defines, so a jump to 0 was reported as a return to the caller.
     g_walk_return_pc = step.r[14];
     g_walk_dispatches = 0;
+    g_fault_last_pc = 0;
+    g_fault_last_addr = 0;
     const auto t0 = std::chrono::steady_clock::now();
     const Snapshot gen = run_bridge(plan, step);
     const auto t1 = std::chrono::steady_clock::now();
@@ -1687,10 +1708,10 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     std::printf(
         "walk[%zu] entry=0x%08X insn0=0x%08X reason=%s insns=%u pc=0x%08X "
         "lr=0x%08X r0=0x%08X sp=0x%08X fault_pc=0x%08X fault_addr=0x%08X "
-        "return_target=0x%08X\n",
+        "last_fault_pc=0x%08X last_fault_addr=0x%08X return_target=0x%08X\n",
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
-        gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr,
-        g_walk_return_target);
+        gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr, g_fault_last_pc,
+        g_fault_last_addr, g_walk_return_target);
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",
                 index, g_io_reads, g_io_writes, g_io_stop_addr, g_trace_n);

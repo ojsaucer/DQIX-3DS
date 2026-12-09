@@ -168,9 +168,11 @@ static void arm7_wram_mirror_write(void *context, uint32_t address,
      * melonDS oracle shows as ARM code (TASKS CTR-302). No ROM data. */
     if (((address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u)) == 0x8000u &&
         getenv("DQ_TRACE_WRAM8000") != NULL) {
+        /* uint32_t is `unsigned long` on arm-none-eabi, so the %X arguments
+         * are cast: -Wformat otherwise warns on every one of them (CTR-373). */
         fprintf(stderr, "[TRACE] ARM7 write %08X = %08X pc=%08X lr=%08X wramcnt=%u width=%u\n",
-                address, value, a7->cpu.r[15], a7->cpu.r[14],
-                (unsigned)a7->wramcnt, width);
+                (unsigned)address, (unsigned)value, (unsigned)a7->cpu.r[15],
+                (unsigned)a7->cpu.r[14], (unsigned)a7->wramcnt, width);
     }
     uint32_t base = 0u, mask = 0u;
     if (arm7_shared_bank(a7, &base, &mask)) {
