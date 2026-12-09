@@ -103,6 +103,24 @@ typedef struct lab_vertex {
     float texcoord[2];
 } lab_vertex;
 
+/* CTR-355: read back the colour that actually landed. The target's colour
+ * buffer is tiled 8x8 RGBA8, so a pixel is addressed through its tile. The GPU
+ * stores the channels as A,B,G,R and the CPU cache must be invalidated for the
+ * range before it is read. */
+static bool read_pixel_rgb(void *color_buf, unsigned width, unsigned height,
+                           unsigned x, unsigned y, u32 *rgb_out) {
+    if (color_buf == NULL || x >= width || y >= height) {
+        return false;
+    }
+    const unsigned tiles_per_row = width / 8u;
+    const unsigned tile = (y / 8u) * tiles_per_row + (x / 8u);
+    const unsigned offset = tile * 64u * 4u + ((y % 8u) * 8u + (x % 8u)) * 4u;
+    uint8_t *base = (uint8_t *)color_buf + offset;
+    GSPGPU_InvalidateDataCache(base, 4u);
+    *rgb_out = ((u32)base[3] << 16) | ((u32)base[2] << 8) | (u32)base[1];
+    return true;
+}
+
 /* CTR-352: per-stage transform and UV scale. The texture stage must divide the
  * texel-space coordinates by the texture size, and the mesh stage must fit the
  * model's own coordinates into the view instead of using an identity matrix. */
@@ -187,8 +205,22 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
     }
     C3D_FrameEnd(0);
     const unsigned probes = release_probes();
-    lab_note("stage=%s result=%s probes=%u", name,
-             probes >= LAB_MAX_TRIES ? "stalled" : "submitted", probes);
+    /* CTR-355: the centre of the screen says what colour landed, so "accepted"
+     * and "drew the expected colour" are no longer the same claim. */
+    u32 centre = 0u;
+    const bool read = read_pixel_rgb(top->frameBuf.colorBuf, 240u, 400u, 120u,
+                                     200u, &centre);
+    u32 corner = 0u;
+    const bool read_corner =
+        read_pixel_rgb(top->frameBuf.colorBuf, 240u, 400u, 8u, 8u, &corner);
+    if (read && read_corner) {
+        lab_note("stage=%s result=%s probes=%u centre=#%06lX corner=#%06lX", name,
+                 probes >= LAB_MAX_TRIES ? "stalled" : "submitted", probes,
+                 (unsigned long)centre, (unsigned long)corner);
+    } else {
+        lab_note("stage=%s result=%s probes=%u pixel=unavailable", name,
+                 probes >= LAB_MAX_TRIES ? "stalled" : "submitted", probes);
+    }
 }
 
 /* A checkerboard in the layout the GPU wants, through the project uploader. */
@@ -327,9 +359,13 @@ int main(int argc, char **argv) {
                 C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
                 C3D_FrameEnd(0);
                 const unsigned probes = release_probes();
-                lab_note("stage=reference result=%s probes=%u",
+                u32 centre = 0u;
+                const bool read = read_pixel_rgb(top->frameBuf.colorBuf, 240u,
+                                                 400u, 120u, 200u, &centre);
+                lab_note("stage=reference result=%s probes=%u centre=%s%06lX",
                          probes >= LAB_MAX_TRIES ? "stalled" : "submitted",
-                         probes);
+                         probes, read ? "#" : "n/a",
+                         (unsigned long)centre);
             }
             C3D_BindProgram(&program);
             /* The reference program stays available for the attribute-count

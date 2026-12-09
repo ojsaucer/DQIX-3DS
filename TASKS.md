@@ -1895,3 +1895,17 @@ So the fault is in the project shader, the two-attribute binding, or permission
   3e3fa879cbdada7e75fad5b8e2010455869dad9ee435a121c1df568489697202, uploaded and
   read back with the same digest; cfg on the card is `shader=example perm=210`.
 
+### CTR-355 - Each lab stage records the colour that landed (C)
+- `read_pixel_rgb` reads the render target's colour buffer through the 8x8 RGBA8
+  tile layout, invalidates the cache range and returns R,G,B.
+- Every stage line now carries the centre pixel and a corner pixel:
+  `stage=triangle result=submitted probes=1 centre=#FF8000 corner=#101020`.
+  The reference stage carries `centre=` as well.
+- Meaning: `result=submitted` says the GPU accepted and released the frame;
+  `centre=` says which colour is actually in that pixel, so a black frame with a
+  submitted result is now visible in the record instead of passing as success.
+- 3dsx 163,820 B, sha256
+  e0c5e9003149cf019635ea3ddfbcd91da1769fac7f57ebf6a9b40190cff6bb18, uploaded and
+  read back with the same digest; cfg on the card is `shader=model perm=0`.
+- Not run on a console yet: the pixel values are unverified until the next run.
+
