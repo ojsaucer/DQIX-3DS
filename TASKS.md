@@ -37,6 +37,26 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-310 — Handler 8 registered from the firmware's own site (B, gate attempt)
+- `dq_ipc_peer_command_mask()` now supplies bit 8 as well, next to 12 and 13
+  (`src/core/ipc.c:19`, `include/dqix3ds/ipc.h:108`). The comment names the
+  firmware site: `mov r0,#8` at `0x0238CD08`, `bl 0x02386C48` with `r1` = 1 from
+  the literal at `0x0238CDA4`, and the setter's `str r1,[r3,#0x38C]` at
+  `0x02386C80` into `[0x027FFC00+0x38C]`.
+- This is a transcription of a registration the ARM7 performs, not a flag set
+  to make a poll pass: the same function, the same enable literal and the same
+  mask word the firmware uses.
+- Host suite: **277,135 checks, 0 failures**. The two test expectations that
+  stated the old two-bit mask are updated to the three transcribed bits.
+- Device result (does the ARM9 leave `func_020ce270`, and where it goes) is read
+  from the next console report's `guest.pc`; the host suite has no frontier
+  print, so this entry does not claim one.
+- CIA built and uploaded: `dist/dqix3ds-bank.cia`, 5,727,168 B, sha256
+  `b4fcf72b07bffea1b728754d0a81256061ff8a54f75037299e31cbd67798fbe4`,
+  `ftp://10.0.0.194:5021/cias/dqix3ds-bank.cia` (code 226). It contains the
+  four cost counters and the handler-8 bit, so one install and one launch
+  supplies both results.
+
 ### CTR-308 — The four cost buckets are now in the report (A, items 6-7)
 - New counters, all read-only: `dq_game_runtime_profile`
   (`include/dqix3ds/game_runtime.h:325`) with `insns`, `steps`,

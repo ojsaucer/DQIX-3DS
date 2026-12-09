@@ -17,11 +17,17 @@ void dq_ipc_enable_peer(dq_ipc *ipc) {
 }
 
 uint32_t dq_ipc_peer_command_mask(void) {
-    /* Only the two ids the ARM9 actually polls, both transcribed from the
-     * ARM7's own registration sites: 0x0C at 0x02386618/0x02386620 and 0x0D
-     * at 0x0238F8A4/0x0238F8B8. Registering any other id here would claim peer
-     * behaviour this model has not established. */
-    return (1u << DQ_IPC_PEER_COMMAND) | (1u << DQ_IPC_PEER_COMMAND_START);
+    /* The ids the ARM9 polls, each transcribed from the ARM7's own registration
+     * site and the same enable literal: 0x0C at 0x02386618/0x02386620, 0x0D at
+     * 0x0238F8A4/0x0238F8B8, and 0x08 at 0x0238CD08 (`mov r0,#8`), which the
+     * boot path enters with `r1` = 1 from the literal at 0x0238CDA4. The setter
+     * 0x02386C48 then ors `1 << id` into `[0x027FFC00+0x38C]`, the word the
+     * ARM9 reads as `IsIPCCommandHandlerRegistered(id, side 1)`. Id 8 is listed
+     * because the firmware registers it, not because a poll needed a pass.
+     * Registering any other id here would still claim peer behaviour this model
+     * has not established. */
+    return (1u << DQ_IPC_PEER_COMMAND) | (1u << DQ_IPC_PEER_COMMAND_START) |
+           (1u << DQ_IPC_PEER_COMMAND_HANDLER8);
 }
 
 uint16_t dq_ipc_read_sync(const dq_ipc *ipc) {

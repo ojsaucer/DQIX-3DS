@@ -128,9 +128,11 @@ TEST_CASE(test_ipc_peer_registration_is_shared_ram_side1_bits_c_and_d) {
     CHECK_EQ_INT(DQ_IPC_SHARED_BLOCK, 0x027FFC00u);
     CHECK_EQ_INT(DQ_IPC_SIDE_MASK0_ADDR, 0x027FFF88u);
     CHECK_EQ_INT(DQ_IPC_SIDE_MASK1_ADDR, 0x027FFF8Cu);
-    /* Two ids, both ones the ARM9 polls: 12 (func_020c983c) and 13
-     * (func_020d15fc), each transcribed from the ARM7's registration site. */
-    CHECK_EQ_INT(dq_ipc_peer_command_mask(), (1u << 0x0Cu) | (1u << 0x0Du));
+    /* Three ids, each transcribed from the ARM7's registration site: 12
+     * (0x02386618), 13 (0x0238F8A4/0x0238F8B8) and 8 (0x0238CD08, the site the
+     * ARM9's func_020ce270 polls for). */
+    CHECK_EQ_INT(dq_ipc_peer_command_mask(),
+                 (1u << 0x0Cu) | (1u << 0x0Du) | (1u << 0x08u));
 
     /* Side 0 stays clear: the ARM9 writes that mask itself, and its own
      * initialiser clears it (0x020CAD54). Claiming side-0 bits here would
@@ -141,7 +143,8 @@ TEST_CASE(test_ipc_peer_registration_is_shared_ram_side1_bits_c_and_d) {
      * nothing on the ARM9 side polls them yet. */
     CHECK_EQ_INT(dq_ipc_peer_command_mask() & (1u << 0x0Cu), 1u << 0x0Cu);
     CHECK_EQ_INT(dq_ipc_peer_command_mask() & (1u << 0x0Du), 1u << 0x0Du);
-    CHECK_EQ_INT(dq_ipc_peer_command_mask() & ~0x3000u, 0u);
+    CHECK_EQ_INT(dq_ipc_peer_command_mask() & (1u << 0x08u), 1u << 0x08u);
+    CHECK_EQ_INT(dq_ipc_peer_command_mask() & ~0x3100u, 0u);
 }
 
 void test_ipc_all(void) {

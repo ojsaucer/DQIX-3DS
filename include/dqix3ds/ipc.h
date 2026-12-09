@@ -100,6 +100,11 @@ extern "C" {
  * invented rather than transcribed. */
 #define DQ_IPC_PEER_COMMAND 0x0Cu
 #define DQ_IPC_PEER_COMMAND_START 0x0Du
+/* id 8: registered by the ARM7 boot path at 0x0238CD08 (`mov r0,#8`, then
+ * `bl 0x02386C48` with `r1` = 1 from the literal at 0x0238CDA4), which sets bit
+ * 8 of the side-1 mask. The ARM9 polls it in func_020ce270. Named here so the
+ * mask above reads as a transcription, not a flag. */
+#define DQ_IPC_PEER_COMMAND_HANDLER8 0x08u
 
 /* IPCFIFOCNT bits. */
 #define DQ_IPC_CNT_SEND_EMPTY 0x0001u
