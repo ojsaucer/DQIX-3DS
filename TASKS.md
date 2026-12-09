@@ -1693,3 +1693,19 @@ Nothing external. A hardware run needs the owner to install the current CIA.
   Next: a dedicated `tools/measure/cpu_mips` workload and the runner's frontier
   print, then one cut proven by two runs.
 
+### CTR-340 / CTR-341 - GPU path bisected by two variants; prints on the bottom screen (C)
+- `sdmc:/3ds/dqix3ds/model-debug.txt` selects the draw. `triangle` (default when
+  the file is absent or unreadable) draws a full-screen fixed-colour triangle
+  with no model data, no texture, no depth test and identity matrices, and prints
+  `test triangle: begin` then `test triangle: frame submitted` (or the reason it
+  did not). `flat` draws the model's own vertex buffer and indices with
+  `GPU_CONSTANT` colour through TEV and no texture. `model` keeps the textured
+  path.
+- The view re-inits the console on the bottom screen after its first line, so
+  the prints stay readable while the top screen is a framebuffer.
+- CIA 5,710,784 B, sha256
+  a250ddac2911272881a7de68ccad674972865fe253aa2a1441e7216c07e3276f, on the card
+  (read back with the same digest); model-debug.txt = `triangle` staged.
+- Host suite 277,192 checks, 0 failures. The two variants are CTR-only code, so
+  the host run cannot execute them; only the build is proven here.
+

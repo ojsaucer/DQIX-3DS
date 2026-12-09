@@ -288,19 +288,39 @@ static void fit_model(const model_mesh *meshes, unsigned count, int only,
     *out_cz = (min[2] + max[2]) * 0.5f;
 }
 
-/* CTR-330: `sdmc:/3ds/dqix3ds/model-debug.txt` holding `triangle` draws a
- * single triangle from the selected shape. That is the smallest draw the GPU
- * can be asked for, so a fault narrows to one vertex array, not one shape. */
-static bool read_debug_triangle(void) {
+/* CTR-340: the GPU path is bisected by this file.
+ *   triangle (default) - a full-screen triangle of fixed colour, no model
+ *                        data and no texture at all;
+ *   flat              - the model's own vertices, fixed colour, no texture;
+ *   model             - the ordinary textured model path.
+ * The smallest variant is the default so a plain install runs it. */
+typedef enum view_mode { VIEW_TRIANGLE, VIEW_FLAT, VIEW_MODEL } view_mode;
+
+static view_mode read_debug_mode(void) {
     FILE *fp = fopen("sdmc:/3ds/dqix3ds/model-debug.txt", "rb");
     if (fp == NULL) {
-        return false;
+        return VIEW_TRIANGLE;
     }
     char buf[32];
     const size_t n = fread(buf, 1u, sizeof buf - 1u, fp);
     fclose(fp);
     buf[n] = '\0';
-    return n >= 8u && strncmp(buf, "triangle", 8u) == 0;
+    if (n >= 4u && strncmp(buf, "flat", 4u) == 0) {
+        return VIEW_FLAT;
+    }
+    if (n >= 5u && strncmp(buf, "model", 5u) == 0) {
+        return VIEW_MODEL;
+    }
+    return VIEW_TRIANGLE;
+}
+
+/* A fixed colour through the constant register, so no texture is involved. */
+static void flat_texenv(u32 colour) {
+    C3D_TexEnv *env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    C3D_TexEnvColor(env, colour);
 }
 
 /* CTR-322: one line of evidence per shape, so a photo says what the draw
@@ -401,6 +421,11 @@ bool dq_model_view_run(void) {
      * starts is always visible on screen and in model-view.txt. */
     write_note(""); /* a fresh record for this run, then every line appends */
     say("model view: entered (build " DQIX3DS_BUILD_ID ")\n");
+    /* CTR-341: our own prints go to the bottom screen from here. The top screen
+     * becomes a framebuffer, so text printed there is covered by the draw and a
+     * black top screen would hide the reason. */
+    consoleInit(GFX_BOTTOM, NULL);
+    say("model view: console on the bottom screen\n");
     size_t size = 0;
     uint8_t *bytes = read_whole_file(DQ_MODEL_VIEW_PATH, &size);
     if (bytes == NULL) {
@@ -840,10 +865,62 @@ bool dq_model_view_run(void) {
            "target_has_depth=%s target_size=240x400 screen=TOP eye=LEFT\n",
            top != NULL ? "yes" : "no");
 
-    const bool triangle_only = read_debug_triangle();
+    /* Declared before the variant branch so the shared summary is valid even
+     * when the test triangle takes the short path. */
+    dq_model_loop loop;
+    dq_model_loop_init(&loop, DQ_MODEL_VIEW_MAX_FRAMES);
+    u64 summary_ms = 0u;
+    char summary_line[96];
+    dq_model_loop_action action = DQ_MODEL_LOOP_EXIT_START;
+    const view_mode mode = read_debug_mode();
     bool printed_attr = false;
-    if (triangle_only) {
-        printf("model gpu: debug flag triangle: 3 indices per pair\n");
+    const bool triangle_only = mode == VIEW_FLAT;
+    printf("model gpu: debug mode=%s\n", mode == VIEW_TRIANGLE ? "triangle"
+                                   : mode == VIEW_FLAT ? "flat"
+                                                       : "model");
+
+    /* CTR-340 variant 1: no model data, no texture, no depth test, no
+     * projection. A fixed-colour full-screen triangle is the smallest thing the
+     * PICA200 can be asked to draw here. */
+    if (mode == VIEW_TRIANGLE) {
+        note("test triangle: begin\n");
+        static const float verts[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f, 0.0f,
+                                       -1.0f, 3.0f, 0.0f};
+        void *tvbo = linearAlloc(sizeof verts);
+        bool drew = false;
+        if (tvbo == NULL) {
+            note("test triangle: no memory for the vertex buffer\n");
+        } else {
+            memcpy(tvbo, verts, sizeof verts);
+            GSPGPU_FlushDataCache(tvbo, sizeof verts);
+            if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+                note("test triangle: frame begin refused by the GPU\n");
+            } else {
+                C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x101020FFu, 0);
+                C3D_FrameDrawOn(top);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
+                C3D_AttrInfo *ta = C3D_GetAttrInfo();
+                AttrInfo_Init(ta);
+                AttrInfo_AddLoader(ta, 0, GPU_FLOAT, 3);
+                C3D_BufInfo *tb = C3D_GetBufInfo();
+                BufInfo_Init(tb);
+                BufInfo_Add(tb, tvbo, 3 * (int)sizeof(float), 1, 0x210);
+                C3D_Mtx identity;
+                Mtx_Identity(&identity);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &identity);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &identity);
+                flat_texenv(0xFF8000FFu);
+                C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
+                C3D_FrameEnd(0);
+                drew = true;
+                note("test triangle: frame submitted\n");
+            }
+            linearFree(tvbo);
+        }
+        if (!drew) {
+            note("test triangle: no frame was submitted\n");
+        }
+        goto view_done;
     }
     printf("model   drawing %u textured pair(s) on the top screen through "
            "PICA200 (START to exit)\n",
@@ -858,11 +935,7 @@ bool dq_model_view_run(void) {
     /* CTR-325: the loop decision lives in src/core/model_view_loop.c, which the
      * host tests run without a GPU. A long run of refused frame begins is now
      * named a stall and leaves the view, instead of spinning to the budget. */
-    dq_model_loop loop;
-    dq_model_loop_init(&loop, DQ_MODEL_VIEW_MAX_FRAMES);
-    u64 summary_ms = 0u;
-    char summary_line[96];
-    dq_model_loop_action action = DQ_MODEL_LOOP_DRAW;
+    action = DQ_MODEL_LOOP_DRAW;
     while (true) {
         hidScanInput();
         const u32 keys = hidKeysDown();
@@ -905,7 +978,8 @@ bool dq_model_view_run(void) {
         for (unsigned d = 0; d < draw_count; ++d) {
             const model_mesh *mesh = &meshes[draws[d].mesh];
             const model_material *mat = &materials[draws[d].material];
-            if (!mat->uploaded || mat->width == 0u || mat->height == 0u) {
+            if (mode != VIEW_FLAT &&
+                (!mat->uploaded || mat->width == 0u || mat->height == 0u)) {
                 continue;
             }
             C3D_FVUnifSet(GPU_VERTEX_SHADER, u_uvscale,
@@ -943,12 +1017,16 @@ bool dq_model_view_run(void) {
                        (unsigned)mat->tex.size,
                        mat->tex.data != NULL ? "yes" : "no");
             }
-            C3D_TexBind(0, (C3D_Tex *)&mat->tex);
-            /* One triangle only under the debug flag: the smallest draw that
-             * can still fault, so the next run narrows by draw size. */
             int count = (int)mesh->mesh->index_count;
             if (triangle_only && count > 3) {
                 count = 3;
+            }
+            if (mode == VIEW_FLAT) {
+                /* CTR-340 variant 2: the model's own vertices and indices with
+                 * a fixed colour, so the texture is the only thing removed. */
+                flat_texenv(0xFF8000FFu);
+            } else {
+                C3D_TexBind(0, (C3D_Tex *)&mat->tex);
             }
             C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT,
                              mesh->ibo);
@@ -1000,6 +1078,7 @@ bool dq_model_view_run(void) {
     free(bytes);
     note("teardown: view memory freed\n");
 
+view_done:
     /* CTR-336: the held summary. It is printed last, stays on the screen and
      * holds what a photo has to answer: how many shapes, why the loop ended,
      * and whether a frame ever completed. */
