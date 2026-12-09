@@ -1836,3 +1836,18 @@ Nothing external. A hardware run needs the owner to install the current CIA.
 - Limit: this is built and uploaded; no console has run it yet, so no stage
   result is claimed.
 
+### CTR-352 - Lab texture UV scale and mesh fit (C)
+- The texture stage looked up and set the shader's `uvScale` (1/8 on both axes
+  for the 8x8 checker) and prints `lab: texture stage uvScale=0.1250`. Before
+  this, a texture stage sampled texel-space coordinates with no scale.
+- The mesh stage computes the mesh bounds, centre and largest extent, builds
+  `translate(0,0,-2.2) * scale(1.6/extent) * translate(-centre)` and prints
+  `lab: model shape 0 ... extent=.. scale=..`. Before this it drew raw model
+  coordinates with an identity matrix, so the mesh was a speck or off screen.
+- `lab: program bound u_projection=.. u_modelView=.. uvScale=..` now prints the
+  third uniform location as well.
+- 3dsx 161,056 B, sha256
+  13d1c6bb9c5b67eaf75b217a672382e9836c752ab65b23da997f32506f9ad693, uploaded to
+  /3ds/dqix3ds/gpulab.3dsx and read back with the same digest.
+- Not run on a console: no stage result is claimed.
+

@@ -66,6 +66,13 @@ typedef struct lab_vertex {
     float texcoord[2];
 } lab_vertex;
 
+/* CTR-352: per-stage transform and UV scale. The texture stage must divide the
+ * texel-space coordinates by the texture size, and the mesh stage must fit the
+ * model's own coordinates into the view instead of using an identity matrix. */
+static const C3D_Mtx *g_stage_model;
+static float g_stage_uv_scale;
+static int g_u_uv = -1;
+
 static void flat_texenv(u32 colour) {
     C3D_TexEnv *env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
@@ -98,7 +105,12 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
     C3D_Mtx identity;
     Mtx_Identity(&identity);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_proj, projection);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_mv, &identity);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_mv,
+                     g_stage_model != NULL ? g_stage_model : &identity);
+    if (g_stage_uv_scale != 0.0f && g_u_uv >= 0) {
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_u_uv, g_stage_uv_scale,
+                      g_stage_uv_scale, 0.0f, 0.0f);
+    }
     if (vbo != NULL && count > 0) {
         C3D_AttrInfo *attr = C3D_GetAttrInfo();
         AttrInfo_Init(attr);
@@ -205,7 +217,11 @@ int main(int argc, char **argv) {
         shaderInstanceGetUniformLocation(program.vertexShader, "projection");
     const int u_mv =
         shaderInstanceGetUniformLocation(program.vertexShader, "modelView");
-    lab_note("lab: program bound u_projection=%d u_modelView=%d", u_proj, u_mv);
+    const int u_uv =
+        shaderInstanceGetUniformLocation(program.vertexShader, "uvScale");
+    g_u_uv = u_uv;
+    lab_note("lab: program bound u_projection=%d u_modelView=%d uvScale=%d",
+             u_proj, u_mv, u_uv);
 
     C3D_Mtx identity;
     Mtx_Identity(&identity);
@@ -270,8 +286,13 @@ int main(int argc, char **argv) {
             lab_note("lab: checker texture %ux%u bytes=%u", 8u, 8u,
                      (unsigned)tex.size);
             lab_note("lab: stage texture bound (no uvScale: uv is already 0..1)");
+            /* CTR-352: the shader divides texel coordinates by the texture
+             * size, so an 8x8 texture needs uvScale 1/8 on both axes. */
+            g_stage_uv_scale = 1.0f / 8.0f;
+            lab_note("lab: texture stage uvScale=%.4f", (double)g_stage_uv_scale);
             run_stage("texture", top, qv, qi, 6, true, &tex, &identity, u_proj,
                       u_mv);
+            g_stage_uv_scale = 0.0f;
         } else {
             lab_note("lab: texture stage skipped, allocation failed");
         }
@@ -326,11 +347,43 @@ int main(int argc, char **argv) {
                             GSPGPU_FlushDataCache(mv, mesh->vertex_count *
                                                           sizeof(lab_vertex));
                             GSPGPU_FlushDataCache(mi, mesh->index_count * sizeof(u16));
-                            lab_note("lab: model shape 0 verts=%u indices=%u",
-                                     mesh->vertex_count, mesh->index_count);
+                            /* CTR-352: fit the model's own coordinates into
+                             * the view, so stage 5 shows a mesh and not a
+                             * speck or an off-screen blob. */
+                            float mn[3] = {1e9f, 1e9f, 1e9f};
+                            float mx[3] = {-1e9f, -1e9f, -1e9f};
+                            for (unsigned i = 0; i < mesh->vertex_count; ++i) {
+                                const float p[3] = {mesh->vertices[i].x,
+                                                    mesh->vertices[i].y,
+                                                    mesh->vertices[i].z};
+                                for (unsigned k = 0; k < 3u; ++k) {
+                                    if (p[k] < mn[k]) mn[k] = p[k];
+                                    if (p[k] > mx[k]) mx[k] = p[k];
+                                }
+                            }
+                            const float cx = (mn[0] + mx[0]) * 0.5f;
+                            const float cy = (mn[1] + mx[1]) * 0.5f;
+                            const float cz = (mn[2] + mx[2]) * 0.5f;
+                            float extent = 0.001f;
+                            for (unsigned k = 0; k < 3u; ++k) {
+                                const float e = mx[k] - mn[k];
+                                if (e > extent) extent = e;
+                            }
+                            const float scale = 1.6f / extent;
+                            C3D_Mtx fit;
+                            Mtx_Identity(&fit);
+                            Mtx_Translate(&fit, 0.0f, 0.0f, -2.2f, true);
+                            Mtx_Scale(&fit, scale, scale, scale);
+                            Mtx_Translate(&fit, -cx, -cy, -cz, true);
+                            lab_note("lab: model shape 0 verts=%u indices=%u "
+                                     "extent=%.3f scale=%.3f",
+                                     mesh->vertex_count, mesh->index_count,
+                                     (double)extent, (double)scale);
+                            g_stage_model = &fit;
                             run_stage("mesh", top, mv, mi,
                                       (int)mesh->index_count, true, NULL,
                                       &identity, u_proj, u_mv);
+                            g_stage_model = NULL;
                         }
                     }
                     free(mesh);
