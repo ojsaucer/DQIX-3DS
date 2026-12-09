@@ -599,18 +599,23 @@ int main(int argc, char **argv) {
             const uint32_t now_pc = pcpu != NULL ? (pcpu->r[15] & ~1u) : 0u;
             dq_game_runtime_irq_gate gate_now;
             dq_game_runtime_irq_gate_state(&gate_now);
+            dq_game_runtime_park park_now;
+            dq_game_runtime_park_state(&park_now);
             int n = snprintf(
                 progress, sizeof progress,
                 "{\"schema\":1,\"frames\":%u,\"guest_steps\":%u,"
                 "\"insns\":%u,\"uncovered\":%u,\"irq\":%u,\"last_pc\":%u,"
-                "\"pc\":%u,\"mode\":\"%s\",\"ime\":%u,\"if\":%u}",
+                "\"pc\":%u,\"mode\":\"%s\",\"ime\":%u,\"if\":%u,"
+                "\"parked\":%u,\"park_pc\":%u,\"park_steps\":%u}",
                 (unsigned)frames, (unsigned)guest_steps,
                 (unsigned)guest_insns, (unsigned)guest_uncovered,
                 (unsigned)guest_irq_entries, (unsigned)guest_last_pc,
                 (unsigned)now_pc,
                 (pcpu != NULL && (pcpu->cpsr & DQ_CPSR_T_BIT) != 0u) ? "thumb"
                                                                    : "arm",
-                (unsigned)gate_now.ime, (unsigned)gate_now.iflag);
+                (unsigned)gate_now.ime, (unsigned)gate_now.iflag,
+                (unsigned)(park_now.parked ? 1u : 0u), (unsigned)park_now.pc,
+                (unsigned)park_now.steps);
             if (n > 0 && (size_t)n < sizeof progress) {
                 (void)dq_sys_write_progress(progress, (size_t)n);
             }
@@ -631,6 +636,13 @@ int main(int argc, char **argv) {
            (unsigned)guest_irq_entries,
            dq_game_runtime_irq_refusal_reason(),
            bank_id != NULL ? bank_id : "none");
+    {
+        dq_game_runtime_park park_now;
+        dq_game_runtime_park_state(&park_now);
+        printf("park    parked=%u pc=0x%08X steps=%u (%s)\n",
+               park_now.parked ? 1u : 0u, (unsigned)park_now.pc,
+               (unsigned)park_now.steps, park_now.reason);
+    }
 
     dq_audio_status audio;
     dq_audio_get_status(&audio);

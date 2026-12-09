@@ -16,6 +16,29 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-281 — A park exists, and it is not yet a scheduler
+- Owner: bank loop. Status: **verified-host** for the park state; no new game
+  state, and the guest still stops at the IPC wait.
+- What is built: `dq_game_runtime_step` counts identical entry PCs; after eight
+  it parks the guest (retires nothing, only advances device time) and wakes on
+  a VBlank or an enabled request (`IF & IE`). The state is exposed as
+  `dq_game_runtime_park_state()` and written to the progress snapshot
+  (`parked`, `park_pc`, `park_steps`) and the console `park` line.
+- What it does **not** do yet: it is not cycle-driven (the frame loop still
+  drives it), it has no task contexts, so a parked task cannot let another
+  ARM9 task run, and the wake on VBlank fires every frame, which makes the park
+  a no-op for a loop that polls across frames. Measured: with only the VBlank
+  wake, the run is unchanged (40 steps, 632,786 instructions, `pc 0x020CE40C`,
+  `last_pc 0x020CAE7C`, `ime 0`, `ie 0x40000`, `irq 0`). With the park but no
+  VBlank wake, the guest parked at the VCOUNT poll `0x020008CC` and the run
+  ended early: that is why the VBlank wake exists.
+- **Real ARM7 data collected, no core yet:** `build/tmp/extract-usa/arm7/arm7.yaml`
+  gives base and entry `0x02380000`, autoload callback `0x02380060`;
+  `arm7.bin` is 167,876 B and `roms/bios7.bin` is 16,384 B and present next to
+  `bios9.bin`. Booting it needs an ARM7 (ARMv4T) core, its own 64 KiB RAM and
+  IPC on both sides; that is not started, so the measured order (IPCSYNC at
+  vblank 9, first FIFO each way at 18) is still unmatched.
+
 ### CTR-280 — The IPC wait is measured against melonDS, and it is a thread
 ### that blocks, not only a missing ARM7
 - Owner: bank loop. Status: **verified-emulator** (oracle reference), no new

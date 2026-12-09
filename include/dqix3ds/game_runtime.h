@@ -309,6 +309,20 @@ typedef struct dq_game_runtime_irq_gate {
 
 void dq_game_runtime_irq_gate_state(dq_game_runtime_irq_gate *out);
 
+/* A park: a poll loop the model cannot satisfy is not re-executed. After eight
+ * identical entry PCs the step only advances time (`parked_steps` counts those
+ * steps) and wakes when an enabled request arrives. */
+typedef struct dq_game_runtime_park {
+    bool parked;
+    uint32_t pc;      /* the entry PC the loop keeps returning to */
+    uint32_t steps;   /* steps spent parked so far */
+    unsigned repeats; /* identical entries seen */
+    const char *reason;
+} dq_game_runtime_park;
+
+void dq_game_runtime_park_state(dq_game_runtime_park *out);
+void dq_game_runtime_park_reset(void);
+
 /* One VBlank tick at a frame boundary: sets DISPSTAT's status flag and raises
  * IF bit 0 when the guest enabled it there. The frame loop calls this once per
  * presented frame; requests are delivered by the next step, under the same

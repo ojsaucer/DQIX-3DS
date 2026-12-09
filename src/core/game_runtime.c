@@ -325,6 +325,7 @@ bool dq_game_runtime_reset(void) {
         return false;
     }
     dq_runtime_reset(&g_game_runtime);
+    dq_game_runtime_park_reset();
     dq_ds_io_init(&g_game_io);
     /* dq_ds_io_init clears the IPC block, so the partner is re-armed here for
      * the same reason the registration word below is re-written. */
@@ -443,6 +444,38 @@ static bool bank_covers(const dq_runtime *rt, uint32_t addr, unsigned thumb) {
     return false;
 }
 
+/* A park (CTR-281): a poll loop that re-enters the same PC step after step is
+ * not progress. After DQ_PARK_SPINS identical entries the step stops executing
+ * and only advances time, so a busy loop costs time instead of instructions.
+ * It wakes when a VBlank, timer or FIFO raises an enabled request; the state is
+ * exposed so the report can name the parked PC instead of a silent spin. */
+#define DQ_PARK_SPINS 8u
+static struct {
+    uint32_t pc;
+    unsigned repeats;
+    bool parked;
+    uint32_t parked_steps;
+} g_park;
+
+void dq_game_runtime_park_state(dq_game_runtime_park *out) {
+    if (out == NULL) {
+        return;
+    }
+    out->parked = g_park.parked;
+    out->pc = g_park.parked ? g_park.pc : 0u;
+    out->steps = g_park.parked_steps;
+    out->repeats = g_park.repeats;
+    out->reason = g_park.parked ? "spin: same entry PC, no enabled request"
+                                : "none";
+}
+
+void dq_game_runtime_park_reset(void) {
+    g_park.pc = 0u;
+    g_park.repeats = 0u;
+    g_park.parked = false;
+    g_park.parked_steps = 0u;
+}
+
 bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out) {
     if (out) {
         out->delivered = false;
@@ -498,6 +531,25 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
         return true;
     }
 
+    /* 0c. A parked poll: advance time so a scheduled event can arrive, and
+     *     retire nothing. Wake on an enabled request (VBlank, timer, FIFO). */
+    if (g_park.parked) {
+        (void)dq_ds_io_step(&g_game_io, guest_cycles, true);
+        dq_game_runtime_irq_gate gate_now;
+        dq_game_runtime_irq_gate_state(&gate_now);
+        if ((gate_now.iflag & gate_now.ie) != 0u) {
+            g_park.parked = false;
+            g_park.repeats = 0u;
+            g_park.pc = 0u;
+        } else {
+            g_park.parked_steps++;
+            if (out != NULL) {
+                out->cycles = guest_cycles;
+            }
+            return true;
+        }
+    }
+
     /* 1. One bounded generated slice, if the bank owns the current PC. The
      *    budget is the instruction count the runtime has already retired plus
      *    this step's allowance, because the bank's own yield check compares a
@@ -505,6 +557,17 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     uint32_t advanced = guest_cycles;
     const uint32_t pc = cpu->r[15] & ~1u;
     const unsigned thumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;
+    /* Same entry PC again and again is a poll, not progress (CTR-281). */
+    if (pc == g_park.pc) {
+        g_park.repeats++;
+        if (g_park.repeats >= DQ_PARK_SPINS) {
+            g_park.parked = true;
+            g_park.parked_steps = 0u;
+        }
+    } else {
+        g_park.pc = pc;
+        g_park.repeats = 0u;
+    }
     const bool covered = bank_covers(&g_game_runtime, pc, thumb);
     if (!covered && out &&
         (cpu->cpsr & DQ_CPSR_MODE_MASK) == (uint32_t)DQ_CPU_MODE_IRQ) {
@@ -613,6 +676,12 @@ void dq_game_runtime_vblank(void) {
         return;
     }
     dq_ds_io_vblank(&g_game_io);
+    /* A VBlank is a wake source for a parked poll: the count it may be waiting
+     * on changed, so the loop gets to look again (CTR-281). Without this a
+     * parked VCOUNT poll would never resume and the guest would stop early. */
+    g_park.parked = false;
+    g_park.repeats = 0u;
+    g_park.pc = 0u;
 }
 
 void dq_game_runtime_irq_gate_state(dq_game_runtime_irq_gate *out) {
