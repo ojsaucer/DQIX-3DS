@@ -1945,3 +1945,24 @@ the buffer stride (12 vs 20).
 - 3dsx 163,8xx B, sha256 e837ec52a75e65a6a1030456981780e1e166829af32e352ed2404e4f835b2304,
   on the card (read back with the same digest).
 
+### CTR-358 - Every stage drew with the example shader; the unset uniform is the suspect (C)
+Photo of build e837ec52 (cfg shader=example perm=210), New 3DS XL. Shapes and
+colours were visible, and all four draw stages were accepted:
+- `stage=triangle attrs=2 stride=20 permutation=0x210 result=submitted probes=1
+  centre=#FF8000 corner=#101020`
+- `stage=indexed ... result=submitted probes=1 centre=#FF8000`
+- `stage=texture ... result=submitted probes=1 centre=#FF8020` (checker colour at
+  the centre, clear colour at the corner)
+- `stage=mesh attrs=2 stride=20 permutation=0x210 result=submitted probes=1
+  centre=#101020` (accepted; the centre pixel is background, so the mesh sits
+  away from that point or is small - not a stall)
+So the 20-byte stride, the two-attribute binding, permutation 0x210, the index
+buffer, the texture upload and the model mesh ALL work on hardware. The only
+configuration that has ever stalled is the project shader program.
+- The remaining difference is a vertex uniform the project shader reads but the
+  earlier stages never wrote: `uvScale`. The lab now writes EVERY uniform the
+  program reads on every draw (`uvScale` defaults to 1.0 and prints), which is a
+  one-variable test of that hypothesis.
+- 3dsx sha256 e35c63c8246d7c90251a8e987fadf2f0961ecb205931b737152f4bea1a1e9d98 on
+  the card, cfg `shader=model perm=0`.
+

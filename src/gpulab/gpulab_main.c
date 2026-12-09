@@ -169,9 +169,14 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
     if (g_bind_prog != NULL) {
         C3D_BindProgram(g_bind_prog);
     }
-    if (g_stage_uv_scale != 0.0f && g_u_uv >= 0) {
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_u_uv, g_stage_uv_scale,
-                      g_stage_uv_scale, 0.0f, 0.0f);
+    /* CTR-358: EVERY uniform the program reads is written on every draw.
+     * The stages that drew with the example shader set all of its uniforms; the
+     * stages that stalled with the project shader left `uvScale` unset. A vertex
+     * uniform the shader reads but nothing writes is the last difference left. */
+    if (g_u_uv >= 0) {
+        const float scale = g_stage_uv_scale != 0.0f ? g_stage_uv_scale : 1.0f;
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, g_u_uv, scale, scale, 0.0f, 0.0f);
+        lab_note("stage=%s uvScale=%.4f", name, (double)scale);
     }
     if (vbo != NULL && count > 0) {
         C3D_AttrInfo *attr = C3D_GetAttrInfo();
