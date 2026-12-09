@@ -53,9 +53,13 @@ typedef struct model_vertex {
     float texcoord[2];
 } model_vertex;
 
+/* CTR-328: one buffer per attribute, the layout the devkitPro textured-cube
+ * example uses, so no interleaved-offset guess can reach the GPU. Attribute 0
+ * reads buffer 0 (12 B per vertex), attribute 1 reads buffer 1 (8 B). */
 typedef struct model_mesh {
     dq_mesh *mesh;
-    model_vertex *vbo;
+    float *pos; /* vertex_count * 3 floats */
+    float *uv;  /* vertex_count * 2 floats */
     u16 *ibo;
     bool ready;
 } model_mesh;
@@ -213,6 +217,21 @@ static void fit_model(const model_mesh *meshes, unsigned count, int only,
     *out_cx = (min[0] + max[0]) * 0.5f;
     *out_cy = (min[1] + max[1]) * 0.5f;
     *out_cz = (min[2] + max[2]) * 0.5f;
+}
+
+/* CTR-330: `sdmc:/3ds/dqix3ds/model-debug.txt` holding `triangle` draws a
+ * single triangle from the selected shape. That is the smallest draw the GPU
+ * can be asked for, so a fault narrows to one vertex array, not one shape. */
+static bool read_debug_triangle(void) {
+    FILE *fp = fopen("sdmc:/3ds/dqix3ds/model-debug.txt", "rb");
+    if (fp == NULL) {
+        return false;
+    }
+    char buf[32];
+    const size_t n = fread(buf, 1u, sizeof buf - 1u, fp);
+    fclose(fp);
+    buf[n] = '\0';
+    return n >= 8u && strncmp(buf, "triangle", 8u) == 0;
 }
 
 /* CTR-322: one line of evidence per shape, so a photo says what the draw
@@ -508,26 +527,38 @@ bool dq_model_view_run(void) {
             free(mesh);
             continue;
         }
-        model_vertex *vbo = (model_vertex *)linearAlloc(
-            mesh->vertex_count * sizeof(model_vertex));
+        float *pos = (float *)linearAlloc(mesh->vertex_count * 3u * sizeof(float));
+        float *uv = (float *)linearAlloc(mesh->vertex_count * 2u * sizeof(float));
         u16 *ibo = (u16 *)linearAlloc(mesh->index_count * sizeof(uint16_t));
-        if (vbo == NULL || ibo == NULL) {
+        if (pos == NULL || uv == NULL || ibo == NULL) {
             printf("model   shape %u: out of linear memory\n", s);
-            if (vbo) linearFree(vbo);
+            if (pos) linearFree(pos);
+            if (uv) linearFree(uv);
             if (ibo) linearFree(ibo);
             free(mesh);
             continue;
         }
         for (unsigned i = 0; i < mesh->vertex_count; ++i) {
-            vbo[i].position[0] = mesh->vertices[i].x;
-            vbo[i].position[1] = mesh->vertices[i].y;
-            vbo[i].position[2] = mesh->vertices[i].z;
-            vbo[i].texcoord[0] = mesh->vertices[i].u;
-            vbo[i].texcoord[1] = mesh->vertices[i].v;
+            pos[i * 3u + 0u] = mesh->vertices[i].x;
+            pos[i * 3u + 1u] = mesh->vertices[i].y;
+            pos[i * 3u + 2u] = mesh->vertices[i].z;
+            uv[i * 2u + 0u] = mesh->vertices[i].u;
+            uv[i * 2u + 1u] = mesh->vertices[i].v;
         }
         memcpy(ibo, mesh->indices, mesh->index_count * sizeof(uint16_t));
+        /* The CPU wrote these through the cache; the GPU reads physical memory,
+         * so each range is flushed once here, before any draw (CTR-329). */
+        GSPGPU_FlushDataCache(pos, mesh->vertex_count * 3u * sizeof(float));
+        GSPGPU_FlushDataCache(uv, mesh->vertex_count * 2u * sizeof(float));
+        GSPGPU_FlushDataCache(ibo, mesh->index_count * sizeof(uint16_t));
+        printf("model   shape %u: pos=%p (%u B) uv=%p (%u B) ibo=%p (%u B) "
+               "flushed\n",
+               s, (void *)pos, (unsigned)(mesh->vertex_count * 3u * sizeof(float)),
+               (void *)uv, (unsigned)(mesh->vertex_count * 2u * sizeof(float)),
+               (void *)ibo, (unsigned)(mesh->index_count * sizeof(uint16_t)));
         meshes[s].mesh = mesh;
-        meshes[s].vbo = vbo;
+        meshes[s].pos = pos;
+        meshes[s].uv = uv;
         meshes[s].ibo = ibo;
         meshes[s].ready = true;
         printf("model   shape %u '%s': %u vertices, %u indices, vertex digest "
@@ -708,6 +739,33 @@ bool dq_model_view_run(void) {
                   C3D_AspectRatioTop, 0.01f, 100.0f, false);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &projection);
 
+    /* CTR-329: the texture allocation against the upload: a texture whose data
+     * pointer is outside its own allocation reads from nowhere on the GPU. */
+    for (unsigned m = 0; m < material_count; ++m) {
+        if (!materials[m].uploaded) {
+            continue;
+        }
+        const u32 expect = (u32)materials[m].tex.width *
+                           (u32)materials[m].tex.height * 4u;
+        printf("model gpu: tex %u %ux%u fmt=RGBA8 bytes=%u expect=%u fits=%s\n",
+               m, (unsigned)materials[m].tex.width,
+               (unsigned)materials[m].tex.height,
+               (unsigned)materials[m].tex.size, (unsigned)expect,
+               materials[m].tex.size >= expect ? "yes" : "NO");
+    }
+    /* CTR-331: the state the draw depends on, printed once, so a missing
+     * uniform or a depth test without a depth buffer is visible. */
+    printf("model gpu: uniforms projection=%d modelView=%d uvScale=%d\n",
+           u_projection, u_modelview, u_uvscale);
+    printf("model gpu: depth test=on func=GEQUAL fmt=DEPTH24_STENCIL8 "
+           "target_has_depth=%s target_size=240x400 screen=TOP eye=LEFT\n",
+           top != NULL ? "yes" : "no");
+
+    const bool triangle_only = read_debug_triangle();
+    bool printed_attr = false;
+    if (triangle_only) {
+        printf("model gpu: debug flag triangle: 3 indices per pair\n");
+    }
     printf("model   drawing %u textured pair(s) on the top screen through "
            "PICA200 (START to exit)\n",
            draw_count);
@@ -769,9 +827,18 @@ bool dq_model_view_run(void) {
                           1.0f / (float)mat->height, 0.0f, 0.0f);
             C3D_BufInfo *buf = C3D_GetBufInfo();
             BufInfo_Init(buf);
-            /* Attribute 0 reads buffer 0, attribute 1 buffer 1: one
-             * interleaved vertex buffer registered for both. */
-            BufInfo_Add(buf, mesh->vbo, sizeof(model_vertex), 2, 0x10);
+            /* CTR-328: attribute 0 reads buffer 0, attribute 1 reads buffer 1.
+             * Each buffer holds one attribute, so the stride is that
+             * attribute's own size and its offset inside the buffer is 0. */
+            BufInfo_Add(buf, mesh->pos, 3 * (int)sizeof(float), 1, 0x210);
+            BufInfo_Add(buf, mesh->uv, 2 * (int)sizeof(float), 1, 0x210);
+            if (!printed_attr) {
+                printed_attr = true;
+                printf("model gpu: attr0 pos fmt=F32x3 count=3 stride=12 B "
+                       "buffer=0 offset=0\n");
+                printf("model gpu: attr1 uv fmt=F32x2 count=2 stride=8 B "
+                       "buffer=1 offset=0\n");
+            }
             static unsigned reported_mask;
             if ((reported_mask & (1u << draws[d].mesh)) == 0u) {
                 reported_mask |= 1u << draws[d].mesh;
@@ -779,18 +846,25 @@ bool dq_model_view_run(void) {
                                      &projection);
             }
             if (loop.frames == 1u) {
-                printf("model gpu: draw %u mesh=%u vbo=%p stride=%u ibo=%p "
-                       "indices=%u index_type=u16 tex=%p tex_addr=%p "
-                       "tex_fmt=RGBA8 tex_size=%ux%u uploaded=%u B\n",
-                       d, draws[d].mesh, (void *)mesh->vbo,
-                       (unsigned)sizeof(model_vertex), (void *)mesh->ibo,
-                       (unsigned)mesh->mesh->index_count, (void *)&mat->tex,
-                       (void *)mat->tex.data, (unsigned)mat->tex.width,
-                       (unsigned)mat->tex.height, (unsigned)mat->tex.size);
+                printf("model gpu: draw %u mesh=%u pos=%p uv=%p ibo=%p "
+                       "indices=%u index_type=u16 tex_obj=%p tex_addr=%p "
+                       "tex_size=%ux%u uploaded=%u B data_in_alloc=%s\n",
+                       d, draws[d].mesh, (void *)mesh->pos, (void *)mesh->uv,
+                       (void *)mesh->ibo, (unsigned)mesh->mesh->index_count,
+                       (void *)&mat->tex, (void *)mat->tex.data,
+                       (unsigned)mat->tex.width, (unsigned)mat->tex.height,
+                       (unsigned)mat->tex.size,
+                       mat->tex.data != NULL ? "yes" : "no");
             }
             C3D_TexBind(0, (C3D_Tex *)&mat->tex);
-            C3D_DrawElements(GPU_TRIANGLES, (int)mesh->mesh->index_count,
-                             C3D_UNSIGNED_SHORT, mesh->ibo);
+            /* One triangle only under the debug flag: the smallest draw that
+             * can still fault, so the next run narrows by draw size. */
+            int count = (int)mesh->mesh->index_count;
+            if (triangle_only && count > 3) {
+                count = 3;
+            }
+            C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT,
+                             mesh->ibo);
         }
         C3D_FrameEnd(0);
         if (loop.frames == 1u) {
@@ -816,8 +890,11 @@ bool dq_model_view_run(void) {
         }
     }
     for (unsigned m = 0; m < shape_count; ++m) {
-        if (meshes[m].vbo) {
-            linearFree(meshes[m].vbo);
+        if (meshes[m].pos) {
+            linearFree(meshes[m].pos);
+        }
+        if (meshes[m].uv) {
+            linearFree(meshes[m].uv);
         }
         if (meshes[m].ibo) {
             linearFree(meshes[m].ibo);

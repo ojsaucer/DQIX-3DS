@@ -55,6 +55,25 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-328..331 - One buffer per attribute, flushed, with the GPU state printed (C)
+- Found: the previous print said `stride=%u` with the bytes of a 20-byte struct
+  but my message called it 8 bytes, which was a wrong label, not a wrong value.
+  The real fault in the binding was the permutation `0x10` on a single
+  interleaved buffer.
+- Now: attribute 0 reads its own buffer (F32x3, stride 12 B, offset 0) and
+  attribute 1 its own (F32x2, stride 8 B, offset 0); both buffers registered
+  with permutation 0x210, which is attribute n from buffer n.
+- Both vertex buffers and the index buffer are in `linearAlloc` memory and each
+  range is flushed once with `GSPGPU_FlushDataCache` before the first draw.
+- New prints: per shape the three buffer addresses and byte counts with
+  `flushed`; per texture `bytes` against `expect = w*h*4` and `fits`; the three
+  uniform locations; `depth test=on func=GEQUAL fmt=DEPTH24_STENCIL8
+  target_has_depth=yes target_size=240x400 screen=TOP eye=LEFT`.
+- `sdmc:/3ds/dqix3ds/model-debug.txt` holding `triangle` draws 3 indices per
+  pair, the smallest draw that can still fault.
+- Build: 5,708,736 B, sha256 fef47fc225c81e0f978074a3e94bd2c988ab730b3604921be33b9d319683fea2.
+  Upload blocked this turn: the card's FTP server refused the connection.
+
 ### CTR-324 - The close path cannot wait on a stalled GPU (C)
 - src/ctr/model_view.c: the teardown now branches on `loop.stalled`. A stalled
   GPU runs no `C3D_FrameSync`, no `C3D_TexDelete`, no `C3D_Fini` and no
