@@ -489,3 +489,37 @@ The ARM9 waits in `0x020CAD24` after writing `IPCSYNC = 1` and
 `0x023907CC`: `IPCSYNC = 0x0100` at `0x023907E8`, poll at `0x023907EC`.
 The nibble direction the two routines expect does not yet match the GBATEK
 layout the model uses, so that is the next thing to check against the oracle.
+
+# CTR-375: IPCSYNC direction and the wait that will not end
+
+Sources, both read in this turn:
+
+| Source | bits 0-3 | bits 8-11 |
+|---|---|---|
+| melonDS 1.1 `NDS::ARM9IOWrite16`/`ARM7IOWrite16` 0x04000180 | other CPU's data, read-only | this CPU's data |
+| GBATEK v3.06 | "Data input from remote CPU" | "Data output to remote CPU" |
+
+They agree, so the register now sends from bits 8-11. Consequence for the two
+observed writes: the ARM9's `strh 1` at 0x020CAD44 writes the read-only half and
+does nothing; the ARM7's `strh 0x0100` at 0x023907E8 makes the ARM9's received
+nibble 1.
+
+The ARM7 service answers the boot sync (1, then 0 from 0x023907FC), and the log
+shows the ARM9 read 1 and echoed it:
+
+```
+ipc: service arm7-sync pending reg=0x0100 evidence=0x023907E8 pc=0x020CAD78
+ipc: service arm7-sync out=0x1 after the poll pc=0x020CADA4
+ipc: sync arm9 out=0x1 reg=0x0100 pc=0x020CADB0
+ipc: service arm7-sync out=0x0 after the echo evidence=0x023907FC pc=0x020CADB0
+```
+
+The run still stops in the wait: `insns=3000000/3000000`, `pc=0x020CADE4`,
+no FIFO word (`service_words=0`), diff PASS.
+
+The reason is in the ARM9's own exit rule: it continues only after five
+detected changes of the received nibble with no timeout between them
+(`cmp r5,#4; bgt 0x020CADFC`; a timeout resets r5). The ARM7 firmware provides
+two changes and then leaves for 0x027FFE34. Making up three more toggles would
+be a fabricated answer, so the run stops here until the oracle can show the real
+IPCSYNC sequence.

@@ -467,13 +467,16 @@ constexpr uint32_t kIoEnd = 0x04001000u;
 
 bool io_page(uint32_t addr) { return addr >= kIoBase && addr < kIoEnd; }
 
-// CTR-374: the ARM7 IPC block, modelled instead of refused. GBATEK:
-//   IPCSYNC     0x04000180  data to the other CPU in bits 0-3, from it in 8-11
-//   IPCFIFOCNT  0x04000184  enable, error, empty/full flags, clear bits
-//   IPCFIFOSEND 0x04000188  write-only, one word into the other CPU's queue
-//   IPCFIFORECV 0x04100000  read-only, one word out of this CPU's queue
-// Each CPU has its own 16-word queue, and the values are only what the queues
-// and the register bits hold: an empty receive returns 0, as the hardware does.
+// CTR-375: the ARM7 IPC block, matched to the oracle instead of to memory.
+// melonDS 1.1 `NDS::ARM9IOWrite16` at 0x04000180 and `NDS::ARM7IOWrite16` at
+// the same address do the same thing on both sides: bits 8-11 of the written
+// value are the sending CPU's four bits, and bits 0-3 hold the other CPU's
+// four bits and are read-only. GBATEK v3.06 says the same: "0-3 R Data input
+// from remote CPU; 8-11 R/W Data output to remote CPU". So the two sources
+// agree, and the CTR-374 model, which put the output in 0-3, was wrong.
+// The FIFO control register also follows melonDS: bit 0 send-empty, bit 1
+// send-full, bit 8 receive-empty, bit 9 receive-full, bit 15 enable, bit 14
+// error, bit 10 receive IRQ enable, bit 2 send IRQ enable, bit 3 clear send.
 constexpr uint32_t kIpcSyncAddr = 0x04000180u;
 constexpr uint32_t kIpcCntAddr = 0x04000184u;
 constexpr uint32_t kIpcSendAddr = 0x04000188u;
@@ -483,10 +486,19 @@ constexpr size_t kIpcFifoWords = 16u;
 struct IpcState {
     std::deque<uint32_t> to_arm7;  // sent by the ARM9
     std::deque<uint32_t> to_arm9;  // sent by the ARM7
-    uint16_t sync_out[2] = {0, 0};  // [0] ARM9, [1] ARM7
-    uint16_t cnt = 0;
+    uint8_t sync_sent[2] = {0, 0};    // own four bits, the register's 8-11
+    uint16_t sync_flags[2] = {0, 0};  // bit 14: IRQ enable from the other CPU
+    uint16_t cnt[2] = {0, 0};         // IPCFIFOCNT, one per CPU
     unsigned sent = 0;
     unsigned received = 0;
+    // CTR-375: the ARM7 high-level service. No SDK FIFO command contract has
+    // been established, so it answers the boot sync and stops on the first
+    // request id instead of inventing a reply.
+    bool service_pending = false;  // the ARM7 is about to write its sync nibble
+    bool service_visible = false;  // the ARM7's nibble is in the register
+    bool service_stopped = false;
+    uint32_t service_id = 0;
+    unsigned service_words = 0;
 };
 
 IpcState g_ipc_gen;
@@ -499,15 +511,48 @@ bool ipc_addr(uint32_t addr) {
 }
 
 uint16_t ipc_cnt_value(const IpcState &ipc, bool is_arm9) {
+    const unsigned me = is_arm9 ? 0u : 1u;
     const std::deque<uint32_t> &tx = is_arm9 ? ipc.to_arm7 : ipc.to_arm9;
     const std::deque<uint32_t> &rx = is_arm9 ? ipc.to_arm9 : ipc.to_arm7;
-    uint16_t value = ipc.cnt & 0x0003u;  // enable and the two IRQ bits
-    value |= ipc.cnt & 0x8000u;
-    if (tx.empty()) value |= 1u << 13;      // send FIFO empty
-    if (tx.size() >= kIpcFifoWords) value |= 1u << 12;  // send FIFO full
-    if (rx.empty()) value |= 1u << 11;      // receive FIFO empty
-    if (rx.size() >= kIpcFifoWords) value |= 1u << 10;  // receive FIFO full
+    uint16_t value = ipc.cnt[me];
+    if (tx.empty()) {
+        value |= 0x0001u;  // send FIFO empty
+    } else if (tx.size() >= kIpcFifoWords) {
+        value |= 0x0002u;  // send FIFO full
+    }
+    if (rx.empty()) {
+        value |= 0x0100u;  // receive FIFO empty
+    } else if (rx.size() >= kIpcFifoWords) {
+        value |= 0x0200u;  // receive FIFO full
+    }
     return value;
+}
+
+// CTR-375: the ARM7 boot sync as a service. The value and the address are
+// evidence from the firmware itself: ARM7 0x023907E8 writes 0x0100 to
+// IPCSYNC, which puts its four bits (1) in bits 8-11.
+void ipc_service_boot(IpcState &ipc, uint32_t pc) {
+    if (ipc.service_pending || ipc.service_visible) {
+        return;
+    }
+    ipc.service_pending = true;
+    std::printf("ipc: service arm7-sync pending reg=0x0100 evidence=0x023907E8 "
+                "pc=0x%08X\n",
+                pc);
+}
+
+// A request id with no established contract stops the service. It is never
+// answered, and the id is reported so the contract can be written from it.
+void ipc_service_request(IpcState &ipc, uint32_t word, uint32_t pc) {
+    ++ipc.service_words;
+    if (ipc.service_stopped) {
+        return;
+    }
+    ipc.service_stopped = true;
+    ipc.service_id = word;
+    std::printf("ipc: service stop id=0x%08X word=0x%08X pc=0x%08X "
+                "reason=no-contract\n",
+                word, word, pc);
 }
 
 // CTR-374: the ARM7 IPC block is modelled now (ipc_read/ipc_write), so no
@@ -517,9 +562,14 @@ bool io_needs_service(uint32_t) { return false; }
 
 uint32_t ipc_read(IpcState &ipc, uint32_t addr, unsigned width, bool is_arm9,
                   uint32_t pc) {
+    const unsigned me = is_arm9 ? 0u : 1u;
     if (addr == kIpcRecvAddr) {
+        if ((ipc.cnt[me] & 0x8000u) == 0u) {
+            return 0u;  // FIFO disabled reads 0, as melonDS does
+        }
         std::deque<uint32_t> &rx = is_arm9 ? ipc.to_arm9 : ipc.to_arm7;
         if (rx.empty()) {
+            ipc.cnt[me] |= 0x4000u;  // error: receive with an empty queue
             return 0u;
         }
         const uint32_t word = rx.front();
@@ -531,28 +581,48 @@ uint32_t ipc_read(IpcState &ipc, uint32_t addr, unsigned width, bool is_arm9,
                                                   : (word & 0xFFu));
     }
     if (addr >= kIpcSyncAddr && addr < kIpcSyncAddr + 4u) {
-        const unsigned me = is_arm9 ? 0u : 1u;
-        const uint16_t value = (uint16_t)((ipc.sync_out[me] & 0x000Fu) |
-                                          ((ipc.sync_out[1u - me] & 0x000Fu) << 8));
-        return value & (width == 16u ? 0xFFFFu : 0xFFu);
+        const uint16_t value =
+            (uint16_t)((ipc.sync_sent[1u - me] & 0x0Fu) |
+                       ((uint16_t)(ipc.sync_sent[me] & 0x0Fu) << 8) |
+                       ipc.sync_flags[me]);
+        if (is_arm9 && ipc.service_pending && !ipc.service_visible) {
+            // The ARM7's write lands while the ARM9 is polling, so the read
+            // that arms it still returns the old value and the next one shows
+            // the new nibble. This orders the two CPUs, it does not invent a
+            // value: the value is 1, from 0x023907E8.
+            ipc.service_visible = true;
+            ipc.sync_sent[1] = 1;
+            std::printf("ipc: service arm7-sync out=0x1 after the poll "
+                        "pc=0x%08X\n",
+                        pc);
+        }
+        if (width == 8u) {
+            return (addr & 1u) != 0u ? ((value >> 8) & 0xFFu) : (value & 0xFFu);
+        }
+        return value;
     }
     if (addr >= kIpcCntAddr && addr < kIpcCntAddr + 4u) {
-        return ipc_cnt_value(ipc, is_arm9) & (width == 16u ? 0xFFFFu : 0xFFu);
+        const uint16_t value = ipc_cnt_value(ipc, is_arm9);
+        if (width == 8u) {
+            return (addr & 1u) != 0u ? ((value >> 8) & 0xFFu) : (value & 0xFFu);
+        }
+        return value;
     }
     return 0u;
 }
 
 void ipc_write(IpcState &ipc, uint32_t addr, unsigned width, uint32_t value,
                bool is_arm9, uint32_t pc) {
+    const unsigned me = is_arm9 ? 0u : 1u;
     if (addr == kIpcSendAddr) {
-        if ((ipc.cnt & 0x8000u) == 0u) {
+        if ((ipc.cnt[me] & 0x8000u) == 0u) {
             std::printf("ipc: send %s refused word=0x%08X pc=0x%08X fifo-off\n",
                         is_arm9 ? "arm9" : "arm7", value, pc);
             return;
         }
         std::deque<uint32_t> &tx = is_arm9 ? ipc.to_arm7 : ipc.to_arm9;
         if (tx.size() >= kIpcFifoWords) {
-            ipc.cnt |= 1u << 14;  // error: send FIFO full
+            ipc.cnt[me] |= 0x4000u;  // error: send into a full queue
             std::printf("ipc: send %s dropped word=0x%08X pc=0x%08X fifo-full\n",
                         is_arm9 ? "arm9" : "arm7", value, pc);
             return;
@@ -561,25 +631,54 @@ void ipc_write(IpcState &ipc, uint32_t addr, unsigned width, uint32_t value,
         ++ipc.sent;
         std::printf("ipc: send %s word=0x%08X pc=0x%08X queued=%zu\n",
                     is_arm9 ? "arm9" : "arm7", value, pc, tx.size());
+        if (is_arm9) {
+            ipc_service_request(ipc, value, pc);
+        }
         return;
     }
     if (addr >= kIpcSyncAddr && addr < kIpcSyncAddr + 4u) {
-        const unsigned me = is_arm9 ? 0u : 1u;
-        const uint16_t old = ipc.sync_out[me];
-        const uint16_t mask = width == 16u ? 0xFFFFu : 0x00FFu;
-        ipc.sync_out[me] = (uint16_t)((old & ~mask) | (value & mask));
+        // Bits 0-3 are the other CPU's data and cannot be written.
+        if (width == 8u && (addr & 1u) == 0u) {
+            return;
+        }
+        const uint8_t data = width == 8u ? (uint8_t)(value & 0x0Fu)
+                                         : (uint8_t)((value >> 8) & 0x0Fu);
+        const uint16_t irq = width == 8u ? (uint16_t)((value & 0x40u) ? 0x4000u : 0u)
+                                        : (uint16_t)(value & 0x4000u);
+        ipc.sync_sent[me] = data;
+        ipc.sync_flags[me] = irq;
+        std::printf("ipc: sync %s out=0x%X reg=0x%04X pc=0x%08X\n",
+                    is_arm9 ? "arm9" : "arm7", data,
+                    (unsigned)(((unsigned)data << 8) | (irq ? 0x4000u : 0u)), pc);
+        // The ARM7 routine at 0x023907FC clears its nibble once it sees the
+        // ARM9 echo 1 back, and the ARM9 leaves its wait when it reads 0.
+        if (is_arm9 && ipc.service_visible && data == 1u &&
+            ipc.sync_sent[1] == 1u) {
+            ipc.sync_sent[1] = 0;
+            std::printf("ipc: service arm7-sync out=0x0 after the echo "
+                        "evidence=0x023907FC pc=0x%08X\n",
+                        pc);
+        }
         return;
     }
     if (addr >= kIpcCntAddr && addr < kIpcCntAddr + 4u) {
-        if ((value & (1u << 3)) != 0u) {
-            std::deque<uint32_t> &tx = is_arm9 ? ipc.to_arm7 : ipc.to_arm9;
-            tx.clear();
+        const uint16_t written =
+            width == 8u && (addr & 1u) != 0u ? (uint16_t)((value & 0xFFu) << 8)
+                                            : (uint16_t)(value & 0xFFFFu);
+        if ((written & 0x0008u) != 0u) {
+            (is_arm9 ? ipc.to_arm7 : ipc.to_arm9).clear();
         }
-        if ((value & (1u << 2)) != 0u) {
-            std::deque<uint32_t> &rx = is_arm9 ? ipc.to_arm9 : ipc.to_arm7;
-            rx.clear();
+        if ((written & 0x4000u) != 0u) {
+            ipc.cnt[me] &= (uint16_t)~0x4000u;  // write 1 clears the error bit
         }
-        ipc.cnt = (uint16_t)(value & 0x8003u);  // status bits are read-only
+        ipc.cnt[me] =
+            (uint16_t)((written & 0x8404u) | (ipc.cnt[me] & 0x4000u));
+        std::printf("ipc: cnt %s write=0x%04X stored=0x%04X pc=0x%08X\n",
+                    is_arm9 ? "arm9" : "arm7", (unsigned)written,
+                    (unsigned)ipc.cnt[me], pc);
+        if (is_arm9 && (written & 0x8000u) != 0u) {
+            ipc_service_boot(ipc, pc);
+        }
         return;
     }
 }
@@ -1990,10 +2089,12 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     std::printf(
         "walk[%zu] entry=0x%08X insn0=0x%08X reason=%s insns=%u pc=0x%08X "
         "lr=0x%08X r0=0x%08X sp=0x%08X fault_pc=0x%08X fault_addr=0x%08X "
-        "last_fault_pc=0x%08X last_fault_addr=0x%08X return_target=0x%08X\n",
+        "last_fault_pc=0x%08X last_fault_addr=0x%08X return_target=0x%08X "
+        "service_boot=%u service_words=%u service_stop=0x%08X\n",
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
         gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr, g_fault_last_pc,
-        g_fault_last_addr, g_walk_return_target);
+        g_fault_last_addr, g_walk_return_target, g_ipc_gen.service_visible ? 1u : 0u,
+        g_ipc_gen.service_words, g_ipc_gen.service_id);
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",
                 index, g_io_reads, g_io_writes, g_io_stop_addr, g_trace_n);

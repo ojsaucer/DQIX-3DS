@@ -2425,3 +2425,37 @@ configuration that has ever stalled is the project shader program.
   own value. The model uses the GBATEK layout (0-3 to send, 8-11 received).
   Which nibble each side sees must be settled against the melonDS oracle, not
   by inventing a response.
+
+### CTR-375 - IPC sync matched to the oracle; the wait needs a decision (C)
+- **Nibble direction, settled from sources, not memory.** melonDS 1.1
+  `NDS::ARM9IOWrite16` and `NDS::ARM7IOWrite16` at 0x04000180 both take the
+  sending CPU's four bits from bits 8-11 of the written value, and return the
+  other CPU's four bits in bits 0-3. GBATEK v3.06 agrees: `0-3 R Data input
+  from remote CPU`, `8-11 R/W Data output to remote CPU`. The sources **agree**,
+  so the CTR-374 model (output in 0-3) was wrong and is replaced.
+  `IPCFIFOCNT` now also follows melonDS: bit 0 send-empty, bit 1 send-full,
+  bit 8 receive-empty, bit 9 receive-full, bit 15 enable, bit 14 error, bit 10
+  receive IRQ, bit 2 send IRQ, bit 3 clear send; a write stores `val & 0x8404`
+  and preserves bit 14 unless it is written as 1.
+- **The two observed writes.** ARM9 writes `1` at 0x020CAD44: that is the
+  receive half, so it changes nothing. ARM7 writes `0x0100` at 0x023907E8: its
+  own nibble becomes 1 and the ARM9's receive half becomes 1.
+- **ARM7 service** (architecture directive, research only): the boot sync
+  (`0x023907E8` writes 0x0100) and the clear (`0x023907FC` writes 0x0000) are
+  provided as a service, ordered so the ARM9's poll sees the write. Log:
+  `service arm7-sync pending`, `out=0x1 after the poll`, `sync arm9 out=0x1`
+  (the ARM9 echoes it at 0x020CADB0), `service arm7-sync out=0x0 after the
+  echo`. The FIFO half of the service stops on the first request id with
+  `reason=no-contract`; it never answers. No request arrived this run.
+- **Where it stops:** still in the wait. `insns=3000000/3000000`, `pc=0x020CADE4`,
+  `service_words=0`, `regs=PASS cpsr=PASS memory=PASS`, diff PASS
+  (`digest=0xEF9A7537`). 906 sync writes by the ARM9.
+- **The blocker, stated not guessed.** The ARM9 leaves the wait only when it
+  has detected five changes of the received nibble with no 1000-iteration
+  timeout in between (`cmp r5,#4; bgt 0x020CADFC`, and a timeout resets r5 to
+  0). The ARM7 firmware gives exactly two changes (1 then 0) and then jumps to
+  the boot pointer at 0x027FFE34. So either the exit rule needs a different
+  reading, or the handshake has a further participant. Adding toggles to make
+  the loop pass would be an invented answer. Settling this needs the oracle to
+  show the IPCSYNC values during boot, which the current oracle protocol does
+  not expose (it counts `ipcsync_w`, not values).
