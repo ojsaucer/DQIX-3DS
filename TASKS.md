@@ -16,6 +16,27 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-297 — After the BIOS the WRAM loop is empty, and the BIOS is not idle at `0x120A`
+- Measured right after 200,000 BIOS instructions, **before** `arm7.bin` is
+  loaded: private 64 KiB `0x03800000`-`0x0380FFFF` is **all zeros**, including
+  `0x8000` (the bytes the program later jumps to) and `0x03FFFFFC`;
+  `IME 0`, `IE 0`, `IF 0`, IPCSYNC `0x0000`, `WRAMCNT 0x00`.
+- Also corrected: with main RAM attached the BIOS does **not** idle at
+  `pc 0x120A`; at 200,000 instructions it is at **`0x02443500`**, inside the
+  main-RAM mirror (`melonDS` `src/NDS.cpp:2641-2652`), so it copied code there
+  and is still running. The `0x120A` figure came from runs without main RAM.
+- Consequence: the ARM7 program jumps to `0x037F8000` before anything has put
+  the loop there, so the bytes it executes are the ones the program itself
+  writes (its own copy loops), not a BIOS-provided loop. That contradicts the
+  "missing firmware structure" reading and points at our mirror: `0x037F8000`
+  is shared-WRAM space in the real map (`NDS.cpp:1249` `MapSharedWRAM`),
+  which our bus still folds onto the private 64 KiB.
+- Next: decide the shared-WRAM split from `WRAMCNT` and `MapSharedWRAM`
+  (`NDS.cpp:1249-1262`) instead of masking everything to private RAM.
+- Regression figures for Jay's item 3: full 167,876-byte image -> 339,539
+  instructions, stops at `0xFFFF0000`; `IME 0`, IPCSYNC `0x0000`, table
+  `0x0380918C` empty (never reached the registration code).
+
 ### CTR-296 — `0xFFFF0000` is a poison return address, set by the firmware on purpose
 - **The caller is found.** `0x023800E0` is `bx r1` (`E12FFF11`), and the
   literals at `0x02380108` give the whole sequence:
