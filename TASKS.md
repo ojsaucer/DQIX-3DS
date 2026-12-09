@@ -1725,3 +1725,20 @@ Nothing external. A hardware run needs the owner to install the current CIA.
   read back with the same digest.
 - Corrections 3-9 are accepted and not started; no document is written for them.
 
+### CTR-343 - Dispatch reconciled with the seed manifest (C)
+- New `tools/ctr016/reconcile_dispatch.py --bank ... --seeds ... --frontier ADDR`
+  reads the emitted block comments and the dispatch table, and reports gaps.
+- Result on `build/bank/reset-both` and `tools/ctr016/arm9_reset_seeds.json`:
+  manifest 655 functions, emitted 655, 0 manifest functions without code,
+  0 emitted functions the manifest does not name, 15670 distinct dispatch
+  addresses.
+- Frontier 0x020C9C24: the emitted function that covers it is
+  `arm9_block__Z20DMAMemsetSynchronousijjj` 0x020C9C0C..0x020C9C24, size 24, and
+  the dispatch table has **no** entry at 0x020C9C24; the nearest entry below is
+  0x020C9C20. So the recorded frontier is the end boundary of that function (or
+  the first byte after it), not an entry the bank can execute: a dispatch there
+  is a real fault, which matches the device report's `fault=dispatch`.
+- Format warnings in model_view.c fixed with casts; CTR build is warning-free.
+- No new CIA uploaded: the photo for build 7be49adc has not arrived, so the card
+  keeps that one build.
+

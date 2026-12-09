@@ -1013,7 +1013,8 @@ bool dq_model_view_run(void) {
             summary_ms = now_ms;
             snprintf(summary_line, sizeof summary_line,
                      "frame summary: drawn=%u refused=%u last_ms=%u\n",
-                     loop.frames, loop.skipped, (unsigned)now_ms);
+                     (unsigned)loop.frames, (unsigned)loop.skipped,
+                     (unsigned)now_ms);
             note(summary_line);
         }
         C3D_Mtx model_view;
@@ -1094,7 +1095,8 @@ bool dq_model_view_run(void) {
         char line[96];
         snprintf(line, sizeof line, "model loop done: frames=%u skipped=%u "
                                     "exit=%s\n",
-                 loop.frames, loop.skipped, dq_model_loop_exit_name(action));
+                 (unsigned)loop.frames, (unsigned)loop.skipped,
+                 dq_model_loop_exit_name(action));
         append_note(line);
     }
     /* CTR-324: the close path must not wait on a GPU that never finishes. When
@@ -1165,7 +1167,8 @@ view_done:
                  "==== model view summary ====\n"
                  "shapes=%u drawn=%u frames=%u refused=%u "
                  "frame_completed=%s exit=%s\n",
-                 shape_count, draw_count, loop.frames, loop.skipped,
+                 (unsigned)shape_count, (unsigned)draw_count,
+                 (unsigned)loop.frames, (unsigned)loop.skipped,
                  loop.frames > 0u ? "yes" : "no",
                  dq_model_loop_exit_name(action));
         note(block);
@@ -1174,7 +1177,8 @@ view_done:
     {
         char line[96];
         snprintf(line, sizeof line, "frames=%u skipped=%u exit=%s\n",
-                 loop.frames, loop.skipped, dq_model_loop_exit_name(action));
+                 (unsigned)loop.frames, (unsigned)loop.skipped,
+                 dq_model_loop_exit_name(action));
         append_note(line);
     }
     return true;
