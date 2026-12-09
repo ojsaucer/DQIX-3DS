@@ -37,6 +37,27 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-313 — Coverage batch for `0x020C9BF8` refused by its own seed boundaries (B, blocked)
+- Attempted the batch from the new frontier and did not land it. Findings, each
+  checked against the image and the emitter:
+  - `func_020c9bf0` is seeded at `0x020C9BF0` with size `0xC`, which runs 4 bytes
+    into the real function start `0x020C9BF8`; its true extent is 8 bytes
+    (`pop {r4,r5,r6,pc}` plus one literal).
+  - `func_020c9bfc` (size `0x10`) and `DMAMemsetSynchronous` at `0x020C9C0C`
+    (size `0x18`) are seeded *inside* the function that starts at `0x020C9BF8`
+    and ends at `0x020C9C58` (two returns, literal at `0x020C9C54`).
+  - With those corrected, `scripts/emit_target_bank.sh` still refuses:
+    `func_020c8cfc` branches to `0x020C8D38` and `func_020cdcfc` to `0x020CDD80`
+    and `0x020CDCE0`, i.e. past the extents the closure walk gave them, so the
+    finder reports "undeclared in-body branches leave their function".
+- The manifest was reverted to its committed state, because saving a manifest
+  that cannot emit would break the bank build for every later task. The old
+  bank is still what `build/bank/reset-both` holds, so the uploaded CIA is
+  unchanged.
+- Next step, named: re-derive the extents of `func_020c9be0`, `func_020c9bf0`,
+  `func_020c8cfc` and `func_020cdcfc` from their own `pop {..,pc}` returns and
+  literals (the closure walk cut them short), then re-run the emit.
+
 ### CTR-312 — The ARM9 left the handler-8 wait: gate result (B, first clause)
 - Console report from the handler-8 build (Jay's launch), saved as
   `benchmarks/2026-12-09-dqix3ds-report.cia-handler8.json`, `build_id`
