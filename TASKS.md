@@ -16,6 +16,34 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-304 — Headless driver dump at the BIOS hand-over (the oracle answer)
+- **Driver.** `tools/m2/nds_oracle.cpp` linked against the GDB-enabled core is
+  the headless driver: `NDS::RunFrame` loop, no window, no Qt config, so the
+  owner's melonDS settings are untouched (`DQ_ORACLE_GDB7=<port>` arms the ARM7
+  stub and waits; `arm7` prints `pc/lr/cpsr/WRAMCNT` and words through
+  `ARM7Read32`). The GDB scripts are now tracked: `tools/m2/arm7_dump.gdb`
+  (break at `0x037F80C0`) and `tools/m2/arm7_bios.gdb` (break at `0x00002F0C`).
+- **melonDS never reaches `0x037F80C0`.** `tools/m2/arm7_dump.gdb` sets the
+  breakpoint and `continue` runs 240 s with no hit: the real ARM7 leaves the
+  relocated code and is in BIOS, so the `bx lr` is never executed there.
+- **Dump at the BIOS stop** (`tools/m2/arm7_bios.gdb`, `pc 0x00002F0C`):
+  `lr = 0x00002E10`, `cpsr = 0x600000BF` (SVC), `sp = 0x0380F91C`,
+  `[0x037F8000] = E92D4FF0 E24DDF85 …` (code intact),
+  `[0x0380FFFC] = [0x03FFFFFC] = 0x037FB4BC`, `WRAMCNT = 0`,
+  and the first 256 bytes of the `0x03000000` window hold the same code block
+  (`E92D4FF0 E24DDF85 EB001383 …`).
+- **The one value that differs:** the words at `0x037F8000`.
+  Ours `E0B00000 E0B13083 30433001 …`; melonDS `E92D4FF0 E24DDF85 EB001383 …`
+  (identical to `0x03000000`, so the real machine's copy arrives there whole and
+  is not overwritten).
+- **What writes it on the real machine:** the same store we named,
+  `str r7,[r4],#4` at `0x02380154` (`lr = 0x023800A4`), one pass over
+  `(0x037F8000, 0x00010E34)` from source `0x0238021C`. Our port writes the same
+  first pass and then a second one that wraps the 64 KiB window.
+- No code was changed: the fix is the transition from the copy to BIOS, and the
+  dump shows the real machine reaches SVC `0x2F0C` with `lr 0x2E10` while ours
+  stays in the loop.
+
 ### CTR-303 — The decisive difference: our port finishes the relocation, melonDS leaves it
 - Our port's own store trace: the store at `0x02380154` runs **41,828 times**.
   `r4` walks from `0x037F8000` upward, `r3` from `0x0238021C`, `r5 = 0x00010E34`,
