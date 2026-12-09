@@ -55,6 +55,27 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-334..336 - Output designed for one photo, and an exit that never waits (C)
+- Budget: every print in src/ctr/model_view.c goes through `note()`/`say()`
+  (`printf` is redirected to a budgeted wrapper), capped at 40 lines per run,
+  with a 16-slot duplicate filter, so a repeated refusal, skip or evidence line
+  cannot scroll the screen.
+- Per-frame prints are gone. The loop prints
+  `frame summary: drawn=.. refused=.. last_ms=..` once per second at most.
+- The run ends with a held block: `==== model view summary ====` with
+  `shapes=.. drawn=.. frames=.. refused=.. frame_completed=yes|no exit=..`,
+  then `view returned to menu`, which flushes the console back onto the LCD.
+- Exit: no `C3D_FrameSync` on the close path at all; `C3D_Fini` runs only when no
+  frame was ever submitted. START prints `exit: start` and returns at once. The
+  caller in src/ctr/main.c then calls `gfxExit(); return 0;`, which is the home
+  menu exit of a standalone title.
+- Host: `tests/test_model_view_loop.c` adds `both_exits_stay_exited` (START and
+  the frame budget, both staying exited). Suite 277,192 checks, 0 failures.
+- Build 5,710,272 B, sha256
+  7b67a49f1813c8a4788b1ef467de863b3ec8b80b1b8a6714da36b7e94aead80a. Not on the
+  card: three upload attempts returned 000 and the server then refused listing.
+  The card still holds e0180513... from the previous build.
+
 ### CTR-332 - The first line cannot be lost, and a failed view says why (C)
 - Cause of the black screen in ee49254: `printf` writes libctru's console buffer
   only. Nothing swaps it to the LCD before `dq_model_view_run` is called from

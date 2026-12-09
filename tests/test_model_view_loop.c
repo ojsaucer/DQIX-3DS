@@ -73,7 +73,28 @@ static void a_recovered_begin_resets_the_counter(void) {
     CHECK(loop.frames == 1u);
 }
 
+/* CTR-336: both exits. START ends the view at once and keeps reporting START,
+ * so the caller can go back to the menu; the frame budget ends it with no key
+ * at all. Neither path can resume drawing after it has ended. */
+static void both_exits_stay_exited(void) {
+    dq_model_loop loop;
+    dq_model_loop_init(&loop, 600u);
+    CHECK(dq_model_loop_step(&loop, false, true, true) == DQ_MODEL_LOOP_DRAW);
+    CHECK(dq_model_loop_step(&loop, true, true, true) == DQ_MODEL_LOOP_EXIT_START);
+    CHECK(dq_model_loop_step(&loop, true, true, true) == DQ_MODEL_LOOP_EXIT_START);
+    CHECK(loop.frames == 1u);
+
+    dq_model_loop_init(&loop, 2u);
+    CHECK(dq_model_loop_step(&loop, false, true, true) == DQ_MODEL_LOOP_DRAW);
+    CHECK(dq_model_loop_step(&loop, false, true, true) == DQ_MODEL_LOOP_DRAW);
+    CHECK(dq_model_loop_step(&loop, false, true, true) ==
+          DQ_MODEL_LOOP_EXIT_BUDGET);
+    CHECK(dq_model_loop_step(&loop, false, true, true) ==
+          DQ_MODEL_LOOP_EXIT_BUDGET);
+}
+
 void test_model_view_loop(void) {
+    both_exits_stay_exited();
     budget_run_reaches_600_frames();
     start_exits_immediately();
     apt_exit_is_named();

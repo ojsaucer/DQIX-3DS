@@ -26,6 +26,7 @@
 #include <3ds.h>
 #include <citro3d.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,7 +108,35 @@ static void append_note(const char *text) {
  * console buffer: the top screen still shows the old contents until something
  * swaps, and once citro3d owns the screen the text is covered by the GPU's own
  * frame. That is how build ee49254 showed a black screen with no text. */
+/* CTR-334: the output is designed for one photo. At most
+ * DQ_MODEL_MAX_LINES lines are printed in a run, a message that was already
+ * printed is not printed again, and after the cap only the held summary is
+ * added. The console shows about 24 lines, so the cap also keeps the summary
+ * on screen. */
+#define DQ_MODEL_MAX_LINES 40u
+#define DQ_MODEL_SEEN_SLOTS 16u
+static unsigned s_lines;
+static char s_seen[DQ_MODEL_SEEN_SLOTS][96];
+static unsigned s_seen_count;
+
+static bool already_said(const char *text) {
+    for (unsigned i = 0; i < s_seen_count; ++i) {
+        if (strcmp(s_seen[i], text) == 0) {
+            return true;
+        }
+    }
+    if (s_seen_count < DQ_MODEL_SEEN_SLOTS) {
+        snprintf(s_seen[s_seen_count], sizeof s_seen[0], "%s", text);
+        s_seen_count += 1u;
+    }
+    return false;
+}
+
 static void say(const char *text) {
+    if (s_lines >= DQ_MODEL_MAX_LINES || already_said(text)) {
+        return;
+    }
+    s_lines += 1u;
     fputs(text, stdout);
     fflush(stdout);
     append_note(text);
@@ -118,10 +147,30 @@ static void say(const char *text) {
 /* After citro3d owns the screen the console cannot be swapped back, so the same
  * text goes to the card; the console copy stays for when the view returns. */
 static void note(const char *text) {
+    if (s_lines >= DQ_MODEL_MAX_LINES || already_said(text)) {
+        return;
+    }
+    s_lines += 1u;
     fputs(text, stdout);
     fflush(stdout);
     append_note(text);
 }
+
+/* Every print in this file goes through the budget and the duplicate filter,
+ * so no call site can flood the screen. Say/note above already do that; this
+ * wrapper gives plain printf the same treatment. */
+static int view_printf(const char *fmt, ...) {
+    char buf[320];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        note(buf);
+    }
+    return n;
+}
+#define printf(...) view_printf(__VA_ARGS__)
 
 /* FNV-1a 64, the same function `tools/measure/nsbmd_textured.c` prints, so a
  * run's vertex and texel digests can be compared with the host decode. */
@@ -816,6 +865,8 @@ bool dq_model_view_run(void) {
      * named a stall and leaves the view, instead of spinning to the budget. */
     dq_model_loop loop;
     dq_model_loop_init(&loop, DQ_MODEL_VIEW_MAX_FRAMES);
+    u64 summary_ms = 0u;
+    char summary_line[96];
     dq_model_loop_action action = DQ_MODEL_LOOP_DRAW;
     while (true) {
         hidScanInput();
@@ -831,15 +882,19 @@ bool dq_model_view_run(void) {
             if (action != DQ_MODEL_LOOP_SKIPPED) {
                 break;
             }
-            if ((loop.skipped % 60u) == 1u) {
-                printf("model frame begin refused %u time(s) in a row\n",
-                       loop.refused_in_row);
+            if (loop.skipped == 1u) {
+                note("frame begin refused: the GPU still owns the last frame\n");
             }
             continue;
         }
-        if (loop.frames == 1u || (loop.frames % 60u) == 0u) {
-            printf("model frame %u: input serviced, keys=0x%08X\n", loop.frames,
-                   (unsigned)keys);
+        /* One line per second at most, so the screen cannot scroll away. */
+        const u64 now_ms = osGetTime();
+        if (loop.frames == 1u || now_ms - summary_ms >= 1000u) {
+            summary_ms = now_ms;
+            snprintf(summary_line, sizeof summary_line,
+                     "frame summary: drawn=%u refused=%u last_ms=%u\n",
+                     loop.frames, loop.skipped, (unsigned)now_ms);
+            note(summary_line);
         }
         C3D_Mtx model_view;
         Mtx_Identity(&model_view);
@@ -919,17 +974,19 @@ bool dq_model_view_run(void) {
      * the loop saw a stall, every citro3d call that syncs with the GPU is
      * skipped: the view frees its own memory and returns to the menu, and the
      * leaked GPU buffers go with the process. */
-    if (loop.stalled) {
-        printf("model teardown: GPU stalled, frame sync and C3D_Fini skipped\n");
+    /* CTR-335: the exit never waits. There is no C3D_FrameSync on this path at
+     * all, and C3D_Fini runs only when no frame was ever submitted, because a
+     * GPU that still owns a frame would hold it. The view frees its own memory
+     * and returns either way. */
+    if (action == DQ_MODEL_LOOP_EXIT_START) {
+        note("exit: start\n");
+    }
+    if (loop.frames == 0u) {
+        note("teardown: no frame submitted, C3D_Fini entered\n");
+        C3D_Fini();
+        note("teardown: C3D_Fini returned\n");
     } else {
-        printf("model teardown: frame sync entered\n");
-        C3D_FrameSync();
-        printf("model teardown: frame sync returned\n");
-        for (unsigned m = 0; m < material_count; ++m) {
-            if (materials[m].uploaded) {
-                C3D_TexDelete(&materials[m].tex);
-            }
-        }
+        note("teardown: frame sync and C3D_Fini skipped (no wait)\n");
     }
     for (unsigned m = 0; m < shape_count; ++m) {
         if (meshes[m].pos) {
@@ -947,22 +1004,23 @@ bool dq_model_view_run(void) {
      * step prints so a photo names it. */
     free(set_bytes);
     free(bytes);
-    printf("model teardown: meshes freed\n");
-    if (!loop.stalled) {
-        shaderProgramFree(&program);
-        DVLB_Free(dvlb);
-        printf("model teardown: C3D_Fini entered\n");
-        C3D_Fini();
-        printf("model teardown: C3D_Fini returned\n");
-    }
-    printf("model teardown: resources freed\n");
+    note("teardown: view memory freed\n");
 
-    printf("model view exited: %u frame(s), %u skipped\n", loop.frames,
-           loop.skipped);
-    /* Put the console back on the LCD so the lines above are readable even
-     * though the view owned the screen a moment ago. */
-    gfxFlushBuffers();
-    gfxSwapBuffers();
+    /* CTR-336: the held summary. It is printed last, stays on the screen and
+     * holds what a photo has to answer: how many shapes, why the loop ended,
+     * and whether a frame ever completed. */
+    {
+        char block[256];
+        snprintf(block, sizeof block,
+                 "==== model view summary ====\n"
+                 "shapes=%u drawn=%u frames=%u refused=%u "
+                 "frame_completed=%s exit=%s\n",
+                 shape_count, draw_count, loop.frames, loop.skipped,
+                 loop.frames > 0u ? "yes" : "no",
+                 dq_model_loop_exit_name(action));
+        note(block);
+    }
+    say("view returned to menu\n");
     {
         char line[96];
         snprintf(line, sizeof line, "frames=%u skipped=%u exit=%s\n",
