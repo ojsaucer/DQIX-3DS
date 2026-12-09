@@ -261,3 +261,84 @@ segment-relative words, ARM `b`/`bl`, Thumb `b`/`bl` pairs and `ldr pc`
 literals. For `0x020CAD04` over `arm9.bin`, `itcm.bin` and every overlay:
 **no literal, no branch**. The address is named nowhere in the image, so the
 entry run or a computed pointer is the only way in.
+
+# CTR-370: the TCMs are real windows, and the run reaches ITCM code
+
+The host bus had main RAM and an I/O page. The guest programs its TCMs before it
+uses them, so the first DTCM write stopped the run. Both engines now model the
+ARM946E-S memory the guest builds for itself.
+
+## The windows, from the guest's own registers
+
+| Window | Base | Size | Source |
+| --- | --- | --- | --- |
+| ITCM | `0x00000000` | 32 KiB | c9,c1,1 = `0x20` (written at `0x02000B1C`) |
+| DTCM | `0x027E0000` | 16 KiB | c9,c1,0 = `0x027E000A` (written at `0x02000B28`) |
+| ITCM mirror | `0x01FF8000` | 32 KiB | same bytes, the ARM9 ITCM mirror |
+| Palette RAM | `0x05000000` | 2 KiB | zeroed by `memset(0,0x400)` at `0x0200884` |
+| OAM | `0x07000000` | 2 KiB | filled with `0x200` at `0x0200894` |
+| VRAM | `0x06000000` | 656 KiB | address space, untouched so far |
+| Main RAM mirror | `0x02400000` | 4 MiB | `addr & 0x3FFFFF` |
+
+The sizes are the physical ones from c0,c0,2, not the region area code: the
+guest's ITCM value `0x20` carries area 16, which the area code decodes to
+32 MiB, so the model uses the physical 32 KiB instead. A region write moves the
+window; the bytes stay across a move inside a run, and each run starts with both
+TCMs at zero (a model choice: the TRM leaves the contents undefined).
+
+The first run found a bug in the hit test: it compared the access width in bits
+with the window size in bytes, so the last 28 bytes of the DTCM clear fell
+through to the main-RAM mirror (4,089 DTCM writes plus 7 mirror writes). With
+`width / 8` the clear is 4,096 DTCM writes and no mirror write.
+
+## What the entry run does now
+
+`reset-both`, entry `0x02000800`:
+
+```
+walk[0] reason=left-generated-bank insns=510910 pc=0x020CA6BC lr=0x02082C14
+walk[0] tcm itcm=on base=0x00000000 bytes=32768 r=0 w=0 dtcm=on base=0x027E0000 bytes=16384 r=789 w=5060
+walk[0] mem ram-mirror r=42 w=1 palette r=0 w=256 vram r=0 w=0 oam r=0 w=256
+step[0]: regs=PASS cpsr=PASS memory=PASS insns=510910/510910
+```
+
+`reset-fixed`, same script:
+
+```
+walk[0] reason=left-generated-bank insns=585648 pc=0x01FF96D4 lr=0x0200EF30
+walk[0] io_reads=1161 io_writes=1159
+walk[0] tcm itcm=on base=0x00000000 bytes=32768 r=0 w=48 dtcm=on base=0x027E0000 bytes=16384 r=4956 w=9625
+walk[0] mem ram-mirror r=92 w=1 palette r=0 w=256 vram r=0 w=0 oam r=0 w=256
+step[0]: regs=PASS cpsr=PASS memory=PASS insns=585648/585648
+```
+
+The I/O of the deeper run, per single run: IME `0x04000208` read16 772 and
+write16 772, IE `0x04000210` read32 386 and write32 386, VCOUNT `0x04000006`
+once, KEYINPUT `0x04000100` once, IF `0x04000214` once.
+
+That is real init, not a stop: the guest disables the caches and the MPU,
+programs both TCMs, zeroes DTCM, zeroes bss (`0x020F2E60..0x021536E0`), fills
+palette and OAM, sets IME/IE, and calls into ITCM at `0x01FF96D4` — the first
+code the guest copied into its own instruction TCM.
+
+## Why each bank stops where it does
+
+- `reset-both` stops at `0x020CA6BC`. Its emitted `VectorizedInvertedMemcpy`
+  has `end=0x020CA6BC`, but the code at `0x020CA6B8` (`eor ip, r1, r0`) falls
+  through into `tst ip, #1` at `0x020CA6BC`: a block the build did not emit.
+- `reset-fixed` has that block and runs 74,738 instructions further, then stops
+  at `0x01FF96D4` because that bank has no ITCM shard. `reset-both` has the
+  ITCM shard (38 functions) but lacks the `0x020CA6BC` block.
+
+Neither bank has both, so the next host step is one bank with both coverages,
+not another device model.
+
+## The differential at a bank edge
+
+A dispatch miss used to mark the step `skipped` and pass without a comparison,
+so the run past the last compiled block was never checked. Now, when the bridge
+stops at a dispatch miss, the reference is run again with the exact instruction
+count and the two states are compared; a reference that stops on its own fault
+at the same address is compared as a fault. Both fixtures above then print
+`regs/cpsr/memory=PASS` with equal counts, and the loop fixture still reports
+`insns=1041/1041 digest=0x8A1F12B8`.

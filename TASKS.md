@@ -2211,3 +2211,44 @@ configuration that has ever stalled is the project shader program.
   lines and expected colours.
 - Not run on a console; no hardware claim. NSBMD decoder and the main app are
   untouched.
+
+### CTR-370 - DTCM and ITCM as real windows: the entry run reaches ITCM code (C)
+- `tools/m2/diff.cpp`: the TCMs are now real windows on both engines, one byte
+  array pair per engine, zeroed per run. Base comes from the guest's own c9,c1,0
+  and c9,c1,1 registers; size is the physical one (data 16 KiB, instruction
+  32 KiB from c0,c0,2), not the region area code, because the guest writes
+  `mov r0,#32` (ITCM, base 0) and `0x027E000A` (DTCM, base `0x027E0000`), whose
+  area fields would decode to reserved sizes. The ARM9 ITCM mirror
+  `0x01FF8000..0x01FFFFFF` maps to the same 32 KiB.
+- Same run, same model on the reference: `RefBus::at` and the bridge read and
+  write the TCM, palette RAM (`0x05000000`, 2 KiB), VRAM (`0x06000000`,
+  656 KiB), OAM (`0x07000000`, 2 KiB) and the main-RAM mirror
+  `0x02400000..0x02FFFFFF` (`addr & 0x3FFFFF`). Each engine has its own copy of
+  the aux memory; a reference read never sees a generated write.
+- First run exposed a width bug: the hit test compared a bit width with a byte
+  size, so the last 28 bytes of the 16 KiB DTCM zero fell through to the
+  mirror (4,089 DTCM writes + 7 mirror writes). Fixed to `width / 8`; the clear
+  is now 4,096 DTCM writes and 0 mirror writes.
+- Entry walk, bank `reset-both`: **510,910 instructions** (was 79), stop
+  `left-generated-bank` at `0x020CA6BC` (inside `VectorizedInvertedMemcpy`,
+  whose emitted body ends at `0x020CA6BC` though the code continues with
+  `tst ip,#1`). DTCM 789 reads / 5,060 writes; ITCM 0/0; mirror 42/1; palette
+  0/256; OAM 0/256; VRAM 0/0. I/O: IME write32 and VCOUNT read16 only.
+- Entry walk, bank `reset-fixed`: **585,648 instructions**, stop
+  `left-generated-bank` at `0x01FF96D4` — the ITCM mirror, after
+  `lr=0x0200EF30` calls into it. DTCM 4,956/9,625; ITCM 0/48; mirror 92/1;
+  palette 0/256; OAM 0/256. I/O 1,161 reads / 1,159 writes: IME
+  `0x04000208` read16 772 / write16 772, IE `0x04000210` read32 386 /
+  write32 386, VCOUNT `0x04000006` 1, KEYINPUT `0x04000100` 1, IF
+  `0x04000214` 1. The guest clears DTCM, clears bss
+  (`0x020F2E60..0x021536E0`), fills palette and OAM, and installs interrupts
+  before entering ITCM.
+- Differential: when the guest leaves the bank, the reference is now stopped at
+  the same instruction count and compared there, so the step is a comparison and
+  not an unconditional skip. `510,910/510,910` and `585,648/585,648`, regs,
+  CPSR and memory PASS; `skipped=1` with `pass`. The loop fixture is unchanged
+  (`insns=1041/1041`, `digest=0x8A1F12B8`) and `vram-walk` still passes
+  (49/49) through the same-bank-edge fault comparison.
+- Next: one bank that has both the ARM9 block at `0x020CA6BC` and the ITCM
+  shard (`0x01FF96D4`); neither existing bank has both. No console run, no
+  speed claim. Graphics frozen, card untouched.

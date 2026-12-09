@@ -523,12 +523,235 @@ void io_log(char kind, uint32_t addr, uint32_t value, unsigned width) {
                 value, g_cpu.R[15]);
 }
 
+// CTR-367: the guest ARM946E-S CP15 file (include/dqix3ds/cp15_guest.h), one
+// copy per engine. The bridge had no resolver, so its first `mrc p15` recorded
+// DQ_RUNTIME_FAULT_UNIMPLEMENTED, while the reference bus's default answer is 0
+// and the run continued: two different machines from the first coprocessor
+// access. Both sides now ask the same documented model, each with its own state.
+dq_guest_cp15 g_cp15_bridge;
+dq_guest_cp15 g_cp15_ref;
+bool g_cp15_installed = false;
+
+void reset_cp15() {
+    dq_guest_cp15_init(&g_cp15_bridge);
+    dq_guest_cp15_init(&g_cp15_ref);
+    if (!g_cp15_installed) {
+        g_cp15_installed = dq_guest_cp15_install(&g_cp15_bridge);
+        if (!g_cp15_installed) {
+            std::fprintf(stderr, "cp15: guest model not installed\n");
+        }
+    }
+}
+
+// A refused CP15 encoding stops the reference the same way the bridge stops: no
+// value is invented, and the run is named instead of silently continuing.
+struct Cp15Refused {
+    const char *detail;
+};
+
+// CTR-370: the ARM946E-S TCMs, one pair per engine. The physical sizes come
+// from the TCM size register c0,c0,2 (instruction 32 KiB, data 16 KiB) and are
+// fixed in hardware; the c9,c1 region registers give the base. The guest writes
+// c9,c1,1 = 0x20 (ITCM base 0) and c9,c1,0 = 0x027E000A (DTCM base
+// 0x027E0000), so the region size field is clamped to the physical size instead
+// of being trusted as an area code. The ARM9 ITCM is also mirrored at
+// 0x01FF8000..0x01FFFFFF, which is where the repository's itcm.bin is linked.
+constexpr uint32_t kItcmBytes = 32u * 1024u;
+constexpr uint32_t kDtcmBytes = 16u * 1024u;
+constexpr uint32_t kItcmMirrorBase = 0x01FF8000u;
+
+// Four bytes of padding so a word access that starts on the last byte stays in
+// allocated memory.
+uint8_t g_itcm_gen[kItcmBytes + 4u];
+uint8_t g_dtcm_gen[kDtcmBytes + 4u];
+uint8_t g_itcm_ref[kItcmBytes + 4u];
+uint8_t g_dtcm_ref[kDtcmBytes + 4u];
+unsigned g_tcm_logged = 0;
+unsigned g_tcm_reads = 0;
+unsigned g_tcm_writes = 0;
+unsigned g_tcm_dtcm_reads = 0;
+unsigned g_tcm_dtcm_writes = 0;
+unsigned g_tcm_itcm_reads = 0;
+unsigned g_tcm_itcm_writes = 0;
+
+struct TcmHit {
+    uint8_t *bytes;
+    const char *window;
+};
+
+TcmHit tcm_lookup(const dq_guest_cp15 &cp15, uint8_t *dtcm, uint8_t *itcm,
+                  uint32_t addr, unsigned width) {
+    if (dq_guest_cp15_itcm_enabled(&cp15)) {
+        const uint32_t base = cp15.tcm_region[1] & 0xFFFFF000u;
+        const uint32_t bytes = width / 8u;
+        const uint32_t off = addr - base;
+        if (off < kItcmBytes && bytes <= kItcmBytes - off) {
+            return {itcm + off, "itcm"};
+        }
+        const uint32_t mirror = addr - kItcmMirrorBase;
+        if (mirror < kItcmBytes && bytes <= kItcmBytes - mirror) {
+            return {itcm + mirror, "itcm-mirror"};
+        }
+    }
+    if (dq_guest_cp15_dtcm_enabled(&cp15)) {
+        const uint32_t base = cp15.tcm_region[0] & 0xFFFFF000u;
+        const uint32_t off = addr - base;
+        if (off < kDtcmBytes && width / 8u <= kDtcmBytes - off) {
+            return {dtcm + off, "dtcm"};
+        }
+    }
+    return {nullptr, nullptr};
+}
+
+void tcm_note(char kind, const TcmHit &hit, uint32_t addr, uint32_t value,
+              unsigned width);
+
+// CTR-370: the other DS memory the ARM9 init touches: 2 KiB palette RAM,
+// 656 KiB VRAM, 2 KiB OAM, and the 4 MiB main-RAM mirror that runs from
+// 0x02400000 to 0x02FFFFFF (GBATEK memory map). Each engine gets its own copy,
+// zeroed per run, so a reference read never sees a generated write.
+constexpr uint32_t kPalBase = 0x05000000u;
+constexpr uint32_t kPalBytes = 0x800u;
+constexpr uint32_t kVramBase = 0x06000000u;
+constexpr uint32_t kVramBytes = 0xA0000u;
+constexpr uint32_t kOamBase = 0x07000000u;
+constexpr uint32_t kOamBytes = 0x800u;
+constexpr uint32_t kRamMirrorBase = 0x02400000u;
+constexpr uint32_t kRamMirrorEnd = 0x03000000u;
+constexpr uint32_t kMainMask = 0x003FFFFFu;
+
+uint8_t g_pal_gen[kPalBytes + 4u];
+uint8_t g_vram_gen[kVramBytes + 4u];
+uint8_t g_oam_gen[kOamBytes + 4u];
+uint8_t g_pal_ref[kPalBytes + 4u];
+uint8_t g_vram_ref[kVramBytes + 4u];
+uint8_t g_oam_ref[kOamBytes + 4u];
+unsigned g_hw_reads[4] = {0, 0, 0, 0};
+unsigned g_hw_writes[4] = {0, 0, 0, 0};
+const char *const kHwNames[4] = {"ram-mirror", "palette", "vram", "oam"};
+
+struct HwHit {
+    uint8_t *bytes;
+    unsigned window;
+};
+
+HwHit hw_lookup(uint8_t *pal, uint8_t *vram, uint8_t *oam, uint32_t addr,
+                unsigned width) {
+    const struct {
+        uint32_t base;
+        uint32_t bytes;
+        uint8_t *data;
+        unsigned index;
+    } windows[] = {
+        {kPalBase, kPalBytes, pal, 1},
+        {kVramBase, kVramBytes, vram, 2},
+        {kOamBase, kOamBytes, oam, 3},
+    };
+    for (const auto &w : windows) {
+        const uint32_t off = addr - w.base;
+        if (off < w.bytes && width / 8u <= w.bytes - off) {
+            return {w.data + off, w.index};
+        }
+    }
+    return {nullptr, 0};
+}
+
+void hw_note(char kind, const HwHit &hit, uint32_t addr, uint32_t value,
+             unsigned width) {
+    if (kind == 'w') {
+        ++g_hw_writes[hit.window];
+    } else {
+        ++g_hw_reads[hit.window];
+    }
+    if (g_tcm_logged < 24u) {
+        ++g_tcm_logged;
+        std::printf("mem: %s%u %s addr=0x%08X value=0x%0*X pc=0x%08X\n",
+                    kind == 'w' ? "write" : "read", width, kHwNames[hit.window],
+                    addr, width / 4, value, g_cpu.R[15]);
+    }
+}
+
+// Generated-engine memory outside the 4 MiB bus: TCM, palette/VRAM/OAM and the
+// main-RAM mirror. Returns true when the access was served here.
+bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
+    const TcmHit t =
+        tcm_lookup(g_cp15_bridge, g_dtcm_gen, g_itcm_gen, addr, width);
+    if (t.bytes != nullptr) {
+        uint32_t v = 0;
+        std::memcpy(&v, t.bytes, width / 8u);
+        tcm_note('r', t, addr, v, width);
+        *value = v;
+        return true;
+    }
+    const HwHit h = hw_lookup(g_pal_gen, g_vram_gen, g_oam_gen, addr, width);
+    if (h.bytes != nullptr) {
+        uint32_t v = 0;
+        std::memcpy(&v, h.bytes, width / 8u);
+        hw_note('r', h, addr, v, width);
+        *value = v;
+        return true;
+    }
+    if (addr >= kRamMirrorBase && addr < kRamMirrorEnd &&
+        width / 8u <= (kRamMirrorEnd - addr)) {
+        uint32_t v = 0;
+        std::memcpy(&v, g_ram + (addr & kMainMask), width / 8u);
+        hw_note('r', HwHit{nullptr, 0}, addr, v, width);
+        *value = v;
+        return true;
+    }
+    return false;
+}
+
+bool aux_write_gen(uint32_t addr, unsigned width, uint32_t value) {
+    const TcmHit t =
+        tcm_lookup(g_cp15_bridge, g_dtcm_gen, g_itcm_gen, addr, width);
+    if (t.bytes != nullptr) {
+        std::memcpy(t.bytes, &value, width / 8u);
+        tcm_note('w', t, addr, value, width);
+        return true;
+    }
+    const HwHit h = hw_lookup(g_pal_gen, g_vram_gen, g_oam_gen, addr, width);
+    if (h.bytes != nullptr) {
+        std::memcpy(h.bytes, &value, width / 8u);
+        hw_note('w', h, addr, value, width);
+        return true;
+    }
+    if (addr >= kRamMirrorBase && addr < kRamMirrorEnd &&
+        width / 8u <= (kRamMirrorEnd - addr)) {
+        std::memcpy(g_ram + (addr & kMainMask), &value, width / 8u);
+        hw_note('w', HwHit{nullptr, 0}, addr, value, width);
+        return true;
+    }
+    return false;
+}
+
+void tcm_note(char kind, const TcmHit &hit, uint32_t addr, uint32_t value,
+              unsigned width) {
+    const bool itcm = std::strcmp(hit.window, "dtcm") != 0;
+    if (kind == 'w') {
+        ++g_tcm_writes;
+        (itcm ? g_tcm_itcm_writes : g_tcm_dtcm_writes) += 1;
+    } else {
+        ++g_tcm_reads;
+        (itcm ? g_tcm_itcm_reads : g_tcm_dtcm_reads) += 1;
+    }
+    if (g_tcm_logged < 16u) {
+        ++g_tcm_logged;
+        std::printf("tcm: %s%u %s addr=0x%08X value=0x%0*X pc=0x%08X\n",
+                    kind == 'w' ? "write" : "read", width, hit.window, addr,
+                    width / 4, value, g_cpu.R[15]);
+    }
+}
+
 }  // namespace
 
 extern "C" {
 
 uint32_t bus_read_u32_slow(uint32_t addr) {
     uint32_t value = 0;
+    if (aux_read_gen(addr, 32, &value)) {
+        return value;
+    }
     if (io_page(addr)) {
         std::memcpy(&value, &g_io[addr - kIoBase], 4);
         io_log('r', addr, value, 32);
@@ -543,6 +766,10 @@ uint32_t bus_read_u32_slow(uint32_t addr) {
 
 uint16_t bus_read_u16_slow(uint32_t addr) {
     uint16_t value = 0;
+    uint32_t wide = 0;
+    if (aux_read_gen(addr, 16, &wide)) {
+        return (uint16_t)wide;
+    }
     if (io_page(addr)) {
         std::memcpy(&value, &g_io[addr - kIoBase], 2);
         io_log('r', addr, value, 16);
@@ -557,6 +784,10 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
 
 uint8_t bus_read_u8_slow(uint32_t addr) {
     uint8_t value = 0;
+    uint32_t wide = 0;
+    if (aux_read_gen(addr, 8, &wide)) {
+        return (uint8_t)wide;
+    }
     if (io_page(addr)) {
         value = g_io[addr - kIoBase];
         io_log('r', addr, value, 8);
@@ -570,6 +801,9 @@ uint8_t bus_read_u8_slow(uint32_t addr) {
 }
 
 void bus_write_u32_slow(uint32_t addr, uint32_t value) {
+    if (aux_write_gen(addr, 32, value)) {
+        return;
+    }
     if (io_page(addr)) {
         std::memcpy(&g_io[addr - kIoBase], &value, 4);
         io_log('w', addr, value, 32);
@@ -589,6 +823,9 @@ void bus_write_u32_slow(uint32_t addr, uint32_t value) {
 }
 
 void bus_write_u16_slow(uint32_t addr, uint16_t value) {
+    if (aux_write_gen(addr, 16, value)) {
+        return;
+    }
     if (io_page(addr)) {
         std::memcpy(&g_io[addr - kIoBase], &value, 2);
         io_log('w', addr, value, 16);
@@ -608,6 +845,9 @@ void bus_write_u16_slow(uint32_t addr, uint16_t value) {
 }
 
 void bus_write_u8_slow(uint32_t addr, uint8_t value) {
+    if (aux_write_gen(addr, 8, value)) {
+        return;
+    }
     if (io_page(addr)) {
         g_io[addr - kIoBase] = value;
         io_log('w', addr, value, 8);
@@ -827,32 +1067,6 @@ struct OutOfWindow {
     uint32_t addr;
 };
 
-// CTR-367: the guest ARM946E-S CP15 file (include/dqix3ds/cp15_guest.h), one
-// copy per engine. The bridge had no resolver, so its first `mrc p15` recorded
-// DQ_RUNTIME_FAULT_UNIMPLEMENTED, while the reference bus's default answer is 0
-// and the run continued: two different machines from the first coprocessor
-// access. Both sides now ask the same documented model, each with its own state.
-dq_guest_cp15 g_cp15_bridge;
-dq_guest_cp15 g_cp15_ref;
-bool g_cp15_installed = false;
-
-void reset_cp15() {
-    dq_guest_cp15_init(&g_cp15_bridge);
-    dq_guest_cp15_init(&g_cp15_ref);
-    if (!g_cp15_installed) {
-        g_cp15_installed = dq_guest_cp15_install(&g_cp15_bridge);
-        if (!g_cp15_installed) {
-            std::fprintf(stderr, "cp15: guest model not installed\n");
-        }
-    }
-}
-
-// A refused CP15 encoding stops the reference the same way the bridge stops: no
-// value is invented, and the run is named instead of silently continuing.
-struct Cp15Refused {
-    const char *detail;
-};
-
 struct RefBus final : armv4t::Bus {
     std::vector<uint8_t> *mem = nullptr;
     // CTR-362: the same I/O shadow the bridge uses, so the two sides model the
@@ -861,6 +1075,21 @@ struct RefBus final : armv4t::Bus {
     uint8_t io[0x1000] = {};
 
     uint8_t *at(uint32_t addr) {
+        // CTR-370: the same TCM windows the bridge serves, from this engine's
+        // own CP15 state and bytes, so both sides are the same machine.
+        const TcmHit hit =
+            tcm_lookup(g_cp15_ref, g_dtcm_ref, g_itcm_ref, addr, 1);
+        if (hit.bytes != nullptr) {
+            return hit.bytes;
+        }
+        const HwHit hw =
+            hw_lookup(g_pal_ref, g_vram_ref, g_oam_ref, addr, 1);
+        if (hw.bytes != nullptr) {
+            return hw.bytes;
+        }
+        if (addr >= kRamMirrorBase && addr < kRamMirrorEnd) {
+            return mem->data() + (addr & kMainMask);
+        }
         if (addr >= 0x04000000u && addr < 0x04001000u) {
             return io + (addr - 0x04000000u);
         }
@@ -934,6 +1163,29 @@ bool g_base_ready = false;
 void prepare_bridge(const Plan &plan, const PlanStep &step) {
     g_fault = FaultInfo{};
     reset_cp15();
+    // CTR-370: the TCMs start zeroed in every run. This is a model choice: the
+    // TRM leaves TCM contents undefined at reset, and a run needs a fixed state.
+    std::memset(g_itcm_gen, 0, sizeof g_itcm_gen);
+    std::memset(g_dtcm_gen, 0, sizeof g_dtcm_gen);
+    std::memset(g_itcm_ref, 0, sizeof g_itcm_ref);
+    std::memset(g_dtcm_ref, 0, sizeof g_dtcm_ref);
+    g_tcm_logged = 0;
+    g_tcm_reads = 0;
+    g_tcm_writes = 0;
+    g_tcm_dtcm_reads = 0;
+    g_tcm_dtcm_writes = 0;
+    g_tcm_itcm_reads = 0;
+    g_tcm_itcm_writes = 0;
+    std::memset(g_pal_gen, 0, sizeof g_pal_gen);
+    std::memset(g_vram_gen, 0, sizeof g_vram_gen);
+    std::memset(g_oam_gen, 0, sizeof g_oam_gen);
+    std::memset(g_pal_ref, 0, sizeof g_pal_ref);
+    std::memset(g_vram_ref, 0, sizeof g_vram_ref);
+    std::memset(g_oam_ref, 0, sizeof g_oam_ref);
+    for (unsigned i = 0; i < 4; ++i) {
+        g_hw_reads[i] = 0;
+        g_hw_writes[i] = 0;
+    }
     if (!g_base_ready) {
         base_memory(g_ram);
         g_base_cache.assign(g_ram, g_ram + sizeof g_ram);
@@ -996,7 +1248,13 @@ uint32_t ref_cpsr(const armv4t::CPUState &c) {
            static_cast<uint32_t>(c.cpsr.mode & 0x1Fu);
 }
 
-Snapshot run_reference(const Plan &plan, const PlanStep &step) {
+// CTR-370: `limit_override` runs the reference for exactly that many
+// instructions. It is used when the guest leaves the generated bank: without a
+// fallback the bridge cannot continue, so the reference is stopped at the same
+// instruction count and the two states are compared there. That keeps the
+// entry step a real comparison instead of a recorded skip.
+Snapshot run_reference(const Plan &plan, const PlanStep &step,
+                       unsigned limit_override = 0) {
     std::vector<uint8_t> mem(kMainSize);
     base_memory(mem.data());
     apply_writes(mem.data(), plan.writes);
@@ -1011,11 +1269,12 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step) {
     cpu.cpsr.mode = 0x10;
     cpu.thumb = false;
 
+    const unsigned limit = limit_override != 0 ? limit_override : step.limit;
     unsigned steps = 0;
     const char *failure = nullptr;
     FaultInfo fault;
     while ((cpu.R[15] & ~1u) != (kSentinel & ~1u)) {
-        if (steps >= step.limit) {
+        if (steps >= limit) {
             failure = "instruction limit";
             break;
         }
@@ -1121,9 +1380,35 @@ Verdict evaluate(const Snapshot &gen, const Snapshot &ref, char *note,
     }
     if (gen.fault.valid && gen.fault.dispatch) {
         // The guest left the generated bank: a bounded bank's limit, not a
-        // divergence in the code that was compared.
-        return {Outcome::Skipped, true,
-                "guest left the generated bank; no interpreter fallback"};
+        // divergence in the code that was compared. CTR-370 bounds the
+        // reference to the same instruction count, so the state at the edge is
+        // compared and the skip only passes when the two agree.
+        const bool bounded_ref =
+            ref.failure != nullptr &&
+            std::strcmp(ref.failure, "instruction limit") == 0 &&
+            ref.insns == gen.insns;
+        if (bounded_ref) {
+            std::snprintf(note, note_size,
+                          "guest left the generated bank at 0x%08X; both "
+                          "stopped at %u instructions",
+                          gen.r[15], gen.insns);
+            return {Outcome::Skipped, equal, note};
+        }
+        if (ref.fault.valid) {
+            // The reference stopped on its own fault at the same address, as
+            // the vram-walk fixture does: compare the fault states.
+            const bool same = fault_state_equal(gen.fault, ref.fault);
+            std::snprintf(note, note_size,
+                          "guest left the generated bank at 0x%08X; both "
+                          "stopped there (insns %u/%u)",
+                          gen.r[15], gen.insns, ref.insns);
+            return {Outcome::Skipped, same, note};
+        }
+        std::snprintf(note, note_size,
+                      "guest left the generated bank at 0x%08X; reference ran "
+                      "%u instructions",
+                      gen.r[15], ref.insns);
+        return {Outcome::Skipped, false, note};
     }
     if (gen.fault.valid && ref.fault.valid) {
         const bool state = fault_state_equal(gen.fault, ref.fault);
@@ -1166,7 +1451,13 @@ const char *outcome_name(Outcome outcome) {
 Verdict run_step(const char *label, const Plan &plan, const PlanStep &step,
                  uint32_t *digest) {
     const Snapshot gen = run_bridge(plan, step);
-    const Snapshot ref = run_reference(plan, step);
+    Snapshot ref = run_reference(plan, step);
+    // Only when the reference did not stop at the same fault address: a genuine
+    // fault parity must stay a fault comparison, not become a limit run.
+    if (gen.fault.valid && gen.fault.dispatch &&
+        ref.fault.pc != gen.fault.pc && ref.insns != gen.insns) {
+        ref = run_reference(plan, step, gen.insns);
+    }
     char note[192] = {};
     const Verdict verdict = evaluate(gen, ref, note, sizeof note);
 
@@ -1290,6 +1581,21 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",
                 index, g_io_reads, g_io_writes, g_io_stop_addr, g_trace_n);
+    std::printf("walk[%zu] tcm itcm=%s base=0x%08X bytes=%u r=%u w=%u "
+                "dtcm=%s base=0x%08X bytes=%u r=%u w=%u total_r=%u total_w=%u\n",
+                index, dq_guest_cp15_itcm_enabled(&g_cp15_bridge) ? "on" : "off",
+                g_cp15_bridge.tcm_region[1] & 0xFFFFF000u,
+                dq_guest_cp15_itcm_enabled(&g_cp15_bridge) ? kItcmBytes : 0u,
+                g_tcm_itcm_reads, g_tcm_itcm_writes,
+                dq_guest_cp15_dtcm_enabled(&g_cp15_bridge) ? "on" : "off",
+                g_cp15_bridge.tcm_region[0] & 0xFFFFF000u,
+                dq_guest_cp15_dtcm_enabled(&g_cp15_bridge) ? kDtcmBytes : 0u,
+                g_tcm_dtcm_reads, g_tcm_dtcm_writes, g_tcm_reads, g_tcm_writes);
+    std::printf("walk[%zu] mem ram-mirror r=%u w=%u palette r=%u w=%u "
+                "vram r=%u w=%u oam r=%u w=%u\n",
+                index, g_hw_reads[0], g_hw_writes[0], g_hw_reads[1],
+                g_hw_writes[1], g_hw_reads[2], g_hw_writes[2], g_hw_reads[3],
+                g_hw_writes[3]);
     for (unsigned t = 0; t < 4 && t < g_trace_n; ++t) {
         const unsigned slot = (g_trace_n - 1u - t) & 3u;
         std::printf("walk[%zu] trace[%u] from=0x%08X to=0x%08X\n", index, t,
