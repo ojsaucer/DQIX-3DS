@@ -56,18 +56,26 @@ class BatchError(ValueError):
     """The batch cannot be described or inserted safely."""
 
 
-def symbol_sizes(text: str) -> tuple[dict[int, int], dict[int, str]]:
-    """Return (start -> size, start -> name) for sized ARM function symbols."""
+def symbol_sizes(text: str) -> tuple[dict[int, int], dict[int, str], dict[int, str]]:
+    """Return (start -> size, start -> name, start -> mode) for sized symbols.
+
+    Thumb bodies are kept: the bank already carries one (`thunk_020001c0`, a
+    `swi; bx lr` leaf) and the guest reached a second (`WaitByLoop`), so the
+    batch has to be able to say "this seed is Thumb" instead of refusing it as
+    misaligned (CTR-272).
+    """
 
     functions, _ = collect_arm9_symbols.parse_symbols(text)
     sizes: dict[int, int] = {}
     names: dict[int, str] = {}
+    modes: dict[int, str] = {}
     for function in functions:
-        if function.mode != "arm" or function.size <= 0:
+        if function.mode not in ("arm", "thumb") or function.size <= 0:
             continue
         sizes.setdefault(function.addr, function.size)
         names.setdefault(function.addr, function.name)
-    return sizes, names
+        modes.setdefault(function.addr, function.mode)
+    return sizes, names, modes
 
 
 def overlaps(existing: list[dict], addr: int, size: int) -> dict | None:
@@ -80,10 +88,27 @@ def overlaps(existing: list[dict], addr: int, size: int) -> dict | None:
 
 
 def plan(image: bytes, sizes: dict[int, int], names: dict[int, str],
-         manifest: dict, frontier: int, depth: int, limit: int,
-         reachable: bool, entry: int) -> list[dict]:
+         modes: dict[int, str], manifest: dict, frontier: int, depth: int,
+         limit: int, reachable: bool, entry: int) -> list[dict]:
     if not dqixboot.in_image(frontier, LOAD_ADDRESS, len(image)):
         raise BatchError(f"frontier {frontier:#010x} is outside the image")
+    frontier &= ~1  # a Thumb call site may hand over the address with bit 0
+    mode = modes.get(frontier, "arm")
+    if mode == "thumb":
+        # ARM instruction decoding does not apply, so there is no graph walk
+        # and no escape scan for this seed: it is one Thumb body with the
+        # extent the symbols give it. A body with no symbol extent is refused
+        # rather than guessed.
+        size = sizes.get(frontier, 0)
+        if size <= 0:
+            raise BatchError(
+                f"Thumb frontier {frontier:#010x} has no symbol extent")
+        if overlaps(manifest["functions"], frontier, size) is not None:
+            raise BatchError(
+                f"Thumb frontier {frontier:#010x} overlaps a banked seed")
+        return [{"name": names.get(frontier) or reach_closure.sanitized_name(
+                    None, frontier), "addr": frontier, "size": size,
+                 "mode": "thumb", "depth": 0}]
     if frontier % 4 != 0:
         raise BatchError(f"frontier {frontier:#010x} is not 4-byte aligned")
     if reachable:
@@ -224,11 +249,11 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --depth must be >= 0 and --limit > 0", file=sys.stderr)
         return 2
     image = Path(args.arm9).read_bytes()
-    sizes, names = symbol_sizes(Path(args.symbols).read_text())
+    sizes, names, modes = symbol_sizes(Path(args.symbols).read_text())
     manifest_path = Path(args.manifest)
     manifest = json.loads(manifest_path.read_text())
     try:
-        batch = plan(image, sizes, names, manifest, args.frontier,
+        batch = plan(image, sizes, names, modes, manifest, args.frontier,
                      args.depth, args.limit, args.reachable, args.entry)
     except BatchError as error:
         print(f"refused: {error}", file=sys.stderr)

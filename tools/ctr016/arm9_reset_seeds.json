@@ -12,6 +12,13 @@
       "reason": "module-header THUMB BIOS thunk 0xDF0B 0x4770 (swi 0x0B; bx lr) reached by blx at 0x020D12FC; no decomp symbol, constant bytes in the image"
     },
     {
+      "name": "WaitByLoop",
+      "addr": 33555558,
+      "size": 4,
+      "mode": "thumb",
+      "reason": "guest dispatch fault at WaitByLoop (swi 3; bx lr) in the 5b3b537 hardware report: reached from the 0x02000466 frontier by a depth-1 branch walk (CTR-253)"
+    },
+    {
       "name": "Entry",
       "addr": 33556480,
       "size": 340,

@@ -14,10 +14,11 @@ the hosted workspace (see "What exists").
 
 The single status line for the bank loop; everything else here is history.
 
-- **Shipped bank:** 648 ARM9 functions, **62,740 B = 6.306%** of the 994,912 B
+- **Shipped bank:** 649 ARM9 functions, **62,744 B = 6.306%** of the 994,912 B
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
-  **68,336 B = 6.869%**. CTR-271 banked `CartridgeReadContextLoop`
-  (`0x020D0F74`), the PC the earlier runs stopped on. CTR-270 added `func_0208d9e8` and
+  **68,340 B = 6.869%**. CTR-271 banked `CartridgeReadContextLoop`
+  (`0x020D0F74`); CTR-272 banked the first **Thumb** frontier, `WaitByLoop`
+  (`0x02000466`, `swi #3` / `bx lr`), and taught the seeder to take one. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
   instruction); Azahar and then the console run that path to its return, 46
   instructions, `fault_pc 0xFFFF0000`.

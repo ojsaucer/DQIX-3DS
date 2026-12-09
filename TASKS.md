@@ -16,6 +16,30 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-272 — The first Thumb frontier is banked, and the seeder can take one
+- Owner: bank loop. Status: **verified-host** (roadmap to hardware run).
+- The frontier from `5b3b537` was `0x02000466` = `WaitByLoop`, a **4-byte Thumb**
+  leaf: `swi #3` (BIOS wait-by-loop) then `bx lr`. `seed_batch.py` refused it
+  ("not 4-byte aligned") and required ARM mode, so a Thumb frontier could never
+  be banked even though the bank already carries one (`thunk_020001c0`, the same
+  shape) and the emitter decodes Thumb bodies.
+- **`seed_batch.py` now takes a Thumb seed:** `symbol_sizes` keeps the symbol's
+  mode, a Thumb frontier gets a 2-byte alignment rule, no ARM graph walk or
+  escape scan (neither applies), and its extent comes from `symbols.txt`; a
+  Thumb body with no symbol extent is refused instead of guessed. The batch is
+  written with `mode: thumb`, which `gen_wide_bank.py` already accepted.
+- **Banked:** `WaitByLoop` (`0x02000466`, 0x4 B). It has no callees; the SWI
+  goes to `runtime_swi` and then `dq_bios_swi`, which already models
+  `DQ_BIOS_SWI_WAITBYLOOP`, so the service retires and the `bx lr` returns to
+  the caller.
+- Emit: 649 ARM9 functions, **62,744 B = 6.306%**; with ITCM **68,340 B =
+  6.869%**. The generated body is one `swi`/`bx lr` pair with a dispatch entry
+  whose thumb bit is 1.
+- Build note: the first attempt at `JOBS=6` failed on the 4.7 MB shard
+  (`compilation terminated`, no diagnostic) while several large shards compiled
+  at once; `-j2` built it. The largest shard is the memory limit, not the
+  core count.
+
 ### CTR-271 — The report now names a stop no bank can run, and the guest goes further
 - Owner: runtime report + bank loop. Status: **verified-host**,
   **verified-emulator** and **verified-hardware** (report `5b3b537-dirty`,
