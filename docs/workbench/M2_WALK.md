@@ -404,3 +404,33 @@ reset-both entry step (510,910/510,910) stay green.
 Next: the bridge's fault at the ITCM entry, where the interpreter runs the same
 bytes. The first thing to compare is the emitted body's stack use at
 `0x01FF96D4` against the interpreter's `sp`.
+
+# CTR-372: the second I/O page, and the ITCM step passes
+
+The guest read `0x04001000`, one word past the first I/O page, and that stopped
+the run. It is the ARM9's second 4 KiB I/O page, which the ARM7 also sees, so it
+is a window and not a fault. Both engines now serve it from their own zeroed
+shadow, with the same `mem: ... io2` log line and the same read/write counters
+the first page has.
+
+```
+walk[0] entry=0x02000800 reason=bus fault insns=598326 pc=0x020CAD7C
+walk[0] tcm itcm=on base=0x00000000 bytes=32768 r=1792 w=2530 dtcm=... r=5570 w=10246
+walk[0] mem ram-mirror r=92 w=14 palette r=0 w=256 vram r=0 w=0 oam r=0 w=256 io2 r=1 w=1
+step[0]: regs=PASS cpsr=PASS memory=PASS insns=598326/598326
+diff: steps=1 skipped=1 failed=0 mismatched=0 result=PASS
+```
+
+That is 12,354 instructions further than CTR-371, and the two engines agree at
+the same count for the first time since the guest entered its ITCM code. No
+change to the emitted ITCM body was needed: the interpreter was not wrong, the
+bus was incomplete. The plan to compare `sp` at `0x01FF96D4` was therefore not
+carried out.
+
+The bank ends at `0x020CAD7C`, the `bl 0x020C6D1C` call: the guest has just
+programmed 32 DMA channel registers and set an interrupt handler, so the next
+coverage unit is the function at `0x020C6D1C`.
+
+The walk's `fault_pc` still names `0x01FF96D4`: the fault record keeps the first
+fault of the run rather than the last stop, so read the `pc=` field for the real
+one.

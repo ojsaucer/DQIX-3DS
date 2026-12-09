@@ -691,6 +691,10 @@ constexpr uint32_t kVramBase = 0x06000000u;
 constexpr uint32_t kVramBytes = 0xA0000u;
 constexpr uint32_t kOamBase = 0x07000000u;
 constexpr uint32_t kOamBytes = 0x800u;
+// CTR-371: the ARM9 has a second 4 KiB I/O page at 0x04001000 that the ARM7 also
+// sees. The guest reads it, so it is a window, not a bus fault.
+constexpr uint32_t kIo2Base = 0x04001000u;
+constexpr uint32_t kIo2Bytes = 0x1000u;
 constexpr uint32_t kRamMirrorBase = 0x02400000u;
 constexpr uint32_t kRamMirrorEnd = 0x03000000u;
 constexpr uint32_t kMainMask = 0x003FFFFFu;
@@ -701,17 +705,19 @@ uint8_t g_oam_gen[kOamBytes + 4u];
 uint8_t g_pal_ref[kPalBytes + 4u];
 uint8_t g_vram_ref[kVramBytes + 4u];
 uint8_t g_oam_ref[kOamBytes + 4u];
-unsigned g_hw_reads[4] = {0, 0, 0, 0};
-unsigned g_hw_writes[4] = {0, 0, 0, 0};
-const char *const kHwNames[4] = {"ram-mirror", "palette", "vram", "oam"};
+uint8_t g_io2_gen[kIo2Bytes + 4u];
+uint8_t g_io2_ref[kIo2Bytes + 4u];
+unsigned g_hw_reads[5] = {0, 0, 0, 0, 0};
+unsigned g_hw_writes[5] = {0, 0, 0, 0, 0};
+const char *const kHwNames[5] = {"ram-mirror", "palette", "vram", "oam", "io2"};
 
 struct HwHit {
     uint8_t *bytes;
     unsigned window;
 };
 
-HwHit hw_lookup(uint8_t *pal, uint8_t *vram, uint8_t *oam, uint32_t addr,
-                unsigned width) {
+HwHit hw_lookup(uint8_t *pal, uint8_t *vram, uint8_t *oam, uint8_t *io2,
+                uint32_t addr, unsigned width) {
     const struct {
         uint32_t base;
         uint32_t bytes;
@@ -721,6 +727,7 @@ HwHit hw_lookup(uint8_t *pal, uint8_t *vram, uint8_t *oam, uint32_t addr,
         {kPalBase, kPalBytes, pal, 1},
         {kVramBase, kVramBytes, vram, 2},
         {kOamBase, kOamBytes, oam, 3},
+        {kIo2Base, kIo2Bytes, io2, 4},
     };
     for (const auto &w : windows) {
         const uint32_t off = addr - w.base;
@@ -758,7 +765,8 @@ bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
         *value = v;
         return true;
     }
-    const HwHit h = hw_lookup(g_pal_gen, g_vram_gen, g_oam_gen, addr, width);
+    const HwHit h =
+        hw_lookup(g_pal_gen, g_vram_gen, g_oam_gen, g_io2_gen, addr, width);
     if (h.bytes != nullptr) {
         uint32_t v = 0;
         std::memcpy(&v, h.bytes, width / 8u);
@@ -785,7 +793,8 @@ bool aux_write_gen(uint32_t addr, unsigned width, uint32_t value) {
         tcm_note('w', t, addr, value, width);
         return true;
     }
-    const HwHit h = hw_lookup(g_pal_gen, g_vram_gen, g_oam_gen, addr, width);
+    const HwHit h =
+        hw_lookup(g_pal_gen, g_vram_gen, g_oam_gen, g_io2_gen, addr, width);
     if (h.bytes != nullptr) {
         std::memcpy(h.bytes, &value, width / 8u);
         hw_note('w', h, addr, value, width);
@@ -1148,6 +1157,8 @@ struct RefBus final : armv4t::Bus {
     // same bus. Without it the reference throws on the first register store and
     // the comparison is between two different machines.
     uint8_t io[0x1000] = {};
+    // CTR-371: the second I/O page, 0x04001000..0x04001FFF.
+    uint8_t io2[0x1000] = {};
 
     uint8_t *at(uint32_t addr) {
         // CTR-370: the same TCM windows the bridge serves, from this engine's
@@ -1158,7 +1169,7 @@ struct RefBus final : armv4t::Bus {
             return hit.bytes;
         }
         const HwHit hw =
-            hw_lookup(g_pal_ref, g_vram_ref, g_oam_ref, addr, 1);
+            hw_lookup(g_pal_ref, g_vram_ref, g_oam_ref, g_io2_ref, addr, 1);
         if (hw.bytes != nullptr) {
             return hw.bytes;
         }
@@ -1167,6 +1178,9 @@ struct RefBus final : armv4t::Bus {
         }
         if (addr >= 0x04000000u && addr < 0x04001000u) {
             return io + (addr - 0x04000000u);
+        }
+        if (addr >= kIo2Base && addr < kIo2Base + kIo2Bytes) {
+            return io2 + (addr - kIo2Base);
         }
         if (addr < kMainBase || addr - kMainBase >= kMainSize) {
             throw OutOfWindow{addr};
@@ -1259,7 +1273,9 @@ void prepare_bridge(const Plan &plan, const PlanStep &step) {
     std::memset(g_pal_ref, 0, sizeof g_pal_ref);
     std::memset(g_vram_ref, 0, sizeof g_vram_ref);
     std::memset(g_oam_ref, 0, sizeof g_oam_ref);
-    for (unsigned i = 0; i < 4; ++i) {
+    std::memset(g_io2_gen, 0, sizeof g_io2_gen);
+    std::memset(g_io2_ref, 0, sizeof g_io2_ref);
+    for (unsigned i = 0; i < 5; ++i) {
         g_hw_reads[i] = 0;
         g_hw_writes[i] = 0;
     }
@@ -1339,6 +1355,7 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     std::memset(g_pal_ref, 0, sizeof g_pal_ref);
     std::memset(g_vram_ref, 0, sizeof g_vram_ref);
     std::memset(g_oam_ref, 0, sizeof g_oam_ref);
+    std::memset(g_io2_ref, 0, sizeof g_io2_ref);
     preload_itcm(g_itcm_ref);
     dq_guest_cp15_init(&g_cp15_ref);
     std::vector<uint8_t> mem(kMainSize);
@@ -1688,10 +1705,10 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
                 dq_guest_cp15_dtcm_enabled(&g_cp15_bridge) ? kDtcmBytes : 0u,
                 g_tcm_dtcm_reads, g_tcm_dtcm_writes, g_tcm_reads, g_tcm_writes);
     std::printf("walk[%zu] mem ram-mirror r=%u w=%u palette r=%u w=%u "
-                "vram r=%u w=%u oam r=%u w=%u\n",
+                "vram r=%u w=%u oam r=%u w=%u io2 r=%u w=%u\n",
                 index, g_hw_reads[0], g_hw_writes[0], g_hw_reads[1],
                 g_hw_writes[1], g_hw_reads[2], g_hw_writes[2], g_hw_reads[3],
-                g_hw_writes[3]);
+                g_hw_writes[3], g_hw_reads[4], g_hw_writes[4]);
     for (unsigned t = 0; t < 4 && t < g_trace_n; ++t) {
         const unsigned slot = (g_trace_n - 1u - t) & 3u;
         std::printf("walk[%zu] trace[%u] from=0x%08X to=0x%08X\n", index, t,

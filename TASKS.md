@@ -2293,3 +2293,61 @@ configuration that has ever stalled is the project shader program.
 - Next: the bridge's bus fault at the ITCM entry, where the reference runs the
   same bytes cleanly. Compare the emitted ITCM body's stack use (sp into the
   DTCM) with the interpreter's at 0x01FF96D4.
+
+### CTR-371a - The lab's textured stage is verified on hardware (C, verified-hardware)
+- Jay ran `dist/dqix3ds-gpulab.3dsx` on his console, build
+  `e21aec09…ea7e093`, config `stage=clear,textured`. His log:
+  `stage=clear uniforms=projection,modelView uvScale=1.0000 result=submitted
+  queue=accepted probes=1 centre=#101020 corner=#101020`,
+  `stage=textured program=textured
+  outputs=position=reg0/mask0x0F, color=reg1/mask0x0F, texcoord0=reg2/mask0x0F`,
+  `stage=textured uniforms=projection attrs=2 stride=20 permutation=0x10`,
+  `stage=textured result=submitted queue=accepted probes=1 centre=#808028
+  corner=#101020`,
+  `tex: sample (132,220) texel=(4,4) got=#808028 want=#808028 match`,
+  `tex: sample (60,300) texel=(1,6) got=#20C0C8 want=#20C0C8 match`,
+  `tex: sample (180,140) texel=(6,2) got=#C04028 want=#C04028 match`,
+  `tex: result=PASS matches=3/3`, `lab: done, START to exit`.
+- Verified on the hardware: the shader stall is gone, the full texcoord0 write is
+  correct, the constant white colour works, stride 20 with two attributes and
+  permutation 0x10 works, the index buffer and the texture upload work, the
+  Morton readback is correct, and START exits to the menu. The checker image is
+  visible and asymmetric, as designed.
+- This verifies the lab's `textured` program (reference shader plus the full
+  texcoord write). It does **not** verify the project shader; that needs the
+  next photo.
+
+### CTR-372 - The second I/O page, and the project shader back on the card (C)
+- `tools/m2/diff.cpp`: `0x04001000..0x04001FFF` is the ARM9's second 4 KiB I/O
+  page (the ARM7 sees it too). It is a shadow on both engines, with the same
+  `mem: ... io2` access log and its own counters; the reference gets the same
+  page as a `RefBus` member. The guest reads and writes it once each
+  (`io2 r=1 w=1`).
+- Entry walk, bank `ctr370` + `itcm.bin`: **598,326 instructions** (was 597,972)
+  and the step now **PASSes**: `regs=PASS cpsr=PASS memory=PASS
+  insns=598326/598326`. ITCM 1,792/2,530, DTCM 5,570/10,246, mirror 92/14,
+  palette 256 writes, OAM 256 writes. The final PC is `0x020CAD7C` after
+  `bl 0x020C6D1C`, where the generated bank ends; the walk's fault record still
+  names the earlier ITCM address `0x01FF96D4`.
+- No stack comparison was needed: with the second page modelled, the bridge and
+  the interpreter agreed without any change to the emitted ITCM body. The
+  engine was not wrong; the bus was incomplete.
+- Lab: `stage=model` is now a config name for the project shader on the static
+  triangle (`STAGE_TRIANGLE`); the log still says `stage=triangle ...
+  program=model`. `shader-check: result=PASS shaders=4`.
+- Card: `dist/dqix3ds-gpulab.3dsx` rebuilt, 152,204 B, sha256
+  `07e531d4db98a23563fd0d206949ef5473bd8275d4c6785bfc5721f21cb3b221`, FTP
+  `226`, read back identical. `sdmc:/3ds/dqix3ds/lab-cfg.txt` now holds
+  `stage=clear,model` and `perm=0` (read back from the card).
+- Main app: `build/ctr/model_shbin.h` regenerated from
+  `src/ctr/shaders/model.v.pica` (2,352 B); the Makefile rule already builds the
+  app's model shader from that file, so the corrected write is the app's model
+  path. The full app link did not run: `make` stops in `arm7.o` / `guest_interp.o`
+  with `cc1.exe: all warnings being treated as errors` and, with no TMP set,
+  `Cannot create temporary file in C:\WINDOWS`. This is a host/toolchain issue
+  in existing sources, not these changes. `dist/dqix3ds.3dsx` is still the
+  Dec 8 build (`ebfbb591…`), so no app claim is made.
+- Jay's one-line test for the project shader: with `lab-cfg.txt` as above, open
+  the lab and look for `stage=triangle begin program=model` followed by
+  `stage=triangle result=submitted`; the centre of the top screen must not be
+  the clear colour `#101020`.

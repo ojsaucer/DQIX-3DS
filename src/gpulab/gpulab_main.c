@@ -102,6 +102,10 @@ static const struct {
     {"triangle", STAGE_TRIANGLE}, {"indexed", STAGE_INDEXED},
     {"texture", STAGE_TEXTURE},   {"textured", STAGE_TEXTURED},
     {"mesh", STAGE_MESH},
+    /* CTR-372: `stage=model` is the project shader on the static triangle, the
+     * one stage that tests the corrected texcoord0 write. It is an alias, so
+     * the log still says `stage=triangle ... program=model`. */
+    {"model", STAGE_TRIANGLE},
 };
 
 static bool want_stage(u32 bit) {
