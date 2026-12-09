@@ -1,0 +1,65 @@
+# Standalone graphics lab (CTR-351). Builds dist/dqix3ds-gpulab.3dsx from
+# src/gpulab plus the shared texture uploader and NSBMD reader. It links no
+# guest runtime, no bank and no game data: the only camera-facing input is an
+# optional staged model file.
+#
+#   make -f Makefile.gpulab
+#
+# The vertex shader is the project's own model.v.pica, compiled by picasso and
+# wrapped into a byte array by the same tracked tool the main build uses.
+# GCC needs a writable temporary directory on this host; Windows' default is
+# not writable for this user.
+export TMPDIR ?= $(CURDIR)/build/tmp
+export TEMP   ?= $(CURDIR)/build/tmp
+export TMP    ?= $(CURDIR)/build/tmp
+
+TARGET      := dqix3ds-gpulab
+BUILD       := build/gpulab
+DIST        := dist
+ROOTDIR     := $(CURDIR)
+
+DEVKITPRO   ?= /c/devkitPro
+DEVKITARM   ?= $(DEVKITPRO)/devkitARM
+CC          := $(DEVKITARM)/bin/arm-none-eabi-gcc
+3DSXTOOL    ?= 3dsxtool
+PICASSO     := $(DEVKITPRO)/tools/bin/picasso
+PYTHON      ?= py -3
+SHADER_SRC  := $(ROOTDIR)/src/ctr/shaders/model.v.pica
+SHADER_H    := $(BUILD)/model_shbin.h
+
+ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+CFLAGS      := -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) \
+               -I$(ROOTDIR)/include -I$(BUILD) -D__3DS__ \
+               -I$(DEVKITPRO)/libctru/include -I$(DEVKITPRO)/libctru/include/3ds
+LDFLAGS     := -specs=3dsx.specs $(ARCH) -Wl,--gc-sections
+LIBDIRS     := -L$(DEVKITPRO)/libctru/lib
+LIBS        := $(LIBDIRS) -lcitro3d -lctru -lm
+
+SRCS        := $(ROOTDIR)/src/gpulab/gpulab_main.c \
+               $(ROOTDIR)/src/core/tex_upload.c \
+               $(ROOTDIR)/src/core/nsbmd.c \
+               $(ROOTDIR)/src/core/nsbmd_mesh.c \
+               $(ROOTDIR)/src/core/render_source.c
+OBJS        := $(patsubst $(ROOTDIR)/%.c,$(BUILD)/%.o,$(SRCS))
+
+.PHONY: all clean
+all: $(DIST)/$(TARGET).3dsx
+
+$(BUILD)/%.o: $(ROOTDIR)/%.c $(SHADER_H)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(SHADER_H): $(SHADER_SRC) $(ROOTDIR)/tools/emit_shbin_header.py
+	@mkdir -p $(BUILD)
+	$(PICASSO) -o $(BUILD)/model.shbin $<
+	$(PYTHON) $(ROOTDIR)/tools/emit_shbin_header.py $(BUILD)/model.shbin $@
+
+$(BUILD)/$(TARGET).elf: $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+$(DIST)/$(TARGET).3dsx: $(BUILD)/$(TARGET).elf
+	@mkdir -p $(DIST)
+	$(3DSXTOOL) $< $@
+
+clean:
+	rm -rf $(BUILD) $(DIST)/$(TARGET).3dsx

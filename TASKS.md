@@ -1815,3 +1815,24 @@ Nothing external. A hardware run needs the owner to install the current CIA.
 - Host 277,192 checks, 0 failures; CTR build warning-free. Not uploaded: the GPU
   baseline is not established, so no speculative install is requested.
 
+### CTR-351 - Standalone graphics lab with staged results on the card (C)
+- New `src/gpulab/gpulab_main.c` and `Makefile.gpulab`. The lab links no guest
+  runtime, no bank and no game data; the only asset it can read is a staged
+  `sdmc:/3ds/dqix3ds/model.nsbmd`.
+- Stages, each one submitted frame with its own clear: `clear` (no draw),
+  `triangle` (hardcoded F32x3+F32x2, 20-byte stride, permutation 0x10,
+  `GPU_WRITE_COLOR`), `indexed` (same geometry through a u16 index buffer),
+  `texture` (procedural 8x8 checker through `dq_tex_rgba8_tiled`), `mesh` (first
+  mesh of the staged model, constant colour, no texture).
+- Each stage appends to `sdmc:/3ds/dqix3ds/gpu-lab.txt`:
+  `stage=<name> result=submitted|refused|stalled probes=N`, where the probes are
+  a bounded release check (20 tries, 5 ms apart). Results survive a stall.
+- Text is on the bottom screen only; the top screen is never swapped after
+  citro3d takes it. One console presentation happens before `C3D_Init`.
+- Build: `make -f Makefile.gpulab` -> `dist/dqix3ds-gpulab.3dsx`, 160,108 B,
+  sha256 39f963e2f8ccb5113df80946649b97e71015c41063e5fad97dc436f69da2c017,
+  uploaded to `/3ds/dqix3ds/gpulab.3dsx` (code 226) and read back with the same
+  digest.
+- Limit: this is built and uploaded; no console has run it yet, so no stage
+  result is claimed.
+
