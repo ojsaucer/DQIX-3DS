@@ -77,15 +77,19 @@ def literal_addr(word: int, addr: int) -> int:
 
 # --- the rule ---------------------------------------------------------------
 
-def derive(image: bytes, base: int, start: int, limit: int) -> tuple[int, list[str]]:
-    """Return (end, notes) for the function that starts at `start`.
+def derive(image: bytes, base: int, start: int, limit: int) -> tuple[int, list[str], list[int]]:
+    """Return (end, notes, escapes) for the function that starts at `start`.
 
     `limit` is the next seed's start (or the image end): the walk never runs
-    past it, so one seed cannot swallow the next one silently.
+    past it, so one seed cannot swallow the next one silently. A branch target
+    outside [start, limit) is returned in `escapes` so the caller can add it as
+    a seed instead of refusing the bank.
     """
     notes: list[str] = []
+    escapes: list[int] = []
     end = start
     literals = 0
+    last_target = 0
     addr = start
     while addr + 4 <= limit and addr + 4 <= base + len(image):
         word = struct.unpack_from("<I", image, addr - base)[0]
@@ -93,31 +97,36 @@ def derive(image: bytes, base: int, start: int, limit: int) -> tuple[int, list[s
         end = max(end, addr)
         if is_ldr_literal(word):
             literals = max(literals, literal_addr(word, addr - 4) + 4)
+        branch = is_b(word) or is_cond_branch(word)
+        if branch:
+            target = branch_target(word, addr - 4)
+            if start <= target < limit:
+                # In range, even when it is the very next word or the shared
+                # tail of several returns: the end must cover it.
+                last_target = max(last_target, target)
+            else:
+                escapes.append(target)
         if is_pop_pc(word) or is_bx_lr(word):
             break
         if is_b(word):
-            # An unconditional `b` ends this block, not the function: if its
-            # target is still inside the function's own range, the walk
-            # continues there, so `b` to a shared tail is not mistaken for an
-            # escape.
-            target = branch_target(word, addr - 4)
-            if start <= target < limit and target >= end:
-                notes.append(f"b {addr - 4:#010x} -> {target:#010x} followed")
-                addr = target
+            # An unconditional `b` ends this block, not the function: follow a
+            # target still inside the range, so a `b` to a shared tail is not
+            # read as an escape.
+            if start <= target < limit:
+                if target >= end:
+                    notes.append(f"b {addr - 4:#010x} -> {target:#010x} followed")
+                    addr = target
                 continue
             break
-        if is_cond_branch(word):
-            target = branch_target(word, addr - 4)
-            if start <= target < limit and target >= end:
-                # A branch past everything decoded so far: the function has
-                # another block there, so keep walking to it.
-                notes.append(f"branch {addr - 4:#010x} -> {target:#010x} kept in-body")
-                addr = target
+        if is_cond_branch(word) and start <= target < limit and target >= end:
+            notes.append(f"branch {addr - 4:#010x} -> {target:#010x} kept in-body")
+            addr = target
+    end = max(end, last_target + 4)
     if literals > end:
         end = min(literals, limit)
     if end - start > 0x2000:
         notes.append(f"extent {end - start:#x} is long; check the seed")
-    return end, notes
+    return end, notes, escapes
 
 
 def main() -> int:
@@ -145,27 +154,58 @@ def main() -> int:
     funcs = sorted(manifest["functions"], key=lambda f: f["addr"])
 
     changed = 0
-    for i, f in enumerate(funcs):
-        if f.get("mode", "arm") != "arm" or not in_slice(f["addr"]):
-            continue
-        limit = funcs[i + 1]["addr"] if i + 1 < len(funcs) else base + len(image)
-        end, notes = derive(image, base, f["addr"], limit)
-        size = end - f["addr"]
-        if size <= 0:
-            continue
-        if size != f["size"]:
+    added_total = 0
+    # A branch that leaves its function is work, never a refusal: seed its
+    # target and derive again, so one pass cannot hide a second escape behind
+    # the first. The loop ends when a pass adds nothing.
+    for _round in range(8):
+        funcs = sorted(manifest["functions"], key=lambda f: f["addr"])
+        added: list[dict] = []
+        for i, f in enumerate(funcs):
+            if f.get("mode", "arm") != "arm":
+                continue
+            limit = funcs[i + 1]["addr"] if i + 1 < len(funcs) else base + len(image)
+            end, notes, escapes = derive(image, base, f["addr"], limit)
+            size = end - f["addr"]
+            if size <= 0:
+                continue
+            if size != f["size"] and (in_slice(f["addr"]) or not added_total):
+                if args.report:
+                    print(f"{f['name']} {f['addr']:#010x}: {f['size']:#x} -> {size:#x}")
+                f["size"] = size
+                changed += 1
             if args.report:
-                print(f"{f['name']} {f['addr']:#010x}: {f['size']:#x} -> {size:#x}")
-            f["size"] = size
-            changed += 1
-        if args.report:
-            for note in notes:
-                print(f"  {f['name']} {note}")
+                for note in notes:
+                    print(f"  {f['name']} {note}")
+            # Unknown escapes only: a target the slice already covers is
+            # somebody's function and needs no new seed.
+            known = {g["addr"] for g in manifest["functions"]}
+            for target in escapes:
+                if base <= target < base + len(image) and target not in known:
+                    if args.report:
+                        print(f"  seed {target:#010x} (branch target of {f['name']})")
+                    known.add(target)
+                    added.append({
+                        "name": f"func_{target:08x}",
+                        "addr": target,
+                        "size": 4,
+                        "mode": "arm",
+                        "reason": f"branch target of {f['name']} ({f['addr']:#010x}), "
+                                  f"seeded by fix_seed_extents",
+                    })
+        if not added:
+            break
+        manifest["functions"].extend(added)
+        added_total += len(added)
+        funcs = sorted(manifest["functions"], key=lambda f: f["addr"])
+    if added_total:
+        print(f"auto-seeded {added_total} branch target(s)")
 
     # Drop seeds that start inside another seed's derived extent: the closure
     # walk sliced a bigger function into pieces, and a slice is not a function.
     kept: list[dict] = []
     dropped = 0
+    funcs = sorted(manifest["functions"], key=lambda f: f["addr"])
     for f in funcs:
         if any(o is not f and o["addr"] < f["addr"] < o["addr"] + o["size"]
                for o in funcs

@@ -37,6 +37,26 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-315 — Auto-seeding works; the remaining case is cross-slice (B, stopped as asked)
+- `fix_seed_extents.py` now extends the derived end to the last in-range branch
+  target seen (`end = max(end, last_target + 4)`) and, instead of reporting an
+  escape, seeds the target and re-derives, up to 8 rounds. On the frontier slice
+  it auto-seeded 2 targets (`0x0200b9c8` from `_fsub`, `0x0200cef0` from
+  `_ll_udiv`) and corrected 219 extents.
+- **The emit still refuses, with the exact recursive case:**
+  `function ranges overlap: _ull_mod ends at 0x0200cf08, func_0200cef0 starts at
+  0x0200cef0`. The auto-seeded target is outside the frontier slice, and the
+  drop rule that removes seeds starting inside another seed's extent is limited
+  to the slice, so `func_0200cef0` survives even though `_ull_mod` (an unsliced
+  seed) covers it. Extending the drop rule outside the slice would mean
+  rewriting extents the batch is not allowed to touch.
+- The manifest is reverted under the fail-safe; the bank and the uploaded CIA are
+  unchanged. This is the point where the rule needs your decision: either the
+  slice may also shrink unsliced functions that were only seeded from a
+  heuristic name, or a branch target that lands in a well-known libgcc helper
+  (`_ull_mod`, `_ll_udiv`) should be covered by that helper's extent rather than
+  seeded as a new function.
+
 ### CTR-314 — Extents re-derived by rule, not by hand (B, in progress)
 - New tool: `tools/ctr016/fix_seed_extents.py`. The rule is in the code, not in
   a comment: decode forward word by word, note every `ldr rX,[pc,#imm]` literal,
