@@ -50,12 +50,15 @@ The single status line for the bank loop; everything else here is history.
   pairs with, and each with its own frame digest in Azahar (shape 0 takes
   `z028b_02` palette 1; shapes 1-5 take `z028b_00` palette 0). `verified-emulator`,
   not hardware.
-- **Last hardware report** `dcc36de`: the package shipped last turn, installed
-  and run on the owner's New 3DS XL. Guest `itcm-reset`, `pc 0x020CD5D4`,
-  `fault: dispatch` at the same address, 25 executed / 403,189 instructions /
-  652 dispatches, `slice_us 494,483`, `irq 0`; presentation still `pass`, 600
-  frames, 2 missed. That address is the frontier and was never a seed; it is
-  banked now, so the next run should reach past it (CTR-259).
+- **Last hardware report** `40203a7-dirty` (installed package, collected
+  2026-12-08 18:01): presentation `pass`, 600 frames, 3 missed, mean 17,488 µs,
+  max 367,577 µs. Guest `itcm-reset`, `pc 0x020D0F74`, **no fault**, 25 step
+  slices / 403,215 instructions / **2,376 dispatches** (`itcm-reset: 397`,
+  `arm9-reset: 1,978`) in an 852,685 µs slice, `irq 0`. The previous report
+  (`dcc36de`) had 653 dispatches and stopped at `0x020CD5D4`, so the widened
+  bank runs about 3.6x the dispatches to the same stop point with no fault. The
+  smoke entry `0x0208D9E8` still faults with `dispatch` before any instruction
+  (insns 0) — that path was not part of the batch.
 - **Graphics:** a game model's decoded mesh **and** its `TEX0` texture now go
   through this port's own PICA200 path. Azahar draws `polygon0` of
   `data/enemy/z077a_e2.chr` textured, and the view's on-card digests equal the
