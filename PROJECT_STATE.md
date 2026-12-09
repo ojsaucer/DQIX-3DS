@@ -65,7 +65,10 @@ The single status line for the bank loop; everything else here is history.
   2026-12-08 18:17, the icon-and-banner build): presentation `pass`, 600 frames,
   3 missed, mean 17,488 µs, max 367,578 µs. Guest `itcm-reset`, `pc 0x020D0F74`, **no fault**, 25 step
   slices / 403,215 instructions / **2,376 dispatches** (`itcm-reset: 397`,
-  `arm9-reset: 1,978`) in an 853,943 µs slice, `irq 0`. The guest ran only 25
+  `arm9-reset: 1,978`) in an 853,943 µs slice, `irq 0`. Newer (`5b3b537-dirty`):
+  27 executed, 2,388 dispatches, 403,588 instructions, `uncovered 580`, and a
+  real `dispatch` fault at `0x02000466` — `WaitByLoop`, a 4-byte Thumb leaf —
+  so the next frontier is named. The guest ran only 25
   of 604 steps because its PC left the bank; `guest.uncovered` now counts those
   steps instead of hiding them (CTR-271). The previous report
   (`dcc36de`) had 653 dispatches and stopped at `0x020CD5D4`, so the widened

@@ -17,8 +17,9 @@ Build figures are generated, not written here:
 measured build table with the method behind it.
 
 ### CTR-271 — The report now names a stop no bank can run, and the guest goes further
-- Owner: runtime report + bank loop. Status: **verified-host** and
-  **verified-emulator**; hardware run pending.
+- Owner: runtime report + bank loop. Status: **verified-host**,
+  **verified-emulator** and **verified-hardware** (report `5b3b537-dirty`,
+  collected 18:52).
 - **The premise "the slice ends" was wrong.** The guest ran 25 of 604 steps
   because `dq_game_runtime_step` only executes when the bank owns the current
   PC, and a PC no bank owned executed nothing *without saying so*: the report
@@ -40,6 +41,11 @@ measured build table with the method behind it.
 - Host suite 276,887 checks, 0 failures, including a case that stops at
   `0x020FF000` with no bank and requires `uncovered`, and one that proves the
   flag clears on a covered step.
+- **Hardware, 18:52:** the guest now passes `0x020D0F74` and stops with a real
+  `dispatch` fault at `0x02000466` — `WaitByLoop`, a 4-byte **Thumb** leaf — after
+  27 executed steps (was 25), 2,388 dispatches (was 2,376), 403,588 instructions
+  (was 403,261), `uncovered 580` of 607 steps, `pc 0x02000466`, 3 frames missed.
+  The silent stop is gone and the next frontier has a name.
 
 ### CTR-270 — The smoke entry is banked, and the path now runs to its return
 - Owner: bank loop. Status: **verified-hardware** (report `083b345-dirty`,
