@@ -16,6 +16,7 @@
  */
 #include "dqix3ds/ctr/model_view.h"
 
+#include "dqix3ds/model_view_loop.h"
 #include "dqix3ds/nsbmd.h"
 #include "dqix3ds/nsbtx.h"
 #include "dqix3ds/render_source.h"
@@ -561,16 +562,28 @@ bool dq_model_view_run(void) {
     unsigned skipped_texture = 0u;
     for (unsigned d = 0; d < cmd_count && draw_count < DQ_MODEL_MAX_DRAWS;
          ++d) {
+        /* CTR-326: every skip names its reason, so the count can no longer
+         * differ between runs without the line that explains it. */
         if (cmds[d].mesh >= shape_count || !meshes[cmds[d].mesh].ready) {
             skipped_mesh += 1u;
+            printf("model   skip cmd %u: mesh %u %s\n", d, cmds[d].mesh,
+                   cmds[d].mesh >= shape_count ? "is past the shape count"
+                                               : "has no decoded mesh");
             continue;
         }
         if (selector >= 0 && cmds[d].mesh != (unsigned)selector) {
             skipped_filter += 1u;
+            printf("model   skip cmd %u: mesh %u filtered by selector %d\n", d,
+                   cmds[d].mesh, selector);
             continue;
         }
         if (cmds[d].material >= material_count ||
             !materials[cmds[d].material].uploaded) {
+            printf("model   skip cmd %u: material %u %s\n", d,
+                   cmds[d].material,
+                   cmds[d].material >= material_count
+                       ? "is past the material count"
+                       : "has no uploaded texture");
             /* No texture for this material: drawing it untextured would show
              * the wrong image, so it is counted, not drawn. */
             skipped_texture += 1u;
@@ -644,6 +657,17 @@ bool dq_model_view_run(void) {
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C3D_RenderTarget *top = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8,
                                                    GPU_RB_DEPTH24_STENCIL8);
+    /* CTR-327: what the GPU was given, printed before the first frame so a
+     * photo can rule out a missing target, a zero address or a bad format. */
+    printf("model gpu: target=%s color=%p depth=%p fmt=RGBA8 depth_fmt=%s "
+           "size=%ux%u\n",
+           top != NULL ? "created" : "NULL",
+           top != NULL ? (void *)top->frameBuf.colorBuf : NULL,
+           top != NULL ? (void *)top->frameBuf.depthBuf : NULL,
+           "DEPTH24_STENCIL8", 240u, 400u);
+    if (top == NULL) {
+        printf("model gpu: no render target; the view cannot draw\n");
+    }
     C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT,
                               GX_TRANSFER_FLIP_VERT(0) |
                                   GX_TRANSFER_OUT_TILED(0) |
@@ -694,23 +718,34 @@ bool dq_model_view_run(void) {
      * reported and skipped. The loop also ends after DQ_MODEL_VIEW_MAX_FRAMES
      * frames even if no input arrives, so the view can always return to the
      * menu. Every stage prints, so a photo says where a stop happened. */
-    unsigned frames = 0u;
-    unsigned skipped = 0u;
-    const char *exit_reason = "frame-budget";
-    while (frames < DQ_MODEL_VIEW_MAX_FRAMES) {
-        if (!aptMainLoop()) {
-            exit_reason = "apt";
-            break;
-        }
+    /* CTR-325: the loop decision lives in src/core/model_view_loop.c, which the
+     * host tests run without a GPU. A long run of refused frame begins is now
+     * named a stall and leaves the view, instead of spinning to the budget. */
+    dq_model_loop loop;
+    dq_model_loop_init(&loop, DQ_MODEL_VIEW_MAX_FRAMES);
+    dq_model_loop_action action = DQ_MODEL_LOOP_DRAW;
+    while (true) {
         hidScanInput();
         const u32 keys = hidKeysDown();
-        if ((keys & KEY_START) != 0u) {
-            exit_reason = "start";
-            break;
+        const bool begin_ok = C3D_FrameBegin(C3D_FRAME_NONBLOCK) != 0;
+        action = dq_model_loop_step(&loop, (keys & KEY_START) != 0u,
+                                    aptMainLoop() != 0, begin_ok);
+        if (action != DQ_MODEL_LOOP_DRAW) {
+            if (begin_ok) {
+                /* The frame was opened before the decision, so close it. */
+                C3D_FrameEnd(0);
+            }
+            if (action != DQ_MODEL_LOOP_SKIPPED) {
+                break;
+            }
+            if ((loop.skipped % 60u) == 1u) {
+                printf("model frame begin refused %u time(s) in a row\n",
+                       loop.refused_in_row);
+            }
+            continue;
         }
-        frames += 1u;
-        if (frames == 1u || (frames % 60u) == 0u) {
-            printf("model frame %u: input serviced, keys=0x%08X\n", frames,
+        if (loop.frames == 1u || (loop.frames % 60u) == 0u) {
+            printf("model frame %u: input serviced, keys=0x%08X\n", loop.frames,
                    (unsigned)keys);
         }
         C3D_Mtx model_view;
@@ -720,14 +755,6 @@ bool dq_model_view_run(void) {
         Mtx_Translate(&model_view, -cx, -cy, -cz, true);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &model_view);
 
-        if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
-            /* Still drawing the previous frame: sync instead of waiting in
-             * FrameBegin, and count it so a photo shows the difference. */
-            C3D_FrameSync();
-            skipped += 1u;
-            frames -= 1u;
-            continue;
-        }
         C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x202030FF, 0);
         C3D_FrameDrawOn(top);
         C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
@@ -751,30 +778,43 @@ bool dq_model_view_run(void) {
                 report_draw_evidence(draws[d].mesh, mesh, &model_view,
                                      &projection);
             }
+            if (loop.frames == 1u) {
+                printf("model gpu: draw %u mesh=%u vbo=%p stride=%u ibo=%p "
+                       "indices=%u index_type=u16 tex=%p tex_addr=%p "
+                       "tex_fmt=RGBA8 tex_size=%ux%u uploaded=%u B\n",
+                       d, draws[d].mesh, (void *)mesh->vbo,
+                       (unsigned)sizeof(model_vertex), (void *)mesh->ibo,
+                       (unsigned)mesh->mesh->index_count, (void *)&mat->tex,
+                       (void *)mat->tex.data, (unsigned)mat->tex.width,
+                       (unsigned)mat->tex.height, (unsigned)mat->tex.size);
+            }
             C3D_TexBind(0, (C3D_Tex *)&mat->tex);
             C3D_DrawElements(GPU_TRIANGLES, (int)mesh->mesh->index_count,
                              C3D_UNSIGNED_SHORT, mesh->ibo);
         }
         C3D_FrameEnd(0);
-        if (frames == 1u) {
+        if (loop.frames == 1u) {
             printf("model frame end: 1 frame submitted\n");
         }
     }
-    printf("model loop done: frames=%u skipped=%u exit=%s\n", frames, skipped,
-           exit_reason);
-    /* Wait for the GPU before any resource is freed: deleting a texture the
-     * GPU is still reading is how a teardown fault would look. */
-    C3D_FrameSync();
-    printf("model teardown: frame sync done\n");
-
-    for (unsigned m = 0; m < material_count; ++m) {
-        if (materials[m].uploaded) {
-            C3D_TexDelete(&materials[m].tex);
+    printf("model loop done: frames=%u skipped=%u exit=%s\n", loop.frames,
+           loop.skipped, dq_model_loop_exit_name(action));
+    /* CTR-324: the close path must not wait on a GPU that never finishes. When
+     * the loop saw a stall, every citro3d call that syncs with the GPU is
+     * skipped: the view frees its own memory and returns to the menu, and the
+     * leaked GPU buffers go with the process. */
+    if (loop.stalled) {
+        printf("model teardown: GPU stalled, frame sync and C3D_Fini skipped\n");
+    } else {
+        printf("model teardown: frame sync entered\n");
+        C3D_FrameSync();
+        printf("model teardown: frame sync returned\n");
+        for (unsigned m = 0; m < material_count; ++m) {
+            if (materials[m].uploaded) {
+                C3D_TexDelete(&materials[m].tex);
+            }
         }
     }
-    shaderProgramFree(&program);
-    DVLB_Free(dvlb);
-    C3D_Fini();
     for (unsigned m = 0; m < shape_count; ++m) {
         if (meshes[m].vbo) {
             linearFree(meshes[m].vbo);
@@ -784,14 +824,26 @@ bool dq_model_view_run(void) {
         }
         free(meshes[m].mesh);
     }
+    /* CTR-324: the CPU-side resources always go, stalled GPU or not, and each
+     * step prints so a photo names it. */
     free(set_bytes);
     free(bytes);
+    printf("model teardown: meshes freed\n");
+    if (!loop.stalled) {
+        shaderProgramFree(&program);
+        DVLB_Free(dvlb);
+        printf("model teardown: C3D_Fini entered\n");
+        C3D_Fini();
+        printf("model teardown: C3D_Fini returned\n");
+    }
+    printf("model teardown: resources freed\n");
 
-    printf("model teardown: resources freed, view exited after %u frame(s)\n",
-           frames);
+    printf("model view exited: %u frame(s), %u skipped\n", loop.frames,
+           loop.skipped);
     {
         char line[96];
-        snprintf(line, sizeof line, "frames=%u\n", frames);
+        snprintf(line, sizeof line, "frames=%u skipped=%u exit=%s\n",
+                 loop.frames, loop.skipped, dq_model_loop_exit_name(action));
         append_note(line);
     }
     return true;

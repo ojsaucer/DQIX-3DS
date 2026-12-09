@@ -55,6 +55,32 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-324 - The close path cannot wait on a stalled GPU (C)
+- src/ctr/model_view.c: the teardown now branches on `loop.stalled`. A stalled
+  GPU runs no `C3D_FrameSync`, no `C3D_TexDelete`, no `C3D_Fini` and no
+  `shaderProgramFree`; the view frees its own memory and returns. Each step
+  prints: `frame sync entered`, `frame sync returned`, `meshes freed`,
+  `C3D_Fini entered`, `C3D_Fini returned`, `resources freed`, `view exited`.
+- Jay's run 3 stopped after `frame sync done`, so the unbounded `C3D_FrameSync`
+  was the step that held the console after the loop had already exited.
+
+### CTR-325 - The frame loop and close decision are host-tested (C)
+- New `include/dqix3ds/model_view_loop.h` and `src/core/model_view_loop.c`: the
+  loop decision (frames, skips, START, apt, budget, stall) with no libctru.
+- `tests/test_model_view_loop.c` runs it: 600-frame budget exit, START exit,
+  apt exit, stall after 30 refused begins, and the counter reset on recovery.
+  Host suite 277,184 checks, 0 failures.
+- Limit: the printf lines and the citro3d calls still need the console; only the
+  decisions are host-proven.
+
+### CTR-326 / CTR-327 - Skip reasons and GPU input diagnostics (C)
+- Every skipped draw command now prints its reason and index, so the
+  `3 filtered out` versus `5 filtered out` difference cannot recur unexplained.
+- Before the first frame the view prints the render target (or `NULL`), its
+  colour and depth buffer addresses, format and size; and per draw the vertex
+  buffer address and stride, the index buffer address and count, and the texture
+  object address, data address, format, size and byte count.
+
 ### CTR-322 - Per-shape draw evidence in the model view (C)
 - `report_draw_evidence` in src/ctr/model_view.c prints once per shape, on the
   first frame it draws: world-space bounds min/max after the per-shape/model
