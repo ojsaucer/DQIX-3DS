@@ -55,6 +55,28 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-322 - Per-shape draw evidence in the model view (C)
+- `report_draw_evidence` in src/ctr/model_view.c prints once per shape, on the
+  first frame it draws: world-space bounds min/max after the per-shape/model
+  matrix, the projection diagonal, `depth=GEQUAL cull=none`, and the first
+  triangle's screen-space winding (`ccw`, `cw` or `degenerate`). A photo now
+  separates a shape that is inside-out, behind the near plane, or scaled to
+  zero without another guess.
+- Known limit: the view still applies one model matrix to all shapes. The BMD0
+  reader does carry per-shape matrices in the model's node records; wiring them
+  in is the next step (CTR-324). Winding is reported, not enforced: culling is
+  off, so the evidence has to arrive before the cull mode is set.
+- Device image not yet seen; the numbers in the printed line are unverified.
+
+### CTR-323 - Cost per dispatch and per memory access in the report (C)
+- `src/core/report.c` now emits `ns_per_dispatch` and `ns_per_mem_op`: the same
+  `slice_us` divided by dispatches and by `mem_reads + mem_writes`, with zero
+  denominators left at 0. A change can be compared on cost per unit instead of
+  arguing from totals.
+- Host fixture value: 83159 ns per dispatch for 200497 us over 2411 dispatches.
+- No device run this turn, so there is no before/after pair and no cut is
+  claimed. The baseline remains 0.2945 MIPS with 580 of 600 missed.
+
 ### CTR-321 - The model view hung on frame two; the loop is now bounded (C)
 - Cause: the draw loop used C3D_FRAME_SYNCDRAW without a C3D_FrameSync(), so the
   second C3D_FrameBegin waited for the previous frame's buffer and never

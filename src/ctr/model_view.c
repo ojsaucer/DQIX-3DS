@@ -214,6 +214,75 @@ static void fit_model(const model_mesh *meshes, unsigned count, int only,
     *out_cz = (min[2] + max[2]) * 0.5f;
 }
 
+/* CTR-322: one line of evidence per shape, so a photo says what the draw
+ * actually received: world-space bounds after the per-shape/model matrix, the
+ * projection's diagonal, the depth and cull state, and which way the first
+ * triangle faces in screen space. `pos * M` follows citro3d's row-vector Mtx. */
+static void report_draw_evidence(unsigned shape, const model_mesh *mesh,
+                                 const C3D_Mtx *mv, const C3D_Mtx *proj) {
+    if (mesh == NULL || mesh->mesh == NULL || mesh->mesh->vertex_count == 0u) {
+        return;
+    }
+    const dq_mesh *m = mesh->mesh;
+    /* The matrix is read as a flat row-major array of 16 floats, which is the
+     * layout of citro3d's Mtx in C, so this compiles against either typedef. */
+    const float *A = (const float *)mv;
+    const float *P = (const float *)proj;
+    float mn[3] = {1e9f, 1e9f, 1e9f};
+    float mx[3] = {-1e9f, -1e9f, -1e9f};
+    for (unsigned i = 0; i < m->vertex_count; ++i) {
+        const float x = m->vertices[i].x, y = m->vertices[i].y;
+        const float z = m->vertices[i].z;
+        const float wx = x * A[0] + y * A[4] + z * A[8] + A[12];
+        const float wy = x * A[1] + y * A[5] + z * A[9] + A[13];
+        const float wz = x * A[2] + y * A[6] + z * A[10] + A[14];
+        if (wx < mn[0]) mn[0] = wx;
+        if (wy < mn[1]) mn[1] = wy;
+        if (wz < mn[2]) mn[2] = wz;
+        if (wx > mx[0]) mx[0] = wx;
+        if (wy > mx[1]) mx[1] = wy;
+        if (wz > mx[2]) mx[2] = wz;
+    }
+    /* Winding of the first triangle in screen space: the sign of the cross
+     * product of the first two edges after the full transform and the w
+     * divide. Positive z faces the camera with counter-clockwise winding. */
+    int winding = 0;
+    if (m->index_count >= 3u) {
+        float sx[3], sy[3];
+        for (unsigned k = 0; k < 3u; ++k) {
+            const uint16_t idx = m->indices[k];
+            if (idx >= m->vertex_count) {
+                continue;
+            }
+            const float x = m->vertices[idx].x, y = m->vertices[idx].y;
+            const float z = m->vertices[idx].z;
+            float p[4];
+            for (unsigned r = 0; r < 4u; ++r) {
+                p[r] = x * A[r] + y * A[4 + r] + z * A[8 + r] + A[12 + r];
+            }
+            float q[4];
+            for (unsigned r = 0; r < 4u; ++r) {
+                q[r] = p[0] * P[r] + p[1] * P[4 + r] + p[2] * P[8 + r] +
+                       p[3] * P[12 + r];
+            }
+            if (q[3] == 0.0f) {
+                return;
+            }
+            sx[k] = q[0] / q[3];
+            sy[k] = q[1] / q[3];
+        }
+        const float cross = (sx[1] - sx[0]) * (sy[2] - sy[0]) -
+                            (sy[1] - sy[0]) * (sx[2] - sx[0]);
+        winding = cross > 0.0f ? 1 : (cross < 0.0f ? -1 : 0);
+    }
+    printf("model evidence shape %u: bounds min=(%.2f,%.2f,%.2f) "
+           "max=(%.2f,%.2f,%.2f) proj diag=(%.3f,%.3f,%.3f) depth=GEQUAL "
+           "cull=none winding=%s\n",
+           shape, mn[0], mn[1], mn[2], mx[0], mx[1], mx[2],
+           P[0], P[5], P[10],
+           winding > 0 ? "ccw" : (winding < 0 ? "cw" : "degenerate"));
+}
+
 static bool upload_rgba(const uint8_t *rgba, uint32_t width_in,
                         uint32_t height_in, C3D_Tex *tex) {
     uint32_t width = 8;
@@ -676,6 +745,12 @@ bool dq_model_view_run(void) {
             /* Attribute 0 reads buffer 0, attribute 1 buffer 1: one
              * interleaved vertex buffer registered for both. */
             BufInfo_Add(buf, mesh->vbo, sizeof(model_vertex), 2, 0x10);
+            static unsigned reported_mask;
+            if ((reported_mask & (1u << draws[d].mesh)) == 0u) {
+                reported_mask |= 1u << draws[d].mesh;
+                report_draw_evidence(draws[d].mesh, mesh, &model_view,
+                                     &projection);
+            }
             C3D_TexBind(0, (C3D_Tex *)&mat->tex);
             C3D_DrawElements(GPU_TRIANGLES, (int)mesh->mesh->index_count,
                              C3D_UNSIGNED_SHORT, mesh->ibo);

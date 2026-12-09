@@ -165,6 +165,19 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "wait_steps", guest->wait_steps);
         dq_json_u32(&json, "mem_reads", guest->reads);
         dq_json_u32(&json, "mem_writes", guest->writes);
+        /* CTR-323: cost per unit, so a change can be shown to help instead of
+         * argued from totals. Derived from the same slice time the report
+         * already carries; zero denominators stay zero. */
+        const uint32_t mem_ops = guest->reads + guest->writes;
+        dq_json_u32(&json, "ns_per_dispatch",
+                    guest->dispatches != 0u
+                        ? (uint32_t)(((uint64_t)guest->slice_us * 1000u) /
+                                     guest->dispatches)
+                        : 0u);
+        dq_json_u32(&json, "ns_per_mem_op",
+                    mem_ops != 0u ? (uint32_t)(((uint64_t)guest->slice_us * 1000u) /
+                                               mem_ops)
+                                  : 0u);
         /* Where the last step started, and the three registers that decide
          * delivery, so "no interrupt in 38 million instructions" reads as a
          * reason instead of a mystery (CTR-273). */
