@@ -16,6 +16,29 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-295 — `0xFFFF0000`: the mirror is faithful; the IRQ pointer is set
+- **Dump taken at the stop** (`0x037F8080`-`0x037F80C0`): `30433001 E0B00000
+  E0B13083 30433001 ... E21C3102 12600000 E21C3001 12611000 E12FFF1E`. The
+  last word is `bx lr`, and lr is `0xFFFF0000`.
+- **Hypothesis B (mirror feeds wrong bytes) is false.** melonDS
+  `src/NDS.cpp:2650-2662` serves `0x03000000`-`0x03FFFFFF` as
+  `ARM7WRAM[addr & 0xFFFF]` when the ARM7 owns no shared bank, and our mirror
+  uses exactly that mask; `0x037F8088 & 0xFFFF = 0x8088`, the same bytes.
+- **Hypothesis A is confirmed as already satisfied:** the IRQ chain pointer is
+  set. `[0x03FFFFFC] = 0x037FB4BC`, the same value the mirrored view
+  `[0x0380FFFC]` shows, and `freebios/bios_common.S:1130-1136` documents that
+  address as the IRQ handler pointer. So the firmware did install its handler;
+  it is not what we lack.
+- What the run actually does: it executes the block at `0x037F8088`, whose
+  words are *not* valid instructions (`0x30433001` is a conditional subtraction,
+  not a prologue), and returns through `lr = 0xFFFF0000`. That means a caller
+  branched into a table or a sentinel, not into the IRQ handler at
+  `0x037FB4BC`. Nothing is modelled for `0xFFFF0000`: it is not a register or
+  table with a firmware setter that we can cite.
+- Items 2 and 3 therefore stay open: the ARM7 never reaches
+  `0x02386B80`/`0x02386C48`, so `0x0380918C` was never filled and handler 8 is
+  still unknown. `IME` is 0 and IPCSYNC untouched.
+
 ### CTR-294 — `0xFFFF0000` traced; exception-return test skipped, not passed
 - **Item 6, capped and closed as a skip.** `tests/test_guest_interp.c`
   `test_interp_exception_return` now prints
