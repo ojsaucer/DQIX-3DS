@@ -24,7 +24,10 @@ The single status line for the bank loop; everything else here is history.
   show the guest waits with `ime 0`, `ie 0x40000`, `if 0`. CTR-274 read that
   block's literals: it polls **IME (0x04000208) until it reads 0**, so it is
   an interrupt-mask handshake, not a buffer wait, and the run ends on its
-  frame budget (600 frames × ~3.9 steps × 16,384 insns ≈ 38.3M) instead. CTR-270 added `func_0208d9e8` and
+  frame budget (600 frames × ~3.9 steps × 16,384 insns ≈ 38.3M) instead.
+  CTR-275 then found the honest gap behind `irq 0`: the IRQ model advances
+  timers only and has **no VBlank source**, so a VBlank interrupt cannot be
+  raised at all; IME itself is guest-writable and modelled. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
   instruction); Azahar and then the console run that path to its return, 46
   instructions, `fault_pc 0xFFFF0000`.

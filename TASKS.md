@@ -16,6 +16,29 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-275 — The run-length change could not be verified here, and the IRQ model has no VBlank
+- Owner: bank loop. Status: **blocked** on emulator evidence; host facts recorded.
+- **Run length:** `DQ_BENCH_FRAMES` 600 → 1800 with a progress snapshot
+  (`dq_sys_write_progress`, every 200 frames) looked right, but the app wrote
+  neither a snapshot nor a report. The change was reverted to the `86c2022`
+  state.
+- **Correction to CTR-274:** the withdrawn `GetIRQInterruptState` seed was not
+  the cause. The reverted, previously working 600-frame build also produced no
+  report in 900 s after four attempts today (300 s was enough on the earlier
+  run). The missing reports are emulator timeouts on this host, not a code
+  fault, so CTR-274's "seed broke the run" label is wrong and was replaced.
+  `0x020C9754` stays unbanked only because no run has confirmed it yet.
+- **Interrupt model, honest state:** IME is a guest-writable register
+  (`dq_guest_irq_write_ime`), so our model does set it when the guest writes.
+  But `guest_irq.c` advances **timers only** — there is no VBlank (or HBlank,
+  VCount) source. So `if` can never show a VBlank bit and no VBlank interrupt
+  can be delivered, whatever the guest does with IE/IME. Reported `ie
+  0x40000, if 0` is consistent with that: one source enabled, nothing pending,
+  and the model has no way to make it pending. This is the next milestone, not
+  something to fake.
+- Coverage unchanged: 654 ARM9 functions, 63,108 B = 6.343%; 68,704 B = 6.906%
+  with ITCM (basis: `emitted_coverage.py` on `build/bank/reset-both`).
+
 ### CTR-274 — The 0x020CE1D8 loop reads IME, not a buffer, and one seed broke the run
 - Owner: bank loop. Status: **verified-host** for the decode, **blocked** for the
   emulator check (runner restart cut the A/B run).
@@ -32,13 +55,11 @@ measured build table with the method behind it.
   16,384 instructions ≈ 38.3M retired; the guest used all of it. To see further
   the run has to be longer, so the next step is a frame-budget check, not more
   coverage in that area.
-- **Withdrawn seed:** banking `GetIRQInterruptState` (12 B, `0x020C9754`) made
-  the 600-frame run stop producing its report (no `dqix3ds-report.json` after
-  900 s, black bottom screen) while the same build without it reported in
-  ~300 s. The seed was removed to keep a working bank; the A/B confirmation run
-  was lost to a runner restart, so the cause is **open** and the address stays a
-  named suspect for the next diagnostic. Coverage therefore did not move:
-  654 functions, 68,704 B = 6.906%.
+- **Withdrawn seed (cause corrected in CTR-275):** banking
+  `GetIRQInterruptState` (12 B, `0x020C9754`) was followed by a run that gave no
+  report, so the seed was removed; a later reverted build failed the same way,
+  which shows the missing report was a timeout, not this seed. Coverage did not
+  move: 654 functions, 68,704 B = 6.906%.
 - **New report field:** each guest object can now carry `hot`, four or fewer
   `{pc, steps}` pairs for the step-start PCs that occurred most often, so a run
   that always exhausts its slice names the region it is in. It is emitted only

@@ -67,12 +67,6 @@ typedef struct dq_report_bank {
     uint32_t hits;    /* dispatches this bank answered */
 } dq_report_bank;
 
-/* One step-start PC and how many steps began there (CTR-274). */
-typedef struct dq_report_hot_pc {
-    uint32_t pc;
-    uint32_t steps;
-} dq_report_hot_pc;
-
 typedef struct dq_report_guest {
     const char *bank;   /* registered bank id, or NULL when none is linked */
     uint32_t pc;        /* guest PC the loop last stopped on */
@@ -102,12 +96,6 @@ typedef struct dq_report_guest {
     uint32_t iflag;
     uint32_t irq_handler;
     uint32_t i_masked;
-    /* Optional: the step-start PCs that occurred most often, hottest first.
-     * A run that always exhausts its slice says where the guest spends its
-     * steps without a per-instruction trace (CTR-274). Emitted only when
-     * there is data, so a run without it keeps the document's exact bytes. */
-    const struct dq_report_hot_pc *hot;
-    uint32_t hot_count;
     /* Optional: every registered bank and its hit count, in registration
      * order. NULL keeps the document byte-identical to a one-bank run that
      * did not ask for the array. */
