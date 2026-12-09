@@ -1635,6 +1635,20 @@
       "mode": "arm"
     },
     {
+      "name": "func_0208d994",
+      "addr": 34134420,
+      "size": 84,
+      "mode": "arm",
+      "reason": "smoke entry 0x0208D9E8: the dispatch fault seen on hardware before any instruction: reached from the 0x0208d9e8 frontier by a depth-3 branch walk (CTR-253)"
+    },
+    {
+      "name": "func_0208d9e8",
+      "addr": 34134504,
+      "size": 24,
+      "mode": "arm",
+      "reason": "smoke entry 0x0208D9E8: the dispatch fault seen on hardware before any instruction: reached from the 0x0208d9e8 frontier by a depth-3 branch walk (CTR-253)"
+    },
+    {
       "name": "func_0208e4bc",
       "addr": 34137276,
       "size": 60,

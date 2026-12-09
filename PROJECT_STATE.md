@@ -14,9 +14,12 @@ the hosted workspace (see "What exists").
 
 The single status line for the bank loop; everything else here is history.
 
-- **Shipped bank:** 645 ARM9 functions, **62,552 B = 6.287%** of the 994,912 B
+- **Shipped bank:** 647 ARM9 functions, **62,660 B = 6.298%** of the 994,912 B
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
-  **68,148 B = 6.85%**. Measured from the emitted TOML by
+  **68,256 B = 6.861%**. CTR-270 added `func_0208d9e8` and
+  `func_0208d994` (the smoke entry that faulted on hardware before any
+  instruction); the emulator now runs that path to its return, 46 instructions.
+   Measured from the emitted TOML by
   `tools/ctr016/emitted_coverage.py`, printed by the emit script itself
   (CTR-251, CTR-256), and it reproduces from `tools/ctr016/arm9_reset_seeds.json`
   at `HEAD`. The older `65,712 B / 7.167%` pair did not reproduce and is retired

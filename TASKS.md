@@ -16,6 +16,27 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-270 — The smoke entry is banked, and the path now runs to its return
+- Owner: bank loop. Status: **verified-emulator** (hardware run pending).
+- The hardware reports from `dcc36de` to `40203a7` all stopped the smoke run with
+  `fault: dispatch` at `0x0208D9E8`, before any instruction. That address is
+  `func_0208d9e8` in the decomp (`src/Combat/Main/`): a leaf that asks
+  `func_0208d994` (`FindQuestMessage`) for a quest message and returns one of its
+  fields — 0x18 and 0x54 bytes, 108 B together.
+- `tools/ctr016/seed_batch.py --from 0x0208D9E8 --depth 3 --apply` inserted both
+  functions (why: the dispatch fault seen on hardware). The walk found no further
+  direct callees, because the callee is reached from a PC-relative literal.
+- Emit: 647 ARM9 functions, **62,660 B = 6.298%** of the 994,912 B window, plus
+  ITCM 38 / 5,596 B, together **68,256 B = 6.861%** (was 645 / 62,552 B / 6.287%).
+- The emit rewrote only one shard: `arm9_block_04.c`, its header and the dispatch
+  table — the build recompiled one shard, not eight (the reuse from CTR-266).
+- **Emulator proof that the path starts:** `tools/azahar/smoke.py --artifact
+  dqix3ds-bank.3dsx` reports `returned`, entry `0x0208D9E8`, 46 instructions, 1
+  dispatch, 1 push, 1 return, 0 misses, `fault_pc 0xFFFF0000` (the return
+  sentinel), 15 checks, 0 failures. Before this batch the same run was a
+  dispatch fault with 0 instructions.
+- Hardware confirmation still needed: the emulator cannot stand in for it.
+
 ### CTR-269 — The app carries the owner's icon, and the .cia carries his banner
 - Owner: packaging. Status: **verified-hardware** for the icon and banner; the
   package itself is still the CTR-265 build.
