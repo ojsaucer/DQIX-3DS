@@ -16,6 +16,30 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-303 — The decisive difference: our port finishes the relocation, melonDS leaves it
+- Our port's own store trace: the store at `0x02380154` runs **41,828 times**.
+  `r4` walks from `0x037F8000` upward, `r3` from `0x0238021C`, `r5 = 0x00010E34`,
+  `r6 = 0x03808E34`. 41,828 words = 167,312 bytes, i.e. the whole rest of the
+  ARM7 image, and the destination runs past the 64 KiB private WRAM, so the
+  writes wrap and the word that ends at offset `0x8000` comes from
+  `arm7.bin 0x10148` — the `E0B00000` block.
+- The descriptor table is correct in our port and matches the image exactly:
+  `[0x023A8FAC] = 037F8000`, `[0x023A8FB0] = 00010E34`,
+  `[0x023A8FB4] = 00003F70`, `[0x023A8FB8] = 027E0000`,
+  `[0x023A8FBC] = 00017F5C`, `[0x023A8FC0] = 00001968`.
+- **melonDS does not finish that walk.** At 10 frames its ARM7 is at
+  `pc 0x00002F0C` — BIOS code — and `[0x037F8000]` still holds `E92D4FF0`
+  through frame 60, with `[0x03808000]` never written. Its instruction count
+  keeps rising in BIOS while ours stays in the copy loop.
+- So the value that differs is not a register we fail to model and not the
+  descriptor: it is **where execution goes during the relocation**. The port
+  runs the copy to the end because the BIOS transition that takes the real ARM7
+  out of it does not happen in our harness. No fix was applied, because the
+  fix is that transition, not a literal.
+- Next step, named: on melonDS, dump the ARM7 `pc`/`lr` every 2 frames from
+  frame 2 to 10 to catch the instruction that leaves `0x02380154`'s loop and
+  the BIOS `pc` it lands on; then implement that one transition.
+
 ### CTR-302 — The writer named: `str r7,[r4],#4` at `0x02380154`, twice
 - **Oracle watch, same instruction in both.** With `DQ_TRACE_WRAM8000=1` in the
   local melonDS core (`build/tmp/melonds-src/src/NDS.cpp`, ARM7 write path) and
