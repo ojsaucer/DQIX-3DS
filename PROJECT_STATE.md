@@ -31,6 +31,12 @@ The single status line for the bank loop; everything else here is history.
   build-id change is **10 s, 5 objects**. Figures regenerate with
   `tools/ctr016/build_stats.py`; method in
   `docs/architecture/BUILD_PERFORMANCE.md`.
+- **Icon and banner (CTR-269), verified on the console:** the HOME menu shows
+  the owner's 48x48 IX icon, and the `.cia` carries his 256x128 banner in the
+  ExeFS `banner` file (the SMDH has no banner field). The first attempt still
+  showed the placeholder because the HOME menu caches a replaced title's icon and
+  his screen was the older M1 package; deleting the title and restarting fixed
+  it. `tools/ctr016/smdh_check.py` compares the embedded icon with the PNG.
 - **Render integration point (CTR-267):** defined in
   `docs/architecture/RENDER_INTEGRATION.md`, with the first piece landed —
   `dq_render_guest_copy` stages draw data through the guest bus and verifies the

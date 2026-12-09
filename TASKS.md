@@ -17,8 +17,8 @@ Build figures are generated, not written here:
 measured build table with the method behind it.
 
 ### CTR-269 — The app carries the owner's icon, and the .cia carries his banner
-- Owner: packaging. Status: **implemented-unverified** (files inspected; no
-  install since).
+- Owner: packaging. Status: **verified-hardware** for the icon and banner; the
+  package itself is still the CTR-265 build.
 - The owner supplied two images: a 48x48 IX mark for the home-menu icon and a
   256x128 logo for the banner. `packaging/icon/icon.png` is the first as 8-bit
   RGB 48x48; `packaging/icon/banner.png` is the second padded from 256x122 to
@@ -49,6 +49,12 @@ measured build table with the method behind it.
 - **Distribution fix:** `dist/SHA256SUMS` had started listing
   `dqix3ds-bank.3dsx` and `dqix3ds-bank.cia`; the glob now excludes `*-bank.*`
   as well as `*-smoke.*`, and the bank copies are out of `dist/` (objective 11).
+- **On the console:** the owner installed the package and confirmed the new
+  icon displays on the HOME menu. It did not show at first because the HOME menu
+  keeps a cached icon when a title is replaced under the same title ID, and
+  because the entry in his photo was the older M1 package (its description text
+  is unique to `scripts/build_cia.sh`); deleting the title and restarting the
+  console made the new icon appear.
 - Note: the artwork is the owner's Dragon Quest IX art. It is in the repository
   because he asked for it there; it is not generated from his ROM.
 
