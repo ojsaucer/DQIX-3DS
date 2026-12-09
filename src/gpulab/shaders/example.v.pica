@@ -1,0 +1,34 @@
+; Reference vertex shader for the graphics lab (CTR-353).
+;
+; Copied from devkitPro's example graphics/gpu/both_screens/source/vshader.v.pica
+; (public example code, not game data) so the lab has one shader that is known to
+; work on hardware. It reads only position, so a stage that draws with it tests
+; the pipeline without the project's texture coordinates or uvScale uniform.
+;
+; Uniforms
+.fvec projection[4]
+
+; Constants
+.constf myconst(0.0, 1.0, -1.0, 0.1)
+.alias  ones  myconst.yyyy
+
+; Outputs
+.out outpos position
+.out outclr color
+
+; Inputs
+.alias inpos v0
+.alias inclr v1
+
+.proc main
+	mov r0.xyz, inpos
+	mov r0.w,   ones
+
+	dp4 outpos.x, projection[0], r0
+	dp4 outpos.y, projection[1], r0
+	dp4 outpos.z, projection[2], r0
+	dp4 outpos.w, projection[3], r0
+
+	mov outclr, inclr
+	end
+.end

@@ -1851,3 +1851,24 @@ Nothing external. A hardware run needs the owner to install the current CIA.
   /3ds/dqix3ds/gpulab.3dsx and read back with the same digest.
 - Not run on a console: no stage result is claimed.
 
+### CTR-353 - First failing stage identified on hardware: clear works, the draw stalls (C)
+Photo of lab build 13d1c6bb on a New 3DS XL, card run, read line by line:
+- `target created colour=0x1F000000 depth=0x1F300000`
+- `program bound u_projection=0 u_modelView=4 uvScale=8`
+- `stage=clear result=submitted probes=1` -> target, frame setup, clear and
+  display transfer are all good.
+- `stage=triangle result=stalled probes=20` -> the FIRST DRAW stalls the GPU:
+  60 bytes, stride 20, two attributes, permutation 0x10, project shader.
+- `indexed`, `texture`, `mesh` all `refused` -> collateral: the GPU never
+  released the stalled frame, so every later begin was refused.
+- Mesh numbers from the run: verts=98 indices=174 extent=36.305 scale=0.044.
+Conclusion: the authoritative rendering blocker is the transition clear -> draw.
+It is in the shader, the attribute binding or citro3d's draw setup, not in the
+target, the transfer, the model, the indices or the textures.
+- Added `shader=example` / `perm=210|10|01` selection from
+  `sdmc:/3ds/dqix3ds/lab-cfg.txt`, and a `reference` stage that draws the same
+  three positions with devkitPro's own example shader (position only, one
+  attribute, permutation 0). Card is staged with `shader=example`.
+- 3dsx 163,168 B, sha256
+  8edf9dffef3f02a58673359344ee6f3995a48803964c79d9e5f56c3749b43597, on the card.
+

@@ -28,10 +28,44 @@
 #include "dqix3ds/tex_upload.h"
 
 #include "model_shbin.h"
+#include "example_shbin.h"
 
 #define LAB_NOTE_PATH "sdmc:/3ds/dqix3ds/gpu-lab.txt"
 #define LAB_MODEL_PATH "sdmc:/3ds/dqix3ds/model.nsbmd"
 #define LAB_MAX_TRIES 20u /* 20 * 5 ms = 100 ms, then "stalled" */
+#define LAB_CFG_PATH "sdmc:/3ds/dqix3ds/lab-cfg.txt"
+
+/* CTR-353: one configuration per run, chosen by a card file, so a stall names
+ * itself instead of hiding behind the stage that follows it.
+ *
+ *   shader=example   use the devkitPro reference shader (position only)
+ *   shader=model     use the project shader (default)
+ *   perm=210|10|01   attribute permutation: 0x210, 0x10, or 0x0 + 0x1
+ */
+static u64 g_perm = 0x10u;
+static bool g_use_example;
+static bool g_perm_split; /* "01": position buffer 0, uv buffer 1 */
+
+static void read_cfg(void) {
+    FILE *fp = fopen(LAB_CFG_PATH, "rb");
+    if (fp == NULL) {
+        return;
+    }
+    char line[64];
+    while (fgets(line, (int)sizeof line, fp) != NULL) {
+        if (strncmp(line, "shader=example", 14u) == 0) {
+            g_use_example = true;
+        } else if (strncmp(line, "perm=210", 8u) == 0) {
+            g_perm = 0x210u;
+        } else if (strncmp(line, "perm=01", 7u) == 0) {
+            g_perm_split = true;
+        } else if (strncmp(line, "perm=10", 7u) == 0) {
+            g_perm = 0x10u;
+            g_perm_split = false;
+        }
+    }
+    fclose(fp);
+}
 
 static void lab_note(const char *fmt, ...) {
     char line[256];
@@ -118,8 +152,11 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
         AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
         C3D_BufInfo *buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
-        /* Two-attribute interleaved form: 20-byte stride, permutation 0x10. */
-        BufInfo_Add(buf, vbo, (int)sizeof(lab_vertex), 2, 0x10);
+        /* Two-attribute interleaved form: 20-byte stride, permutation from the
+         * card configuration so one run tests one value. */
+        BufInfo_Add(buf, vbo, (int)sizeof(lab_vertex), 2, g_perm);
+        lab_note("stage=%s permutation=0x%llX", name,
+                 (unsigned long long)g_perm);
         if (tex != NULL) {
             texture_texenv();
             C3D_TexBind(0, tex);
@@ -226,8 +263,61 @@ int main(int argc, char **argv) {
     C3D_Mtx identity;
     Mtx_Identity(&identity);
 
+    read_cfg();
+    lab_note("lab: cfg shader=%s perm=0x%llX split=%d",
+             g_use_example ? "example" : "model",
+             (unsigned long long)g_perm, g_perm_split ? 1 : 0);
+
     /* Stage 1: clear only. */
     run_stage("clear", top, NULL, NULL, 0, false, NULL, &identity, u_proj, u_mv);
+
+    /* CTR-353 stage 1b: the devkitPro reference shader on the same three
+     * positions. It reads position only, so it separates the pipeline from the
+     * project shader. Positions are 12 bytes, one attribute, permutation 0. */
+    if (g_use_example) {
+        static const float ref_pos[9] = {-0.8f, -0.8f, 0.0f, 0.8f, -0.8f, 0.0f,
+                                         0.0f, 0.8f, 0.0f};
+        float *rv = (float *)linearAlloc(sizeof ref_pos);
+        DVLB_s *edvlb = DVLB_ParseFile((u32 *)example_shbin,
+                                       (u32)(size_t)example_shbin_size);
+        shaderProgram_s eprog;
+        bool ok = rv != NULL && edvlb != NULL;
+        if (ok) {
+            memcpy(rv, ref_pos, sizeof ref_pos);
+            GSPGPU_FlushDataCache(rv, sizeof ref_pos);
+            shaderProgramInit(&eprog);
+            shaderProgramSetVsh(&eprog, &edvlb->DVLE[0]);
+            const int e_proj =
+                shaderInstanceGetUniformLocation(eprog.vertexShader, "projection");
+            lab_note("lab: reference program bound u_projection=%d", e_proj);
+            lab_note("stage reference: begin");
+            if (!C3D_FrameBegin((C3D_FRAME_NONBLOCK))) {
+                lab_note("stage=reference result=refused");
+            } else {
+                C3D_BindProgram(&eprog);
+                C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x404040FFu, 0);
+                C3D_FrameDrawOn(top);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+                C3D_AttrInfo *ea = C3D_GetAttrInfo();
+                AttrInfo_Init(ea);
+                AttrInfo_AddLoader(ea, 0, GPU_FLOAT, 3);
+                AttrInfo_AddFixed(ea, 1);
+                C3D_BufInfo *eb = C3D_GetBufInfo();
+                BufInfo_Init(eb);
+                BufInfo_Add(eb, rv, 12, 1, 0x0);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, e_proj, &identity);
+                C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
+                C3D_FrameEnd(0);
+                const unsigned probes = release_probes();
+                lab_note("stage=reference result=%s probes=%u",
+                         probes >= LAB_MAX_TRIES ? "stalled" : "submitted",
+                         probes);
+            }
+            C3D_BindProgram(&program);
+        } else {
+            lab_note("lab: reference stage skipped, allocation failed");
+        }
+    }
 
     /* Stage 2: hardcoded triangle, interleaved 20-byte vertices. */
     static const lab_vertex tri[3] = {
