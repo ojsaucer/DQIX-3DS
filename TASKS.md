@@ -55,6 +55,22 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-321 - The model view hung on frame two; the loop is now bounded (C)
+- Cause: the draw loop used C3D_FRAME_SYNCDRAW without a C3D_FrameSync(), so the
+  second C3D_FrameBegin waited for the previous frame's buffer and never
+  returned. The photo stops right after "drew 1 textured pair(s)", which is the
+  first C3D_FrameEnd followed by the next C3D_FrameBegin.
+- Fix in src/ctr/model_view.c: C3D_FRAME_NONBLOCK with a counted sync when the
+  GPU still owns the frame, a hard DQ_MODEL_VIEW_MAX_FRAMES (600) budget so the
+  view always returns, a printed line per stage (frame, frame end, loop done,
+  teardown sync, exit), and C3D_FrameSync() before any texture, program or
+  C3D_Fini teardown so nothing is freed while the GPU reads it.
+- Honest limit: this path cannot run headless. It needs libctru's PICA200, apt
+  and hid services, which the host does not have, so "run it headless with a
+  fake START" is not available here; the loop is non-blocking by construction
+  and bounded instead, and the next photo names the stage.
+- CIA: 5,706,176 B, sha256 282c8afffb8e1eb1ca9f5c92bf1c2ee1b37fa3aa27d2dff8743bcf0393eaf79c.
+
 ### CTR-317 — Frontier line and the two-function gap (B, closed)
 - **Authoritative frontier:** guest `pc` `0x020C9C24`, inside `func_020c9bf8`
   (`0x020C9BF8`-`0x020C9C58`), reached on hardware in build `4370657-dirty`;
