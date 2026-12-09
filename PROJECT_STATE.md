@@ -21,7 +21,10 @@ The single status line for the bank loop; everything else here is history.
   (`0x02000466`, `swi #3` / `bx lr`), and taught the seeder to take one;
   CTR-273 banked `func_020ce39c` + 2 callees, `func_020ce1d8` and the Thumb
   LZ77 thunk, added BIOS LZ77 (SWI 0x11/0x12) and the IRQ-gate fields that
-  show the guest waits with `ime 0`, `ie 0x40000`, `if 0`. CTR-270 added `func_0208d9e8` and
+  show the guest waits with `ime 0`, `ie 0x40000`, `if 0`. CTR-274 read that
+  block's literals: it polls **IME (0x04000208) until it reads 0**, so it is
+  an interrupt-mask handshake, not a buffer wait, and the run ends on its
+  frame budget (600 frames × ~3.9 steps × 16,384 insns ≈ 38.3M) instead. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
   instruction); Azahar and then the console run that path to its return, 46
   instructions, `fault_pc 0xFFFF0000`.

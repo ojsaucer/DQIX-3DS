@@ -166,6 +166,16 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "if", guest->iflag);
         dq_json_u32(&json, "irq_handler", guest->irq_handler);
         dq_json_u32(&json, "i_masked", guest->i_masked);
+        if (guest->hot != NULL && guest->hot_count > 0u) {
+            dq_json_arr_begin(&json, "hot");
+            for (uint32_t i = 0; i < guest->hot_count; ++i) {
+                dq_json_obj_begin(&json, NULL);
+                dq_json_u32(&json, "pc", guest->hot[i].pc);
+                dq_json_u32(&json, "steps", guest->hot[i].steps);
+                dq_json_obj_end(&json);
+            }
+            dq_json_arr_end(&json);
+        }
         /* Which banks actually answered a dispatch (CTR-203). A linked table
          * with 0 hits did not execute, so this array is the proof that both
          * banks ran rather than an inference from missing faults. */

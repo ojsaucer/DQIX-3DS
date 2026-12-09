@@ -419,6 +419,12 @@ int main(int argc, char **argv) {
     uint32_t guest_irq_entries = 0;
     uint32_t guest_last_pc = 0;
     uint64_t guest_ticks = 0;
+    /* Where steps start, hottest first (CTR-274). A run whose slices always
+     * end by budget says where it spends them without a per-instruction
+     * trace, and 8 slots cover the loop bodies a slice can cycle through. */
+    dq_report_hot_pc guest_hot[8];
+    memset(guest_hot, 0, sizeof guest_hot);
+    uint32_t guest_hot_count = 0;
     bool aborted = false;
     uint64_t last = dq_sys_now_ticks();
 
@@ -463,6 +469,23 @@ int main(int argc, char **argv) {
                  * executing (CTR-273). */
                 const dq_guest_cpu *before = dq_game_runtime_cpu();
                 guest_last_pc = before != NULL ? (before->r[15] & ~1u) : 0u;
+                if (guest_last_pc != 0u) {
+                    uint32_t slot = 0u;
+                    for (; slot < guest_hot_count; ++slot) {
+                        if (guest_hot[slot].pc == guest_last_pc) {
+                            break;
+                        }
+                    }
+                    if (slot == guest_hot_count &&
+                        guest_hot_count < sizeof guest_hot / sizeof guest_hot[0]) {
+                        guest_hot[slot].pc = guest_last_pc;
+                        guest_hot[slot].steps = 0u;
+                        guest_hot_count++;
+                    }
+                    if (slot < guest_hot_count) {
+                        guest_hot[slot].steps++;
+                    }
+                }
                 dq_game_runtime_step_info step_info;
                 if (dq_game_runtime_step(guest_cycles, &step_info)) {
                     guest_steps++;
@@ -593,6 +616,18 @@ int main(int argc, char **argv) {
     guest_report.iflag = gate.iflag;
     guest_report.irq_handler = gate.handler;
     guest_report.i_masked = gate.i_masked;
+    /* Hottest first, so the report's first entry is the busiest step start. */
+    for (uint32_t i = 0; i < guest_hot_count; ++i) {
+        for (uint32_t j = i + 1u; j < guest_hot_count; ++j) {
+            if (guest_hot[j].steps > guest_hot[i].steps) {
+                const dq_report_hot_pc swap = guest_hot[i];
+                guest_hot[i] = guest_hot[j];
+                guest_hot[j] = swap;
+            }
+        }
+    }
+    guest_report.hot = guest_hot;
+    guest_report.hot_count = guest_hot_count;
     /* Every registered bank with the dispatches it answered, read from the
      * runtime's own counters after the run (CTR-203). */
     static dq_report_bank s_banks[DQ_RUNTIME_MAX_BANKS];

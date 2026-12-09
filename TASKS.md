@@ -16,6 +16,36 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-274 — The 0x020CE1D8 loop reads IME, not a buffer, and one seed broke the run
+- Owner: bank loop. Status: **verified-host** for the decode, **blocked** for the
+  emulator check (runner restart cut the A/B run).
+- **The wait condition is the IME register.** `func_020ce1d8` loads three
+  literals: `0x021117EC` (a global pointer, then `+0x1C`), `0x02111808` and
+  `0x04000208` = **IME**. It calls `GetIRQInterruptState` (`0x020C9754` =
+  `mrs r0,cpsr; and r0,#0x80` — the I flag), and while IRQs are enabled it reads
+  the IME halfword and leaves the block when that read returns **0**. The other
+  branch, when IRQs are masked, leaves too. So the block waits for "interrupts
+  are off", which a write satisfies at once in this model: at report time
+  `ime 0`, and the guest is past it. It is not a buffer flag, a counter or a
+  device handshake.
+- **The run's end is the frame budget, not a wait.** 600 frames × ~3.9 steps ×
+  16,384 instructions ≈ 38.3M retired; the guest used all of it. To see further
+  the run has to be longer, so the next step is a frame-budget check, not more
+  coverage in that area.
+- **Withdrawn seed:** banking `GetIRQInterruptState` (12 B, `0x020C9754`) made
+  the 600-frame run stop producing its report (no `dqix3ds-report.json` after
+  900 s, black bottom screen) while the same build without it reported in
+  ~300 s. The seed was removed to keep a working bank; the A/B confirmation run
+  was lost to a runner restart, so the cause is **open** and the address stays a
+  named suspect for the next diagnostic. Coverage therefore did not move:
+  654 functions, 68,704 B = 6.906%.
+- **New report field:** each guest object can now carry `hot`, four or fewer
+  `{pc, steps}` pairs for the step-start PCs that occurred most often, so a run
+  that always exhausts its slice names the region it is in. It is emitted only
+  when data exists; no run has carried it yet, so it is
+  `implemented-unverified`.
+- Host suite: 276,900 checks, 0 failures.
+
 ### CTR-273 — The guest runs 38 million instructions, and the report now says why it waits
 - Owner: bank loop. Status: **verified-host** (Azahar run reproduced the console
   numbers; no new hardware run).
