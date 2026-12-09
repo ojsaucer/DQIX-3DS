@@ -1983,3 +1983,35 @@ configuration that has ever stalled is the project shader program.
   service comparison, and the host insn/s dispatch/s benchmark. They need the
   runner sources read in full and are the next host-only work.
 
+### CTR-360 - The frontier address was a `bx lr`; a walk mode now says so (C)
+- `tools/m2/diff.cpp` has a `--walk` mode (`DQIX_WALK=1` in
+  `scripts/check_m2_diff.sh`): runs one step through the generated bank only and
+  stops on return to the caller's LR, the sentinel, an unimplemented
+  instruction, a dispatch that leaves the bank, a bus fault, or the limit. Prints
+  reason, insns, PC, LR, R0, SP, fault PC/address and the first instruction word.
+- Observed, bank `build/bank/reset-both`, ARM9 `build/tmp/extract-usa/arm9/arm9.bin`:
+  - `walk[0] entry=0x020C9BF8 insn0=0xE12FFF1E reason=stop-request insns=1
+    pc=0xDEADBEEE lr=0xDEADBEEF`. `0xE12FFF1E` is `bx lr`: the frontier address is
+    the END of a function, so every earlier `insns=1/1 executed` compared one
+    return instruction and nothing else.
+  - `walk[0] entry=0x020C9BFC insn0=0xE59F1004 reason=bus fault insns=2
+    pc=0x020C9C04 fault_pc=0x020C9C00 fault_addr=0x04000247`: `ldr r1,[pc,#4]` /
+    `strb r0,[r1]` / `bx lr`, a one-byte store to `0x04000247` outside the 4 MiB
+    guest bus. Comparison `fault-parity`, instruction delta 1, identical fault
+    state.
+  - `walk[1] entry=0x020C9C0C insn0=0xE92D41F0 reason=stop-request insns=6
+    pc=0xDEADBEEE`: six instructions, then a branch to LR - it returns.
+- New `tools/m2/scripts/frontier-return.dqs` walks those two entries.
+- `docs/workbench/M2_WALK.md` has the commands and the raw lines;
+  `docs/architecture/M2_SERVICES.md` has two rows only: `0x020C9BFC` (unverified
+  provider, the store to `0x04000247`) and `0x020C9C0C` (plain return). No wait
+  contract is claimed: no run parked the PC.
+- Throughput: walk prints elapsed, insn/s and dispatch count. On this fixture the
+  guest runs 2 and 6 instructions against about 20 ms of setup, so the numbers
+  are reported and not used. Dispatches = 0: the fixture stops at its first
+  branch, so it never asks the host to dispatch.
+- Measured change (CTR-361): the per-step 4 MiB base image is built once and
+  copied instead of rebuilt. Same fixture, three runs each side, step 0:
+  before 19.2 / 19.9 / 24.8 ms, after 27.6 / 25.7 / 24.3 ms. **No cut**; it is
+  inside noise and slightly worse. Recorded as a failed change, not a win.
+

@@ -146,4 +146,9 @@ done
 echo "bank: ${BANK:-$OBJECTS}"
 echo "script: $SCRIPT"
 "$out/diff" "$ARM9" "$out/plan.txt" --selfcheck
+# CTR-360: DQIX_WALK=1 also reports, for each step, why the guest stopped and
+# how many instructions it ran, instead of only the one-instruction comparison.
+if [ -n "${DQIX_WALK:-}" ]; then
+    "$out/diff" "$ARM9" "$out/plan.txt" --walk
+fi
 "$out/diff" "$ARM9" "$out/plan.txt"

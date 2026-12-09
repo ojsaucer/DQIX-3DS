@@ -1,0 +1,26 @@
+# The frontier walk (CTR-360).
+#
+# 0x020C9BF8 turned out to be a `bx lr` at the END of a function, not a function
+# entry, which is why every scripted run there stopped after one instruction with
+# PC at the sentinel: it did return - to the sentinel that the script left in LR.
+#
+# The next real entries in the image are:
+#   0x020C9BFC  ldr r1,[pc,#4] / strb r0,[r1] / bx lr   - a one-byte store to
+#                                                        0x0400247, no arguments
+#   0x020C9C0C  push {r4,r5,r6,r7,r8,lr}                - a real function
+#
+# This script walks the two of them with a valid stack and LR so the walk can say
+# whether each returns, leaves the generated bank, or faults.
+limit 4000
+entry 0x020C9BFC
+r0 0x00000001
+r13 0x022FFF00
+r14 0xDEADBEEF
+step
+entry 0x020C9C0C
+r0 0x02000000
+r1 0x00000000
+r2 0x00000010
+r13 0x022FFF00
+r14 0xDEADBEEF
+step

@@ -32,6 +32,7 @@
 #include "dqix3ds/guest_cpu.h"
 #include "dqix3ds/memory.h"
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -425,6 +426,31 @@ static bool is_stop_pc(uint32_t pc) {
     return (pc & ~1u) == (kSentinel & ~1u);
 }
 
+// CTR-360: run-to-return mode. When the guest branches to the caller's LR the
+// function has returned, so the run stops there instead of at the budget. This
+// is the address the earlier scripted runs never reached: every step stopped
+// after one instruction at the entry address.
+static bool g_walk_active = false;
+static uint32_t g_walk_return_pc = 0;
+static bool g_walk_returned = false;
+static uint32_t g_walk_return_target = 0;
+
+// CTR-361: the walk reports throughput as well as its stop point, so a change to
+// the harness can be shown as a number on the same fixture. The counter is the
+// number of times the runtime asked the host to dispatch a guest PC.
+static unsigned long long g_walk_dispatches = 0;
+
+static bool walk_take(uint32_t pc) {
+    ++g_walk_dispatches;
+    if (g_walk_active && (pc & ~1u) == (g_walk_return_pc & ~1u)) {
+        g_walk_returned = true;
+        g_walk_return_target = pc & ~1u;
+        dq_runtime_request_stop(&g_rt);
+        return true;
+    }
+    return false;
+}
+
 static void capture_if_unresolved(uint32_t pc) {
     void (*fn)(void) = nullptr;
     if (!bank_lookup(nullptr, pc & ~1u, pc & 1u, &fn)) {
@@ -437,6 +463,9 @@ void runtime_dispatch(uint32_t pc) {
         dq_runtime_request_stop(&g_rt);
         return;
     }
+    if (walk_take(pc)) {
+        return;
+    }
     capture_if_unresolved(pc);
     dq_runtime_dispatch(&g_rt, pc, true);
 }
@@ -444,6 +473,9 @@ void runtime_dispatch(uint32_t pc) {
 void runtime_dispatch_with_exchange(uint32_t pc) {
     if (is_stop_pc(pc)) {
         dq_runtime_request_stop(&g_rt);
+        return;
+    }
+    if (walk_take(pc)) {
         return;
     }
     capture_if_unresolved(pc);
@@ -576,9 +608,20 @@ struct RefBus final : armv4t::Bus {
     }
 };
 
+// CTR-361 measured change: the base image is identical for every step of a run,
+// so it is built once and copied in, instead of re-decoding the ARM9 image and
+// re-filling 4 MiB of sentinel bytes per step. Same bytes, less time.
+std::vector<uint8_t> g_base_cache;
+bool g_base_ready = false;
+
 void prepare_bridge(const Plan &plan, const PlanStep &step) {
     g_fault = FaultInfo{};
-    base_memory(g_ram);
+    if (!g_base_ready) {
+        base_memory(g_ram);
+        g_base_cache.assign(g_ram, g_ram + sizeof g_ram);
+        g_base_ready = true;
+    }
+    std::memcpy(g_ram, g_base_cache.data(), sizeof g_ram);
     apply_writes(g_ram, plan.writes);
     if (!dq_bus_init(&g_bus, g_ram, sizeof g_ram, kMainBase)) {
         std::fprintf(stderr, "cannot initialize 4 MiB guest bus\n");
@@ -882,6 +925,54 @@ Verdict run_step(const char *label, const Plan &plan, const PlanStep &step,
     return verdict;
 }
 
+// CTR-360: run one step to the first real stop and print why it stopped. This
+// is diagnostic only: it runs the bridge, not the reference interpreter, so it
+// says where and how far the guest got, not whether a comparison passed.
+int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
+    g_walk_active = true;
+    g_walk_returned = false;
+    g_walk_return_target = 0;
+    g_walk_return_pc = step.r[5];
+    g_walk_dispatches = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    const Snapshot gen = run_bridge(plan, step);
+    const auto t1 = std::chrono::steady_clock::now();
+    g_walk_active = false;
+    const double ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+
+    const char *reason = "unknown";
+    if (g_walk_returned) {
+        reason = "return-to-caller";
+    } else if (gen.failure == nullptr) {
+        reason = "stop-request";
+    } else if (std::strcmp(gen.failure, "unimplemented operation") == 0) {
+        reason = "undefined-or-unimplemented";
+    } else if (std::strcmp(gen.failure, "dispatch miss") == 0) {
+        reason = "left-generated-bank";
+    } else {
+        reason = gen.failure;
+    }
+    uint32_t first = 0u;
+    if (step.entry >= kMainBase && step.entry - kMainBase + 4u <= kMainSize) {
+        (void)dq_bus_read32(&g_bus, step.entry, &first);
+    }
+    std::printf(
+        "walk[%zu] entry=0x%08X insn0=0x%08X reason=%s insns=%u pc=0x%08X "
+        "lr=0x%08X r0=0x%08X sp=0x%08X fault_pc=0x%08X fault_addr=0x%08X "
+        "return_target=0x%08X\n",
+        index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
+        gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr,
+        g_walk_return_target);
+    const double secs = ns / 1e9;
+    std::printf("walk[%zu] elapsed_ns=%.0f insn_per_s=%.0f dispatches=%llu "
+                "dispatch_per_s=%.0f\n",
+                index, ns, secs > 0.0 ? gen.insns / secs : 0.0,
+                g_walk_dispatches,
+                secs > 0.0 ? (double)g_walk_dispatches / secs : 0.0);
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -891,8 +982,15 @@ int main(int argc, char **argv) {
         return 2;
     }
     g_arm9_image = argv[1];
-    const bool selfcheck =
-        argc > 3 && std::strcmp(argv[3], "--selfcheck") == 0;
+    bool walk = false;
+    bool selfcheck = false;
+    for (int i = 3; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--selfcheck") == 0) {
+            selfcheck = true;
+        } else if (std::strcmp(argv[i], "--walk") == 0) {
+            walk = true;
+        }
+    }
 
     Plan plan;
     std::string error;
@@ -908,6 +1006,14 @@ int main(int argc, char **argv) {
     unsigned failed = 0;
     unsigned mismatched = 0;
     uint32_t digest = 2166136261u;
+
+    if (walk) {
+        int rc = 0;
+        for (size_t i = 0; i < plan.steps.size(); ++i) {
+            rc |= run_walk(plan, plan.steps[i], i);
+        }
+        return rc;
+    }
 
     if (selfcheck) {
         // Negative control: the same first step with a perturbed reference
