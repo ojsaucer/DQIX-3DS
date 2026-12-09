@@ -874,17 +874,19 @@ TEST_CASE(test_interp_bx_blx_exchange_state) {
     CHECK_EQ_INT(s_cpu.r[15], BASE + 0x100u);
     CHECK_EQ_INT(s_cpu.cpsr & DQ_CPSR_T_BIT, 0);
 
-    /* Bit 0 set: the state switches and the PC clears bit 0; the next
-     * step refuses the Thumb state by name. */
+    /* Bit 0 set: the state switches and the PC clears bit 0. Thumb is
+     * decoded since CTR-284, so the next step executes the halfword there
+     * (0x0000 is `mov r0,#0`) instead of refusing it. */
     setup();
     emit(0, 0xE12FFF10u); /* BX r0 */
     s_cpu.r[0] = BASE + 0x101u;
     CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
     CHECK_EQ_INT(s_cpu.r[15], BASE + 0x100u);
     CHECK(s_cpu.cpsr & DQ_CPSR_T_BIT);
-    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
-    CHECK_EQ_STR(s_interp.detail, "thumb-mode");
-    CHECK_EQ_INT(s_interp.executed, 1);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x102u);
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 0x101u); /* 0x0000 is `lsl r0,r0,#0` */
+    CHECK_EQ_INT(s_interp.executed, 2);
 
     /* An unaligned ARM target is UNPREDICTABLE: refused as `pc` before
      * LR, the PC or the state changes. */
@@ -954,11 +956,11 @@ TEST_CASE(test_interp_refusals_leave_state) {
         CHECK(same_cpu(&before, &s_cpu));
     }
 
-    /* Thumb state and a misaligned PC are refusals too, before any fetch. */
+    /* A misaligned PC is still a refusal before any fetch. */
     setup();
     s_cpu.cpsr |= DQ_CPSR_T_BIT;
-    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
-    CHECK_EQ_STR(s_interp.detail, "thumb-mode");
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK); /* Thumb 0x0000 */
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 2u);
     setup();
     s_cpu.r[15] = BASE + 2u;
     CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);

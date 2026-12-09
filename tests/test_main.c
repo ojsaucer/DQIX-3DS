@@ -29,6 +29,7 @@ void test_trace_all(void);
 void test_guest_irq_all(void);
 void test_ipc_all(void);
 void test_arm7_all(void);
+void test_thumb_all(void);
 void test_nds_math_all(void);
 void test_guest_bios_all(void);
 void test_anim_speed_all(void);
@@ -70,6 +71,7 @@ int main(void) {
     test_guest_irq_all();
     test_ipc_all();
     test_arm7_all();
+    test_thumb_all();
     test_nds_math_all();
     test_guest_bios_all();
     test_anim_speed_all();

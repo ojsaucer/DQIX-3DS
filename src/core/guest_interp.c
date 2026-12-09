@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "dqix3ds/cp15.h"
+#include "dqix3ds/guest_thumb.h"
 
 /* Encodings below are from the ARM ARM (ARMv5/v6 A5 instruction set); the
  * subset and its refusals are documented in the header. */
@@ -326,8 +327,9 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
     } else if (((insn >> 4) & 1u) == 0u) {
         const unsigned type = (insn >> 5) & 3u;
         const unsigned amount = (insn >> 7) & 0x1Fu;
-        if (!shift_immediate(reg(cpu, insn & 0xFu), type, amount, &operand2,
-                             &carry)) {
+        const uint32_t rm = (insn & 0xFu) == 15u ? pc + 8u
+                                                 : reg(cpu, insn & 0xFu);
+        if (!shift_immediate(rm, type, amount, &operand2, &carry)) {
             return refuse(it, pc, dq_interp_unsupported_name(
                                       DQ_INTERP_UNSUPPORTED_REGISTER_SHIFT),
                           DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -359,7 +361,10 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
      * on. Only the branch form needs it here, so every other instruction
      * keeps the operand it had and no existing behaviour moves. */
     uint32_t source = reg(cpu, rn);
-    if (pc_destination && rn == 15u) {
+    /* Reading R15 as an operand is always the instruction address + 8 in ARM
+     * state (ARM7 BIOS uses `add r0, pc, #1` then `bx r0` to switch to its
+     * Thumb half). */
+    if (rn == 15u) {
         source = pc + 8u;
     }
     const uint32_t carry_in = (cpu->cpsr & DQ_CPSR_C_BIT) != 0u ? 1u : 0u;
@@ -1201,9 +1206,7 @@ dq_interp_result dq_interp_step(dq_interp *it) {
     it->fault_write = false;
     const uint32_t pc = cpu->r[15];
     if ((cpu->cpsr & DQ_CPSR_T_BIT) != 0u) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_THUMB),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+        return dq_thumb_step(it);
     }
     if ((pc & 3u) != 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(

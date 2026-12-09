@@ -16,6 +16,32 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-284 — Thumb decode, and the real BIOS switches state in our core
+- Owner: ARM7 bring-up. Status: **verified-host**.
+- `include/dqix3ds/guest_thumb.h` and `src/core/guest_thumb.c`: the ARMv4T
+  Thumb set the firmware uses, one instruction at a time, with the same
+  contract as the ARM subset: move-shifted-register, add/subtract, immediate
+  move/compare/add/subtract, the 16 ALU operations, hi-register ops and BX,
+  PC-relative load, register- and immediate-offset loads/stores (word, byte,
+  halfword, signed forms), SP-relative load/store, load address, SP adjust,
+  PUSH/POP, LDMIA/STMIA, conditional and unconditional branches, and the
+  two-halfword BL. `dq_interp_step` now enters it when CPSR.T is set instead
+  of refusing.
+- SWI is refused by name with its number in `fault_addr` (the ARM7 BIOS
+  service table is still not implemented), never a silent return.
+- Found and fixed a real ARM bug the BIOS needs: an operand read of R15 now
+  gives instruction address + 8 (it gave the address itself), which is what
+  `add r0, pc, #1` / `bx r0` uses to switch to the Thumb half.
+- **Measured on the real `bios7.bin`: 35 instructions, ARM from `0x0` to the
+  `0x2DB0` stub, BX into Thumb at `0x2DB8`, then a bus refusal at `0x2DBC`.**
+  The instruction is `str r0,[r4,r1]` with r4 = `0x04000000` (set at
+  `0x2DAC`) and r1 = `0xFFFFFE00` (literal at `0x2EC0`), i.e. a write to
+  `0x03FFFE00`, which the ARM7 bus does not map.
+- Host suite: 277,085 checks, 0 failures (`tests/test_thumb.c`: ALU and flags,
+  memory and PUSH/POP, branches and BL, BX and the SWI refusal).
+- Not done: ARM7 IRQ entry, IPC on the ARM9 side, the 67/33.5 MHz interleave,
+  ARM9 task contexts, oracle rows.
+
 ### CTR-283 — ARM7 MMIO mapped; the BIOS now reaches its own Thumb code
 - Owner: ARM7 bring-up. Status: **verified-host**.
 - The ARM7 bus now maps `0x04000000`-`0x04000FFF` and `0x04100000`: plain
