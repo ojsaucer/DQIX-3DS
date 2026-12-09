@@ -263,10 +263,12 @@ bool dq_arm7_attach_main_ram(dq_arm7 *a7, void *ram, uint32_t size) {
         (size & (size - 1u)) != 0u) {
         return false;
     }
-    /* melonDS ARM7Write32 (src/NDS.cpp:2641-2648) maps 0x02000000-0x027FFFFF
-     * onto main RAM masked by its size; the ARM7 crt0 copies its IRQ table to
-     * 0x027FFA80, which is that mirror. */
-    const dq_bus_io_region region = {DQ_ARM7_MAIN_RAM_BASE, 0x00800000u,
+    /* melonDS ARM7Write32 (src/NDS.cpp:2641-2652) maps both 0x02000000 and
+     * 0x02800000 onto main RAM masked by its size, so the ARM7 sees a 16 MiB
+     * window. DQ9's crt0 copies its IRQ table to 0x027FFA80 and then tests the
+     * mirror by writing 0x02FFFFFA and reading 0x02BFFFFA: both land in the
+     * same word only when the window is this wide. */
+    const dq_bus_io_region region = {DQ_ARM7_MAIN_RAM_BASE, 0x01000000u,
                                      arm7_main_read, arm7_main_write, a7};
     a7->main_ram = ram;
     a7->main_ram_size = size;

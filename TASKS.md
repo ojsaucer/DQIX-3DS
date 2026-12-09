@@ -16,6 +16,25 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-291 — Main-RAM window widened to melonDS's 16 MiB view
+- Owner: ARM7 bring-up. Status: **verified-host**.
+- The refusal at `0x02380198` was `strh r1,[r2]` with `r2 = 0x02FFFFFA`:
+  crt0 tests the RAM mirror by writing `0xFFFF` at `0x02FFFFFA` and reading
+  `0x02BFFFFA`. melonDS `src/NDS.cpp:2641-2652` treats both `0x02000000` and
+  `0x02800000` as main RAM masked by size, so the window is 16 MiB, not 8. The
+  ARM7 main-RAM region now covers `0x02000000`-`0x02FFFFFF`.
+- **Measured: 73,969 instructions (was 65,753) and the mirror test passes.**
+  The next stop is a `data-processing-opcode` refusal at `pc 0x037FFFFC`, i.e.
+  four bytes below the private RAM base, so something computes a branch target
+  four too low; that is the next bug. `IME` is still 0, IPCSYNC still clean.
+- Runtime wiring: still not done. The two cores can share main RAM without a
+  design change — `g_game_ram` in `game_runtime.c` is already the ARM9's 4 MiB
+  object. The smallest change is: add a getter for it, call
+  `dq_arm7_attach_main_ram` in `dq_game_runtime_init`, load the ARM7 image from
+  the same card header the ARM9 image comes from, and step it once per frame
+  with `dq_arm7_run_cycles`.
+- Host suite: 277,122 checks, 1 known failure (exception-return PC).
+
 ### CTR-290 — Root cause found: 0x02380000 was aliased onto the ARM7's private RAM
 - Owner: ARM7 bring-up. Status: **verified-host**.
 - The "crt0 loop" was not an opcode bug: `0x02380000` (the ARM7 entry, in MAIN
