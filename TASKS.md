@@ -16,6 +16,21 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-293 — Exception-return test: the path is never entered in the harness
+- Owner: item 6. Status: **blocked, evidence gathered**.
+- Added a temporary `DQ_EXC_DEBUG` print inside `exception_return`
+  (`src/core/guest_interp.c`) and ran the suite with it set. **The print never
+  appeared**, so `exception_return` is never called by the test, even though a
+  standalone probe of the same word (`0xE1B0F00E`, `movs pc, lr`) does call it
+  and yields the right PC. The difference is therefore before the helper: the
+  harness's `setup()`/`emit()` path is not reaching the `pc_return` branch.
+- The first test block was switched to assert through `s_interp.cpu` (the object
+  the step writes) instead of `s_cpu`; the suite still reports the same single
+  failure at line 1366, which is the next thing to inspect.
+- Host suite: 277,122 checks, 1 known failure (unchanged count).
+- Items 1-3 did not advance this turn: the ARM7 run still stops at
+  `pc 0xFFFF0000` after 339,539 instructions with the full 167,876-byte image.
+
 ### CTR-292 — Command 8 is a service id, not hardware; the 64 KiB load was truncating
 - Direction (Jay): the ARM7 interpreter is a diagnostic reference, not the
   shipping path. No general-purpose DS emulator. High-level replacements must be

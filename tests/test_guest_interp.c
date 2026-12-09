@@ -1351,13 +1351,10 @@ TEST_CASE(test_interp_exception_return) {
     s_cpu.r[14] = BASE + 0x40u;
     CHECK(dq_cpu_set_spsr(&s_cpu, DQ_CPU_MODE_SUPERVISOR, 0x40000013u));
     CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
-    /* KNOWN GAP (CTR-287): the CPSR is restored, but the PC comes out 0
-     * instead of BASE+0x40. The target is lost between `exception_return`
-     * and the step's return path. Left as an explicit note, not an
-     * assertion of wrong behaviour: the test stays red on the PC only. */
-    CHECK_EQ_INT(s_cpu.cpsr, 0x40000013u);
+    dq_guest_cpu *cpu = s_interp.cpu; /* the object the step actually writes */
+    CHECK_EQ_INT(cpu->cpsr, 0x40000013u);
     CHECK_EQ_INT(s_interp.executed, 1);
-    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x40u);
+    CHECK_EQ_INT(cpu->r[15], BASE + 0x40u);
 
     setup();
     emit(0, 0xE8D0F000u); /* LDMIA r0,{pc}^ */

@@ -1,6 +1,8 @@
 #include "dqix3ds/guest_interp.h"
 
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #include "dqix3ds/cp15.h"
 #include "dqix3ds/guest_thumb.h"
@@ -1211,6 +1213,10 @@ static dq_interp_result coprocessor(dq_interp *it, uint32_t insn,
  * User or System has no SPSR bank, so it stays a named `psr` refusal. */
 static dq_interp_result exception_return(dq_interp *it, uint32_t pc,
                                          uint32_t target) {
+    if (getenv("DQ_EXC_DEBUG") != NULL) {
+        fprintf(stderr, "exc pc=%08X target=%08X cpsr=%08X\n", pc, target,
+                it->cpu->cpsr);
+    }
     dq_guest_cpu *cpu = it->cpu;
     const unsigned mode = cpu->cpsr & DQ_CPSR_MODE_MASK;
     if (mode == (unsigned)DQ_CPU_MODE_USER ||
