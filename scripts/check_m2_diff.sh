@@ -124,8 +124,10 @@ else
     done
 fi
 # cp15.c supplies dq_cp15_read/write/resolver_get, which the sharded bank
-# references; swi_stub.c supplies the bank's runtime_swi entry point (CTR-318).
-for unit in generated_runtime guest_cpu memory cp15; do
+# references; cp15_guest.c is the documented ARM946E-S file the harness binds for
+# both engines (CTR-367); swi_stub.c supplies the bank's runtime_swi entry
+# point (CTR-318).
+for unit in generated_runtime guest_cpu memory cp15 cp15_guest; do
     "$CC" "${cflags[@]}" -Wall -Wextra -Werror \
         -c "src/core/$unit.c" -o "$out/$unit.o"
 done
@@ -139,7 +141,8 @@ done
 
 "$CXX" -o "$out/diff" \
     "$out/diff.o" "$out/generated_runtime.o" "$out/guest_cpu.o" \
-    "$out/memory.o" "$out/cp15.o" "$out/swi_stub.o" "${block_objects[@]}" \
+    "$out/memory.o" "$out/cp15.o" "$out/cp15_guest.o" "$out/swi_stub.o" \
+    "${block_objects[@]}" \
     "$out/ref_arm_decode.o" "$out/ref_arm_ir.o" "$out/ref_interpreter.o" \
     "$out/ref_thumb_decode.o"
 

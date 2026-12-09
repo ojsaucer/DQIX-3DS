@@ -1,0 +1,12 @@
+# CTR-367: start at the ROM's real ARM9 entry (arm9.yaml entry_function
+# 33556480 = 0x02000800, base 0x02000000) with a stack inside the 4 MiB bus.
+# Nothing about the entry is assumed: the walk reports where it stops.
+limit 200000
+entry 0x02000800
+r0 0x00000000
+r1 0x00000000
+r2 0x00000000
+r3 0x00000000
+r13 0x02280000
+r14 0xDEADBEEF
+step

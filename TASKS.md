@@ -2083,3 +2083,62 @@ configuration that has ever stalled is the project shader program.
 - Negative control now perturbs entry, `r2` and `r13` and reports
   `detected=YES`; a register-only perturbation was vacuous here.
 
+
+### CTR-367 - The real entry run, a CP15 model for both engines, and a withdrawn rate (C)
+- `build/tmp/extract-usa/arm9/arm9.yaml`: `base_address: 0x02000000`,
+  `entry_function: 0x02000800` (33556480). New `tools/m2/scripts/entry-walk.dqs`
+  starts there with `r13=0x02280000` and `r14=0xDEADBEEF`.
+- First run stopped after 7 instructions at `0x02000AB4` with
+  `reason=undefined-or-unimplemented`. The harness never bound the guest CP15
+  file, so `mrc p15,0,r0,c1,c0,0` at `0x02000AB0` recorded
+  `DQ_RUNTIME_FAULT_UNIMPLEMENTED`; the reference bus's default CP15 answer is 0,
+  so it ran on. The two engines were different machines from that instruction.
+- Fix: `tools/m2/diff.cpp` binds `dq_guest_cp15_*` (one state per engine, reset in
+  `prepare_bridge`) and `RefBus` routes `coproc_read`/`coproc_write` to the same
+  model. `scripts/check_m2_diff.sh` also builds `src/core/cp15_guest.c`. No value
+  is invented: a refused encoding stops the reference by name.
+- After: `walk[0] entry=0x02000800 insn0=0xE3A0C301 reason=bus fault insns=79
+  pc=0x02000968 lr=0x02000878 sp=0x027E3B7C fault_pc=0x02000964
+  fault_addr=0x027E0000`, `io_reads=1 io_writes=1`. The two I/O accesses are the
+  IME write `0x04000208=0x04000000` at `0x02000804` and the VCOUNT read
+  `0x04000006` at `0x02000808`. Differential:
+  `insns=79/78 fault_pc=0x02000964 fault_state=PASS ... [fault-parity] PASS`.
+- The run reaches the TCM setup: the guest programs DTCM base `0x027E0000`
+  (`mcr p15,c9,c1,0`) and puts the stack there (`sp=0x027E3B7C`). The host bus is
+  main RAM plus the I/O page, so the first DTCM access stops it. **Next blocker:
+  model DTCM and ITCM as real windows** (the guest also writes `0x0200002D` for
+  ITCM at `0x02000000`), with the reference bus given the same windows.
+- ROM search for `0x020CAD04` (`tools/m2/find_ref.py`, which reports literal words
+  at any offset, ARM `b`/`bl`, Thumb `b`/`bl` pairs and `ldr pc` literals):
+  `arm9.bin` (base `0x02000000`), `itcm.bin` (`0x01FF8000`) and all overlay files
+  (`0x02153C60`): **no literal and no branch**, raw or segment-relative. So the
+  address is not named in the image as data or as a branch target; only the entry
+  run or a computed pointer can reach it.
+- Bench on `0x020009D8`, `--bench 500`, three runs before the change: bank
+  `200595 / 195686 / 225727` insn/s (median 200595, spread 13%), reference
+  `162530 / 160521 / 188474`. The 1,041-instruction loop costs about 5.2 ms per
+  rep, and the harness's 4 MiB FNV snapshot hash is almost all of it. The CTR-366
+  line that called the reference figure a floor was wrong in the same way: the
+  bank figure contained a hash too. **The 195,384 figure is withdrawn as a guest
+  rate.**
+- Change: `--bench` turns the snapshot hash off inside the timed loops and takes
+  one hash after them (`bench hashed=off (timed) mem_hash=0xFE4E4973`). Three
+  runs after: per rep 231 / 239 / 190 µs, setup 200 / 242 / 190 µs, guest
+  31 / -3 / -7 µs. The run is about 23x cheaper, but the guest part is now below
+  the method's noise floor (two runs negative), so no instruction rate is
+  claimed. A dispatch change was not made: the fixture logs `dispatches=0`, so a
+  lookup change has no basis here.
+- Coverage, re-derived. Static emit, `emitted_coverage.py --bank
+  build/bank/reset-both`: 655 ARM9 functions / 62,740 B = **6.306%**, 38 ITCM
+  functions / 5,596 B, together **68,336 B = 6.869%** of 994,912 B. This counts
+  emitted bytes, not functions that ran. **Executed** this turn: the entry run
+  (79 instructions, stops on DTCM) and the loop (1,041, returns). Earlier runs:
+  `0x020C9C0C` (6, returns), `0x020CAD04` (49, then leaves the bank). The old
+  `insns=1/1 [executed]` at `0x020C9BF8` is withdrawn from every coverage
+  statement: it executed one `bx lr` and entered no function body.
+- Fixed a label bug found by these runs: `walk_take` compared the dispatch target
+  with `step.r[5]` instead of `step.r[14]` (the caller's LR), so the
+  `0x020CAD04` branch to zero was printed as `return-to-caller` with
+  `return_target=0`. It now reports `left-generated-bank` at `pc=0x00000000`
+  again, and the loop still reports a return to `0xDEADBEEF`.
+- All numbers here are host measurements. None of them is an ARM11 or speed claim.

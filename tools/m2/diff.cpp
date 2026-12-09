@@ -27,6 +27,8 @@
 #include "arm_decode.h"
 #include "interpreter.h"
 
+#include "dqix3ds/cp15.h"
+#include "dqix3ds/cp15_guest.h"
 #include "dqix3ds/cpu_abi.h"
 #include "dqix3ds/generated_runtime.h"
 #include "dqix3ds/guest_cpu.h"
@@ -309,6 +311,8 @@ namespace {
 
 FaultInfo g_fault;
 int g_walk_probe_flag = 0;
+// CTR-367: set only by `--bench`, around the timed loops.
+bool g_hash_off = false;
 
 void capture_fault(bool dispatch, uint32_t pc, uint32_t addr) {
     if (dispatch && g_walk_probe_flag != 0 && !g_fault.valid) {
@@ -802,7 +806,10 @@ Snapshot snapshot_of(const dq_guest_cpu *cpu, const uint8_t *mem,
         out.r[i] = cpu->r[i];
     }
     out.cpsr = cpu->cpsr;
-    out.mem_hash = memory_hash(mem);
+    // CTR-367: the 4 MiB FNV hash is evidence, not guest work. `--bench` turns it
+    // off inside the timed loop and hashes once afterwards, so the reported rate
+    // is the guest's instructions and not the harness reading 4 MiB.
+    out.mem_hash = g_hash_off ? 0u : memory_hash(mem);
     out.insns = static_cast<unsigned>(g_insn_count[0]);
     out.failure = failure;
     out.completed = failure == nullptr;
@@ -818,6 +825,32 @@ namespace {
 // instruction is abandoned instead of reading wrapped bytes.
 struct OutOfWindow {
     uint32_t addr;
+};
+
+// CTR-367: the guest ARM946E-S CP15 file (include/dqix3ds/cp15_guest.h), one
+// copy per engine. The bridge had no resolver, so its first `mrc p15` recorded
+// DQ_RUNTIME_FAULT_UNIMPLEMENTED, while the reference bus's default answer is 0
+// and the run continued: two different machines from the first coprocessor
+// access. Both sides now ask the same documented model, each with its own state.
+dq_guest_cp15 g_cp15_bridge;
+dq_guest_cp15 g_cp15_ref;
+bool g_cp15_installed = false;
+
+void reset_cp15() {
+    dq_guest_cp15_init(&g_cp15_bridge);
+    dq_guest_cp15_init(&g_cp15_ref);
+    if (!g_cp15_installed) {
+        g_cp15_installed = dq_guest_cp15_install(&g_cp15_bridge);
+        if (!g_cp15_installed) {
+            std::fprintf(stderr, "cp15: guest model not installed\n");
+        }
+    }
+}
+
+// A refused CP15 encoding stops the reference the same way the bridge stops: no
+// value is invented, and the run is named instead of silently continuing.
+struct Cp15Refused {
+    const char *detail;
 };
 
 struct RefBus final : armv4t::Bus {
@@ -837,6 +870,42 @@ struct RefBus final : armv4t::Bus {
         return mem->data() + (addr - kMainBase);
     }
     uint8_t read8(uint32_t addr) override { return *at(addr); }
+
+    // CTR-367: the same guest CP15 model the bridge uses, with its own state, so
+    // an MRC gets the same answer on both sides.
+    uint32_t coproc_read(uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm,
+                         uint32_t op2) override {
+        dq_cp15_access access{};
+        access.kind = DQ_CP15_READ;
+        access.cp = cp;
+        access.op1 = op1;
+        access.crn = crn;
+        access.crm = crm;
+        access.op2 = op2;
+        uint32_t value = 0;
+        const char *detail = nullptr;
+        if (dq_guest_cp15_access(&g_cp15_ref, &access, &value, &detail) !=
+            DQ_CP15_OK) {
+            throw Cp15Refused{detail};
+        }
+        return value;
+    }
+
+    void coproc_write(uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm,
+                      uint32_t op2, uint32_t value) override {
+        dq_cp15_access access{};
+        access.kind = DQ_CP15_WRITE;
+        access.cp = cp;
+        access.op1 = op1;
+        access.crn = crn;
+        access.crm = crm;
+        access.op2 = op2;
+        const char *detail = nullptr;
+        if (dq_guest_cp15_access(&g_cp15_ref, &access, &value, &detail) !=
+            DQ_CP15_OK) {
+            throw Cp15Refused{detail};
+        }
+    }
     uint16_t read16(uint32_t addr) override {
         uint16_t v;
         std::memcpy(&v, at(addr), 2);
@@ -864,6 +933,7 @@ bool g_base_ready = false;
 
 void prepare_bridge(const Plan &plan, const PlanStep &step) {
     g_fault = FaultInfo{};
+    reset_cp15();
     if (!g_base_ready) {
         base_memory(g_ram);
         g_base_cache.assign(g_ram, g_ram + sizeof g_ram);
@@ -963,6 +1033,9 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step) {
             failure = "reference address outside 4 MiB window";
             fault.valid = true;
             fault.addr = faulted.addr;
+        } catch (const Cp15Refused &refused) {
+            failure = "cp15 refused (reference)";
+            (void)refused;
         }
         if (failure) {
             fault.pc = pre.R[15];
@@ -971,8 +1044,10 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step) {
             }
             fault.cpsr = ref_cpsr(pre);
             fault.mem_hash = 2166136261u;
-            for (size_t i = 0; i < kMainSize; ++i) {
-                fault.mem_hash = fnv1a(fault.mem_hash, mem[i]);
+            if (!g_hash_off) {
+                for (size_t i = 0; i < kMainSize; ++i) {
+                    fault.mem_hash = fnv1a(fault.mem_hash, mem[i]);
+                }
             }
             fault.valid = true;
             break;
@@ -986,8 +1061,10 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step) {
     }
     out.cpsr = ref_cpsr(cpu);
     out.mem_hash = 2166136261u;
-    for (size_t i = 0; i < kMainSize; ++i) {
-        out.mem_hash = fnv1a(out.mem_hash, mem[i]);
+    if (!g_hash_off) {
+        for (size_t i = 0; i < kMainSize; ++i) {
+            out.mem_hash = fnv1a(out.mem_hash, mem[i]);
+        }
     }
     out.insns = steps;
     out.failure = failure;
@@ -1175,7 +1252,9 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     g_walk_probe_flag = 1;
     g_walk_returned = false;
     g_walk_return_target = 0;
-    g_walk_return_pc = step.r[5];
+    // CTR-367: the caller's return address is LR (r14). This read r5, which no
+    // script defines, so a jump to 0 was reported as a return to the caller.
+    g_walk_return_pc = step.r[14];
     g_walk_dispatches = 0;
     const auto t0 = std::chrono::steady_clock::now();
     const Snapshot gen = run_bridge(plan, step);
@@ -1235,6 +1314,11 @@ int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
         return 2;
     }
     (void)run_bridge(plan, step);  // warm the pages and the dispatch table
+    // CTR-367: the snapshot hash is evidence about the final memory, not guest
+    // work. It runs once per rep before this change and cost about 5 ms for a
+    // 1,041-instruction fixture, so the old rate measured the hash. Time the
+    // guest with it off, then take one hash outside the timing as the evidence.
+    g_hash_off = true;
     // Setup is everything a run needs before the guest executes: the memory
     // image, the bus and the runtime bind, which rebuilds its dispatch table.
     const auto a = std::chrono::steady_clock::now();
@@ -1257,6 +1341,8 @@ int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
         ref = run_reference(plan, step);
     }
     const auto f = std::chrono::steady_clock::now();
+    g_hash_off = false;
+    const Snapshot evidence = run_bridge(plan, step);
 
     const double setup_ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count() / reps;
@@ -1273,6 +1359,8 @@ int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
                 guest_ns, guest_ns > 0.0 ? gen.insns / (guest_ns / 1e9) : 0.0,
                 ref_ns, ref_ns > 0.0 ? ref.insns / (ref_ns / 1e9) : 0.0,
                 gen.completed || gen.failure ? "observed" : "observed");
+    std::printf("bench hashed=off (timed) mem_hash=0x%08X (one run, untimed)\n",
+                evidence.mem_hash);
     return 0;
 }
 

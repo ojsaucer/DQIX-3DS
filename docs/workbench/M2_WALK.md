@@ -187,3 +187,77 @@ memory hash, so it is a floor, not a fair race.
 The negative control had to change: a register-seed perturbation is vacuous when
 the fixture overwrites that register in its first instruction. The control now
 perturbs the entry, `r2` and `r13`, and reports `detected=YES` on this fixture.
+
+## CTR-367: the real ARM9 entry, and a rate that was the harness
+
+`build/tmp/extract-usa/arm9/arm9.yaml` gives `base_address: 0x02000000` and
+`entry_function: 0x02000800`, so the walk can start where the ROM starts instead
+of in a guessed function:
+
+```
+PATH=build/tmp/py:$PATH DQIX_WALK=1 bash scripts/check_m2_diff.sh \
+    --bank build/bank/reset-both \
+    --arm9 build/tmp/extract-usa/arm9/arm9.bin \
+    --script tools/m2/scripts/entry-walk.dqs
+```
+
+The first run stopped at instruction 7 with `reason=undefined-or-unimplemented`.
+The cause was in the harness, not the guest: it had no CP15 resolver, so
+`mrc p15,0,r0,c1,c0,0` at `0x02000AB0` recorded `DQ_RUNTIME_FAULT_UNIMPLEMENTED`,
+while the reference bus's default answer is 0 and it ran on. Two different
+machines from that instruction. `tools/m2/diff.cpp` now binds
+`dq_guest_cp15_*` (one state per engine, reset per run) and the reference bus
+asks the same model, so a refused encoding stops both by name.
+
+After that change:
+
+```
+walk[0] entry=0x02000800 insn0=0xE3A0C301 reason=bus fault insns=79
+        pc=0x02000968 lr=0x02000878 r0=0x00000000 sp=0x027E3B7C
+        fault_pc=0x02000964 fault_addr=0x027E0000
+io: write32 addr=0x04000208 value=0x04000000 pc=0x02000804
+io: read16  addr=0x04000006 value=0x0000     pc=0x02000808
+step[0]/0x02000800: ... fault_pc=0x02000964 fault_state=PASS
+        [fault-parity] both stopped at 0x02000964 (insn delta 1) PASS
+```
+
+So the real entry sets IME, reads VCOUNT, disables the caches and the MPU,
+programs DTCM at `0x027E0000` and ITCM at `0x02000000`, puts the stack in DTCM
+(`sp=0x027E3B7C`), and stops at the first DTCM access. The host bus has main RAM
+and the I/O page only. **The next work is DTCM and ITCM as real windows**, on
+both engines. The two engines stop at the same instruction with the same
+register, CPSR and memory state (79 vs 78 instructions, delta 1).
+
+## The rate in this document was the harness
+
+`bank_insn_per_s=195384` (CTR-366) is wrong as a guest rate. The 1,041-instruction
+loop took about 5.2 ms per rep, and almost all of it was the harness hashing
+4 MiB of RAM for the snapshot. `--bench` now turns that hash off inside the timed
+loop and takes one hash after it:
+
+```
+bench hashed=off (timed) mem_hash=0xFE4E4973 (one run, untimed)
+```
+
+Three runs before the change: 200595 / 195686 / 225727 insn/s (median 200595,
+spread 13%). Three runs after: per rep 231 / 239 / 190 µs, setup
+200 / 242 / 190 µs, guest 31 / -3 / -7 µs. The run is about 23x cheaper, but the
+guest part is now smaller than the method's noise (two runs negative), so **no
+instruction rate is claimed**. 195k instructions per second was a host
+measurement of this harness, not an ARM11 measurement, and it is withdrawn.
+
+## A label bug this exposed
+
+`walk_take` compared every dispatch target with `step.r[5]` instead of
+`step.r[14]`, the caller's LR. No script defines r5, so a branch to `0x00000000`
+matched the "return" test: the `0x020CAD04` chain printed `return-to-caller` with
+`return_target=0`. It now reports `left-generated-bank` at `pc=0x00000000`, and
+the loop fixture still reports a return to `0xDEADBEEF`.
+
+## Where a function can be reached from
+
+`tools/m2/find_ref.py ADDR FILE:BASE ...` lists literal words at any offset,
+segment-relative words, ARM `b`/`bl`, Thumb `b`/`bl` pairs and `ldr pc`
+literals. For `0x020CAD04` over `arm9.bin`, `itcm.bin` and every overlay:
+**no literal, no branch**. The address is named nowhere in the image, so the
+entry run or a computed pointer is the only way in.
