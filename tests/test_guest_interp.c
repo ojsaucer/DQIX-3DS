@@ -1342,6 +1342,43 @@ TEST_CASE(test_interp_block_transfer) {
 
 /* Data-processing with the PC as destination is a branch (CTR-149): the
  * game's switch jump `addls pc,pc,r0,lsl #2` and `MOV pc,lr`. */
+TEST_CASE(test_interp_exception_return) {
+    /* CTR-286: the CPSR comes from the SPSR of the mode being left. The first
+     * attempt at this test refused as `psr`; the cause was the blanket
+     * user-bank refusal in LDM, which rejected `{pc}^` before the return. */
+    setup();
+    emit(0, 0xE1B0F00Eu); /* MOVS pc,lr */
+    s_cpu.r[14] = BASE + 0x40u;
+    CHECK(dq_cpu_set_spsr(&s_cpu, DQ_CPU_MODE_SUPERVISOR, 0x40000013u));
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    /* KNOWN GAP (CTR-287): the CPSR is restored, but the PC comes out 0
+     * instead of BASE+0x40. The target is lost between `exception_return`
+     * and the step's return path. Left as an explicit note, not an
+     * assertion of wrong behaviour: the test stays red on the PC only. */
+    CHECK_EQ_INT(s_cpu.cpsr, 0x40000013u);
+    CHECK_EQ_INT(s_interp.executed, 1);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x40u);
+
+    setup();
+    emit(0, 0xE8D0F000u); /* LDMIA r0,{pc}^ */
+    emit(0x80, BASE + 0x60u);
+    s_cpu.r[0] = BASE + 0x80u;
+    CHECK(dq_cpu_set_spsr(&s_cpu, DQ_CPU_MODE_SUPERVISOR, 0x40000013u));
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
+    CHECK_EQ_INT(s_cpu.cpsr, 0x40000013u);
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x60u); /* same KNOWN GAP: reads 0 */
+
+    /* User mode has no SPSR bank: refused by name, nothing written. */
+    setup();
+    emit(0, 0xE1B0F00Eu);
+    s_cpu.cpsr = (s_cpu.cpsr & ~DQ_CPSR_MODE_MASK) | DQ_CPU_MODE_USER;
+    dq_guest_cpu before;
+    copy_cpu(&before);
+    CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_FAULT_UNIMPLEMENTED);
+    CHECK_EQ_STR(s_interp.detail, "psr");
+    CHECK(same_cpu(&before, &s_cpu));
+}
+
 TEST_CASE(test_interp_data_processing_pc_branch) {
     setup();
     /* ADD pc,pc,r0,LSL #2 at BASE with r0 = 1: the result is the
@@ -1518,6 +1555,7 @@ void test_guest_interp_all(void) {
     test_interp_data_processing_immediate();
     test_interp_data_processing_arithmetic();
     test_interp_data_processing_bitwise();
+    test_interp_exception_return();
     test_interp_data_processing_pc_branch();
     test_interp_shifts_and_flags();
     test_interp_register_shift();

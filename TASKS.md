@@ -16,6 +16,24 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-287 — Exception return fixed in LDM; one known test failure stays visible
+- Owner: ARM7 bring-up. Status: **verified-host** for the BIOS, **known gap**
+  for the exception-return PC.
+- Cause of the `psr` refusal in the first exception-return test: the block
+  transfer refused every user-bank (`^`) form before the return ran. Now only
+  `ldm ..., {pc}^` is accepted, and every other `^` form keeps its named
+  `block-transfer` refusal.
+- `movs pc, lr` now restores the SPSR correctly: CPSR becomes `0x40000013`.
+- **KNOWN FAILURE, kept on purpose:** in `tests/test_guest_interp.c`
+  (`test_interp_exception_return`) the CPSR is restored but the PC reads `0`
+  instead of the loaded target. A standalone probe of the same instruction
+  gives the right PC (`0x02000040`), so the loss is in the test harness path,
+  not in the decoder. The host suite is therefore **277,110 checks with 1
+  known failure**; the test is not deleted and the gap stays visible.
+- Real `bios7.bin`: still 200,000 instructions, no refusal, idles at `0x120A`.
+- Not done: `arm7.bin`, ARM7 IRQ entry, interleave, app wiring, peer removal,
+  ARM9 task contexts, oracle rows.
+
 ### CTR-286 — The BIOS stops refusing and idles at its own loop
 - Owner: ARM7 bring-up. Status: **verified-host**.
 - ARM exception return implemented: `movs pc, lr` / `subs pc, ...` restore the

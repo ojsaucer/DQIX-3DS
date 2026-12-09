@@ -1073,7 +1073,9 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
     }
-    if (user_bank ||
+    /* A user-bank transfer (`^`) is only in the subset for the exception
+     * return, `ldm ..., {pc}^`; every other user-bank form stays refused. */
+    if ((user_bank && !(load && (list & 0x8000u) != 0u)) ||
         (writeback && ((list >> rn) & 1u) != 0u)) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_BLOCK_TRANSFER),
