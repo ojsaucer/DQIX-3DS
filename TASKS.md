@@ -37,6 +37,30 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-314 — Extents re-derived by rule, not by hand (B, in progress)
+- New tool: `tools/ctr016/fix_seed_extents.py`. The rule is in the code, not in
+  a comment: decode forward word by word, note every `ldr rX,[pc,#imm]` literal,
+  stop at `pop {..,pc}` / `bx lr`, extend the end to cover the highest literal
+  the function refers to, follow a branch whose target is still inside the
+  function's own range (so a `b` to a shared tail is not read as an escape),
+  and drop a seed whose start lies inside another seed's derived extent.
+  `--slice START:END` keeps one coherent batch, so functions nobody reached keep
+  their recorded extent.
+- Measured effect in the frontier slice `0x020C8000-0x020CF000`: 36 extents
+  corrected, including `func_020c8cfc` `0x24 -> 0x60` by following its
+  `b 0x020c8d38`.
+- **The emit still refuses, on other functions.** After the frontier seeds were
+  added and re-derived, the finder now names `VectorizedInvertedMemcpy
+  0x020ca658 -> 0x020ca660`, `VectorizedMemset 0x020ca59c -> 0x020ca5a4` and
+  `NitroVM_QueueCommand 0x020cc0a8 -> 0x020cc0f0`, i.e. branches to the next
+  instruction or a later block that the derived extent stops short of. The
+  manifest was reverted again under the fail-safe rule, so no unbuildable
+  manifest is saved and `build/bank/reset-both` still holds the old bank.
+- Next step, named: in the same tool, when the walk ends, extend to the last
+  branch target seen before the terminator (not only forward when it is beyond
+  `end`), which covers a `b` to the very next word and a tail shared by several
+  returns; then re-run the frontier slice and the emit.
+
 ### CTR-313 — Coverage batch for `0x020C9BF8` refused by its own seed boundaries (B, blocked)
 - Attempted the batch from the new frontier and did not land it. Findings, each
   checked against the image and the emitter:
