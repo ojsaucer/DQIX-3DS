@@ -16,6 +16,25 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-296 — `0xFFFF0000` is a poison return address, set by the firmware on purpose
+- **The caller is found.** `0x023800E0` is `bx r1` (`E12FFF11`), and the
+  literals at `0x02380108` give the whole sequence:
+  - `0x23800CC` `ldr r1,=0x0380FFFC`; `ldr r0,=0x037FB4BC`; `str r0,[r1]` —
+    installs the IRQ handler pointer.
+  - `0x23800D8` `ldr r1,=0x037F8000`; `0x23800DC` `ldr lr,=0xFFFF0000`;
+    `0x23800E0` `bx r1` — **jumps one way into `0x037F8000` with `lr` set to
+    `0xFFFF0000` as a poison return address.**
+- So `0xFFFF0000` is not a missing register or table: the firmware writes it
+  itself, on purpose, so that a return is a hard fault. Nothing needs modelling
+  for it.
+- What we lack is the bytes at `0x037F8000` (WRAM). The firmware expects its
+  ARM7 idle/main loop to be there; our dump shows data (`30433001 E0B00000 …`),
+  so the code that should occupy it was never written by our BIOS run, which
+  idles at `pc 0x120A` after 200,000 instructions.
+- Nothing was modelled: the remaining item is BIOS-written WRAM content, and the
+  next step is to find which BIOS routine writes the loop to `0x037F8000`
+  (melonDS serves that address from shared/ARM7 WRAM, `NDS.cpp:2650-2662`).
+
 ### CTR-295 — `0xFFFF0000`: the mirror is faithful; the IRQ pointer is set
 - **Dump taken at the stop** (`0x037F8080`-`0x037F80C0`): `30433001 E0B00000
   E0B13083 30433001 ... E21C3102 12600000 E21C3001 12611000 E12FFF1E`. The
