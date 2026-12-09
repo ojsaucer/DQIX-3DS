@@ -16,6 +16,20 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-289 — The ARM7 loop identified: it is crt0's BSS clear, and it hangs
+- Owner: ARM7 bring-up. Status: **verified-host**, blocker named.
+- `arm7.bin` at `0x02380000` is ARM state. Its first instructions are crt0:
+  `mov ip,#0x04000000` / `str ip,[ip,#0x208]` (IME = 0), then a zero-fill loop
+  `0x2380028 cmp r1,r2` / `0x238002C blt` / `0x2380034 stmia r1!,{r0}` /
+  `0x2380038 blt 0x2380028`, clearing `0x03800000` up to `0x0380FF00`
+  (literals at `0x023800E8`), then `msr CPSR_c,#0x13` and the mode stacks.
+- **It never finishes that loop: 3,000,000 instructions and the PC still
+  samples inside it**, so `IME`, `IE`, `IF`, IPCSYNC and the send FIFO stay
+  zero. It is not yet waiting on the ARM9 — it is stuck in our own STM
+  writeback or compare. That is the bug to fix next, and it is small.
+- No runtime wiring this turn: the app still does not create the ARM7 core, so
+  the Azahar digest is unchanged and no criterion moves.
+
 ### CTR-288 — `arm7.bin` runs in the second core; shared clock added
 - Owner: ARM7 bring-up. Status: **verified-host** for the run, **implemented-unverified**
   for the clock, not wired into the app.
