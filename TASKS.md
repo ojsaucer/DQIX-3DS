@@ -1742,3 +1742,22 @@ Nothing external. A hardware run needs the owner to install the current CIA.
 - No new CIA uploaded: the photo for build 7be49adc has not arrived, so the card
   keeps that one build.
 
+### CTR-344 / CTR-345 - Exit path restores state; permutation verdicts by name (C)
+- Exit now prints one step per action and gives back what the view took, in
+  reverse order: `stop drawing`, `render target delete entered/returned`, `top
+  screen format restored`, `console restored`, `view returned to menu`. Then
+  src/ctr/main.c leaves through `aptExit()` -> `gfxExit()` -> `return 0`, each
+  printed as `exit step: ...`.
+- The two triangle variants now print `verdict 0x210: frame submitted (orange)`
+  and `verdict 0x0/0x1: frame submitted (green)`, or `NO frame (begin refused)`.
+- No third "no attributes" variant: the PICA200 has no vertex-ID input, so a draw
+  with no attributes cannot produce three distinct positions. The magenta clear
+  is the true no-attribute lower bound and it passes on hardware.
+- Limitation, stated plainly: a CPU exception during teardown cannot be caught in
+  libctru, so the fallback covers returned failures (target delete, missing
+  target), not a hardware fault.
+- Host: 277,192 checks, 0 failures. The exit steps and verdicts are CTR-only.
+- Build 5,712,320 B, sha256
+  888e75e5809be456856fb172d3ce9f632cb5746d99dcb19a7366dbc69602aa79. Upload
+  attempt returned 000; card may still hold 7be49adc until the server answers.
+

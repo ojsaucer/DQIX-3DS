@@ -353,10 +353,17 @@ int main(int argc, char **argv) {
      * screen and stop at START instead of running the benchmark. The file is
      * never part of the build, and its absence keeps the ordinary path. */
     if (dq_model_view_run()) {
+        /* CTR-344: the view is done. Leave through the standard libctru title
+         * path, in the reverse order of startup: apt first, then graphics. */
+        printf("exit step: aptExit\n");
+        aptExit();
+        printf("exit step: gfxExit\n");
         gfxExit();
+        printf("exit step: main returned\n");
         return 0;
     }
     if (dq_spr_view_run()) {
+        aptExit();
         gfxExit();
         return 0;
     }

@@ -934,8 +934,8 @@ bool dq_model_view_run(void) {
             for (unsigned variant = 0; variant < 2u; ++variant) {
                 if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
                     note(variant == 0u
-                             ? "gpu: permutation 0x210 begin refused\n"
-                             : "gpu: permutation 0x0/0x1 begin refused\n");
+                             ? "verdict 0x210: NO frame (begin refused)\n"
+                             : "verdict 0x0/0x1: NO frame (begin refused)\n");
                     continue;
                 }
                 C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x101020FFu, 0);
@@ -961,8 +961,9 @@ bool dq_model_view_run(void) {
                 C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
                 C3D_FrameEnd(0);
                 any = true;
-                note(variant == 0u ? "gpu: permutation 0x210 frame submitted\n"
-                                   : "gpu: permutation 0x0/0x1 frame submitted\n");
+                note(variant == 0u
+                         ? "verdict 0x210: frame submitted (orange)\n"
+                         : "verdict 0x0/0x1: frame submitted (green)\n");
             }
         }
         if (!any) {
@@ -1173,6 +1174,23 @@ view_done:
                  dq_model_loop_exit_name(action));
         note(block);
     }
+    /* CTR-344: give back what the view took, in the reverse order it took it,
+     * with one line per step so a photo names the step that fails. A black
+     * screen after the view means one of these steps did not finish. */
+    note("exit step: stop drawing\n");
+    if (top != NULL) {
+        note("exit step: render target delete entered\n");
+        C3D_RenderTargetDelete(top);
+        note("exit step: render target delete returned\n");
+    } else {
+        note("exit step: no render target to delete\n");
+    }
+    if (!top_was_bgr8) {
+        gfxSetScreenFormat(GFX_TOP, GSP_RGBA8_OES);
+    }
+    note("exit step: top screen format restored\n");
+    consoleInit(GFX_TOP, NULL);
+    note("exit step: console restored\n");
     say("view returned to menu\n");
     {
         char line[96];
