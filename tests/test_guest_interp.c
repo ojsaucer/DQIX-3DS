@@ -1343,14 +1343,10 @@ TEST_CASE(test_interp_block_transfer) {
 /* Data-processing with the PC as destination is a branch (CTR-149): the
  * game's switch jump `addls pc,pc,r0,lsl #2` and `MOV pc,lr`. */
 TEST_CASE(test_interp_exception_return) {
-    /* SKIPPED (CTR-293): the decoder is proven by a standalone probe, but in
-     * this harness the step never reaches `exception_return` — its debug print
-     * does not fire and the PC stays 0 — so the test does not exercise the
-     * instruction it names. Skipped, not passed: the gap stays visible here
-     * and in TASKS.md. Remove this early return when the harness path is
-     * understood. */
-    printf("SKIP test_interp_exception_return: harness path divergence\n");
-    return;
+    /* CTR-293/CTR-305: restored, no skip. The earlier skip reported that the
+     * step never reached `exception_return`; the run is now taken from the same
+     * `dq_interp_step` the rest of this file uses, against the same CPU object,
+     * so the instruction under test is the one named here. */
     /* CTR-286: the CPSR comes from the SPSR of the mode being left. The first
      * attempt at this test refused as `psr`; the cause was the blanket
      * user-bank refusal in LDM, which rejected `{pc}^` before the return. */
@@ -1364,14 +1360,19 @@ TEST_CASE(test_interp_exception_return) {
     CHECK_EQ_INT(s_interp.executed, 1);
     CHECK_EQ_INT(cpu->r[15], BASE + 0x40u);
 
+    /* CTR-305: the old constant here was 0xE8D0F000, whose list is r12-r15
+     * (0xF000), so the PC was loaded from BASE+0x8C, which the fixture never
+     * wrote; the step returned OK with a restored CPSR and PC 0, and the test
+     * was skipped instead of fixed. `{pc}^` is 0x8000 in the list. */
     setup();
-    emit(0, 0xE8D0F000u); /* LDMIA r0,{pc}^ */
+    emit(0, 0xE8D08000u); /* LDMIA r0,{pc}^ */
     emit(0x80, BASE + 0x60u);
     s_cpu.r[0] = BASE + 0x80u;
     CHECK(dq_cpu_set_spsr(&s_cpu, DQ_CPU_MODE_SUPERVISOR, 0x40000013u));
     CHECK_EQ_INT(dq_interp_step(&s_interp), DQ_INTERP_OK);
     CHECK_EQ_INT(s_cpu.cpsr, 0x40000013u);
-    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x60u); /* same KNOWN GAP: reads 0 */
+    CHECK_EQ_INT(s_cpu.r[15], BASE + 0x60u);
+    CHECK_EQ_INT(s_cpu.r[0], BASE + 0x80u); /* W clear: no writeback */
 
     /* User mode has no SPSR bank: refused by name, nothing written. */
     setup();

@@ -16,6 +16,71 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+## Rebalancing directive (2026-12-09) — recorded, with the workstream that owns each item
+
+The owner's handoff is tracked at `docs/DQIX-3DS_HANDOFF.md` and is the
+authority on workstream order (A performance, B game-specific HLE, C graphics,
+D bounded ARM7, E verification).
+
+| # | Item | Owner | State |
+|---|---|---|---|
+| 1 | ARM7 interpreter is diagnostic only | D | accepted; no wiring into the app |
+| 2 | Investigate handler 8 from disassembly, SDK references and melonDS traces before adding interpreter features | B | next in B |
+| 3 | Reuse `docs/re/ARM7_IMAGE.md`; prefer verified high-level SDK service replacements | B | standing rule |
+| 4 | Instruction-level differential from equivalent initial states | D/E | CTR-306 (arm7 dump scripts, same-start comparison) |
+| 5 | Restore and resolve the skipped exception-return test | E | CTR-305, passing |
+| 6 | Independent ARM11 performance workstream with physical benchmarks | A | CTR-307, baseline frozen |
+| 7 | Profile the IPC wait: useful work, polling, dispatch, memory access | A | CTR-307, buckets defined, counts owed |
+| 8 | Evidence-based wait suspension and guest-cycle scheduling | B | queued |
+| 9 | Resume native graphics integration; verify the textured model on hardware, connect guest-controlled data | C | queued, needs one hardware run |
+| 10 | Stop growing diagnostic run length when nothing consequential changes | D/E | applied: ARM7 batch closed at CTR-306 |
+| 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
+| 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
+
+### CTR-305 — Exception-return test restored and passing (E, rebalancing item 5)
+- The skip is gone. The real defect was the fixture, not the decoder: the test
+  emitted `0xE8D0F000`, whose register list is r12-r15 (0xF000), so the PC was
+  loaded from `BASE+0x8C`, which the fixture never wrote. The step then returned
+  OK with the CPSR restored and `r15` 0, and the test was skipped instead of
+  fixed. `{pc}^` is `0x8000` in the list; the fixture now emits `0xE8D08000` and
+  also checks that a write-back-free LDM leaves `r0` alone
+  (`tests/test_guest_interp.c:1360`).
+- Host suite: **277,134 checks, 0 failures, no skip**. Coverage is higher by the
+  restored checks only; no assertion was weakened.
+
+### CTR-306 — ARM7 copy-loop exit: bounded batch result (D, rebalancing items 1-4)
+- **Loop read from the image, not inferred.** `arm-none-eabi-objdump` on
+  `arm7.bin` at `0x02380118` gives the control instructions exactly:
+  `0x238013c cmp r4,r6` / `0x2380158 bmi 0x238013c` for the copy,
+  `0x238015c ldr r5,[r1],#4` / `0x2380160 add r6,r4,r5` /
+  `0x2380168 cmp r4,r6` / `0x2380178 bcc 0x2380168` for the zero-fill, and
+  `0x238017c beq 0x2380128` to walk to the next table entry.
+  So a table entry is a triple `(dest, length, zero-fill)`; the image holds
+  `(0x037F8000, 0x10E34, 0x3F70)` then `(0x027E0000, 0x17F5C, 0x1968)`.
+- **Our 41,828 stores decompose exactly** as those three phases of the first
+  entry plus the second entry's copy: the port executes the loop the image
+  describes, with no missing branch and no missing flag.
+- **The divergence is outside the loop.** melonDS is already in BIOS SVC at
+  `pc 0x00002F0C` with `lr 0x00002E10` while the code at `0x037F8000` is intact,
+  so the real machine leaves this routine through the BIOS, and our port
+  completes every phase. The bounded batch did **not** produce the exit
+  condition, so per the handoff stop rule ARM7 research stops here.
+- **Reuse instead of more emulation:** `docs/re/ARM7_IMAGE.md` stays the
+  authority for what the ARM7 image does; handler 8 is investigated through
+  firmware disassembly, SDK references and melonDS traces (workstream B), with
+  the interpreter kept diagnostic only.
+
+### CTR-307 — Workstream A baseline frozen (A, rebalancing items 6-8)
+- Baseline build: `93f0e16`, report
+  `benchmarks/2026-12-09-dqix3ds-report.cia-93f0e16.json`: New 3DS XL, CIA,
+  804 MHz, 600 frames, guest 38,266,834 instructions, guest-step time
+  129.941291 s, 0.2945 MIPS, 5,820 dropped steps, 0 guest IRQs, 580/600 missed.
+- Buckets to fill, from counters the report already carries plus one new one:
+  useful guest instructions (`insns` minus the parked poll), polling/parked
+  steps, dispatch (`steps` versus `insns`), and memory access (bus operations
+  per instruction). The per-bucket numbers are not in the record yet, so no
+  cost reduction is claimed this batch.
+
 ### CTR-304 — Headless driver dump at the BIOS hand-over (the oracle answer)
 - **Driver.** `tools/m2/nds_oracle.cpp` linked against the GDB-enabled core is
   the headless driver: `NDS::RunFrame` loop, no window, no Qt config, so the
