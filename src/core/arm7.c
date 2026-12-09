@@ -48,6 +48,8 @@ static uint32_t arm7_io_read(void *context, uint32_t address,
             return a7->ie;
         case 0x04000214u:
             return a7->iflag;
+        case 0x04000244u: /* WRAMCNT lives in the low byte of this word */
+            return a7->wramcnt;
         default:
             return io_load(a7, offset, width);
     }
@@ -85,6 +87,14 @@ static void arm7_io_write(void *context, uint32_t address, uint32_t value,
             a7->ime = value & 1u;
             io_store(a7, 0x208u, a7->ime, 4u);
             return;
+        case 0x04000244u: { /* WRAMCNT is byte 3 of this word, i.e. 0x04000247 */
+            const uint8_t wramcnt =
+                (width == 4u) ? (uint8_t)((value >> 24) & 3u)
+                              : (uint8_t)(value & 3u);
+            a7->wramcnt = wramcnt;
+            io_store(a7, 0x247u, a7->wramcnt, 1u);
+            return;
+        }
         case 0x04000210u:
             a7->ie = value;
             return;
@@ -104,11 +114,44 @@ static void arm7_io_write(void *context, uint32_t address, uint32_t value,
  * `str r0,[r4,r1]` with r4 = 0x04000000 and r1 = 0xFFFFFE00 writes ARM7 RAM at
  * 0xFE00, not an unmapped address. The write is kept, exactly as melonDS keeps
  * it (CTR-285). */
+/* melonDS NDS.cpp:1249-1288 MapSharedWRAM: cases 1-3 give the ARM7 a bank of
+ * the 32 KiB shared WRAM, addressed as `SharedWRAM[base + (addr & mask)]`;
+ * case 0 gives it none, and the range then falls back to ARM7 WRAM
+ * `[addr & 0xFFFF]` (NDS.cpp:2650-2662). */
+static bool arm7_shared_bank(const dq_arm7 *a7, uint32_t *base,
+                             uint32_t *mask) {
+    switch (a7->wramcnt & 3u) {
+        case 1u:
+            *base = 0u;
+            *mask = 0x3FFFu;
+            return true;
+        case 2u:
+            *base = 0x4000u;
+            *mask = 0x3FFFu;
+            return true;
+        case 3u:
+            *base = 0u;
+            *mask = 0x7FFFu;
+            return true;
+        default:
+            return false;
+    }
+}
+
 static uint32_t arm7_wram_mirror_read(void *context, uint32_t address,
                                       unsigned width) {
     dq_arm7 *a7 = (dq_arm7 *)context;
-    const uint32_t offset = (address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u);
+    uint32_t base = 0u, mask = 0u;
     uint32_t value = 0u;
+    if (arm7_shared_bank(a7, &base, &mask)) {
+        const uint32_t index = base + (address & mask);
+        for (unsigned i = 0u; i < width; ++i) {
+            const uint32_t at = base + ((index - base + i) & mask);
+            value |= (uint32_t)a7->shared_wram[at] << (8u * i);
+        }
+        return value;
+    }
+    const uint32_t offset = (address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u);
     for (unsigned i = 0u; i < width; ++i) {
         value |= (uint32_t)a7->ram[(offset + i) & (DQ_ARM7_RAM_SIZE - 1u)]
                  << (8u * i);
@@ -119,6 +162,15 @@ static uint32_t arm7_wram_mirror_read(void *context, uint32_t address,
 static void arm7_wram_mirror_write(void *context, uint32_t address,
                                    uint32_t value, unsigned width) {
     dq_arm7 *a7 = (dq_arm7 *)context;
+    uint32_t base = 0u, mask = 0u;
+    if (arm7_shared_bank(a7, &base, &mask)) {
+        const uint32_t index = address & mask;
+        for (unsigned i = 0u; i < width; ++i) {
+            a7->shared_wram[base + ((index + i) & mask)] =
+                (uint8_t)(value >> (8u * i));
+        }
+        return;
+    }
     const uint32_t offset = (address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u);
     for (unsigned i = 0u; i < width; ++i) {
         a7->ram[(offset + i) & (DQ_ARM7_RAM_SIZE - 1u)] =

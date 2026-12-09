@@ -63,6 +63,10 @@ typedef struct dq_arm7 {
     /* 0x04000000-0x04000FFF: plain storage for every register the boot path
      * touches, with the IPC, IRQ and FIFO registers decoded in software. */
     uint8_t io[DQ_ARM7_IO_SIZE];
+    /* Shared WRAM (32 KiB) and the WRAMCNT byte that decides who sees it
+     * (melonDS NDS.cpp:1249-1288 MapSharedWRAM). */
+    uint8_t shared_wram[0x8000];
+    uint8_t wramcnt;
     uint32_t ie;   /* 0x04000210 */
     uint32_t iflag;/* 0x04000214, a write of 1 acknowledges a bit */
     uint32_t ime;  /* 0x04000208 */

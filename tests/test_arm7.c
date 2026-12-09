@@ -142,10 +142,30 @@ TEST_CASE(test_arm7_wram_mirror_is_arm7_ram) {
     CHECK(back == 0x0BADF00Du);
 }
 
+TEST_CASE(test_arm7_shared_wram_split) {
+    static dq_arm7 a7;
+    CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
+    /* melonDS NDS.cpp:1281-1288 case 3: the ARM7 owns all 32 KiB. */
+    CHECK(dq_bus_write8(&a7.bus, 0x04000247u, 3u));
+    CHECK_EQ_INT(a7.wramcnt, 3u);
+    CHECK(dq_bus_write32(&a7.bus, 0x037F8000u, 0x11223344u));
+    uint32_t back = 0u;
+    CHECK(dq_bus_read32(&a7.bus, 0x037F8000u, &back));
+    CHECK_EQ_INT(back, 0x11223344u);
+    /* It is shared WRAM, not the private 64 KiB. */
+    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + 0x8000u, &back));
+    CHECK(back != 0x11223344u);
+    /* Case 0 (NDS.cpp:1260-1265) takes the bank away again. */
+    CHECK(dq_bus_write8(&a7.bus, 0x04000247u, 0u));
+    CHECK(dq_bus_read32(&a7.bus, 0x037F8000u, &back));
+    CHECK_EQ_INT(back, 0u);
+}
+
 void test_arm7_all(void) {
     test_arm7_ram_and_alias();
     test_arm7_runs_arm_and_stores();
     test_arm7_ipc_and_irq_registers();
     test_arm7_wram_mirror_is_arm7_ram();
+    test_arm7_shared_wram_split();
     test_arm7_real_bios_names_its_first_stop();
 }

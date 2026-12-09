@@ -16,6 +16,28 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-298 — Shared-WRAM split implemented; WRAMCNT is 0, so the run is unchanged
+- `arm7_wram_mirror_read`/`_write` (`src/core/arm7.c:107-160`) now honour
+  `WRAMCNT` exactly as `NDS.cpp:1249-1288`: case 0 → ARM7 WRAM `[addr & 0xFFFF]`
+  (`NDS.cpp:2650-2662`), case 1 → `SharedWRAM[0 + (addr & 0x3FFF)]`, case 2 →
+  `SharedWRAM[0x4000 + (addr & 0x3FFF)]`, case 3 → `SharedWRAM[addr & 0x7FFF]`.
+  The 32 KiB shared array and the `WRAMCNT` byte are in `include/dqix3ds/arm7.h`,
+  and `0x04000247` (byte 3 of `0x04000244`) is decoded in `arm7_io_write`.
+- New host test `test_arm7_shared_wram_split` (`tests/test_arm7.c:143`): with
+  `WRAMCNT 3` a write to `0x037F8000` lands in shared WRAM and **not** in the
+  private 64 KiB; with `WRAMCNT 0` the same address is private RAM again.
+  Host suite: **277,108 checks, 0 failures** (skip unchanged); CTR build links.
+- **The full image does not advance.** Same figures with the split in place:
+  **339,539 instructions**, stop `pc 0xFFFF0000`, result `bus`; `wramcnt=0`,
+  `IME 0`, `IE 0`, `IF 0`, IPCSYNC `0x0000`. Because the program never writes
+  `WRAMCNT`, the split changes nothing for this run: the stop address and the
+  instruction are identical to CTR-296.
+- Registration code still not reached: `0x0380918C` and the 16 words after it
+  are all zero, so handler 8 is not registered and no id list exists to read.
+- **Conclusion:** the shared-WRAM split was worth having for fidelity, but it
+  is not the cause of the `0xFFFF0000` stop. The cause is that `0x037F8000`
+  holds no loop when the program branches there.
+
 ### CTR-297 — After the BIOS the WRAM loop is empty, and the BIOS is not idle at `0x120A`
 - Measured right after 200,000 BIOS instructions, **before** `arm7.bin` is
   loaded: private 64 KiB `0x03800000`-`0x0380FFFF` is **all zeros**, including
