@@ -56,11 +56,11 @@ The single status line for the bank loop; everything else here is history.
   pairs with, and each with its own frame digest in Azahar (shape 0 takes
   `z028b_02` palette 1; shapes 1-5 take `z028b_00` palette 0). `verified-emulator`,
   not hardware.
-- **Last hardware report** `40203a7-dirty` (installed package, collected
-  2026-12-08 18:01): presentation `pass`, 600 frames, 3 missed, mean 17,488 µs,
-  max 367,577 µs. Guest `itcm-reset`, `pc 0x020D0F74`, **no fault**, 25 step
+- **Last hardware report** `40203a7-dirty`   (installed package, collected
+  2026-12-08 18:17, the icon-and-banner build): presentation `pass`, 600 frames,
+  3 missed, mean 17,488 µs, max 367,578 µs. Guest `itcm-reset`, `pc 0x020D0F74`, **no fault**, 25 step
   slices / 403,215 instructions / **2,376 dispatches** (`itcm-reset: 397`,
-  `arm9-reset: 1,978`) in an 852,685 µs slice, `irq 0`. The previous report
+  `arm9-reset: 1,978`) in an 853,943 µs slice, `irq 0`. The previous report
   (`dcc36de`) had 653 dispatches and stopped at `0x020CD5D4`, so the widened
   bank runs about 3.6x the dispatches to the same stop point with no fault. The
   smoke entry `0x0208D9E8` still faults with `dispatch` before any instruction
