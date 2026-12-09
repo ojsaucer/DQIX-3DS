@@ -2,6 +2,115 @@
 
 #include <string.h>
 
+/* 0x04000000-0x04000FFF and 0x04100000: the ARM7's own MMIO. Plain storage for
+ * most registers, decoded for the IPC, IRQ and FIFO ones the boot path uses
+ * (CTR-283). Nothing here invents a device: a register keeps what was written
+ * and the flags are derived from the FIFO state that actually exists. */
+
+static uint32_t io_load(const dq_arm7 *a7, uint32_t offset, unsigned width) {
+    uint32_t value = 0u;
+    for (unsigned i = 0u; i < width; ++i) {
+        value |= (uint32_t)a7->io[(offset + i) & (DQ_ARM7_IO_SIZE - 1u)] << (8u * i);
+    }
+    return value;
+}
+
+static void io_store(dq_arm7 *a7, uint32_t offset, uint32_t value,
+                     unsigned width) {
+    for (unsigned i = 0u; i < width; ++i) {
+        a7->io[(offset + i) & (DQ_ARM7_IO_SIZE - 1u)] =
+            (uint8_t)(value >> (8u * i));
+    }
+}
+
+static uint32_t arm7_io_read(void *context, uint32_t address,
+                            unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    const uint32_t offset = address - DQ_ARM7_IO_BASE;
+    switch (address & ~3u) {
+        case 0x04000180u: /* IPCSYNC: bits 0-3 received, 8-11 to send */
+            return io_load(a7, 0x180u, width);
+        case 0x04000184u: { /* IPCFIFOCNT */
+            uint32_t cnt = a7->fifo_enable ? 0x8000u : 0u;
+            if (a7->fifo_to_arm9_count == 0u) {
+                cnt |= 1u; /* send FIFO empty */
+            }
+            if (a7->fifo_from_arm9_count == 0u) {
+                cnt |= 0x100u; /* receive FIFO empty */
+            }
+            return cnt;
+        }
+        case 0x04000188u: /* send FIFO, write-only port: reads 0 */
+            return 0u;
+        case 0x04000208u:
+            return a7->ime;
+        case 0x04000210u:
+            return a7->ie;
+        case 0x04000214u:
+            return a7->iflag;
+        default:
+            return io_load(a7, offset, width);
+    }
+}
+
+static void arm7_io_write(void *context, uint32_t address, uint32_t value,
+                          unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    const uint32_t offset = address - DQ_ARM7_IO_BASE;
+    switch (address & ~3u) {
+        case 0x04000180u: /* only the send nibble is writable */
+            io_store(a7, 0x180u, (io_load(a7, 0x180u, 2u) & 0x00FFu) |
+                                   (value & 0x0F00u), 2u);
+            return;
+        case 0x04000184u:
+            if ((value & 0x8000u) != 0u) {
+                a7->fifo_enable = true;
+            } else {
+                a7->fifo_enable = false;
+            }
+            if ((value & 0x0008u) != 0u) {
+                a7->fifo_to_arm9_count = 0u;
+                a7->fifo_to_arm9_read = 0u;
+            }
+            io_store(a7, 0x184u, value & 0x0404u, 2u); /* recv-irq enable */
+            return;
+        case 0x04000188u: /* send FIFO: appended, never silently dropped */
+            if (a7->fifo_enable && a7->fifo_to_arm9_count < 8u) {
+                a7->fifo_to_arm9[(a7->fifo_to_arm9_read +
+                                  a7->fifo_to_arm9_count) % 8u] = value;
+                a7->fifo_to_arm9_count++;
+            }
+            return;
+        case 0x04000208u:
+            a7->ime = value & 1u;
+            io_store(a7, 0x208u, a7->ime, 4u);
+            return;
+        case 0x04000210u:
+            a7->ie = value;
+            return;
+        case 0x04000214u: /* write 1 acknowledges; there is no source yet */
+            a7->iflag &= ~value;
+            return;
+        default:
+            io_store(a7, offset, value, width);
+            return;
+    }
+}
+
+static uint32_t arm7_fifo_read(void *context, uint32_t address,
+                               unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    (void)address;
+    (void)width;
+    if (!a7->fifo_enable || a7->fifo_from_arm9_count == 0u) {
+        return 0u;
+    }
+    const uint32_t value = a7->fifo_from_arm9[a7->fifo_from_arm9_read % 8u];
+    a7->fifo_from_arm9_read++;
+    a7->fifo_from_arm9_count--;
+    return value;
+}
+
 bool dq_arm7_init(dq_arm7 *a7, const void *bios, uint32_t bios_size,
                   uint32_t entry) {
     if (a7 == NULL) {
@@ -34,6 +143,17 @@ bool dq_arm7_init(dq_arm7 *a7, const void *bios, uint32_t bios_size,
                                       bios_size, DQ_ARM7_BIOS_BASE)) {
             return false;
         }
+    }
+    /* The ARM7's own MMIO and the receive FIFO port. */
+    const dq_bus_io_region io = {DQ_ARM7_IO_BASE, DQ_ARM7_IO_SIZE,
+                                 arm7_io_read, arm7_io_write, a7};
+    if (!dq_bus_attach_io(&a7->bus, &io)) {
+        return false;
+    }
+    const dq_bus_io_region fifo = {DQ_ARM7_FIFO_BASE, 4u, arm7_fifo_read, NULL,
+                                   a7};
+    if (!dq_bus_attach_io(&a7->bus, &fifo)) {
+        return false;
     }
     if (!dq_cpu_init(&a7->cpu)) {
         return false;

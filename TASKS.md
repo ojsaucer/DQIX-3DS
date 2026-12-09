@@ -16,6 +16,24 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-283 — ARM7 MMIO mapped; the BIOS now reaches its own Thumb code
+- Owner: ARM7 bring-up. Status: **verified-host**.
+- The ARM7 bus now maps `0x04000000`-`0x04000FFF` and `0x04100000`: plain
+  storage for every register the boot path touches, decoded for IPCSYNC
+  (`0x04000180`), IPCFIFOCNT (`0x04000184`, enable/empty/clear-send), the send
+  FIFO port (`0x04000188`), the receive port (`0x04100000`), IME/IE/IF
+  (`0x04000208`/`0x04000210`/`0x04000214`, where a written 1 acknowledges).
+  FIFO words are kept, never dropped silently; empty flags come from the FIFO
+  that exists, not from a constant.
+- **Measured on the real `bios7.bin`: 33 instructions (was 5), stopping at
+  `pc 0x00002DB0` with `thumb-mode`.** The firmware has reached its Thumb code,
+  so Thumb decode and SWI are the next item, not more registers.
+- Host suite: 277,014 checks, 0 failures (`tests/test_arm7.c` now covers the
+  RAM alias, ARM execution, IPCSYNC, both FIFO directions, IE/IF/IME and the
+  real-BIOS stop).
+- Still not built: Thumb and SWI in the interpreter, IPC on the ARM9 side,
+  the 67/33.5 MHz interleave, ARM7 IRQ entry, ARM9 task contexts.
+
 ### CTR-282 — The ARM7 core exists and the real BIOS runs in it
 - Owner: ARM7 bring-up. Status: **verified-host** (synthetic program + real
   `bios7.bin`), no IPC, no interleave yet.

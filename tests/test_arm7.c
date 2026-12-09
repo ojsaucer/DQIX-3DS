@@ -74,8 +74,46 @@ TEST_CASE(test_arm7_real_bios_names_its_first_stop) {
     CHECK(a7.last_pc != 0u || a7.insns > 0u);
 }
 
+TEST_CASE(test_arm7_ipc_and_irq_registers) {
+    static dq_arm7 a7;
+    CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
+
+    /* IPCSYNC keeps the send nibble in bits 8-11. */
+    CHECK(dq_bus_write16(&a7.bus, 0x04000180u, 0x0A00u));
+    uint16_t sync = 0u;
+    CHECK(dq_bus_read16(&a7.bus, 0x04000180u, &sync));
+    CHECK(sync == 0x0A00u);
+
+    /* The send FIFO takes words only while enabled and reports not-empty. */
+    CHECK(dq_bus_write16(&a7.bus, 0x04000184u, 0x8000u));
+    CHECK(dq_bus_write32(&a7.bus, 0x04000188u, 0xDEADBEEFu));
+    CHECK(a7.fifo_to_arm9_count == 1u);
+    CHECK(a7.fifo_to_arm9[0] == 0xDEADBEEFu);
+    uint16_t cnt = 0u;
+    CHECK(dq_bus_read16(&a7.bus, 0x04000184u, &cnt));
+    CHECK((cnt & 1u) == 0u);
+
+    /* ARM9-to-ARM7 words come out of 0x04100000 and empty the FIFO. */
+    a7.fifo_from_arm9[0] = 0x12345678u;
+    a7.fifo_from_arm9_count = 1u;
+    uint32_t word = 0u;
+    CHECK(dq_bus_read32(&a7.bus, 0x04100000u, &word));
+    CHECK(word == 0x12345678u);
+    CHECK(a7.fifo_from_arm9_count == 0u);
+
+    /* IE keeps what was written; IF acknowledges a written 1. */
+    CHECK(dq_bus_write32(&a7.bus, 0x04000210u, 0x0000FFFFu));
+    CHECK(a7.ie == 0x0000FFFFu);
+    a7.iflag = 0xFu;
+    CHECK(dq_bus_write32(&a7.bus, 0x04000214u, 0x3u));
+    CHECK(a7.iflag == 0xCu);
+    CHECK(dq_bus_write32(&a7.bus, 0x04000208u, 1u));
+    CHECK(a7.ime == 1u);
+}
+
 void test_arm7_all(void) {
     test_arm7_ram_and_alias();
     test_arm7_runs_arm_and_stores();
+    test_arm7_ipc_and_irq_registers();
     test_arm7_real_bios_names_its_first_stop();
 }

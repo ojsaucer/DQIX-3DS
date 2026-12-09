@@ -36,6 +36,9 @@ extern "C" {
 #define DQ_ARM7_RAM_ALIAS 0x02380000u
 #define DQ_ARM7_BIOS_BASE 0x00000000u
 #define DQ_ARM7_ENTRY 0x02380000u
+#define DQ_ARM7_IO_BASE 0x04000000u
+#define DQ_ARM7_IO_SIZE 0x1000u
+#define DQ_ARM7_FIFO_BASE 0x04100000u
 /* ARM9 67 MHz to ARM7 33.5 MHz: one ARM7 cycle per two ARM9 cycles. */
 #define DQ_ARM9_CLOCK_HZ 67027968u
 #define DQ_ARM7_CLOCK_HZ 33513984u
@@ -50,6 +53,20 @@ typedef struct dq_arm7 {
     uint32_t entry;      /* where reset puts the PC */
     uint64_t insns;      /* instructions the interpreter executed */
     uint64_t cycles;     /* ARM7 cycles accounted by the caller */
+    /* 0x04000000-0x04000FFF: plain storage for every register the boot path
+     * touches, with the IPC, IRQ and FIFO registers decoded in software. */
+    uint8_t io[DQ_ARM7_IO_SIZE];
+    uint32_t ie;   /* 0x04000210 */
+    uint32_t iflag;/* 0x04000214, a write of 1 acknowledges a bit */
+    uint32_t ime;  /* 0x04000208 */
+    /* ARM7-to-ARM9 and ARM9-to-ARM7 FIFOs, one word each end. */
+    uint32_t fifo_to_arm9[8];
+    uint32_t fifo_to_arm9_count;
+    uint32_t fifo_to_arm9_read;
+    uint32_t fifo_from_arm9[8];
+    uint32_t fifo_from_arm9_count;
+    uint32_t fifo_from_arm9_read;
+    bool fifo_enable;
     /* What ended the last step, for the report: "ok", "stop", "budget",
      * "unimplemented: <name>", "bus: <name>". */
     const char *last_result;
