@@ -776,10 +776,10 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   tree (51 of 113 decoded models resolve a texture; the other 62 draw
   flat-colour materials with no pairing), and a second view (distance) of a
   second model rather than only `z077a_e2`.
-- Coverage roots: 54 unbanked pointer words cited inside the banked code still
-  point at real prologues (CTR-262 banked 9 of the 17 it started with). The next
-  batch takes the next group of those, one validated step each, and the emit now
-  refuses a bank whose runtime slots are undeclared (CTR-264).
+- Coverage roots: the scan found 71 unbanked pointer words cited inside the
+  banked code, 17 of them real prologues; CTR-262 banked 9 of those 17, so 8
+  prologue roots remain for the next batch. The emit now refuses a bank whose
+  runtime slots are undeclared (CTR-264).
 - A device run of the **645-function** package: `dist/dqix3ds-bank.cia`
   (5,648,832 B, sha256 `d2faf54a…`) **is on the card** — uploaded at 16:58 and
   read back over FTP with the same sha256. It is not installed or launched yet:
