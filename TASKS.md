@@ -16,6 +16,38 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-292 — Command 8 is a service id, not hardware; the 64 KiB load was truncating
+- Direction (Jay): the ARM7 interpreter is a diagnostic reference, not the
+  shipping path. No general-purpose DS emulator. High-level replacements must be
+  backed by original-game behaviour.
+- **Item 4, confirmed defect and fixed in the probe:** `arm7.bin` is 167,876 B
+  (`build/tmp/extract-usa/arm7/arm7.yaml`: base `0x02380000`, entry
+  `0x02380000`, autoload callback `0x02380188`), but the run loaded only
+  65,536 B. Loading the whole image takes the ARM7 from **73,969 to 339,539
+  instructions** before the next stop, so the truncation was breaking real
+  code, not just a statistic.
+- **Item 5, answered:** with main RAM separate from the private 64 KiB, crt0
+  zero-fills `0x03800000`-`0x0380FF00` while the image occupies
+  `0x02380000`-`0x023A8FC4`; the ranges do not overlap, and the run now leaves
+  that loop. The old self-overwrite was the alias bug and is gone.
+- **Item 1/2, what command 8 is:** it is not a hardware command. The ARM9's
+  `IsIPCCommandHandlerRegistered(8, 1)` tests handler id 8 in the other CPU's
+  registration mask (`docs/re/NDS_IO_MODEL.md:162-166`, setter at `0x020CAE24`,
+  table `0x021116A8`). It expects a bit, not a payload, so a truthful answer can
+  only come from the ARM7 registering handler 8 through its twin routine
+  (`0x02386B80` / `0x02386C48`, table in ARM7 WRAM `0x0380918C`).
+- The existing high-level model registers only ids 12 and 13
+  (`tests/test_ipc.c:127-132`), so it **cannot** answer 8 without fabricating a
+  bit, which the governing rules forbid. MelonDS supplies no command-8
+  semantics — it only moves FIFO words — so the answer must come from the ARM7
+  program itself.
+- Where that stands: the full-image run stops at `pc 0xFFFF0000` with a bus
+  refusal after 339,539 instructions, before the registration code runs, and
+  `IME`/IPCSYNC are still untouched. So the order is: get the ARM7 past
+  `0xFFFF0000`, read its registration call, then decide whether a high-level
+  handler for 8 is justified.
+- Host suite unchanged: 277,122 checks, 1 known failure.
+
 ### CTR-291 — Main-RAM window widened to melonDS's 16 MiB view
 - Owner: ARM7 bring-up. Status: **verified-host**.
 - The refusal at `0x02380198` was `strh r1,[r2]` with `r2 = 0x02FFFFFA`:
