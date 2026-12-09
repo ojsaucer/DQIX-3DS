@@ -1966,3 +1966,20 @@ configuration that has ever stalled is the project shader program.
 - 3dsx sha256 e35c63c8246d7c90251a8e987fadf2f0961ecb205931b737152f4bea1a1e9d98 on
   the card, cfg `shader=model perm=0`.
 
+### CTR-359 - Both shader fixes built; photo test written down (C)
+- (a) every uniform the program reads is written on every draw, `uvScale`
+  defaults to 1.0 and prints (`stage=... uvScale=1.0000`).
+- (b) new `src/gpulab/shaders/single.v.pica` with one matrix; `matrix=single` in
+  lab-cfg.txt makes the lab fold modelView into the projection with
+  `Mtx_Multiply` and bind that program. Both programs stay loaded.
+- `docs/workbench/GPU_LAB_PHOTO_TEST.md` holds the one photo test: run 1
+  `shader=model perm=0` (tests the uniform write), run 2 adds `matrix=single`
+  (tests the uniform block), how to read `centre=` without a photo, and what is
+  still unverified.
+- Lab 3dsx sha256 b023abd02ce1543c23dd5158d15baf8bd007219cce4be6c4cf57c8eff7116809.
+  Card upload failed this turn (timeout), so the card still holds e35c63c8 with
+  cfg `shader=model perm=0`, exactly as Jay left it.
+- Not done this turn: the diff.cpp inside-function stepping mode, the oracle
+  service comparison, and the host insn/s dispatch/s benchmark. They need the
+  runner sources read in full and are the next host-only work.
+

@@ -29,6 +29,7 @@
 
 #include "model_shbin.h"
 #include "example_shbin.h"
+#include "single_shbin.h"
 
 #define LAB_NOTE_PATH "sdmc:/3ds/dqix3ds/gpu-lab.txt"
 #define LAB_MODEL_PATH "sdmc:/3ds/dqix3ds/model.nsbmd"
@@ -45,6 +46,11 @@
 static u64 g_perm = 0x10u;
 static bool g_use_example;
 static bool g_perm_split; /* "01": position buffer 0, uv buffer 1 */
+static bool g_matrix_single; /* "matrix=single": one matrix, folded on the CPU */
+static shaderProgram_s g_sprog;
+static int g_sproj = -1;
+static int g_suv = -1;
+static bool g_single_ready;
 
 static void read_cfg(void) {
     FILE *fp = fopen(LAB_CFG_PATH, "rb");
@@ -65,6 +71,8 @@ static void read_cfg(void) {
         } else if (strncmp(line, "perm=0", 6u) == 0) {
             g_perm = 0u;
             g_perm_split = false;
+        } else if (strncmp(line, "matrix=single", 13u) == 0) {
+            g_matrix_single = true;
         }
     }
     fclose(fp);
@@ -163,9 +171,26 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C3D_Mtx identity;
     Mtx_Identity(&identity);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_proj, projection);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_mv,
+    if (g_matrix_single && g_single_ready) {
+        /* CTR-359: one matrix only. modelView is folded into the projection on
+         * the CPU, so the program reads a single sampler-free matrix. */
+        C3D_BindProgram(&g_sprog);
+        C3D_Mtx combined;
+        Mtx_Multiply(&combined, projection,
                      g_stage_model != NULL ? g_stage_model : &identity);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_sproj, &combined);
+        if (g_suv >= 0) {
+            const float scale =
+                g_stage_uv_scale != 0.0f ? g_stage_uv_scale : 1.0f;
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_suv, scale, scale, 0.0f, 0.0f);
+        }
+        lab_note("stage=%s matrix=single uv=%s", name,
+                 g_stage_uv_scale != 0.0f ? "texel" : "normalised");
+    } else {
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_proj, projection);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_mv,
+                         g_stage_model != NULL ? g_stage_model : &identity);
+    }
     if (g_bind_prog != NULL) {
         C3D_BindProgram(g_bind_prog);
     }
@@ -312,6 +337,23 @@ int main(int argc, char **argv) {
     g_u_uv = u_uv;
     lab_note("lab: program bound u_projection=%d u_modelView=%d uvScale=%d",
              u_proj, u_mv, u_uv);
+
+    /* CTR-359: build the single-matrix program too, so one launch can select it
+     * with `matrix=single` in lab-cfg.txt. Both programs stay loaded. */
+    DVLB_s *sdvlb = DVLB_ParseFile((u32 *)single_shbin,
+                                   (u32)(size_t)single_shbin_size);
+    if (sdvlb != NULL) {
+        shaderProgramInit(&g_sprog);
+        shaderProgramSetVsh(&g_sprog, &sdvlb->DVLE[0]);
+        g_sproj =
+            shaderInstanceGetUniformLocation(g_sprog.vertexShader, "projection");
+        g_suv = shaderInstanceGetUniformLocation(g_sprog.vertexShader, "uvScale");
+        g_single_ready = true;
+        lab_note("lab: single-matrix program ready u_projection=%d uvScale=%d",
+                 g_sproj, g_suv);
+    } else {
+        lab_note("lab: single-matrix shader failed to parse");
+    }
 
     C3D_Mtx identity;
     Mtx_Identity(&identity);

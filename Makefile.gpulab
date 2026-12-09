@@ -28,6 +28,8 @@ SHADER_SRC  := $(ROOTDIR)/src/ctr/shaders/model.v.pica
 SHADER_H    := $(BUILD)/model_shbin.h
 EXAMPLE_SRC := $(ROOTDIR)/src/gpulab/shaders/example.v.pica
 EXAMPLE_H   := $(BUILD)/example_shbin.h
+SINGLE_SRC  := $(ROOTDIR)/src/gpulab/shaders/single.v.pica
+SINGLE_H    := $(BUILD)/single_shbin.h
 
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS      := -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) \
@@ -47,7 +49,7 @@ OBJS        := $(patsubst $(ROOTDIR)/%.c,$(BUILD)/%.o,$(SRCS))
 .PHONY: all clean
 all: $(DIST)/$(TARGET).3dsx
 
-$(BUILD)/%.o: $(ROOTDIR)/%.c $(SHADER_H) $(EXAMPLE_H)
+$(BUILD)/%.o: $(ROOTDIR)/%.c $(SHADER_H) $(EXAMPLE_H) $(SINGLE_H)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -61,6 +63,12 @@ $(EXAMPLE_H): $(EXAMPLE_SRC) $(ROOTDIR)/tools/emit_shbin_header.py
 	$(PICASSO) -o $(BUILD)/example.shbin $<
 	$(PYTHON) $(ROOTDIR)/tools/emit_shbin_header.py $(BUILD)/example.shbin $@
 	@sed -i 's/model_shbin/example_shbin/g' $@
+
+$(SINGLE_H): $(SINGLE_SRC) $(ROOTDIR)/tools/emit_shbin_header.py
+	@mkdir -p $(BUILD)
+	$(PICASSO) -o $(BUILD)/single.shbin $<
+	$(PYTHON) $(ROOTDIR)/tools/emit_shbin_header.py $(BUILD)/single.shbin $@
+	@sed -i 's/model_shbin/single_shbin/g' $@
 
 $(BUILD)/$(TARGET).elf: $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
