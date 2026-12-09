@@ -2878,14 +2878,16 @@
     {
       "name": "VectorizedMemset",
       "addr": 34383252,
-      "size": 64,
-      "mode": "arm"
+      "size": 188,
+      "mode": "arm",
+      "reason": "CTR-370: the symbol size 64 ends the body at 0x020CA5D4 in the middle of the word-store loop (cmp r2,#2 at 0x020CA5D4). The same function runs to its bx lr at 0x020CA64C, so the exact boundary is the next seed at 0x020CA650 (size 0xBC)."
     },
     {
       "name": "VectorizedInvertedMemcpy",
       "addr": 34383440,
-      "size": 108,
-      "mode": "arm"
+      "size": 384,
+      "mode": "arm",
+      "reason": "CTR-370: the symbol size 108 ends the body at 0x020CA6BC, but 0x020CA6B8 (eor) falls through into the same function's continuation at 0x020CA6BC (tst/ldrh loop, bx lr at 0x020CA7CC). The exact boundary is the Thumb data at 0x020CA7D0, so the size is 0x180."
     },
     {
       "name": "func_020ca7e0",

@@ -28,6 +28,7 @@ BANK="${DQIX_BANK_DIR:-}"
 OBJECTS="${DQIX_BANK_OBJECTS:-}"
 ARM9="${DQIX_ARM9_BIN:-}"
 SCRIPT="${DQIX_DIFF_SCRIPT:-}"
+ITCM="${DQIX_ITCM_BIN:-}"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -35,6 +36,7 @@ while [ "$#" -gt 0 ]; do
         --objects) OBJECTS=$2; shift 2 ;;
         --arm9) ARM9=$2; shift 2 ;;
         --script) SCRIPT=$2; shift 2 ;;
+        --itcm) ITCM=$2; shift 2 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -116,6 +118,17 @@ if [ -n "$BANK" ]; then
     "$CC" "${cflags[@]}" -w -c "$BANK/arm9_block_dispatch.c" \
         -o "$out/arm9_block_dispatch.o"
     block_objects+=("$out/arm9_block_dispatch.o")
+    # CTR-370: an emitted ITCM shard is a second bank, as on the console. It is
+    # optional: a bank directory without one still links (weak table in diff.cpp).
+    if [ -f "$BANK/arm9_itcm.c" ] && [ -f "$BANK/arm9_itcm_dispatch.c" ]; then
+        "$CC" "${cflags[@]}" -w -c "$BANK/arm9_itcm.c" -o "$out/arm9_itcm.o"
+        "$CC" "${cflags[@]}" -w -c "$BANK/arm9_itcm_dispatch.c" \
+            -o "$out/arm9_itcm_dispatch.o"
+        block_objects+=("$out/arm9_itcm.o" "$out/arm9_itcm_dispatch.o")
+        echo "itcm: linked"
+    else
+        echo "itcm: none in $BANK"
+    fi
 else
     for unit in arm9_block arm9_block_dispatch; do
         [ -f "$OBJECTS/$unit.o" ] ||
@@ -148,16 +161,23 @@ done
 
 echo "bank: ${BANK:-$OBJECTS}"
 echo "script: $SCRIPT"
+# CTR-370: the loader's itcm.bin, preloaded into the ITCM window on both engines.
+itcm_arg=()
+if [ -n "$ITCM" ]; then
+    [ -f "$ITCM" ] || { echo "skip: no ITCM image at $ITCM" >&2; exit 2; }
+    itcm_arg=(--itcm "$ITCM")
+    echo "itcm image: $ITCM"
+fi
 # CTR-362: the walk has an I/O page in the host bus and the reference
 # interpreter does not, so the negative control cannot run on the same fixture.
 # The walk is diagnostic only and never claims a comparison, so the control is
 # skipped for it and the differential run below stays gated as before.
 if [ -z "${DQIX_WALK:-}" ]; then
-    "$out/diff" "$ARM9" "$out/plan.txt" --selfcheck
+    "$out/diff" "$ARM9" "$out/plan.txt" --selfcheck "${itcm_arg[@]}"
 fi
 # CTR-360: DQIX_WALK=1 also reports, for each step, why the guest stopped and
 # how many instructions it ran, instead of only the one-instruction comparison.
 if [ -n "${DQIX_WALK:-}" ]; then
-    "$out/diff" "$ARM9" "$out/plan.txt" --walk
+    "$out/diff" "$ARM9" "$out/plan.txt" --walk "${itcm_arg[@]}"
 fi
-"$out/diff" "$ARM9" "$out/plan.txt"
+"$out/diff" "$ARM9" "$out/plan.txt" "${itcm_arg[@]}"

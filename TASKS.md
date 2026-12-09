@@ -2252,3 +2252,44 @@ configuration that has ever stalled is the project shader program.
 - Next: one bank that has both the ARM9 block at `0x020CA6BC` and the ITCM
   shard (`0x01FF96D4`); neither existing bank has both. No console run, no
   speed claim. Graphics frozen, card untouched.
+
+### CTR-371 - One bank with both coverages; the run executes ITCM code (C)
+- Lab upload: `dist/dqix3ds-gpulab.3dsx` 152,184 B, local sha256
+  `e21aec090918d40f377458239363fff8ec8d8f6bb316793abf953d678ea7e093`.
+  FTP `226`; read back the same 152,184 B and the same sha256. Wrote
+  `sdmc:/3ds/dqix3ds/lab-cfg.txt` (21 B) with `stage=clear,textured`; the
+  directory listing shows the 21 B file and reads back that line.
+- Two seed sizes in `tools/ctr016/arm9_reset_seeds.json` cut a body mid-loop:
+  `VectorizedInvertedMemcpy` 108 -> 384 (0x020CA6B8 `eor` falls through to
+  0x020CA6BC; body ends at the Thumb data 0x020CA7D0) and `VectorizedMemset`
+  64 -> 188 (0x020CA5D4 `cmp r2,#2` is inside the store loop; body ends at
+  0x020CA64C). Both emitted headers now read `end=0x020CA7D0` and
+  `end=0x020CA650`.
+- One bank `build/bank/ctr370` = reset ARM9 (655 fn) + ITCM shard (38 fn),
+  coverage 68,612 B = 6.896% of 994,912 (was 68,336 B = 6.869%).
+  `scripts/check_m2_diff.sh` links `arm9_itcm.c`/`arm9_itcm_dispatch.c` when the
+  bank has them and passes `--itcm PATH`; `tools/m2/diff.cpp` registers the ITCM
+  table as a second bank through a weak symbol, so a bank without a shard still
+  links.
+- Both engines now start with `itcm.bin` (5,952 B) in the ITCM window: the
+  loader puts it there, and the guest's own copy from 0x01FF8000 to 0x00000000
+  is a no-op because the alias is the same bytes. The 0x01FF8000 alias is a
+  fixed window, not gated on the c1 enable bit. The reference resets its aux
+  arrays and CP15 per run.
+- Entry walk, `ctr370`: **597,972 instructions** (was 510,910 on reset-both,
+  585,648 on reset-fixed). ITCM 1,792 reads / 2,530 writes; DTCM 5,548/10,216;
+  mirror 92/1; palette 0/256; OAM 0/256. The guest runs its own ITCM function at
+  0x01FF96D4 (`push {r4,lr}`, `mov r4,r0`, `bl 0x01FF8E40`, `mov r0,r4`,
+  `pop {r4,pc}`), returns, calls 0x020C3898, and stops on a bus fault recorded
+  at `pc=0x01FF96D4 addr=0x01FF96D4`.
+- Differential: **FAIL, not a silent skip.** Bridge 597,972 vs reference
+  597,971; registers differ at r15 (0x02000CC0 vs 0x02000CBC). The reference
+  executes the preloaded ITCM bytes and stops at 0x02000CBC (`ldr r0,[r1]`) on
+  address `0x04001000`; the bridge records its fault at 0x01FF96D4. So the ITCM
+  execution does **not** agree yet, and the step says so. The step now prints
+  both stop addresses (`gen_stop_pc/addr`, `ref_stop_pc/addr`).
+- Unchanged and green: `memcpy-loop` `insns=1041/1041 digest=0x8A1F12B8`,
+  `vram-walk` 49/49, and the reset-both entry step 510,910/510,910.
+- Next: the bridge's bus fault at the ITCM entry, where the reference runs the
+  same bytes cleanly. Compare the emitted ITCM body's stack use (sp into the
+  DTCM) with the interpreter's at 0x01FF96D4.

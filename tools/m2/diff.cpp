@@ -302,6 +302,11 @@ uint32_t g_busf_dtcm_limit = 0;
 
 extern const NdsDispatchEntry g_dispatch_arm9_block[];
 extern const unsigned g_dispatch_arm9_block_len;
+// CTR-370: the ITCM shard is optional. A bank directory without one (the
+// reset-fixed generation) must still link, so these are weak and a NULL
+// address means the harness registers one bank only.
+extern const NdsDispatchEntry g_dispatch_arm9_itcm[] __attribute__((weak));
+extern const unsigned g_dispatch_arm9_itcm_len __attribute__((weak));
 
 }  // extern "C"
 
@@ -365,6 +370,36 @@ const dq_generated_bank g_bank = {
     g_dispatch_arm9_block_len,
 };
 
+// CTR-370: the guest's own ITCM code (the image's itcm.bin copied to
+// 0x00000000 and reached through its 0x01FF8000 mirror) is a second bank, the
+// same pairing the console build registers.
+bool itcm_lookup(void *context, uint32_t addr, unsigned thumb,
+                 void (**out_fn)(void)) {
+    (void)context;
+    if (&g_dispatch_arm9_itcm_len == nullptr) {
+        return false;
+    }
+    for (unsigned i = 0; i < g_dispatch_arm9_itcm_len; ++i) {
+        const NdsDispatchEntry &entry = g_dispatch_arm9_itcm[i];
+        if (entry.addr != addr || entry.thumb != thumb) {
+            continue;
+        }
+        if (entry.validation != nullptr) {
+            return false;
+        }
+        *out_fn = entry.fn;
+        return true;
+    }
+    return false;
+}
+
+dq_generated_bank g_itcm_bank = {
+    "ctr016-itcm",
+    &itcm_lookup,
+    nullptr,
+    1,
+};
+
 bool bind_runtime() {
     dq_guest_cpu *view = dq_cpu_bind(&g_cpu);
     if (!view) {
@@ -376,6 +411,14 @@ bool bind_runtime() {
     }
     if (!dq_runtime_register_bank(&g_rt, &g_bank)) {
         return false;
+    }
+    if (&g_dispatch_arm9_itcm_len != nullptr && g_dispatch_arm9_itcm_len != 0u) {
+        g_itcm_bank.count = g_dispatch_arm9_itcm_len;
+        if (dq_runtime_register_bank_ex(&g_rt, &g_itcm_bank, nullptr) !=
+            DQ_BANK_ACCEPTED) {
+            std::fprintf(stderr, "itcm bank registration refused\n");
+            return false;
+        }
     }
     return true;
 }
@@ -566,6 +609,35 @@ uint8_t g_itcm_gen[kItcmBytes + 4u];
 uint8_t g_dtcm_gen[kDtcmBytes + 4u];
 uint8_t g_itcm_ref[kItcmBytes + 4u];
 uint8_t g_dtcm_ref[kDtcmBytes + 4u];
+// CTR-370: the loader puts itcm.bin in ITCM before the guest runs. The guest's
+// own copy (0x01FF8000 -> 0x00000000) is a no-op on hardware because the mirror
+// is the same memory, so without this preload the reference would execute zeros
+// where the generated ITCM bank executes the copied code.
+std::vector<uint8_t> g_itcm_image;
+
+void load_itcm_image(const char *path) {
+    if (path == nullptr || *path == '\0') {
+        return;
+    }
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        std::fprintf(stderr, "itcm image: cannot read %s\n", path);
+        return;
+    }
+    g_itcm_image.assign(std::istreambuf_iterator<char>(in),
+                        std::istreambuf_iterator<char>());
+    if (g_itcm_image.size() > kItcmBytes) {
+        g_itcm_image.resize(kItcmBytes);
+    }
+    std::printf("itcm image: %zu bytes from %s\n", g_itcm_image.size(), path);
+}
+
+void preload_itcm(uint8_t *itcm) {
+    if (!g_itcm_image.empty()) {
+        std::memcpy(itcm, g_itcm_image.data(), g_itcm_image.size());
+    }
+}
+
 unsigned g_tcm_logged = 0;
 unsigned g_tcm_reads = 0;
 unsigned g_tcm_writes = 0;
@@ -581,22 +653,25 @@ struct TcmHit {
 
 TcmHit tcm_lookup(const dq_guest_cp15 &cp15, uint8_t *dtcm, uint8_t *itcm,
                   uint32_t addr, unsigned width) {
+    const uint32_t bytes = width / 8u;
     if (dq_guest_cp15_itcm_enabled(&cp15)) {
         const uint32_t base = cp15.tcm_region[1] & 0xFFFFF000u;
-        const uint32_t bytes = width / 8u;
         const uint32_t off = addr - base;
         if (off < kItcmBytes && bytes <= kItcmBytes - off) {
             return {itcm + off, "itcm"};
         }
-        const uint32_t mirror = addr - kItcmMirrorBase;
-        if (mirror < kItcmBytes && bytes <= kItcmBytes - mirror) {
-            return {itcm + mirror, "itcm-mirror"};
-        }
+    }
+    // CTR-370: the 0x01FF8000 alias is a fixed window, checked whether or not the
+    // c1 enable bit is set, because the loader's copy source lives there and the
+    // guest reads it while it re-programs the TCM.
+    const uint32_t mirror = addr - kItcmMirrorBase;
+    if (mirror < kItcmBytes && bytes <= kItcmBytes - mirror) {
+        return {itcm + mirror, "itcm-mirror"};
     }
     if (dq_guest_cp15_dtcm_enabled(&cp15)) {
         const uint32_t base = cp15.tcm_region[0] & 0xFFFFF000u;
         const uint32_t off = addr - base;
-        if (off < kDtcmBytes && width / 8u <= kDtcmBytes - off) {
+        if (off < kDtcmBytes && bytes <= kDtcmBytes - off) {
             return {dtcm + off, "dtcm"};
         }
     }
@@ -1169,6 +1244,8 @@ void prepare_bridge(const Plan &plan, const PlanStep &step) {
     std::memset(g_dtcm_gen, 0, sizeof g_dtcm_gen);
     std::memset(g_itcm_ref, 0, sizeof g_itcm_ref);
     std::memset(g_dtcm_ref, 0, sizeof g_dtcm_ref);
+    preload_itcm(g_itcm_gen);
+    preload_itcm(g_itcm_ref);
     g_tcm_logged = 0;
     g_tcm_reads = 0;
     g_tcm_writes = 0;
@@ -1255,6 +1332,15 @@ uint32_t ref_cpsr(const armv4t::CPUState &c) {
 // entry step a real comparison instead of a recorded skip.
 Snapshot run_reference(const Plan &plan, const PlanStep &step,
                        unsigned limit_override = 0) {
+    // CTR-370: the reference starts from the same aux memory as the bridge, from
+    // its own arrays, so a step never inherits the previous step's writes.
+    std::memset(g_itcm_ref, 0, sizeof g_itcm_ref);
+    std::memset(g_dtcm_ref, 0, sizeof g_dtcm_ref);
+    std::memset(g_pal_ref, 0, sizeof g_pal_ref);
+    std::memset(g_vram_ref, 0, sizeof g_vram_ref);
+    std::memset(g_oam_ref, 0, sizeof g_oam_ref);
+    preload_itcm(g_itcm_ref);
+    dq_guest_cp15_init(&g_cp15_ref);
     std::vector<uint8_t> mem(kMainSize);
     base_memory(mem.data());
     apply_writes(mem.data(), plan.writes);
@@ -1527,6 +1613,16 @@ Verdict run_step(const char *label, const Plan &plan, const PlanStep &step,
         std::printf(" first_register_diff=r%d gen=0x%08X ref=0x%08X", first_bad,
                     gen.r[first_bad], ref.r[first_bad]);
     }
+    // CTR-370: name each side's stop address, so a bus fault and a window fault
+    // at the same instruction are visible instead of guessed.
+    if (gen.fault.valid) {
+        std::printf(" gen_stop_pc=0x%08X gen_stop_addr=0x%08X", gen.fault.pc,
+                    gen.fault.addr);
+    }
+    if (ref.fault.valid) {
+        std::printf(" ref_stop_pc=0x%08X ref_stop_addr=0x%08X", ref.fault.pc,
+                    ref.fault.addr);
+    }
     std::printf("]");
     if (note[0]) {
         std::printf(" %s", note);
@@ -1681,13 +1777,17 @@ int main(int argc, char **argv) {
     g_arm9_image = argv[1];
     bool walk = false;
     bool selfcheck = false;
+    const char *itcm_path = nullptr;
     for (int i = 3; i < argc; ++i) {
         if (std::strcmp(argv[i], "--selfcheck") == 0) {
             selfcheck = true;
         } else if (std::strcmp(argv[i], "--walk") == 0) {
             walk = true;
+        } else if (std::strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
+            itcm_path = argv[++i];
         }
     }
+    load_itcm_image(itcm_path);
 
     Plan plan;
     std::string error;

@@ -342,3 +342,65 @@ count and the two states are compared; a reference that stops on its own fault
 at the same address is compared as a fault. Both fixtures above then print
 `regs/cpsr/memory=PASS` with equal counts, and the loop fixture still reports
 `insns=1041/1041 digest=0x8A1F12B8`.
+
+# CTR-371: one bank with both coverages, and the run executes ITCM code
+
+## The two truncated bodies
+
+`VectorizedInvertedMemcpy` was emitted with `end=0x020CA6BC`, but
+`0x020CA6B8 eor ip, r1, r0` falls into `0x020CA6BC tst ip, #1` and the body
+runs to its `bx lr` at `0x020CA7CC` (0x020CA7D0 is Thumb data).
+`VectorizedMemset` had the same fault one function earlier: its size 64 ends at
+`0x020CA5D4 cmp r2, #2`, inside the store loop, and the body ends at
+`0x020CA64C`. Both symbol sizes are corrected in
+`tools/ctr016/arm9_reset_seeds.json` (384 and 188 bytes), so the emitted headers
+now read `end=0x020CA7D0` and `end=0x020CA650`.
+
+One bank, `build/bank/ctr370`, holds the reset ARM9 bank (655 functions) and the
+ITCM shard (38 functions): coverage 68,612 B = 6.896% of 994,912.
+
+## The ITCM shard is a second bank
+
+The harness linked only `g_dispatch_arm9_block`, so `0x01FF96D4` was a dispatch
+miss even though the shard was present. `tools/m2/diff.cpp` now declares the
+ITCM table weak, registers it as a second bank (`ctr016-itcm`), and
+`scripts/check_m2_diff.sh` links `arm9_itcm.c` + `arm9_itcm_dispatch.c` and
+takes `--itcm PATH`. A bank without a shard still links.
+
+Both engines also start with `itcm.bin` (5,952 B) in the ITCM window. The guest
+copies `0x01FF8000 -> 0x00000000`, which on hardware is a no-op (the alias is
+the same memory), so a zeroed ITCM made the reference execute zeros where the
+generated bank executes the loaded code. The `0x01FF8000` alias is now a fixed
+window, not gated on the c1 enable bit.
+
+## Where the run goes
+
+```
+walk[0] reason=bus fault insns=597972 pc=0x02000CC0 lr=0x04000000
+walk[0] tcm itcm=on base=0x00000000 bytes=32768 r=1792 w=2530 dtcm=... r=5548 w=10216
+walk[0] mem ram-mirror r=92 w=1 palette r=0 w=256 vram r=0 w=0 oam r=0 w=256
+```
+
+The guest enters its own ITCM function at `0x01FF96D4`
+(`push {r4,lr}`, `mov r4,r0`, `bl 0x01FF8E40`, `mov r0,r4`, `pop {r4,pc}`),
+returns, calls `0x020C3898`, and the bridge records a bus fault at
+`pc=0x01FF96D4 addr=0x01FF96D4`.
+
+## The step does not pass, and says so
+
+```
+insns=597972/597971 regs=FAIL memory=PASS
+gen_stop_pc=0x01FF96D4 gen_stop_addr=0x01FF96D4
+ref_stop_pc=0x02000CBC ref_stop_addr=0x04001000
+```
+
+The reference runs the preloaded ITCM bytes and stops one instruction earlier
+than where the bridge faults: at `0x02000CBC ldr r0, [r1]` with
+`r1 = 0x04001000`, one word past the 4 KiB I/O page. So the two engines do not
+agree at this stop, the step is a `FAIL`, and it is **not** counted as a skip
+that passes. The loop fixture (`1041/1041`), `vram-walk` (49/49) and the
+reset-both entry step (510,910/510,910) stay green.
+
+Next: the bridge's fault at the ITCM entry, where the interpreter runs the same
+bytes. The first thing to compare is the emitted body's stack use at
+`0x01FF96D4` against the interpreter's `sp`.
