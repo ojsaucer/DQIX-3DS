@@ -221,3 +221,42 @@ gameplay progress and no native side: this is not a differential verdict.
   judgement and not a performance measurement.
 - No emulator stays running; the fake server is in-process and exits with
   its test, and the melonDS process is stopped with `quit`.
+
+## IPC registration transition, measured (2026-12-09, CTR-280)
+
+The native runtime stops in `func_020ce270`, which waits on
+`IsIPCCommandHandlerRegistered(8, 1)`: it tests bit 8 of the ARM9 DTCM word at
+`0x027FFF88`. The oracle was asked what the real machine does there, on the
+owner's USA ROM with melonDS 1.1 (`build/tmp/nds_oracle.exe`, identity
+`a84c8663dbe2`). One `reset`, then `run_to_event vblank9` at each count:
+
+| vblank9 | main RAM `0x021117EC` | fifo9to7 | fifo7to9 | ipcsync_w | irq9 |
+|---|---|---|---|---|---|
+| 1 | 0000 | 0 | 0 | 0 | 0 |
+| 3 | 0000 | 0 | 0 | 0 | 0 |
+| 6 | 0000 | 0 | 0 | 0 | 0 |
+| 9 | 0000 | 0 | 0 | 1799 | 0 |
+| 12 | 0000 | 0 | 0 | 3841 | 0 |
+| 18 | 0100 | 1 | 1 | 7536 | 1 |
+| 30 | 0100 | 8 | 12 | 7536 | 319 |
+| 60 | 0100 | 25 | 58 | 7536 | 1223 |
+
+Read this as the order of the handshake, not as a per-frame rate:
+
+- the ARM9 starts writing IPCSYNC (`0x04000180`) between vblank 6 and 9
+  (`ipcsync_w` 0 -> 1799) and its own guard word `0x021117EC` stays 0;
+- the first FIFO transfer each way, the first ARM9 IRQ and the guard's low
+  byte all appear at vblank 18, in the same stop;
+- `ipcsync_w` is already at its final 7536 by vblank 18, so the sync traffic
+  is the boot handshake, not a per-frame exchange.
+
+**Earliest consequential divergence:** our guest reaches the same wait with
+`ime 0`, no write to IPCSYNC and no FIFO transfer, because the model has no
+ARM7 peer. The real machine answers within the first 18 vblanks; the model
+never does, so the ARM9 stays in `0x020CE278`-`0x020CE2D4`.
+
+Reproduce with `tools/m2/oracle_ipc_probe.py --port 19871` against a running
+`tools/m2/oracle_server.py --backend melonds`; the probe refuses any other
+backend so a synthetic fixture is never read as this evidence. The probe reads
+main RAM and counters only; a DTCM read through the protocol timed out and was
+left out rather than guessed at.

@@ -16,6 +16,31 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-280 — The IPC wait is measured against melonDS, and it is a thread
+### that blocks, not only a missing ARM7
+- Owner: bank loop. Status: **verified-emulator** (oracle reference), no new
+  functional game state yet.
+- Ran the pinned melonDS 1.1 oracle on the USA ROM and stopped at vblank9 1,
+  3, 6, 9, 12, 18, 30, 60. Table and reading:
+  [docs/architecture/M2_ORACLE.md](docs/architecture/M2_ORACLE.md#ipc-registration-transition-measured-2026-12-09-ctr-280).
+  Short form: IPCSYNC writes start between vblank 6 and 9, and the first FIFO
+  transfer each way, the first ARM9 IRQ and the guard byte `0x021117EC = 0x01`
+  all appear at vblank 18. `ipcsync_w` is at its final 7536 by then.
+- **Two divergences, in order of consequence.** (1) Our model has no ARM7
+  peer, so nothing answers the ARM9's FIFO handshake. (2) The real ARM9 raises
+  `irq9` at the same stop where the guard is set, while our guest is still
+  inside `func_020ce270`. Since `main` only reaches `0x020013F4` (IME and
+  DISPSTAT) *after* that call, the real machine must be running the enable
+  path on another task: DQ9's ARM9 code is threaded, and our runtime executes
+  one instruction stream. A single-threaded model stops the whole guest on a
+  blocking wait that the original simply parks.
+- Consequence for the work order: priority 2 (a guest-cycle scheduler) and
+  priority 5 (wait-loop suspension) are the same change, and it comes before
+  more ARM7 modelling: a parked task must let the other tasks run.
+- Tool: `tools/m2/oracle_ipc_probe.py` (refuses any backend other than
+  melonds, so a synthetic fixture is never read as this evidence). A DTCM read
+  through the protocol timed out and is left out, not guessed.
+
 ### CTR-279 — Correction: the enable path was already banked, and the guest
 ### waits on the ARM7
 - Owner: bank loop. Status: **verified-emulator** for the stop, seeds corrected.
