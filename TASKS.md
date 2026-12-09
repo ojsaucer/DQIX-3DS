@@ -37,6 +37,25 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-312 — The ARM9 left the handler-8 wait: gate result (B, first clause)
+- Console report from the handler-8 build (Jay's launch), saved as
+  `benchmarks/2026-12-09-dqix3ds-report.cia-handler8.json`, `build_id`
+  `4370657-dirty` (the tree that carried the handler-8 change).
+- **`guest.pc` is now `0x020C9C24`, not `0x020CE2D0`.** So
+  `IsIPCCommandHandlerRegistered(8, side 1)` became true through the peer's
+  transcribed registration, and `func_020ce270` returned.
+- **New frontier:** `0x020C9C24` is inside the function at `0x020C9BF8`
+  (`push {r4,r5,r6,lr}`, `r6 = arg0`, `r5 = arg1`, `r4 = arg2`,
+  `bl 0x020C8CFC`, then `cmp r4,#28` choosing `bl 0x020CDCFC` for long copies
+  and `bl 0x020CE3B8` for short ones). The run stops there with
+  `fault "dispatch"` and `uncovered 583`: no bank covers that function yet.
+- **First measured split** (`guest`): `insns` 403,719; `steps` 617;
+  `dispatches` 2,399; `parked_steps` 0; `wait_steps` 0; `mem_reads` 81,964;
+  `mem_writes` 139,557; 583 uncovered. Frame pacing on this shorter run:
+  p50 and p95 16,750 us, p99 56,250 us, mean 17,768 us, **8 missed of 600**.
+- **Next blocker, named:** add bank coverage for `0x020C9BF8` and its copy
+  callees so the frontier moves past the first uncovered instruction.
+
 ### CTR-311 — One render-source entry point for file and guest bytes (C, item 9)
 - `dq_render_source_read` (`src/core/render_source.c:33`) is now the single read
   path. A source is either `DQ_RENDER_SOURCE_FILE` (path, bounded by
