@@ -226,6 +226,18 @@ bool dq_arm7_reset(dq_arm7 *a7) {
     return true;
 }
 
+void dq_arm7_run_cycles(dq_arm7 *a7, uint32_t cycles) {
+    if (a7 == NULL) {
+        return;
+    }
+    for (uint32_t i = 0u; i < cycles; ++i) {
+        if (!dq_arm7_step(a7)) {
+            return;
+        }
+        a7->cycles++;
+    }
+}
+
 bool dq_arm7_step(dq_arm7 *a7) {
     if (a7 == NULL) {
         return false;

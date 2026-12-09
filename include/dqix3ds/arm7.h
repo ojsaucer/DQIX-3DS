@@ -92,6 +92,13 @@ bool dq_arm7_step(dq_arm7 *a7);
  * `a7->insns` and `a7->last_pc` describe where it ended. */
 bool dq_arm7_run(dq_arm7 *a7, uint32_t budget, uint32_t stop_pc);
 
+/* One shared clock for both cores (CTR-288): the ARM9 runs at 67,027,968 Hz
+ * and the ARM7 at exactly half, the DS's 2:1 ratio. This spends an ARM7 cycle
+ * budget one instruction per cycle (a lower bound: real instructions take one
+ * or more cycles), so a caller can interleave the two cores from one clock
+ * instead of stepping each on its own schedule. */
+void dq_arm7_run_cycles(dq_arm7 *a7, uint32_t cycles);
+
 /* True when the last step was a named refusal (the ARM7 core needs it). */
 bool dq_arm7_refused(const dq_arm7 *a7);
 

@@ -16,6 +16,25 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-288 — `arm7.bin` runs in the second core; shared clock added
+- Owner: ARM7 bring-up. Status: **verified-host** for the run, **implemented-unverified**
+  for the clock, not wired into the app.
+- `arm7.bin` (65,536 B) loaded at `0x02380000` after the BIOS idles: registers
+  as melonDS `SetupDirectBoot` does (`r12`/`r14` = entry, `sp` = `0x0380FD80`,
+  CPSR `0xD3`), then **400,000 instructions with no refusal**. It does not
+  reach its IPC or interrupt setup yet: it ends at `pc 0x02380038` with
+  `IME 0`, `IE 0`, `IF 0`, no IPCSYNC write and an empty send FIFO, so it is
+  looping early — most likely waiting for the ARM9 side, which is the next
+  thing to trace.
+- `dq_arm7_run_cycles` added: one shared clock (ARM9 67,027,968 Hz, ARM7
+  33,513,984 Hz) spending an ARM7 cycle budget one instruction per cycle.
+  Not yet driven by the runtime.
+- The exception-return PC failure is capped for this turn and stays the one
+  known red test (`tests/test_guest_interp.c:1369`). The BIOS idling at
+  `0x120A` shows the path works in practice.
+- Not done: app wiring, ARM7 IRQ entry, peer removal, ARM9 task contexts,
+  oracle rows.
+
 ### CTR-287 — Exception return fixed in LDM; one known test failure stays visible
 - Owner: ARM7 bring-up. Status: **verified-host** for the BIOS, **known gap**
   for the exception-return PC.
