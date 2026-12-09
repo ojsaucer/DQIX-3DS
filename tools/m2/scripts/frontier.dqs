@@ -1,0 +1,14 @@
+# The host-side frontier probe (CTR-318).
+# Entry is the first function the console run reached and the bank did not
+# cover: func_020c9bf8, whose caller in the game passes a destination, an
+# offset and a length. The arguments here are small so the step runs the
+# routine's own prologue and first branches on both sides; the comparison is
+# generated code against the reference interpreter, so any disagreement names
+# the instruction where they part.
+limit 4000
+entry 0x020C9BF8
+r0 0x02000000
+r1 0x00000000
+r2 0x00000010
+step
+step

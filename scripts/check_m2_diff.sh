@@ -47,9 +47,23 @@ if [ -z "$BANK" ] && [ -z "$OBJECTS" ]; then
     echo "skip: no generated bank (pass --bank DIR or --objects DIR)" >&2
     exit 2
 fi
-if [ -n "$BANK" ] && [ ! -f "$BANK/arm9_block.c" ]; then
-    echo "skip: $BANK holds no arm9_block.c" >&2
-    exit 2
+# Two bank layouts are accepted: a single arm9_block.c, and the sharded
+# arm9_block_NN.c set that emit_target_bank.sh writes. Both are the same
+# emitted code; refusing the sharded form made the host runner unusable for the
+# bank the console builds link (CTR-318).
+bank_blocks=()
+if [ -n "$BANK" ]; then
+    if [ -f "$BANK/arm9_block.c" ]; then
+        bank_blocks=("$BANK/arm9_block.c")
+    else
+        for shard in "$BANK"/arm9_block_[0-9][0-9].c; do
+            [ -f "$shard" ] && bank_blocks+=("$shard")
+        done
+    fi
+    if [ ${#bank_blocks[@]} -eq 0 ]; then
+        echo "skip: $BANK holds no arm9_block.c and no arm9_block_NN.c" >&2
+        exit 2
+    fi
 fi
 
 armv4t="$REF/recompiler/armv4t"
@@ -93,9 +107,15 @@ if [ -n "$BANK" ]; then
     # The emitted bank is not warning-clean (unused post-index temporaries and
     # labels are normal in generated output), so it compiles with -w. Our own
     # units keep -Werror.
-    "$CC" "${cflags[@]}" -w -c "$BANK/arm9_block.c" -o "$out/arm9_block.o"
+    block_objects=()
+    for block in "${bank_blocks[@]}"; do
+        name=$(basename "$block" .c)
+        "$CC" "${cflags[@]}" -w -c "$block" -o "$out/$name.o"
+        block_objects+=("$out/$name.o")
+    done
     "$CC" "${cflags[@]}" -w -c "$BANK/arm9_block_dispatch.c" \
         -o "$out/arm9_block_dispatch.o"
+    block_objects+=("$out/arm9_block_dispatch.o")
 else
     for unit in arm9_block arm9_block_dispatch; do
         [ -f "$OBJECTS/$unit.o" ] ||
@@ -103,10 +123,14 @@ else
         cp "$OBJECTS/$unit.o" "$out/$unit.o"
     done
 fi
-for unit in generated_runtime guest_cpu memory; do
+# cp15.c supplies dq_cp15_read/write/resolver_get, which the sharded bank
+# references; swi_stub.c supplies the bank's runtime_swi entry point (CTR-318).
+for unit in generated_runtime guest_cpu memory cp15; do
     "$CC" "${cflags[@]}" -Wall -Wextra -Werror \
         -c "src/core/$unit.c" -o "$out/$unit.o"
 done
+"$CC" "${cflags[@]}" -Wall -Wextra -Werror \
+    -c tools/m2/swi_stub.c -o "$out/swi_stub.o"
 "$CXX" "${cxxflags[@]}" -Wall -Wextra -Werror \
     -c tools/m2/diff.cpp -o "$out/diff.o"
 for unit in arm_decode arm_ir interpreter thumb_decode; do
@@ -115,7 +139,7 @@ done
 
 "$CXX" -o "$out/diff" \
     "$out/diff.o" "$out/generated_runtime.o" "$out/guest_cpu.o" \
-    "$out/memory.o" "$out/arm9_block.o" "$out/arm9_block_dispatch.o" \
+    "$out/memory.o" "$out/cp15.o" "$out/swi_stub.o" "${block_objects[@]}" \
     "$out/ref_arm_decode.o" "$out/ref_arm_ir.o" "$out/ref_interpreter.o" \
     "$out/ref_thumb_decode.o"
 
