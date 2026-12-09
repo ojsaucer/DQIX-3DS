@@ -16,6 +16,23 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-282 — The ARM7 core exists and the real BIOS runs in it
+- Owner: ARM7 bring-up. Status: **verified-host** (synthetic program + real
+  `bios7.bin`), no IPC, no interleave yet.
+- `include/dqix3ds/arm7.h` and `src/core/arm7.c`: the second CPU owns its
+  registers, CPSR and banks (the existing `dq_guest_cpu` container), 64 KiB of
+  ARM7 RAM at `0x03800000` aliased at `0x02380000` (the header's ARM7 entry),
+  and `bios7.bin` as a 16 KiB window at `0x00000000`. Execution goes through
+  `dq_interp`, so what the core cannot do is a named refusal, never a skip.
+- Measured on the real BIOS: from the reset vector `0x0` it executes **5
+  instructions and stops at `pc 0x00002CDC` with a `bus` refusal**, which is
+  the first ARM7 MMIO access the ARM7 bus does not map. That is the next work
+  item, not a guess: the register it needs is at that PC's access.
+- Not built yet: IPC on the ARM7 side, the ARM7-to-ARM9 FIFO, ARM7 IRQ entry,
+  the 33.5 MHz interleave (only the clock constants are defined), Thumb decode
+  and SWI, which the interpreter refuses by name and the BIOS will need.
+- Host suite: 276,995 checks, 0 failures (`tests/test_arm7.c`).
+
 ### CTR-281 — A park exists, and it is not yet a scheduler
 - Owner: bank loop. Status: **verified-host** for the park state; no new game
   state, and the guest still stops at the IPC wait.
