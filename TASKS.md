@@ -1909,3 +1909,23 @@ So the fault is in the project shader, the two-attribute binding, or permission
   read back with the same digest; cfg on the card is `shader=model perm=0`.
 - Not run on a console yet: the pixel values are unverified until the next run.
 
+### CTR-356 - The project shader is the blocker; it is rewritten minimal (C)
+Photo of build e0c5e900 with cfg shader=model perm=0, New 3DS XL:
+- `stage=clear result=submitted probes=1 centre=#101020 corner=#101020` - the new
+  pixel readback works and returns the clear colour.
+- `stage=triangle attrs=1 stride=20 permutation=0x0 result=stalled probes=20
+  centre=#101020 corner=#101020` - the PROJECT SHADER STALLS WITH ONE ATTRIBUTE.
+  So the two-attribute binding is not the cause and permutation 0x0 is not the
+  cause; the shader program is.
+- All later stages refused, collateral.
+- Rewrote src/ctr/shaders/model.v.pica as the devkitPro example's structure plus
+  a second matrix and the uvScale multiply only: one const block, `mov r0.w`
+  from a constant, four dp4s per matrix in order, `mov r2, uvScale` then a single
+  `mul` for the texcoord, `end`. Same uniform names (projection, modelView,
+  uvScale), so no call site changes.
+- Lab 3dsx 163,820 B, sha256
+  c70b65278fe4c80b5f8c01e5558e1708ca1b9b8cc1053486358f7fdddc673742, on the card
+  with cfg shader=model perm=0. The next run says whether the minimal shader
+  draws; if it still stalls, the fault is in how the program is bound or the
+  uniform block, not the instructions.
+

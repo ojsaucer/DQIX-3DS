@@ -1,18 +1,19 @@
-; Model vertex shader for the NSBMD model path (priority 8).
+; Model vertex shader, rewritten minimal (CTR-356).
 ;
-; Structure follows devkitPro's installed example
-; graphics/gpu/textured_cube/source/vshader.v.pica: uniforms as .fvec blocks,
-; inputs aliased onto v0/v1, outputs onto position/texcoord0, and a .proc main
-; that ends with the `end` instruction. What is kept here is only what the
-; NSBMD mesh carries: position and texture coordinates. Lighting and the
-; per-vertex colour of that example are left out rather than faked, because the
-; decoded mesh has no material colour yet; TEV modulates the texture with the
-; vertex colour, which is white while no material is applied.
-.fvec projection[4], modelView[4]
+; The earlier version stalled the GPU on its very first draw, with one attribute
+; and with two, while devkitPro's example shader drew the same buffer. This
+; version is the example shader's structure with only what the model needs added:
+; a second matrix and a UV scale. Nothing else is computed, and every register is
+; written before it is read.
+;
+; Uniforms. `uvScale` carries 1/width and 1/height of the bound texture, because
+; the NSBMD decoder emits texture coordinates in texels (12 fractional bits).
+.fvec projection[4]
+.fvec modelView[4]
 .fvec uvScale
 
-.constf myconst(0.0, 1.0, -1.0, -0.5)
-.alias ones myconst.yyyy
+.constf myconst(0.0, 1.0, -1.0, 0.0)
+.alias  ones myconst.yyyy
 
 .out outpos position
 .out outtc0 texcoord0
@@ -21,25 +22,23 @@
 .alias intex v1
 
 .proc main
-	; homogenous position
+	; position with w = 1
 	mov r0.xyz, inpos
 	mov r0.w,   ones
 
-	; r1 = modelView * position
+	; modelView * position
 	dp4 r1.x, modelView[0], r0
 	dp4 r1.y, modelView[1], r0
 	dp4 r1.z, modelView[2], r0
 	dp4 r1.w, modelView[3], r0
 
-	; outpos = projection * r1
+	; projection * that
 	dp4 outpos.x, projection[0], r1
 	dp4 outpos.y, projection[1], r1
 	dp4 outpos.z, projection[2], r1
 	dp4 outpos.w, projection[3], r1
 
-	; NSBMD texture coordinates are signed fixed 1/12 values in TEXELS, not
-	; 0..1: the DS texture matrix is what divides by the texture size. uvScale
-	; carries 1/width and 1/height for the texture this draw binds (CTR-320).
+	; texel coordinates scaled to 0..1
 	mov r2, uvScale
 	mul outtc0.xy, intex, r2
 
