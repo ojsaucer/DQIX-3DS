@@ -262,7 +262,19 @@ fi
 
 # ── emit ─────────────────────────────────────────────────────────────────────
 mkdir -p "$OUT"
+
+# Snapshot the timestamps *before* anything is deleted or rewritten; restore
+# puts them back for byte-identical files, so their objects are not rebuilt.
+# Recording after the delete was the first version's bug: every file then
+# looked new and the whole bank recompiled anyway.
+MTIME_STATE="$OUT/../.emit-mtimes.json"
+if [ -f "$REPO_ROOT/tools/ctr016/keep_mtimes.py" ]; then
+    "$PYTHON" "$REPO_ROOT/tools/ctr016/keep_mtimes.py" record \
+        --dir "$OUT" --state "$MTIME_STATE" || true
+fi
+
 rm -f "$OUT/arm9_block.c" "$OUT/arm9_block.h" "$OUT/arm9_block_dispatch.c" \
+    "$OUT"/arm9_block_*.c \
     "$OUT/arm9_itcm.c" "$OUT/arm9_itcm.h" "$OUT/arm9_itcm_dispatch.c"
 
 CONFIG=""
@@ -277,10 +289,22 @@ else
         die "could not regenerate the reset TOML"
 fi
 
+# Shards are the emitter's own option (`--shards N --stable-address-shards`):
+# the bank body becomes arm9_block_00.c ... _NN.c, each independently
+# compilable, so `make -j` uses more than one core. Stable address bands mean a
+# shard index does not move when functions are added, which is what lets an
+# unchanged shard keep its object (CTR-266).
+SHARDS=${SHARDS:-8}
+
 emit_bank() {
     local config=$1 bin=$2 name=$3 out_dir=$4 log=$5
+    local shard_args=()
+    if [ "$name" = arm9_block ] && [ "$SHARDS" -gt 1 ]; then
+        shard_args=(--shards "$SHARDS" --stable-address-shards)
+    fi
     NDSRECOMP_NO_RELOC_SCAN=1 "$RECOMPILER" \
         --config "$config" --bin "$bin" --out "$out_dir" --bank "$name" \
+        "${shard_args[@]}" \
         >"$log" 2>&1 || {
         cat "$log"
         die "bank emission failed ($name)"
@@ -309,7 +333,15 @@ if [ -n "$ITCM" ]; then
     [ -n "$ITCM_FUNCTIONS" ] || die "could not read the ITCM function count"
 fi
 
-[ -f "$OUT/arm9_block.c" ] || die "emitter produced no arm9_block.c"
+if [ -f "$REPO_ROOT/tools/ctr016/keep_mtimes.py" ]; then
+    "$PYTHON" "$REPO_ROOT/tools/ctr016/keep_mtimes.py" restore \
+        --dir "$OUT" --state "$MTIME_STATE" || true
+fi
+
+SHARD_FILES=$(ls "$OUT"/arm9_block_*.c 2>/dev/null | wc -l)
+if [ ! -f "$OUT/arm9_block.c" ] && [ "$SHARD_FILES" -eq 0 ]; then
+    die "emitter produced no arm9_block body"
+fi
 [ -f "$OUT/arm9_block_dispatch.c" ] || die "emitter produced no dispatch table"
 
 {
@@ -319,6 +351,7 @@ fi
     printf 'config_sha256: %s\n' "$(hash_file sha256 "$CONFIG")"
     printf 'bank: arm9_block\n'
     printf 'functions: %s\n' "$ARM9_FUNCTIONS"
+    printf 'shards: %s\n' "${SHARD_FILES:-1}"
     if [ -n "$ITCM_FUNCTIONS" ]; then
         printf 'bank: arm9_itcm\n'
         printf 'itcm_functions: %s\n' "$ITCM_FUNCTIONS"

@@ -23,6 +23,7 @@ void test_itcm_bank_all(void);
 void test_update_all(void);
 void test_research_log_all(void);
 void test_report_digest_all(void);
+void test_render_source_all(void);
 void test_rom_window_all(void);
 void test_trace_all(void);
 void test_guest_irq_all(void);
@@ -62,6 +63,7 @@ int main(void) {
     test_update_all();
     test_research_log_all();
     test_report_digest_all();
+    test_render_source_all();
     test_rom_window_all();
     test_trace_all();
     test_guest_irq_all();

@@ -98,6 +98,16 @@ work=$(mktemp -d "build/cia-XXXXXX")
 trap 'rm -rf "$work"' EXIT INT TERM
 
 "$PYTHON" packaging/make_icon.py "$work/icon.png"
+
+# The home-menu banner lives in the ExeFS, not the SMDH (CTR-269). Without
+# bannertool the package still builds, with the default banner, and says so.
+BANNER_ARG=
+if sh "$ROOT/scripts/make_banner.sh" "$work/banner.bnr" >/dev/null 2>&1; then
+    BANNER_ARG="-banner $work/banner.bnr"
+else
+    echo "note: no banner embedded (scripts/make_banner.sh: bannertool missing)" >&2
+fi
+
 smdhtool --create "DQIX-3DS" \
     "$DESCRIPTION" \
     "DQIX-3DS project" "$work/icon.png" "$work/dqix3ds.smdh"
@@ -123,6 +133,7 @@ build_cia() {
         -o "$work/app.ncch" \
         -elf "$ROOT/$TARGET_NAME.elf" \
         -icon "$work/dqix3ds.smdh" \
+        $BANNER_ARG \
         -rsf "$ROOT/packaging/dqix3ds.rsf"
     "$MAKEROM" -f cia -target t \
         -o "$1" \
@@ -155,7 +166,10 @@ refresh_sums() {
       # distribution (CTR-167) because they carry recompiled code generated from
       # the owner's ROM, and a hash row is an advertisement for a file the
       # project must not hand out (compliance audit F3, 2026-12-08).
-      FILES=$(printf '%s\n' *.3dsx *.cia | grep -v -- '-smoke\.') 
+      # Bank packages are excluded for the same reason as the smoke ones: they
+      # carry recompiled code generated from the owner's ROM and must not be
+      # advertised (objective 11, CTR-269).
+      FILES=$(printf '%s\n' *.3dsx *.cia | grep -v -- '-smoke\.' | grep -v -- '-bank\.') 
       if command -v sha256sum >/dev/null 2>&1; then
           sha256sum $FILES > SHA256SUMS
       else

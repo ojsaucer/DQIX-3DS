@@ -10,7 +10,7 @@ whether it should stay public). Every CI job is blocked before it starts by an
 account billing lock (OA-003). A preview install page was deployed earlier from
 the hosted workspace (see "What exists").
 
-## Current position (2026-12-08, CTR-264)
+## Current position (2026-12-08, CTR-268)
 
 The single status line for the bank loop; everything else here is history.
 
@@ -21,6 +21,21 @@ The single status line for the bank loop; everything else here is history.
   (CTR-251, CTR-256), and it reproduces from `tools/ctr016/arm9_reset_seeds.json`
   at `HEAD`. The older `65,712 B / 7.167%` pair did not reproduce and is retired
   (CTR-259).
+- **Build turnaround (CTR-265, CTR-266), measured on this machine:** the bank
+  body is emitted as 8 shards (`--shards 8 --stable-address-shards`), the
+  makefile now passes `-j$(JOBS)` to the sub-make that does the work (before
+  that, `-j8` started one job and the whole bank compiled on one core), and
+  only `report main model_view spr_view update` depend on the build-id stamp.
+  A cold bank build is **563 s** against about 32 min for the single 19 MB body;
+  a re-emit with unchanged sources then `make` is **6 s, 0 compiles**; a
+  build-id change is **10 s, 5 objects**. Figures regenerate with
+  `tools/ctr016/build_stats.py`; method in
+  `docs/architecture/BUILD_PERFORMANCE.md`.
+- **Render integration point (CTR-267):** defined in
+  `docs/architecture/RENDER_INTEGRATION.md`, with the first piece landed —
+  `dq_render_guest_copy` stages draw data through the guest bus and verifies the
+  read-back, so the renderer can decode from guest memory instead of a file.
+  No guest-side render call runs yet.
 - **The reset closure is complete** (CTR-260): a depth-14 reachable walk from
   `0x020CD5D4` finds one body, `0x020ED6C8+0x28`, which is now banked. Growth now
   comes from new roots: CTR-262 banked the seven jump-table arms cited inside
@@ -53,9 +68,9 @@ The single status line for the bank loop; everything else here is history.
   next batch needs a new root rather than a deeper walk.
 - **Interrupts (CTR-254):** production and the host harness now share one entry,
   `dq_guest_irq_enter`; the IRQ lands on the guest handler at `DTCM+0x3FFC` and
-  the vector-table stub is gone. DTCM is modelled at `0x027E0000` with the
+  the vector-table stub is gone.   DTCM is modelled at `0x027E0000` with the
   `0x02400000` mirror split around it, and a Thumb interrupt returns to
-  `interrupted + 2`. Host tests: **276,836 checks, 0 failures**.
+  `interrupted + 2`. Host tests: **276,877 checks, 0 failures**.
 - **Graphics (CTR-255, CTR-257):** textured NSBMD works headlessly end to end.
   Shape entries are relative to the shape **dictionary** and the display list
   hangs off the shape record's `+0x08` (both measured); `MTX_SCALE` takes three

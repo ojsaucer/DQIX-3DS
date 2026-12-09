@@ -1,58 +1,50 @@
 #!/usr/bin/env python3
-"""Generate the 48x48 icon embedded in the SMDH (and therefore the CIA).
+"""Stage the application icon for the SMDH (and therefore the .3dsx and .cia).
 
-Standard library only, deterministic bytes: the icon is a build input, so it
-must not depend on a PIL install or on the machine it runs on.
+The artwork lives in `packaging/icon/icon.png` (48x48, RGBA). This script copies
+it to the requested path so the packaging scripts and the Makefile's `APP_ICON`
+depend on one file, and fails loudly if the size is wrong instead of letting
+smdhtool embed a stretched or rejected image (CTR-269).
 
 Usage: python packaging/make_icon.py [output.png]
 """
 from __future__ import annotations
 
+import shutil
 import struct
 import sys
-import zlib
+from pathlib import Path
 
 SIZE = 48
+SOURCE = Path(__file__).resolve().parent / "icon" / "icon.png"
 
 
-def build_png() -> bytes:
-    rows = []
-    for y in range(SIZE):
-        row = bytearray([0])  # PNG filter type 0
-        for x in range(SIZE):
-            r, g, b = 16, 22, 48  # dark navy field
-            if abs((x + y) - 46) < 5:  # cyan diagonal band
-                r, g, b = 64, 200, 220
-            if abs(x - 24) + abs(y - 24) < 9:  # amber diamond
-                r, g, b = 240, 190, 70
-            if abs(x - 24) + abs(y - 24) < 4:  # dark inner diamond
-                r, g, b = 20, 26, 52
-            row += bytes((r, g, b))
-        rows.append(bytes(row))
-
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return (
-            struct.pack(">I", len(data))
-            + tag
-            + data
-            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-        )
-
-    ihdr = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 2, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
-        + chunk(b"IEND", b"")
-    )
+def png_header(path: Path) -> tuple[int, int, int, int]:
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        raise SystemExit(f"error: {path} is not a PNG")
+    width, height = struct.unpack(">II", data[16:24])
+    depth, colour = data[24], data[25]
+    return width, height, depth, colour
 
 
 def main(argv: list[str]) -> int:
-    out = argv[1] if len(argv) > 1 else "dqix3ds-icon.png"
-    png = build_png()
-    with open(out, "wb") as handle:
-        handle.write(png)
-    print(f"wrote {out} ({len(png)} bytes)")
+    out = Path(argv[1] if len(argv) > 1 else "dqix3ds-icon.png")
+    if not SOURCE.is_file():
+        raise SystemExit(f"error: missing icon {SOURCE}")
+    width, height, depth, colour = png_header(SOURCE)
+    if (width, height) != (SIZE, SIZE):
+        raise SystemExit(
+            f"error: {SOURCE} is {width}x{height}; the SMDH icon must be {SIZE}x{SIZE}")
+    # smdhtool only loads 8-bit RGB PNGs; an RGBA file fails with
+    # "Could not load PNG" (CTR-269), so refuse it here with the reason.
+    if depth != 8 or colour not in (2, 3):
+        raise SystemExit(
+            f"error: {SOURCE} is bit depth {depth}, colour type {colour}; "
+            "save it as 8-bit RGB (no alpha)")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SOURCE, out)
+    print(f"wrote {out} ({out.stat().st_size} bytes, {width}x{height})")
     return 0
 
 

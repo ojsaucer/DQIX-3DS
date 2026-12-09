@@ -66,8 +66,9 @@ ifneq ($(strip $(SMOKE_BANK)),)
   # The sub-make runs inside $(BUILD), so a relative bank path would be looked
   # up there. Resolve it once, in whichever make was started from the root.
   SMOKE_BANK    := $(abspath $(SMOKE_BANK))
-  ifeq ($(wildcard $(SMOKE_BANK)/arm9_block.c),)
-    $(error $(if $(BANK_TARGET),BANK,SMOKE_BANK) does not contain arm9_block.c: $(SMOKE_BANK) (emit it with scripts/emit_target_bank.sh))
+  # The body may be one file or the emitter's shards (arm9_block_00.c ...).
+  ifeq ($(wildcard $(SMOKE_BANK)/arm9_block*.c),)
+    $(error $(if $(BANK_TARGET),BANK,SMOKE_BANK) does not contain an arm9_block body: $(SMOKE_BANK) (emit it with scripts/emit_target_bank.sh))
   endif
   TARGET        := $(if $(BANK_TARGET),$(BANK_TARGET),dqix3ds-smoke)
   BUILD         := $(if $(BANK_TARGET),build/ctr-bank,build/ctr-smoke)
@@ -81,6 +82,10 @@ endif
 APP_TITLE       := DQIX-3DS
 APP_DESCRIPTION := Dragon Quest IX native port (prototype)
 APP_AUTHOR      := DQIX-3DS contributors
+# The icon devkitARM embeds in the SMDH (and so in the .3dsx and .cia).
+# ROOTDIR is relative to the invocation ("." at top level, "../.." in the
+# sub-make), and this is recursive on purpose: ROOTDIR is defined further down.
+APP_ICON        = $(ROOTDIR)/packaging/icon/icon.png
 
 #---------------------------------------------------------------------------------
 # ARM11 MPCore, ARMv6K, VFPv2, hard-float AAPCS. Matches libctru's own build
@@ -208,6 +213,12 @@ _3DSXFLAGS  += $(if $(NO_SMDH),,--smdh=$(OUTPUT).smdh)
 # the sub-make so it can see DEVKITPRO. Elsewhere, plain make works.
 HOST_MAKE   := $(if $(wildcard $(DEVKITPRO)/msys2/usr/bin/make.exe),$(DEVKITPRO)/msys2/usr/bin/make.exe,make)
 
+# The real work happens in the sub-make, so parallelism has to reach it. Before
+# this, `make -j8` started one sub-make job and the whole bank compiled on one
+# core; with the body split into shards that also meant the shards were built
+# one after another (CTR-265).
+JOBS        ?= $(shell nproc 2>/dev/null || echo 4)
+
 ifneq ($(CTR_SUBMAKE),1)
 
 .PHONY: all clean bank FORCE
@@ -218,7 +229,7 @@ all: $(BUILD)
 	# compiles of a parallel build, and a directory target alone is skipped
 	# once an earlier failed run has left $(BUILD) behind.
 	@mkdir -p $(BUILD)/tmp
-	@cd $(BUILD) && $(HOST_MAKE) --no-print-directory -f "$$(pwd)/../../Makefile" \
+	@cd $(BUILD) && $(HOST_MAKE) -j$(JOBS) --no-print-directory -f "$$(pwd)/../../Makefile" \
 		CTR_SUBMAKE=1 DEVKITARM="$(DEVKITARM)" DEVKITPRO="$(DEVKITPRO)" \
 		SMOKE_BANK="$(SMOKE_BANK)" BANK="$(BANK)" BANK_TARGET="$(BANK_TARGET)"
 
@@ -255,7 +266,13 @@ CC          := $(TOOLENV) $(CC)
 LD          := $(TOOLENV) $(LD)
 
 $(OUTPUT).3dsx : $(OUTPUT).elf $(_3DSXDEPS)
-$(OFILES_SOURCES) : $(HFILES) $(BUILD_ID_STAMP) $(SHADER_H)
+# The build id is a compile input, but only for the few files that print it.
+# Making every object depend on the stamp meant each commit recompiled the whole
+# generated bank (~30 min single-shard) for a string change; the users below
+# take the stamp, the rest do not (CTR-266).
+BUILD_ID_USERS := report.o main.o model_view.o spr_view.o update.o
+$(OFILES_SOURCES) : $(HFILES) $(SHADER_H)
+$(BUILD_ID_USERS) : $(BUILD_ID_STAMP)
 $(OUTPUT).elf : $(OFILES) | $(TMPDIR)
 
 # Declared after the output rules so `make` in the sub-make still builds the
