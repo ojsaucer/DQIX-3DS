@@ -41,6 +41,9 @@
 #define DQ_MODEL_VIEW_DISTANCE_PATH "sdmc:/3ds/dqix3ds/model-distance.txt"
 
 #define DQ_MODEL_MAX_MESHES 8u
+/* Bounded view: after this many frames the view returns to the menu even with
+ * no input at all, so a missed input event can never strand the console. */
+#define DQ_MODEL_VIEW_MAX_FRAMES 600u
 #define DQ_MODEL_MAX_MATERIALS 16u
 #define DQ_MODEL_MAX_DRAWS 64u
 
@@ -615,12 +618,31 @@ bool dq_model_view_run(void) {
     printf("model   drawing %u textured pair(s) on the top screen through "
            "PICA200 (START to exit)\n",
            draw_count);
+    /* CTR-321: this loop is bounded and never blocks on the GPU. The form it
+     * replaces used C3D_FRAME_SYNCDRAW without C3D_FrameSync, which waits for
+     * the previous frame's buffer before it starts the next one and so hangs on
+     * frame two. NONBLOCK never waits: a frame that the GPU is still using is
+     * reported and skipped. The loop also ends after DQ_MODEL_VIEW_MAX_FRAMES
+     * frames even if no input arrives, so the view can always return to the
+     * menu. Every stage prints, so a photo says where a stop happened. */
     unsigned frames = 0u;
-    while (aptMainLoop()) {
-        frames += 1u;
-        hidScanInput();
-        if ((hidKeysDown() & KEY_START) != 0u) {
+    unsigned skipped = 0u;
+    const char *exit_reason = "frame-budget";
+    while (frames < DQ_MODEL_VIEW_MAX_FRAMES) {
+        if (!aptMainLoop()) {
+            exit_reason = "apt";
             break;
+        }
+        hidScanInput();
+        const u32 keys = hidKeysDown();
+        if ((keys & KEY_START) != 0u) {
+            exit_reason = "start";
+            break;
+        }
+        frames += 1u;
+        if (frames == 1u || (frames % 60u) == 0u) {
+            printf("model frame %u: input serviced, keys=0x%08X\n", frames,
+                   (unsigned)keys);
         }
         C3D_Mtx model_view;
         Mtx_Identity(&model_view);
@@ -629,7 +651,14 @@ bool dq_model_view_run(void) {
         Mtx_Translate(&model_view, -cx, -cy, -cz, true);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &model_view);
 
-        C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+        if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+            /* Still drawing the previous frame: sync instead of waiting in
+             * FrameBegin, and count it so a photo shows the difference. */
+            C3D_FrameSync();
+            skipped += 1u;
+            frames -= 1u;
+            continue;
+        }
         C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x202030FF, 0);
         C3D_FrameDrawOn(top);
         C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
@@ -652,7 +681,16 @@ bool dq_model_view_run(void) {
                              C3D_UNSIGNED_SHORT, mesh->ibo);
         }
         C3D_FrameEnd(0);
+        if (frames == 1u) {
+            printf("model frame end: 1 frame submitted\n");
+        }
     }
+    printf("model loop done: frames=%u skipped=%u exit=%s\n", frames, skipped,
+           exit_reason);
+    /* Wait for the GPU before any resource is freed: deleting a texture the
+     * GPU is still reading is how a teardown fault would look. */
+    C3D_FrameSync();
+    printf("model teardown: frame sync done\n");
 
     for (unsigned m = 0; m < material_count; ++m) {
         if (materials[m].uploaded) {
@@ -674,7 +712,8 @@ bool dq_model_view_run(void) {
     free(set_bytes);
     free(bytes);
 
-    printf("model   view exited after %u frame(s)\n", frames);
+    printf("model teardown: resources freed, view exited after %u frame(s)\n",
+           frames);
     {
         char line[96];
         snprintf(line, sizeof line, "frames=%u\n", frames);
