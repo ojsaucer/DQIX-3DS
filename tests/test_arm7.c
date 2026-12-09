@@ -18,8 +18,9 @@ TEST_CASE(test_arm7_ram_and_alias) {
     uint32_t back = 0u;
     CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + 0x10u, &back));
     CHECK(back == 0x1234ABCDu);
-    /* Outside the 64 KiB is not mapped by this bus. */
-    CHECK(!dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + DQ_ARM7_RAM_SIZE, &back));
+    /* 0x03810000 and up is the WRAM mirror (melonDS NDS.cpp:2650-2662), so a
+     * genuinely unmapped address is used instead. */
+    CHECK(!dq_bus_read32(&a7.bus, 0x05000000u, &back));
 }
 
 TEST_CASE(test_arm7_runs_arm_and_stores) {
@@ -111,9 +112,26 @@ TEST_CASE(test_arm7_ipc_and_irq_registers) {
     CHECK(a7.ime == 1u);
 }
 
+TEST_CASE(test_arm7_wram_mirror_is_arm7_ram) {
+    static dq_arm7 a7;
+    CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
+    /* melonDS NDS.cpp:2650-2662: 0x03000000-0x03FFFFFF is ARM7 WRAM masked to
+     * 64 KiB when the ARM7 owns no shared-WRAM bank, which is the boot state. */
+    CHECK(dq_bus_write32(&a7.bus, 0x03FFFE00u, 0x0BADF00Du));
+    uint32_t back = 0u;
+    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + 0xFE00u, &back));
+    CHECK(back == 0x0BADF00Du);
+    CHECK(dq_bus_read32(&a7.bus, 0x03FFFE00u, &back));
+    CHECK(back == 0x0BADF00Du);
+    /* The same bytes through the main-RAM view and the BIOS-side alias. */
+    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_ALIAS + 0xFE00u, &back));
+    CHECK(back == 0x0BADF00Du);
+}
+
 void test_arm7_all(void) {
     test_arm7_ram_and_alias();
     test_arm7_runs_arm_and_stores();
     test_arm7_ipc_and_irq_registers();
+    test_arm7_wram_mirror_is_arm7_ram();
     test_arm7_real_bios_names_its_first_stop();
 }

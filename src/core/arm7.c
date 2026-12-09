@@ -97,6 +97,35 @@ static void arm7_io_write(void *context, uint32_t address, uint32_t value,
     }
 }
 
+/* 0x03000000-0x03FFFFFF: melonDS ARM7Write32/ARM7Read32 (src/NDS.cpp:2650-2662)
+ * send this range to shared WRAM when the ARM7 owns a bank, and otherwise to
+ * ARM7 WRAM masked to its 64 KiB (`ARM7WRAM[addr & 0xFFFF]`). At boot WRAMCNT
+ * gives the ARM7 no bank, so this is a mirror of the same 64 KiB: the BIOS's
+ * `str r0,[r4,r1]` with r4 = 0x04000000 and r1 = 0xFFFFFE00 writes ARM7 RAM at
+ * 0xFE00, not an unmapped address. The write is kept, exactly as melonDS keeps
+ * it (CTR-285). */
+static uint32_t arm7_wram_mirror_read(void *context, uint32_t address,
+                                      unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    const uint32_t offset = (address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u);
+    uint32_t value = 0u;
+    for (unsigned i = 0u; i < width; ++i) {
+        value |= (uint32_t)a7->ram[(offset + i) & (DQ_ARM7_RAM_SIZE - 1u)]
+                 << (8u * i);
+    }
+    return value;
+}
+
+static void arm7_wram_mirror_write(void *context, uint32_t address,
+                                   uint32_t value, unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    const uint32_t offset = (address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u);
+    for (unsigned i = 0u; i < width; ++i) {
+        a7->ram[(offset + i) & (DQ_ARM7_RAM_SIZE - 1u)] =
+            (uint8_t)(value >> (8u * i));
+    }
+}
+
 static uint32_t arm7_fifo_read(void *context, uint32_t address,
                                unsigned width) {
     dq_arm7 *a7 = (dq_arm7 *)context;
@@ -153,6 +182,18 @@ bool dq_arm7_init(dq_arm7 *a7, const void *bios, uint32_t bios_size,
     const dq_bus_io_region fifo = {DQ_ARM7_FIFO_BASE, 4u, arm7_fifo_read, NULL,
                                    a7};
     if (!dq_bus_attach_io(&a7->bus, &fifo)) {
+        return false;
+    }
+    /* Two halves so the 64 KiB RAM window at 0x03800000 is not overlapped;
+     * that window already shows the same bytes. */
+    const dq_bus_io_region wram_lo = {0x03000000u, 0x00800000u,
+                                      arm7_wram_mirror_read,
+                                      arm7_wram_mirror_write, a7};
+    const dq_bus_io_region wram_hi = {0x03810000u, 0x007F0000u,
+                                      arm7_wram_mirror_read,
+                                      arm7_wram_mirror_write, a7};
+    if (!dq_bus_attach_io(&a7->bus, &wram_lo) ||
+        !dq_bus_attach_io(&a7->bus, &wram_hi)) {
         return false;
     }
     if (!dq_cpu_init(&a7->cpu)) {

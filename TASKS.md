@@ -16,6 +16,28 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-285 — `0x03FFFE00` answered from melonDS, and the BIOS runs 424 steps
+- Owner: ARM7 bring-up. Status: **verified-host** and **verified-emulator** for
+  the 3DSX, which does not yet run the ARM7 core.
+- melonDS `src/NDS.cpp:2650-2662` (`ARM7Write32`, case `0x03000000`): the range
+  `0x03000000`-`0x03FFFFFF` goes to shared WRAM when the ARM7 owns a bank, and
+  otherwise to `ARM7WRAM[addr & 0xFFFF]`. At boot WRAMCNT gives the ARM7 no
+  bank, so `0x03FFFE00` is ARM7 RAM at `0xFE00`, and the write is kept. Our
+  ARM7 bus now mirrors that range onto its 64 KiB (two IO regions so the
+  0x03800000 RAM window is not overlapped), with a test for the same bytes
+  through all three views.
+- **Measured on the real `bios7.bin`: 424 instructions, then a `pc` refusal at
+  `0x00002D1C`.** The BIOS writes `0x03FFFE00`, runs its delay loop at
+  `0x2DBC`/`0x2DC0` (`add r1,#4` / `blt`), and stops on an ARM exception
+  return (`movs pc, lr` / `ldm ..., {pc}^`), which is not implemented.
+- 3DSX rebuilt (`dqix3ds-bank.3dsx`, 11,884,324 B) and run in Azahar:
+  `checks=15 failed=0 result=PASS`, digest `insns=46 cpsr=0x200000D3
+  mem_hash=0xB2B50AD4`. Emulator only, and the app does not start the ARM7
+  core yet, so this is not hardware evidence.
+- Host suite: 277,093 checks, 0 failures.
+- Not done: `arm7.bin` load, ARM7 IRQ entry, interleave, peer removal, ARM9
+  task contexts, oracle rows.
+
 ### CTR-284 — Thumb decode, and the real BIOS switches state in our core
 - Owner: ARM7 bring-up. Status: **verified-host**.
 - `include/dqix3ds/guest_thumb.h` and `src/core/guest_thumb.c`: the ARMv4T
