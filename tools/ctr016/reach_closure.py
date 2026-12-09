@@ -127,7 +127,10 @@ def sha1_hex(image: bytes) -> str:
 def sanitized_name(symbol: str, addr: int) -> str:
     """Return a C-identifier name for one symbol, or its address form."""
 
-    name = symbol.replace(".", "_")
+    # An address can be reached without a decomp symbol (a jump-table arm, for
+    # example); that is a normal case, not an error, so it takes the address
+    # form by name instead of raising on None.
+    name = (symbol or "").replace(".", "_")
     return name if NAME_RE.fullmatch(name) else f"func_{addr:08x}"
 
 

@@ -362,3 +362,14 @@ else
     printf '\nThe reset bank runs the game crt0, which reads the loaded image; it\n'
     printf 'links but is not an on-device run. The runnable bank is --profile wide.\n'
 fi
+
+# ── runtime slots ───────────────────────────────────────────────────────────
+# The bank lowers some instructions to runtime helpers. A helper that does not
+# exist links nowhere and would only show up as an undefined symbol later (CDP
+# did, CTR-260), so this fails here, by name, instead of at link time.
+if [ -f "$REPO_ROOT/tools/ctr016/runtime_slots.py" ]; then
+    if ! "$PYTHON" "$REPO_ROOT/tools/ctr016/runtime_slots.py" --bank "$OUT"; then
+        printf 'error: the emitted bank calls a runtime slot that is not declared\n' >&2
+        exit 1
+    fi
+fi

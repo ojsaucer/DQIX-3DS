@@ -11,6 +11,64 @@ The most recent entries are below, newest first. Everything older than
 work left behind. This file holds records, not status: the coverage figure and
 the frontier live in the latest entry and in `PROJECT_STATE.md`.
 
+### CTR-264 — A runtime slot that is missing now fails the emit, by name
+- Owner: runtime ABI. Status: **verified-host**.
+- CTR-260 added `runtime_coproc_cdp` only after the ARM link refused it. The gap
+  is that nothing checked the bank against the runtime *before* the link, so the
+  same class of hole could sit in a build that was never linked.
+- **New `tools/ctr016/runtime_slots.py`:** reads the emitted `.c` files, collects
+  every `runtime_*` name they call, compares them with the declarations in this
+  project's headers **and** in the recompiler's `runtime_arm.h` (the bank
+  includes that one, so its inline helpers count as declared), and exits 1 with
+  the missing name and the file that calls it. `scripts/emit_target_bank.sh`
+  runs it and fails the emit, so a bank that needs an undeclared slot is refused
+  before it reaches the linker.
+- **Measured on the current bank:** 29 slots used by 4 emitted files, 71
+  declared, none missing. The check is not vacuous: the CDP slot is caught if
+  the declaration is removed, and a name that only shares a prefix with a
+  declared one (`runtime_tick` against `runtime_tick_slow`) is still reported as
+  missing. Four cases in `tools/tests/test_runtime_slots.py`.
+- **Unchanged policy:** a slot that exists records
+  `DQ_RUNTIME_FAULT_UNIMPLEMENTED` at the current PC; no instruction is dropped
+  silently.
+
+### CTR-263 — A second view of the same model, and a digest table a wrong decode cannot pass
+- Owner: graphics. Status: **verified-emulator** for the model at two camera
+  distances; **verified-host** for the comparison.
+- The view read its camera distance from a constant. It now reads
+  `sdmc:/3ds/dqix3ds/model-distance.txt` (0.5-50, else the 2.2 default), and the
+  note records it (`distance=%.3f`), so the same geometry can be drawn through a
+  second path and compared.
+- **`benchmarks/model_z077a_e2_digests.json`** is the committed baseline: one
+  row per shape with its vertex digest, texture name, size, format, palette and
+  texel digest — digests only, no game bytes. `model_frame.py --expect <file>`
+  checks the view's own note against it and fails on any difference (a wrong
+  palette is invisible in a 32-pixel-tall frame, so the frame alone is not
+  enough). Misreading the note is tested too: 8 cases in `test_model_frame.py`,
+  including "note and table agree", "wrong palette is reported", "missing mesh
+  is reported".
+- A later hardware report can be compared against the same table without a new
+  build.
+
+### CTR-262 — A batch from new roots: the jump-table arms of the body the console reached
+- Owner: bank coverage. Status: **verified-host** (emits and links).
+- The reset closure is complete (CTR-260), so the next batch came from a new
+  root class: **functions cited as literals inside the banked code but not
+  banked themselves**. A scan of the 636 banked bodies found **71** such pointer
+  words, 17 of them pointing at a real ARM prologue.
+- **Chosen roots:** the seven jump-table arms cited by `func_020ed6c8` — the
+  dispatching body the console's closure needed — plus the arms' own callees:
+  `_Z47NitroVM_DefaultCommand_GetFileOrDirectoryByNameP7NitroVM`,
+  `_Z32NitroVM_LoadDirectoryDataByIndexP7NitroVMj` and the rest of that switch.
+  Nine functions, graph mode, depth 4.
+- **Coverage after the emit:** **645 ARM9 functions, 62,552 B = 6.287%**, ITCM
+  38 / 5,596 B, **together 68,148 B = 6.85%** of 994,912 B.
+- **Three seeder defects had to fall first**, each now recorded in code: a body
+  reached without an extent raised `KeyError: 'size'`; a banked body was sized
+  before it was skipped, which refused the whole batch; and an address with no
+  decomp symbol raised on `None.replace`. All three now refuse or skip by name
+  (`test_seed_batch.py`, 7 cases).
+
 ### CTR-261 — All six shapes of a game model drawn, each with its own frame and its own texture
 - Owner: graphics. Status: **verified-emulator** for the six draws.
 - `model_view.c` used to decode shape 0 and skip five of `z077a_e2`'s six draw
@@ -713,18 +771,21 @@ the frontier live in the latest entry and in `PROJECT_STATE.md`.
   batch, `scripts/emit_target_bank.sh` re-emits, and
   `tools/ctr016/emitted_coverage.py` prints the coverage that build carries.
   The next batch starts from the frontier in the newest report entry.
-- Graphics: the PICA200 draw of one textured mesh is done (CTR-258). Next is
-  more than one mesh per model — `z077a_e2` has 6 shapes and the view draws only
-  mesh 0, so the five skipped commands are the next geometry step — and then the
-  same figures over the whole `data/` tree (51 of 113 decoded models resolve a
-  texture; the other 62 draw flat-colour materials with no pairing).
-- A device run of the **636-function** package: `dist/dqix3ds-bank.cia`
-  (5,456,832 B, sha256 `ffd7243e…`) was built but **not uploaded** — the FTP
-  refused the connection at the start (15:00) and the end (16:16) of the turn
-  (`curl 28`), so `/cias/dqix3ds-bank.cia` still holds the 634-function package
-  the console ran as `dcc36de`. Upload again when the FTP answers, then install
-  and launch. `0x020CD5D4` and the whole reset closure are banked now, so the
-  next report should name a frontier outside the closure.
+- Graphics: six shapes of one model draw (CTR-261) and their digests are a
+  committed baseline (CTR-263). Next is the same figures over the whole `data/`
+  tree (51 of 113 decoded models resolve a texture; the other 62 draw
+  flat-colour materials with no pairing), and a second view (distance) of a
+  second model rather than only `z077a_e2`.
+- Coverage roots: 54 unbanked pointer words cited inside the banked code still
+  point at real prologues (CTR-262 banked 9 of the 17 it started with). The next
+  batch takes the next group of those, one validated step each, and the emit now
+  refuses a bank whose runtime slots are undeclared (CTR-264).
+- A device run of the **645-function** package: `dist/dqix3ds-bank.cia`
+  (5,648,832 B, sha256 `d2faf54a…`) **is on the card** — uploaded at 16:58 and
+  read back over FTP with the same sha256. It is not installed or launched yet:
+  the report on the card is still `dcc36de` (the 634-function run), so the next
+  console run is the one that tells whether the seeded roots let the guest past
+  `0x020CD5D4` and the closure entirely.
 - The `65,712 B / 7.167%` coverage pair does not reproduce (CTR-259); the figures
   the tool prints now are the ones to quote.
 

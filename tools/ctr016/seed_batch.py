@@ -108,9 +108,12 @@ def plan(image: bytes, sizes: dict[int, int], names: dict[int, str],
         candidates = []
         for addr in walked["order"]:
             body = walked["bodies"][addr]
+            # A walked body can be recorded without an extent (for example a
+            # target that decodes to no return). `get` keeps that a refused
+            # batch with a named address instead of a KeyError mid-run.
             candidates.append({
                 "addr": addr,
-                "size": sizes.get(addr) or body["size"],
+                "size": sizes.get(addr) or body.get("size", 0),
                 "name": reach_closure.sanitized_name(names.get(addr), addr),
                 "depth": body["depth"],
             })
@@ -118,10 +121,13 @@ def plan(image: bytes, sizes: dict[int, int], names: dict[int, str],
     chosen: list[dict] = []
     for item in candidates:
         addr, size = item["addr"], item["size"]
-        if size <= 0:
-            raise BatchError(f"body at {addr:#010x} has no positive extent")
+        # Already banked: nothing to size. The check comes first because a walk
+        # that passes through a banked body may record it without an extent,
+        # and refusing the whole batch for that would hide the new roots.
         if addr in banked:
             continue
+        if size <= 0:
+            raise BatchError(f"body at {addr:#010x} has no positive extent")
         hit = overlaps(manifest["functions"], addr, size)
         if hit is not None:
             continue

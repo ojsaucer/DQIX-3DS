@@ -36,6 +36,8 @@
 #define DQ_MODEL_VIEW_TEXTURE_SET_PATH "sdmc:/3ds/dqix3ds/model.nsbtx"
 /* "all" (or absent) draws every shape the list names; "0".."7" draws one. */
 #define DQ_MODEL_VIEW_MESH_PATH "sdmc:/3ds/dqix3ds/model-mesh.txt"
+/* Camera distance along Z; absent means the 2.2 this view has always used. */
+#define DQ_MODEL_VIEW_DISTANCE_PATH "sdmc:/3ds/dqix3ds/model-distance.txt"
 
 #define DQ_MODEL_MAX_MESHES 8u
 #define DQ_MODEL_MAX_MATERIALS 16u
@@ -131,6 +133,41 @@ static uint8_t *read_whole_file(const char *path, size_t *size_out) {
     fclose(file);
     *size_out = (size_t)size;
     return bytes;
+}
+
+/* reads model-distance.txt: a decimal number, absent means the default */
+static float read_distance(float fallback) {
+    size_t size = 0;
+    uint8_t *text = read_whole_file(DQ_MODEL_VIEW_DISTANCE_PATH, &size);
+    if (text == NULL) {
+        return fallback;
+    }
+    float value = 0.0f;
+    bool digits = false;
+    for (size_t i = 0; i < size; ++i) {
+        const char c = (char)text[i];
+        if (c >= '0' && c <= '9') {
+            value = value * 10.0f + (float)(c - '0');
+            digits = true;
+        } else if (c == '.' && digits) {
+            float scale = 0.1f;
+            for (size_t k = i + 1; k < size && text[k] >= '0' && text[k] <= '9';
+                 ++k) {
+                value += (float)(text[k] - '0') * scale;
+                scale *= 0.1f;
+            }
+            break;
+        } else if (digits) {
+            break;
+        }
+    }
+    free(text);
+    /* A second path needs a different view of the same geometry; a value that
+     * would put the model behind the camera is refused, not clamped silently. */
+    if (!digits || value < 0.5f || value > 50.0f) {
+        return fallback;
+    }
+    return value;
 }
 
 /* reads model-mesh.txt: "all"/absent means -1, a decimal index means that one */
@@ -456,7 +493,9 @@ bool dq_model_view_run(void) {
     }
 
     const int selector = read_mesh_filter();
-    printf("model   %u draw command(s), selector %d\n", cmd_count, selector);
+    const float distance = read_distance(2.2f);
+    printf("model   %u draw command(s), selector %d, distance %.3f\n",
+           cmd_count, selector, (double)distance);
 
     model_draw draws[DQ_MODEL_MAX_DRAWS];
     unsigned draw_count = 0u;
@@ -507,9 +546,11 @@ bool dq_model_view_run(void) {
         char head[192];
         snprintf(head, sizeof head,
                  "build=%s shapes=%u shapes_drawn=%u materials=%u "
-                 "textures_uploaded=%u draws=%u selector=%d skipped=%u\n",
+                 "textures_uploaded=%u draws=%u selector=%d distance=%.3f "
+                 "skipped=%u\n",
                  DQIX3DS_BUILD_ID, shape_count, (unsigned)model->shape_count,
                  material_count, uploaded, draw_count, selector,
+                 (double)distance,
                  skipped_mesh + skipped_filter + skipped_texture);
         write_note(head);
     }
@@ -593,7 +634,7 @@ bool dq_model_view_run(void) {
         }
         C3D_Mtx model_view;
         Mtx_Identity(&model_view);
-        Mtx_Translate(&model_view, 0.0f, 0.0f, -2.2f, true);
+        Mtx_Translate(&model_view, 0.0f, 0.0f, -distance, true);
         Mtx_Scale(&model_view, scale, scale, scale);
         Mtx_Translate(&model_view, -cx, -cy, -cz, true);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &model_view);

@@ -2927,6 +2927,69 @@
       "reason": "NitroSDK boot services cluster (touch, NitroVM, CardReadManager, resource mutex) reached by the reset walk: in the depth-12 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
+      "name": "_Z23Nitro_ReadMetadataBytesP17FSReadDescriptionPvj",
+      "addr": 34386544,
+      "size": 192,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb3bc frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z32NitroVM_LoadDirectoryDataByIndexP7NitroVMj",
+      "addr": 34386736,
+      "size": 52,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb764 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z27NitroVM_DefaultCommand_ReadP7NitroVM",
+      "addr": 34386788,
+      "size": 44,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb364 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z28NitroVM_DefaultCommand_WriteP7NitroVM",
+      "addr": 34386832,
+      "size": 44,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb390 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z39NitroVM_DefaultCommand_GetDirectoryDataP7NitroVM",
+      "addr": 34386876,
+      "size": 152,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb3bc frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z49NitroVM_DefaultCommand_GetFileOrDirectoryNameDataP7NitroVM",
+      "addr": 34387028,
+      "size": 300,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb454 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z47NitroVM_DefaultCommand_GetFileOrDirectoryByNameP7NitroVM",
+      "addr": 34387328,
+      "size": 484,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb580 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z30NitroVM_DefaultCommand_GetPathP7NitroVM",
+      "addr": 34387812,
+      "size": 940,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cb764 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
+      "name": "_Z34NitroVM_DefaultCommand_GetFATEntryP7NitroVM",
+      "addr": 34388752,
+      "size": 128,
+      "mode": "arm",
+      "reason": "jump-table arm cited by func_020ed6c8 (the dispatching body the console reached); a new root outside the reset closure: reached from the 0x020cbb10 frontier by a depth-4 branch walk (CTR-253)"
+    },
+    {
       "name": "_Z24Nitro_CalculateSignaturePKci",
       "addr": 34388928,
       "size": 88,

@@ -1,0 +1,39 @@
+{
+  "what": "per-shape digests of one Dragon Quest IX model, as the host decode and the PICA200 view both report them",
+  "why": "a later hardware report or a changed build can be compared against these numbers instead of eyeballed; digests only, no game bytes",
+  "model": "data/enemy/z077a_e2.chr, NARC member 3 (BMD0, 32020 bytes)",
+  "source": "owner's USA dump, read in place on 2026-12-08",
+  "host_tool": "build/host/nsbmd_textured (whole model: shape 0 only)",
+  "device_note": "sdmc:/3ds/dqix3ds/model-view.txt written by src/ctr/model_view.c",
+  "shapes": 6,
+  "draws": [
+    {"mesh": 0, "shape": "polygon0", "verts": 98, "indices": 174,
+     "vertex_digest": "0xB4AE539566532792", "texture": "z028b_02",
+     "width": 32, "height": 64, "format": 3, "palette": 1,
+     "texel_digest": "0x6DAD3A9A36733095"},
+    {"mesh": 1, "shape": "polygon1", "verts": 70, "indices": 108,
+     "vertex_digest": "0x98E2076AA2DB570F", "texture": "z028b_00",
+     "width": 128, "height": 128, "format": 3, "palette": 0,
+     "texel_digest": "0x22D94EF3A4A7DA9C"},
+    {"mesh": 2, "shape": "polygon2", "verts": 145, "indices": 243,
+     "vertex_digest": "0x1D99FF1050B62643", "texture": "z028b_00",
+     "width": 128, "height": 128, "format": 3, "palette": 0,
+     "texel_digest": "0x22D94EF3A4A7DA9C"},
+    {"mesh": 3, "shape": "polygon3", "verts": 92, "indices": 150,
+     "vertex_digest": "0x0BF87A2A1929A61D", "texture": "z028b_00",
+     "width": 128, "height": 128, "format": 3, "palette": 0,
+     "texel_digest": "0x22D94EF3A4A7DA9C"},
+    {"mesh": 4, "shape": "polygon4", "verts": 256, "indices": 450,
+     "vertex_digest": "0x559FBD8928B6E4C8", "texture": "z028b_00",
+     "width": 128, "height": 128, "format": 3, "palette": 0,
+     "texel_digest": "0x22D94EF3A4A7DA9C"},
+    {"mesh": 5, "shape": "polygon5", "verts": 48, "indices": 84,
+     "vertex_digest": "0xEF36ACFDA6BB66A6", "texture": "z028b_00",
+     "width": 128, "height": 128, "format": 3, "palette": 0,
+     "texel_digest": "0x22D94EF3A4A7DA9C"}
+  ],
+  "frame_digests": {
+    "all_shapes_distance_2.2": "39411989683bf353",
+    "note": "SHA-256 prefix of the top screen's RGB at the capture point; frames are local only and depend on the emulator's GPU, so only a repeat on the same setup is comparable"
+  }
+}

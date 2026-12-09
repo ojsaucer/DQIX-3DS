@@ -21,7 +21,9 @@ into the ignored `build/` tree, and the staged copy is removed unless
 
 import argparse
 import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +38,7 @@ import smoke  # noqa: E402
 MODEL_REL = Path("3ds") / "dqix3ds" / "model.nsbmd"
 NOTE_REL = Path("3ds") / "dqix3ds" / "model-view.txt"
 MESH_REL = Path("3ds") / "dqix3ds" / "model-mesh.txt"
+DISTANCE_REL = Path("3ds") / "dqix3ds" / "model-distance.txt"
 BG = (0x20, 0x20, 0x30)  # the view's clear colour, model_view.c
 
 
@@ -78,6 +81,67 @@ def fraction_off(width, rows, colour):
     return (off / float(total)) if total else 0.0
 
 
+TEXTURE_RE = re.compile(
+    r"texture=(\S+) (\d+)x(\d+) format=(\d+) palette=(-?\d+)")
+
+
+def parse_note(text):
+    """Return {mesh: {...digest fields...}} from the view's own note file.
+
+    The texture's size, format and palette sit after its name as a bare group
+    (`texture=z028b_02 32x64 format=3 palette=1`), so they are read with one
+    pattern instead of pretending each is a `key=value` token.
+    """
+    draws = {}
+    for line in text.splitlines():
+        if not line.startswith("draw ") or "mesh=" not in line:
+            continue
+        fields = {}
+        for part in line.split():
+            if "=" in part:
+                key, value = part.split("=", 1)
+                fields[key] = value
+        match = TEXTURE_RE.search(line)
+        if match is not None:
+            fields["texture"] = match.group(1)
+            fields["width"] = match.group(2)
+            fields["height"] = match.group(3)
+            fields["format"] = match.group(4)
+            fields["palette"] = match.group(5)
+        if "mesh" in fields:
+            draws[int(fields["mesh"])] = fields
+    return draws
+
+
+COMPARED = ("shape", "verts", "indices", "vertex_digest", "texture",
+            "width", "height", "format", "palette", "texel_digest")
+
+
+def compare_note(text, expect_path):
+    """Check the note against a committed digest table; return the mismatches.
+
+    A wrong decode, a wrong pairing or a wrong palette has to fail loudly here:
+    the frame alone cannot tell two palettes apart at this size.
+    """
+    expected = json.loads(Path(expect_path).read_text())
+    wanted = {int(d["mesh"]): d for d in expected["draws"]}
+    got = parse_note(text)
+    problems = []
+    for mesh in sorted(wanted):
+        if mesh not in got:
+            problems.append("mesh %d was not drawn" % mesh)
+            continue
+        for key in COMPARED:
+            want = str(wanted[mesh][key])
+            have = str(got[mesh].get(key))
+            if want != have:
+                problems.append("mesh %d %s: expected %s, got %s"
+                                % (mesh, key, want, have))
+    for mesh in sorted(set(got) - set(wanted)):
+        problems.append("mesh %d was drawn but is not in the table" % mesh)
+    return problems
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--artifact", required=True, help="the .3dsx to run")
@@ -89,6 +153,10 @@ def main(argv=None):
                         help="seconds between launch and capture")
     parser.add_argument("--mesh", type=int, default=-1,
                         help="draw only this shape index (default: every one)")
+    parser.add_argument("--distance", type=float, default=None,
+                        help="camera distance; the view's default is 2.2")
+    parser.add_argument("--expect", default=None,
+                        help="JSON from benchmarks/ to check the note against")
     parser.add_argument("--keep-stage", action="store_true")
     args = parser.parse_args(argv)
 
@@ -115,6 +183,10 @@ def main(argv=None):
     if args.mesh >= 0:
         selector.write_text("%d\n" % args.mesh, encoding="ascii")
         print("mesh:     the view draws only shape %d" % args.mesh)
+    distance = sdmc / DISTANCE_REL
+    if args.distance is not None:
+        distance.write_text("%.3f\n" % args.distance, encoding="ascii")
+        print("distance: the view draws at %.3f" % args.distance)
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -178,11 +250,20 @@ def main(argv=None):
               % (top, bottom))
         print("png:      " + str(out))
         note = sdmc / NOTE_REL
+        problems = []
         if note.is_file():
-            print("note:     " + " | ".join(note.read_text().split()))
+            text = note.read_text()
+            print("note:     " + " | ".join(text.split()))
+            if args.expect:
+                problems = compare_note(text, Path(args.expect))
             note.unlink()
         else:
             print("note:     the app wrote no %s" % NOTE_REL.as_posix())
+            problems = ["no note file"]
+        for problem in problems:
+            print("mismatch: " + problem)
+        if problems:
+            return 1
         return 0 if top > 0.001 else 1
     finally:
         if proc is not None and proc.poll() is None:
@@ -191,7 +272,7 @@ def main(argv=None):
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
-        for path in (selector, sdmc / NOTE_REL):
+        for path in (selector, distance, sdmc / NOTE_REL):
             try:
                 path.unlink()
             except OSError:
