@@ -1929,3 +1929,19 @@ Photo of build e0c5e900 with cfg shader=model perm=0, New 3DS XL:
   draws; if it still stalls, the fault is in how the program is bound or the
   uniform block, not the instructions.
 
+### CTR-357 - The minimal shader still stalls; the reference now uses the same buffer (C)
+Photo of build c70b6527 (minimal rewritten shader, cfg shader=model perm=0):
+- `stage=clear result=submitted probes=1 centre=#101020` (baseline good)
+- `stage=triangle attrs=1 stride=20 permutation=0x0 result=stalled probes=20
+  centre=#101020` - the rewritten shader stalls exactly as the old one did.
+Conclusion: the instruction pattern is not the difference. What is left between
+the stage that draws (reference) and the stage that stalls (triangle) is the
+shader PROGRAM (uniform block: projection+modelView+uvScale, uvScale unset) and
+the buffer stride (12 vs 20).
+- Next test makes the reference stage use the same 20-byte interleaved buffer with
+  one attribute, so the only remaining difference is the program. cfg on the card
+  is `shader=example` + `perm=210`: reference (example shader, stride 20, 1 attr)
+  then triangle (example shader, stride 20, 2 attrs, perm 0x210).
+- 3dsx 163,8xx B, sha256 e837ec52a75e65a6a1030456981780e1e166829af32e352ed2404e4f835b2304,
+  on the card (read back with the same digest).
+

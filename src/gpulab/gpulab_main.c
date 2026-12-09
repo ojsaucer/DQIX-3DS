@@ -323,9 +323,15 @@ int main(int argc, char **argv) {
      * positions. It reads position only, so it separates the pipeline from the
      * project shader. Positions are 12 bytes, one attribute, permutation 0. */
     if (g_use_example) {
-        static const float ref_pos[9] = {-0.8f, -0.8f, 0.0f, 0.8f, -0.8f, 0.0f,
-                                         0.0f, 0.8f, 0.0f};
-        float *rv = (float *)linearAlloc(sizeof ref_pos);
+        /* CTR-357: the reference now uses the SAME 20-byte interleaved buffer
+         * as the project stage, with one attribute. The only thing left between
+         * the two stages is then the shader program itself. */
+        static const lab_vertex ref_pos[3] = {
+            {{-0.8f, -0.8f, 0.0f}, {0.0f, 0.0f}},
+            {{0.8f, -0.8f, 0.0f}, {0.0f, 0.0f}},
+            {{0.0f, 0.8f, 0.0f}, {0.0f, 0.0f}},
+        };
+        lab_vertex *rv = (lab_vertex *)linearAlloc(sizeof ref_pos);
         static DVLB_s *edvlb;
         static shaderProgram_s eprog;
         static int e_proj = -1;
@@ -354,7 +360,9 @@ int main(int argc, char **argv) {
                 AttrInfo_AddFixed(ea, 1);
                 C3D_BufInfo *eb = C3D_GetBufInfo();
                 BufInfo_Init(eb);
-                BufInfo_Add(eb, rv, 12, 1, 0x0);
+                BufInfo_Add(eb, rv, (int)sizeof(lab_vertex), 1, 0x0);
+                lab_note("lab: reference stride=%d attrs=1",
+                         (int)sizeof(lab_vertex));
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, e_proj, &identity);
                 C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
                 C3D_FrameEnd(0);
