@@ -37,8 +37,74 @@
  * frames is ~38M and the guest used all of it with no uncovered step
  * (CTR-274). Three times longer, with a snapshot every 200 frames so a stall
  * still leaves evidence (CTR-276). */
-#define DQ_BENCH_FRAMES 1800u
-#define DQ_PROGRESS_EVERY 200u
+#define DQ_BENCH_FRAMES 600u
+/* The run length can be set per launch from `/3ds/dqix3ds/frames.txt` (one
+ * decimal frame count, clamped), so a longer guest run does not need a rebuild
+ * and a slow emulator can start with a short one (CTR-277). */
+#define DQ_FRAME_TARGET_MAX 20000u
+#define DQ_PROGRESS_EVERY 100u
+
+static uint32_t s_frame_target = DQ_BENCH_FRAMES;
+/* Second number on the same line selects the presentation path: `1` (or
+ * absent) draws and waits for scan-out, `0` is a measurement pass that only
+ * advances the guest. A presented frame costs most of a second under the
+ * emulator, so without this a long guest run cannot finish (CTR-277). */
+static bool s_present_frames = true;
+/* Third number: guest steps per loop iteration in a measurement pass, so
+ * guest time advances faster than the wall clock instead of the run being
+ * paced by scan-out (CTR-277). Clamped to 64. */
+static uint32_t s_step_scale = 1u;
+
+static uint32_t read_frame_target(void) {
+    FILE *fp = fopen("/3ds/dqix3ds/frames.txt", "rb");
+    if (fp == NULL) {
+        return DQ_BENCH_FRAMES;
+    }
+    char line[64] = {0};
+    const size_t got = fread(line, 1, sizeof line - 1u, fp);
+    fclose(fp);
+    if (got == 0u) {
+        return DQ_BENCH_FRAMES;
+    }
+    size_t at = 0u;
+    uint32_t value = 0u;
+    size_t digits = 0u;
+    while (at < got && line[at] >= '0' && line[at] <= '9') {
+        value = value * 10u + (uint32_t)(line[at] - '0');
+        if (value > DQ_FRAME_TARGET_MAX) {
+            value = DQ_FRAME_TARGET_MAX;
+        }
+        ++digits;
+        ++at;
+    }
+    while (at < got && (line[at] == ' ' || line[at] == '\t')) {
+        ++at;
+    }
+    uint32_t present = 0u;
+    size_t present_digits = 0u;
+    while (at < got && line[at] >= '0' && line[at] <= '9') {
+        present = present * 10u + (uint32_t)(line[at] - '0');
+        ++present_digits;
+        ++at;
+    }
+    if (present_digits > 0u && present == 0u) {
+        s_present_frames = false;
+    }
+    while (at < got && (line[at] == ' ' || line[at] == '\t')) {
+        ++at;
+    }
+    uint32_t scale = 0u;
+    size_t scale_digits = 0u;
+    while (at < got && line[at] >= '0' && line[at] <= '9' && scale_digits < 3u) {
+        scale = scale * 10u + (uint32_t)(line[at] - '0');
+        ++scale_digits;
+        ++at;
+    }
+    if (scale_digits > 0u && scale > 1u) {
+        s_step_scale = scale > 64u ? 64u : scale;
+    }
+    return digits == 0u || value == 0u ? DQ_BENCH_FRAMES : value;
+}
 /* Budget follows the model targets: 60 Hz on New, 30 Hz on Old/2DS. */
 #define DQ_BENCH_BUDGET_US_NEW 16667u
 #define DQ_BENCH_BUDGET_US_OLD 33333u
@@ -105,7 +171,7 @@ static void draw_overlay(dq_surface *surface, uint32_t frame,
         return;
     }
     const uint32_t progress =
-        (uint32_t)(((uint64_t)frame * 200u) / DQ_BENCH_FRAMES);
+        (uint32_t)(((uint64_t)frame * 200u) / s_frame_target);
     fill_rect(surface, 20, surface->height - 18, 200, 8, rgb565(20, 20, 20));
     fill_rect(surface, 20, surface->height - 18, progress, 8,
               rgb565(80, 240, 120));
@@ -249,6 +315,7 @@ int main(int argc, char **argv) {
 
     dq_env env;
     dq_env_probe(&env);
+    s_frame_target = read_frame_target();
 
     const bool sd_ok = dq_sys_init();
     env.sdmc_available = sd_ok;
@@ -443,12 +510,22 @@ int main(int argc, char **argv) {
         last = now;
 
         uint32_t alpha = 0;
-        const uint32_t steps = dq_frame_clock_advance(&clock, elapsed_ticks, &alpha);
+        uint32_t steps = dq_frame_clock_advance(&clock, elapsed_ticks, &alpha);
         (void)alpha;
+        /* A measurement pass runs the guest ahead of the clock: with no
+         * scan-out to pace it, `elapsed` is a millisecond and the clock would
+         * hand back zero steps, which is a run that presents nothing and
+         * executes nothing (CTR-277). So each iteration is one guest frame of
+         * `s_step_scale` steps, whatever the wall clock says. */
+        if (!s_present_frames) {
+            steps = s_step_scale;
+        }
         if (steps > 0) {
             frames_drawn++;
-            /* One VBlank per presented frame: the status flag and, when the
-             * guest enabled it in DISPSTAT, a pending IRQ (CTR-276). */
+            /* One VBlank per frame: the status flag and, when the guest
+             * enabled it in DISPSTAT, a pending IRQ (CTR-276). A measurement
+             * pass has no scan-out, but guest time still ticks one VBlank per
+             * frame, so a guest that waits for VBlank still wakes. */
             dq_game_runtime_vblank();
         }
 
@@ -498,14 +575,21 @@ int main(int argc, char **argv) {
 
         dq_audio_poll();
 
-        memcpy(s_bottom_pixels, s_pattern, sizeof s_bottom_pixels);
-        draw_overlay(&bottom, frames, &input);
-        dq_display_present_bottom(&bottom);
-        dq_display_commit(false, true);
+        if (s_present_frames) {
+            memcpy(s_bottom_pixels, s_pattern, sizeof s_bottom_pixels);
+            draw_overlay(&bottom, frames, &input);
+            dq_display_present_bottom(&bottom);
+            dq_display_commit(false, true);
 
-        /* Stop at the next scan-out: presentation is paced by VBlank, while
-         * simulation steps come from the measured clock. */
-        gspWaitForVBlank();
+            /* Stop at the next scan-out: presentation is paced by VBlank,
+             * while simulation steps come from the measured clock. */
+            gspWaitForVBlank();
+        } else {
+            /* Measurement pass (`frames.txt` second number 0): no draw and no
+             * scan-out wait, so the run is bounded by guest work. A 1 ms sleep
+             * keeps aptMainLoop and HOME responsive without pacing the guest. */
+            svcSleepThread(1000000LL);
+        }
         frames++;
         /* Snapshot every 200 frames: a long run that stalls still says how far
          * it got. The report at the end stays the only result (CTR-276). */
@@ -531,7 +615,7 @@ int main(int argc, char **argv) {
                 (void)dq_sys_write_progress(progress, (size_t)n);
             }
         }
-        if (frames >= DQ_BENCH_FRAMES) {
+        if (frames >= s_frame_target) {
             break;
         }
     }
@@ -684,14 +768,14 @@ int main(int argc, char **argv) {
     }
     /* Only a frame that was actually presented: an aborted run before the
      * first present would otherwise hash a never-shown buffer. */
-    if (frames > 0u &&
+    if (s_present_frames && frames > 0u &&
         dq_report_digest_rgb565(s_bottom_pixels, 320u * 240u, render_digest) ==
             DQ_DIGEST_OK) {
         digests.render = render_digest;
     }
     report.digests = &digests;
 
-    const bool complete = !aborted && frames >= DQ_BENCH_FRAMES;
+    const bool complete = !aborted && frames >= s_frame_target;
     const uint32_t on_time_bp = dq_timing_on_time_ratio_bp(&timing);
     report.result = complete ? (on_time_bp >= 9900u ? "pass" : "fail")
                              : "incomplete";

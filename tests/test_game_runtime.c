@@ -891,6 +891,45 @@ TEST_CASE(test_game_runtime_vblank_irq) {
     CHECK_EQ_INT(spsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_SUPERVISOR);
 }
 
+/* CTR-277: IntrWait is a halt. The guest retires nothing while it waits, the
+ * BIOS's IME=0 rule holds, and a matching VBlank ends it: the bit is cleared
+ * when discard was asked, IME is restored and the PC resumes after the SWI. */
+TEST_CASE(test_game_runtime_intrwait_halts_until_vblank) {
+    dq_ds_io *io = dq_game_runtime_io();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    dq_bus *bus = dq_game_runtime_bus();
+    dq_runtime *rt = dq_game_runtime_state();
+    CHECK(io != NULL);
+    CHECK(cpu != NULL);
+    CHECK(bus != NULL);
+    CHECK(rt != NULL);
+    CHECK(dq_game_runtime_reset());
+    install_irq_fixture(kTestIrqHandler);
+    CHECK(dq_bus_write16(bus, DQ_DS_REG_DISPSTAT,
+                         (uint16_t)DQ_DS_DISPSTAT_VBLANK_IRQ));
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_VBLANK);
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000414u));
+
+    dq_runtime_begin_wait(rt, DQ_GUEST_IF_VBLANK, 1u, 0x02000414u);
+    CHECK(dq_runtime_waiting(rt));
+    dq_game_runtime_step_info info = {0};
+    CHECK(dq_game_runtime_step(16u, &info));
+    CHECK(info.executed);
+    CHECK(!info.delivered);
+    CHECK_EQ_INT(io->irq.ime, 0u);
+    CHECK(dq_runtime_waiting(rt));
+
+    /* The VBlank ends the wait: bit cleared (discard), IME back, PC resumed. */
+    dq_game_runtime_vblank();
+    CHECK(dq_game_runtime_step(16u, &info));
+    CHECK(!dq_runtime_waiting(rt));
+    CHECK_EQ_INT(cpu->r[15], 0x02000414u);
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_VBLANK, 0u);
+    CHECK_EQ_INT(io->irq.ime, 1u);
+}
+
 void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
@@ -907,6 +946,7 @@ void test_game_runtime_all(void) {
     test_game_runtime_step_loop_contract();
     test_game_runtime_irq_vector_and_return();
     test_game_runtime_vblank_irq();
+    test_game_runtime_intrwait_halts_until_vblank();
     test_game_runtime_math_block_is_on_the_bus();
     /* Last: it fills the shared bus's I/O table to prove a refusal is named. */
     test_game_runtime_names_a_refused_window();

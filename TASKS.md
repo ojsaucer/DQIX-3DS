@@ -16,6 +16,27 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-277 — IntrWait is a halt, and the run length is set per launch
+- Owner: bank loop. Status: **verified-host** for the halt, target run pending.
+- **The enable path is banked where it was missing:** `EnableSpecificInterrupts`
+  (`0x020C6CBC`) was already banked, but the guest's own `VBlankIntrWait` thunk
+  (`0x02000412`, Thumb, `swi 5; bx lr`) was not, so the game could not reach the
+  enabled state. It is banked now.
+- **SWI 5 is modelled as the BIOS halt it is, not as a service that returns.**
+  `runtime_swi` records `IntrWait(discard=R0, flags=R1, resume=R15)` in the
+  runtime; `dq_game_runtime_step` then retires no instructions, sets IME=0 as
+  the BIOS does, advances time (so a VBlank or timer can arrive), and on a
+  matching IF bit clears it when discard was asked, restores IME and resumes at
+  the instruction after the SWI. No exception entry is taken while halted: the
+  wait is what delivers the wake.
+- **Run length is now per launch:** `/3ds/dqix3ds/frames.txt` holds one decimal
+  frame count (clamped to 20,000; absent or invalid keeps 600), so a long run
+  needs no rebuild and a slow emulator can start short. Progress snapshots are
+  written every 100 frames.
+- Host suite: 276,963 checks, 0 failures, including the halt (no delivery while
+  waiting, IME 0 held, matching VBlank ends it, bit cleared, IME restored, PC
+  resumed).
+
 ### CTR-276 — VBlank is a real IRQ source, and the run is three times longer
 - Owner: bank loop. Status: **verified-host** for the IRQ source; target run
   pending.

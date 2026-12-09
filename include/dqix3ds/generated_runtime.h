@@ -95,6 +95,15 @@ typedef struct dq_runtime {
      * refusal named one. */
     const char *fault_detail;
 
+    /* IntrWait (BIOS SWI 5): a halt, not a spin. `wait_flags` is R1, `wait_pc`
+     * the instruction after the SWI and `wait_discard` R0. While waiting the
+     * guest retires nothing; the delivery point clears a matching IF bit when
+     * discard is set, restores IME and resumes at `wait_pc` (CTR-277). */
+    bool waiting;
+    bool wait_discard;
+    uint32_t wait_flags;
+    uint32_t wait_pc;
+
     unsigned depth;
     unsigned dispatches;
     unsigned misses;
@@ -139,6 +148,15 @@ dq_runtime_register_bank_ex(dq_runtime *rt, const dq_generated_bank *bank,
 
 /* Shorthand: true only for DQ_BANK_ACCEPTED. */
 bool dq_runtime_register_bank(dq_runtime *rt, const dq_generated_bank *bank);
+
+/* Starts an IntrWait halt: the guest asked for `flags` and will resume at
+ * `return_pc` when a matching request arrives. The runtime does not block; the
+ * caller's step loop owns time and delivery (CTR-277). */
+void dq_runtime_begin_wait(dq_runtime *rt, uint32_t flags, uint32_t discard,
+                           uint32_t return_pc);
+
+/* True while the guest is halted in an IntrWait. */
+bool dq_runtime_waiting(const dq_runtime *rt);
 
 /* Makes a registered bank active by id; false for an unknown or NULL id.
  * Dispatch resolves the active bank first, then every other registered bank,

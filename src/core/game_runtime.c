@@ -468,6 +468,36 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
      * the IRQ stack and its own `pop {pc}` popped a zero. */
     (void)dq_guest_irq_leave(cpu);
 
+    /* 0. An IntrWait halt (CTR-277). The guest asked the BIOS for a matching
+     *    request and retires nothing until it arrives; time still passes, so a
+     *    VBlank or timer raised here ends the wait. The BIOS clears IME for the
+     *    duration, clears the matched IF bit when discard was asked, restores
+     *    IME and returns to the instruction after the SWI. No exception entry
+     *    is taken while halted, because the wait is what delivers the wake. */
+    if (g_game_runtime.waiting) {
+        dq_guest_irq_write_ime(&g_game_io.irq, 0u);
+        (void)dq_ds_io_step(&g_game_io, guest_cycles, true);
+        const uint32_t matched =
+            dq_guest_irq_read_if(&g_game_io.irq) & g_game_runtime.wait_flags;
+        if (out != NULL) {
+            out->executed = true;
+            out->cycles = guest_cycles;
+        }
+        if (matched != 0u) {
+            if (g_game_runtime.wait_discard) {
+                dq_guest_irq_acknowledge(&g_game_io.irq, matched);
+            }
+            const uint32_t resume_pc = g_game_runtime.wait_pc;
+            dq_guest_irq_write_ime(&g_game_io.irq, 1u);
+            g_game_runtime.waiting = false;
+            g_game_runtime.wait_pc = 0u;
+            g_game_runtime.wait_flags = 0u;
+            g_game_runtime.wait_discard = false;
+            (void)dq_cpu_set_reg(cpu, 15u, resume_pc);
+        }
+        return true;
+    }
+
     /* 1. One bounded generated slice, if the bank owns the current PC. The
      *    budget is the instruction count the runtime has already retired plus
      *    this step's allowance, because the bank's own yield check compares a

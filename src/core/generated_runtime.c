@@ -116,6 +116,21 @@ bool dq_runtime_register_bank(dq_runtime *rt, const dq_generated_bank *bank) {
     return dq_runtime_register_bank_ex(rt, bank, NULL) == DQ_BANK_ACCEPTED;
 }
 
+void dq_runtime_begin_wait(dq_runtime *rt, uint32_t flags, uint32_t discard,
+                           uint32_t return_pc) {
+    if (rt == NULL) {
+        return;
+    }
+    rt->waiting = true;
+    rt->wait_discard = discard != 0u;
+    rt->wait_flags = flags;
+    rt->wait_pc = return_pc & ~1u;
+}
+
+bool dq_runtime_waiting(const dq_runtime *rt) {
+    return rt != NULL && rt->waiting;
+}
+
 bool dq_runtime_select_bank(dq_runtime *rt, const char *id) {
     if (!rt || id == NULL) {
         return false;
@@ -172,6 +187,10 @@ void dq_runtime_reset(dq_runtime *rt) {
     }
     rt->return_depth = 0;
     rt->insns = 0;
+    rt->waiting = false;
+    rt->wait_discard = false;
+    rt->wait_flags = 0u;
+    rt->wait_pc = 0u;
     rt->stop_requested = false;
     rt->fault = DQ_RUNTIME_FAULT_NONE;
     rt->fault_pc = 0;

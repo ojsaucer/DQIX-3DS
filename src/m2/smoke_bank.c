@@ -324,6 +324,16 @@ static void bios_mem_write(void *context, uint32_t address, unsigned width,
  * named gap at the SWI's own address. */
 void runtime_swi(uint32_t swi_imm) {
     const uint32_t thumb = (g_cpu.cpsr & DQ_CPSR_T_BIT) ? 1u : 0u;
+    /* SWI 5 IntrWait(discard, flags): the BIOS halt, not a service that
+     * returns. It records the request and the resume address; the step loop
+     * advances time and resumes when a matching bit arrives (CTR-277). */
+    if (swi_imm == 5u) {
+        dq_runtime *r = rt();
+        if (r) {
+            dq_runtime_begin_wait(r, g_cpu.R[1], g_cpu.R[0], g_cpu.R[15] & ~1u);
+        }
+        return;
+    }
     dq_bios_mem mem;
     mem.context = bus();
     mem.read = bios_mem_read;

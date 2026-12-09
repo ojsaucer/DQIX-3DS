@@ -27,7 +27,12 @@ The single status line for the bank loop; everything else here is history.
   frame budget (600 frames × ~3.9 steps × 16,384 insns ≈ 38.3M) instead.
   CTR-275 then found the honest gap behind `irq 0`: the IRQ model advances
   timers only and has **no VBlank source**, so a VBlank interrupt cannot be
-  raised at all; IME itself is guest-writable and modelled. CTR-270 added `func_0208d9e8` and
+  raised at all; IME itself is guest-writable and modelled. CTR-276 added
+  DISPSTAT (`0x04000004`) and the VBlank tick; CTR-277 banked the guest's
+  `VBlankIntrWait` thunk and models **SWI 5 as a halt** (no instruction retires,
+  IME held at 0, resume on a matching IF bit). The run length is now read from
+  `/3ds/dqix3ds/frames.txt` (default 600, max 20,000) with a progress snapshot
+  every 100 frames. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
   instruction); Azahar and then the console run that path to its return, 46
   instructions, `fault_pc 0xFFFF0000`.
