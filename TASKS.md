@@ -2496,3 +2496,34 @@ configuration that has ever stalled is the project shader program.
   controller (`IME` at 0x04000208 read 3,114 times, `IE` at 0x04000210), i.e. it
   waits for an IRQ that this harness does not deliver yet.
 - Loop fixture still `1041/1041 digest=0x8A1F12B8` PASS.
+
+### CTR-377 - Guest timeline and IRQ registers in the bounded driver (C)
+- **Timeline** (`tools/m2/diff.cpp`): guest time advances only with executed
+  instructions (one instruction = one guest cycle; frame = 560,186 cycles at
+  33,513,982 Hz / 59.8261 Hz). A VBlank raises IF bit 0 on guest time; a
+  presented frame never moves the clock. Reported:
+  `walk[0] timeline cycles=199070 vblanks=5 fired=5 ...`.
+- **IRQ registers**: IME (`0x04000208`), IE (`0x04000210`) and IF
+  (`0x04000214`) are real now, on both engines, with IF write-one-to-clear and
+  IME keeping bit 0. They no longer go to the harness shadow.
+- **State at the frontier**: `ime=0 ie=0x00040000 if=0x00000001
+  pending=0x00000000 handler=0x00000000 cpsr=0x60000010 irq=none`. IME is 0,
+  the handler word at `0x027E3FFC` is 0, so **no IRQ can be delivered and none
+  was attempted**. The instruction-bound stop is unchanged:
+  `insns=3000000/3000000 pc=0x020CAE70 regs=PASS cpsr=PASS memory=PASS`, diff
+  PASS (`digest=0xD66F7D59`).
+- **Correction**: CTR-376 called this stop an interrupt wait. It is not one.
+  The 3,114 IME reads are the guest programming the controller in a loop
+  (`0x020CAE70`, `lr=0x020C9870`); IME ends at 0 and no request is pending.
+- **What blocks delivery, named**: the harness has no per-instruction hook
+  inside the generated bridge, so an IRQ cannot be raised mid-step; and the
+  guest's own handler word is still 0 at this point. Delivery will go through
+  the production path (`dq_guest_irq_enter`, SPSR/LR_irq) once the I/O page is
+  bound to `src/core/ds_mmio.c` instead of the shadow.
+- **Records**: `PROJECT_STATE.md` is now the single ~110-line active record;
+  the previous 2,041-line body is archived at
+  `docs/archive/PROJECT_STATE_2026-12-08_history.md`, with the runtime
+  inventory, the duplicated semantics named, and the three sync routines
+  reconciled (`0x02386BDC` game image = production model; `0x023907CC` game
+  image boot sync; `0x037FE9E0` boot firmware = the one the trace shows).
+- Loop fixture still `1041/1041 digest=0x8A1F12B8` PASS.

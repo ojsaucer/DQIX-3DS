@@ -504,6 +504,86 @@ struct IpcState {
 IpcState g_ipc_gen;
 IpcState g_ipc_ref;
 
+// CTR-377: the guest-cycle timeline, separate from presentation. One executed
+// instruction is one guest cycle in this harness (no waitstates yet), and the
+// frame length is the DS bus clock's: 33,513,982 Hz / 59.8261 Hz = 560,186.
+// A frame being presented never moves this clock; only executed instructions
+// do, and the walk line reports the model so the number is never implied.
+constexpr uint64_t kGuestCyclesPerFrame = 560186u;
+
+struct GuestIrq {
+    uint32_t ie = 0;
+    uint32_t ime = 0;
+    uint32_t iflags = 0;
+};
+
+GuestIrq g_irq_gen;
+GuestIrq g_irq_ref;
+
+struct GuestTimeline {
+    uint64_t cycles = 0;
+    uint64_t vblanks = 0;
+    unsigned deliveries = 0;
+};
+
+GuestTimeline g_timeline;
+
+constexpr uint32_t kImeAddr = 0x04000208u;
+constexpr uint32_t kIeAddr = 0x04000210u;
+constexpr uint32_t kIfAddr = 0x04000214u;
+constexpr uint32_t kIrqHandlerPtr = 0x027E3FFCu;  // dq_guest_irq.h
+
+bool irq_addr(uint32_t addr, unsigned width) {
+    return (width == 4u && (addr == kIeAddr || addr == kIfAddr)) ||
+           (width == 2u && addr == kImeAddr) ||
+           (width == 4u && (addr == kImeAddr || addr == kIeAddr + 2u ||
+                            addr == kIfAddr + 2u));
+}
+
+uint32_t irq_read(const GuestIrq &irq, uint32_t addr, unsigned width) {
+    if (addr == kImeAddr || addr == kImeAddr + 2u) {
+        return (irq.ime & 1u) & ((width == 2u) ? 0xFFFFu : 0xFFu);
+    }
+    if (addr == kIeAddr || addr == kIeAddr + 2u) {
+        return irq.ie;
+    }
+    if (addr == kIfAddr || addr == kIfAddr + 2u) {
+        return irq.iflags;
+    }
+    return 0u;
+}
+
+// IME keeps only bit 0 (the guest crt0 writes a full word). IE is a mask. IF is
+// write-one-to-clear, which is what the guest's acknowledge at 0x020C6D30 does.
+void irq_write(GuestIrq &irq, uint32_t addr, unsigned width, uint32_t value) {
+    if (addr == kImeAddr || addr == kImeAddr + 2u) {
+        irq.ime = value & 1u;
+        return;
+    }
+    if (addr == kIeAddr || addr == kIeAddr + 2u) {
+        irq.ie = value;
+        return;
+    }
+    if (addr == kIfAddr || addr == kIfAddr + 2u) {
+        irq.iflags &= ~value;
+        return;
+    }
+    (void)width;
+}
+
+// VBlank on guest time. Returns how many events fired.
+uint64_t timeline_advance(GuestIrq &irq, uint64_t insns) {
+    g_timeline.cycles += insns;
+    const uint64_t fired = g_timeline.cycles / kGuestCyclesPerFrame;
+    if (fired == 0u) {
+        return 0u;
+    }
+    g_timeline.cycles -= fired * kGuestCyclesPerFrame;
+    g_timeline.vblanks += fired;
+    irq.iflags |= 1u;  // DQ_GUEST_IF_VBLANK
+    return fired;
+}
+
 bool ipc_addr(uint32_t addr) {
     return (addr >= kIpcSyncAddr && addr < kIpcSyncAddr + 4u) ||
            (addr >= kIpcCntAddr && addr < kIpcCntAddr + 4u) ||
@@ -979,6 +1059,10 @@ void hw_note(char kind, const HwHit &hit, uint32_t addr, uint32_t value,
 // Generated-engine memory outside the 4 MiB bus: TCM, palette/VRAM/OAM and the
 // main-RAM mirror. Returns true when the access was served here.
 bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
+    if (irq_addr(addr, width / 8u)) {
+        *value = irq_read(g_irq_gen, addr, width / 8u);
+        return true;
+    }
     if (ipc_addr(addr)) {
         *value = ipc_read(g_ipc_gen, addr, width, true, g_cpu.R[15]);
         return true;
@@ -1013,6 +1097,10 @@ bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
 }
 
 bool aux_write_gen(uint32_t addr, unsigned width, uint32_t value) {
+    if (irq_addr(addr, width / 8u)) {
+        irq_write(g_irq_gen, addr, width / 8u, value);
+        return true;
+    }
     if (ipc_addr(addr)) {
         ipc_write(g_ipc_gen, addr, width, value, true, g_cpu.R[15]);
         return true;
@@ -1592,6 +1680,9 @@ struct RefBus final : armv4t::Bus {
         }
     }
     uint16_t read16(uint32_t addr) override {
+        if (irq_addr(addr, 2)) {
+            return (uint16_t)irq_read(g_irq_ref, addr, 2);
+        }
         if (ipc_addr(addr)) {
             return (uint16_t)ipc_read(g_ipc_ref, addr, 16, true, cpu_pc);
         }
@@ -1600,6 +1691,9 @@ struct RefBus final : armv4t::Bus {
         return v;
     }
     uint32_t read32(uint32_t addr) override {
+        if (irq_addr(addr, 4)) {
+            return irq_read(g_irq_ref, addr, 4);
+        }
         if (ipc_addr(addr)) {
             return ipc_read(g_ipc_ref, addr, 32, true, cpu_pc);
         }
@@ -1615,6 +1709,10 @@ struct RefBus final : armv4t::Bus {
         *at(addr) = v;
     }
     void write16(uint32_t addr, uint16_t v) override {
+        if (irq_addr(addr, 2)) {
+            irq_write(g_irq_ref, addr, 2, v);
+            return;
+        }
         if (ipc_addr(addr)) {
             ipc_write(g_ipc_ref, addr, 16, v, true, cpu_pc);
             return;
@@ -1622,6 +1720,10 @@ struct RefBus final : armv4t::Bus {
         std::memcpy(at(addr), &v, 2);
     }
     void write32(uint32_t addr, uint32_t v) override {
+        if (irq_addr(addr, 4)) {
+            irq_write(g_irq_ref, addr, 4, v);
+            return;
+        }
         if (ipc_addr(addr)) {
             ipc_write(g_ipc_ref, addr, 32, v, true, cpu_pc);
             return;
@@ -1751,6 +1853,7 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     RefBus bus;
     bus.mem = &mem;
     g_ipc_ref = IpcState{};  // CTR-374: one machine state per run, as in prepare_bridge
+    g_irq_ref = GuestIrq{};
     bus.cpu_pc = step.entry;
 
     armv4t::CPUState cpu{};
@@ -2064,6 +2167,8 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     g_fault_last_pc = 0;
     g_fault_last_addr = 0;
     g_ipc_gen = IpcState{};
+    g_irq_gen = GuestIrq{};
+    g_timeline = GuestTimeline{};
     const auto t0 = std::chrono::steady_clock::now();
     const Snapshot gen = run_bridge(plan, step);
     const auto t1 = std::chrono::steady_clock::now();
@@ -2092,11 +2197,37 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         "walk[%zu] entry=0x%08X insn0=0x%08X reason=%s insns=%u pc=0x%08X "
         "lr=0x%08X r0=0x%08X sp=0x%08X fault_pc=0x%08X fault_addr=0x%08X "
         "last_fault_pc=0x%08X last_fault_addr=0x%08X return_target=0x%08X "
-        "service_boot=%u service_words=%u service_stop=0x%08X\n",
+        "service_sync=%u service_words=%u service_stop=0x%08X\n",
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
         gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr, g_fault_last_pc,
         g_fault_last_addr, g_walk_return_target, g_ipc_gen.service_sync ? 1u : 0u,
         g_ipc_gen.service_words, g_ipc_gen.service_id);
+    // CTR-377: guest time moves only with executed instructions, never with a
+    // presented frame. The report names the IRQ state so a masked wait is not
+    // read as a fault, and an unmasked wait is not read as delivered.
+    {
+        const uint64_t fired = timeline_advance(g_irq_gen, gen.insns);
+        const uint32_t pending =
+            g_irq_gen.iflags & g_irq_gen.ie & (g_irq_gen.ime & 1u);
+        uint32_t handler = 0u;
+        // 0x027E3FFC is in the ARM9's mirror of main RAM, so mask it the
+        // same way the mirror bus does instead of subtracting the base.
+        std::memcpy(&handler, g_ram + (kIrqHandlerPtr & kMainMask), 4);
+        const bool masked = (gen.cpsr & 0x80u) != 0u;  // CPSR.I
+        const char *irq_state = pending == 0u ? "none"
+                                : masked       ? "masked-cpsr-i"
+                                : handler == 0u ? "no-handler"
+                                                : "deliverable";
+        std::printf("walk[%zu] timeline cycles=%llu vblanks=%llu fired=%llu "
+                    "ime=%u ie=0x%08X if=0x%08X pending=0x%08X handler=0x%08X "
+                    "cpsr=0x%08X irq=%s deliveries=%u frame=%llu\n",
+                    index, (unsigned long long)g_timeline.cycles,
+                    (unsigned long long)g_timeline.vblanks,
+                    (unsigned long long)fired, g_irq_gen.ime, g_irq_gen.ie,
+                    g_irq_gen.iflags, pending, handler, gen.cpsr, irq_state,
+                    g_timeline.deliveries,
+                    (unsigned long long)kGuestCyclesPerFrame);
+    }
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",
                 index, g_io_reads, g_io_writes, g_io_stop_addr, g_trace_n);
