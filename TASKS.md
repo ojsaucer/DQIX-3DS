@@ -2059,3 +2059,27 @@ configuration that has ever stalled is the project shader program.
   `0x020C9C20` = `0x08BD81F0` (not a valid ARM word), `0x020CAD04` = `0xE3A00003`
   (`mov r0,#3`) which ends in the dispatch above.
 
+### CTR-365 - The zero PC is a `pop {r4,pc}` reading a stack slot never pushed (C)
+- Jumps log kind/PC/LR/target/slot/key/fn/SP and the top four stack words.
+  `0x020CAD04` chain: `kind=dispatch-x pc=0x00000000 lr=0x020C9FA0 sp=0x022FFF08
+  stack=[0 0 0 0]`. `0x020C9FA0` is `pop {r4,pc}`, so the zero comes from a stack
+  slot the walk never wrote: it enters the function without its frame.
+- `0x020CAD04` has no `bl` caller in the image and no plain literal either, so it
+  is reached through a computed/indirect pointer. Walking from a caller needs that
+  pointer site; it is not known yet.
+- Chain unchanged: 49 instructions, `reason=left-generated-bank`, `pc=0x00000000`.
+
+### CTR-366 - A real loop: 1041 instructions, returns, both engines agree (C)
+- Backward-branch scan over the ARM9 image: 29 candidates. First is the 16-byte
+  copy at `0x020009D8` (`bge` at `0x020009E4` back to it).
+- Script format now seeds r4..r12 too (`diff_script.py` + plan parser), so a
+  fixture that keeps its counter or index in a high register can be reached.
+- `memcpy-loop.dqs`: entry `0x020009D8`, `r12=0x1000`, `r2=0x02100000`.
+  Walk: `insns=1041 reason=stop-request pc=0xDEADBEEE` - it returns.
+  Differential: `insns=1041/1041 [executed] PASS`, `digest=0x8A1F12B8`.
+- `--bench 500`: `setup_ns=201593 total_ns=5529551 guest_ns=5327958
+  bank_insn_per_s=195384 reference_ns=6646511 reference_insn_per_s=156624`.
+  The reference figure includes its 4 MiB hash, so it is a floor.
+- Negative control now perturbs entry, `r2` and `r13` and reports
+  `detected=YES`; a register-only perturbation was vacuous here.
+

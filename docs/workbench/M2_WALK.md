@@ -132,3 +132,58 @@ dispatch path does not carry the calling address. **The instruction that made th
 branch is therefore not named by this run.** Naming it needs the link-slot path
 (`runtime_link_call`/`runtime_link_branch`) to record the slot and the caller,
 which is the next change and is not claimed here.
+
+## CTR-365: the zero PC comes from a stack slot the walk never pushed
+
+Every runtime jump now logs its kind, PC, LR, target, link slot and the top four
+stack words. The `0x020CAD04` chain:
+
+```
+jump: kind=dispatch-x pc=0x00000000 lr=0x020C9FA0 target=0x00000000 sp=0x022FFF08
+      stack=[0x00000000 0x00000000 0x00000000 0x00000000]
+```
+
+`lr=0x020C9FA0` is the instruction after the `bl` at `0x020C9F9C`, and
+`0x020C9FA0` is `pop {r4,pc}`. So the zero is a **`pop {r4,pc}` reading a stack
+slot that was never written**, and the stack words at the jump are all zero. The
+walk enters `0x020CAD04` with a bare stack, so the frame that holds the return
+address does not exist. That is proven by the zero stack, not assumed.
+
+`0x020CAD04` has **no `bl` caller anywhere in the ARM9 image** (a full BL scan
+finds none), so it is reached through a pointer, not a call. Walking "from its
+caller" therefore has nothing to start from until the pointer site is known; the
+literal `0x020CAD04` does not appear in the image either, so the pointer is
+computed or stored in a form the scan does not see.
+
+## CTR-366: a real loop, found by scanning
+
+A scan for backward branches in the ARM9 image finds **29** of them. The first is
+the 16-byte-stride copy at `0x020009D8`, whose `bge` at `0x020009E4` jumps back to
+it. Walked with a length in `r12` (`tools/m2/scripts/memcpy-loop.dqs`):
+
+```
+walk[0] entry=0x020009D8 insn0=0xE7D20007 reason=stop-request insns=1041
+        pc=0xDEADBEEE lr=0xDEADBEEF
+```
+
+1041 instructions, 256 iterations of four instructions, and it **returns**. Run
+through both engines the same script gives
+`step[0]/0x020009D8 ... insns=1041/1041 [executed] PASS`: the generated bank and
+the reference interpreter agree on registers, CPSR and memory after a real loop.
+
+Benchmark, setup separated (`--bench 500`):
+
+```
+bench entry=0x020009D8 reps=500 insns=1041/1041 setup_ns=201593
+      total_ns=5529551 guest_ns=5327958 bank_insn_per_s=195384
+      reference_ns=6646511 reference_insn_per_s=156624
+```
+
+So the generated bank runs this loop at **195,384 guest instructions per second**
+and the reference interpreter at **156,624**, on the same input, with about
+0.20 ms of per-run setup removed. The reference figure still contains its 4 MiB
+memory hash, so it is a floor, not a fair race.
+
+The negative control had to change: a register-seed perturbation is vacuous when
+the fixture overwrites that register in its first instruction. The control now
+perturbs the entry, `r2` and `r13`, and reports `detected=YES` on this fixture.

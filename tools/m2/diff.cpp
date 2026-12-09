@@ -83,7 +83,7 @@ struct PlanWrite {
 
 struct PlanStep {
     uint32_t entry;
-    uint32_t r[6];  // r0 r1 r2 r3 r13 r14
+    uint32_t r[16];  // r0..r14 (CTR-366), indexed by register number
     unsigned limit;
 };
 
@@ -144,7 +144,7 @@ bool load_plan(const char *path, Plan *plan, std::string *error) {
                          ": malformed step entry";
                 return false;
             }
-            for (unsigned i = 0; i < 6; ++i) {
+            for (unsigned i = 0; i < 15; ++i) {
                 std::string reg;
                 fields >> reg;
                 if (!parse_u32(reg, &step.r[i])) {
@@ -308,8 +308,14 @@ DQ_CPU_ABI_ASSERT(ArmCpuState);
 namespace {
 
 FaultInfo g_fault;
+int g_walk_probe_flag = 0;
 
 void capture_fault(bool dispatch, uint32_t pc, uint32_t addr) {
+    if (dispatch && g_walk_probe_flag != 0 && !g_fault.valid) {
+        std::printf("jump: kind=unresolved pc=0x%08X lr=0x%08X chain_addr=0x%08X "
+                    "sp=0x%08X\n",
+                    pc, g_cpu.R[14], addr, g_cpu.R[13]);
+    }
     if (g_fault.valid) {
         return;
     }
@@ -631,6 +637,27 @@ static uint32_t g_trace_from[4] = {0, 0, 0, 0};
 static uint32_t g_trace_to[4] = {0, 0, 0, 0};
 static unsigned g_trace_n = 0;
 
+// CTR-365: name the jump. Every runtime entry point logs the guest PC, the LR
+// (the instruction that will return), the target, the link slot and the top four
+// stack words, so a stop at a bad PC says which instruction produced it.
+static void log_jump(const char *kind, uint32_t target, const NdsLinkSlot *slot) {
+    if (!g_walk_active) {
+        return;
+    }
+    const uint32_t sp = g_cpu.R[13];
+    uint32_t stack[4] = {0, 0, 0, 0};
+    for (unsigned i = 0; i < 4; ++i) {
+        (void)dq_bus_read32(&g_bus, sp + i * 4u, &stack[i]);
+    }
+    std::printf("jump: kind=%s pc=0x%08X lr=0x%08X target=0x%08X slot=%p "
+                "key=0x%08X fn=%p sp=0x%08X stack=[0x%08X 0x%08X 0x%08X "
+                "0x%08X]\n",
+                kind, g_cpu.R[15], g_cpu.R[14], target,
+                (const void *)slot, slot ? slot->key : 0u,
+                slot ? (void *)slot->fn : nullptr, sp, stack[0], stack[1],
+                stack[2], stack[3]);
+}
+
 static void trace_dispatch(uint32_t pc) {
     g_trace_from[g_trace_n & 3u] = g_cpu.R[15];
     g_trace_to[g_trace_n & 3u] = pc;
@@ -664,6 +691,7 @@ static void capture_if_unresolved(uint32_t pc) {
 }
 
 void runtime_dispatch(uint32_t pc) {
+    log_jump("dispatch", pc, nullptr);
     trace_dispatch(pc);
     if (is_stop_pc(pc)) {
         dq_runtime_request_stop(&g_rt);
@@ -677,6 +705,7 @@ void runtime_dispatch(uint32_t pc) {
 }
 
 void runtime_dispatch_with_exchange(uint32_t pc) {
+    log_jump("dispatch-x", pc, nullptr);
     trace_dispatch(pc);
     if (is_stop_pc(pc)) {
         dq_runtime_request_stop(&g_rt);
@@ -690,11 +719,13 @@ void runtime_dispatch_with_exchange(uint32_t pc) {
 }
 
 void runtime_dispatch_bad_entry(uint32_t pc) {
+    log_jump("bad-entry", pc, nullptr);
     capture_fault(true, pc, pc & ~1u);
     dq_runtime_dispatch_fault(&g_rt, pc);
 }
 
 void runtime_dispatch_miss(uint32_t pc) {
+    log_jump("miss", pc, nullptr);
     capture_fault(true, pc, pc & ~1u);
     dq_runtime_dispatch_fault(&g_rt, pc);
 }
@@ -703,6 +734,7 @@ void runtime_link_call(NdsLinkSlot *slot) {
     if (!slot) {
         return;
     }
+    log_jump("call", slot->target_pc, slot);
     capture_if_unresolved(slot->target_pc);
     dq_runtime_dispatch(&g_rt, slot->target_pc, true);
 }
@@ -711,6 +743,7 @@ void runtime_link_branch(NdsLinkSlot *slot) {
     if (!slot) {
         return;
     }
+    log_jump("branch", slot->target_pc, slot);
     capture_if_unresolved(slot->target_pc);
     dq_runtime_dispatch(&g_rt, slot->target_pc, true);
 }
@@ -719,6 +752,7 @@ void runtime_link_fallthrough(NdsLinkSlot *slot) {
     if (!slot) {
         return;
     }
+    log_jump("fallthrough", slot->target_pc, slot);
     capture_if_unresolved(slot->target_pc);
     dq_runtime_dispatch(&g_rt, slot->target_pc, true);
 }
@@ -842,12 +876,9 @@ void prepare_bridge(const Plan &plan, const PlanStep &step) {
         std::exit(2);
     }
     std::memset(&g_cpu, 0, sizeof g_cpu);
-    g_cpu.R[0] = step.r[0];
-    g_cpu.R[1] = step.r[1];
-    g_cpu.R[2] = step.r[2];
-    g_cpu.R[3] = step.r[3];
-    g_cpu.R[13] = step.r[4];
-    g_cpu.R[14] = step.r[5];
+    for (unsigned i = 0; i < 15; ++i) {
+        g_cpu.R[i] = step.r[i];
+    }
     g_cpu.R[15] = step.entry;
     g_cpu.cpsr = 0x10u;  // User mode, ARM
     g_insn_count[0] = 0;
@@ -903,12 +934,9 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step) {
     bus.mem = &mem;
 
     armv4t::CPUState cpu{};
-    cpu.R[0] = step.r[0];
-    cpu.R[1] = step.r[1];
-    cpu.R[2] = step.r[2];
-    cpu.R[3] = step.r[3];
-    cpu.R[13] = step.r[4];
-    cpu.R[14] = step.r[5];
+    for (unsigned i = 0; i < 15; ++i) {
+        cpu.R[i] = step.r[i];
+    }
     cpu.R[15] = step.entry;
     cpu.cpsr.mode = 0x10;
     cpu.thumb = false;
@@ -1144,6 +1172,7 @@ Verdict run_step(const char *label, const Plan &plan, const PlanStep &step,
 // says where and how far the guest got, not whether a comparison passed.
 int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     g_walk_active = true;
+    g_walk_probe_flag = 1;
     g_walk_returned = false;
     g_walk_return_target = 0;
     g_walk_return_pc = step.r[5];
@@ -1152,6 +1181,7 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     const Snapshot gen = run_bridge(plan, step);
     const auto t1 = std::chrono::steady_clock::now();
     g_walk_active = false;
+    g_walk_probe_flag = 0;
     const double ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
 
@@ -1304,7 +1334,12 @@ int main(int argc, char **argv) {
         // Negative control: the same first step with a perturbed reference
         // register seed must be rejected, or the comparator is vacuous.
         PlanStep perturbed = plan.steps.front();
-        perturbed.r[0] += 4u;
+        // CTR-366: perturb the entry, not a register seed. A fixture that
+        // overwrites r0 in its first instruction would make a register control
+        // vacuous, which is what happened on the VRAM fixture.
+        perturbed.entry += 4u;
+        perturbed.r[2] += 4u;   // a pointer-like seed most fixtures consume
+        perturbed.r[13] -= 8u;  // and a stack slot that must show in the hash
         Plan probe = plan;
         probe.steps.assign(1, perturbed);
         const Snapshot gen = run_bridge(plan, plan.steps.front());

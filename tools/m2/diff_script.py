@@ -46,7 +46,10 @@ DEFAULT_LIMIT = 400000
 MAX_STEPS = 4096
 MAX_LIMIT = 20000000
 MAX_WRITES = 4096
-REGS = ("r0", "r1", "r2", "r3", "r13", "r14")
+# CTR-366: r4..r12 are seedable too, so a fixture that uses a high register as a
+# loop counter or table index can be reached. They default to zero.
+REGS = ("r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9",
+        "r10", "r11", "r12", "r13", "r14")
 STEP_KEYS = ("entry",) + REGS + ("limit",)
 WIDTHS = {"mem8": 1, "mem16": 2, "mem32": 4}
 
@@ -119,8 +122,9 @@ def _set_register(regs: dict[str, int], name: str, text: str) -> None:
 def parse(text: str) -> Script:
     script = Script()
     defaults = {"entry": None, "limit": DEFAULT_LIMIT}
-    regs = {"r0": 0, "r1": 0, "r2": 0, "r3": 0,
-            "r13": STACK, "r14": SENTINEL}
+    regs = {name: 0 for name in REGS}
+    regs["r13"] = STACK
+    regs["r14"] = SENTINEL
     seen = set()
     for number, raw in enumerate(text.splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
