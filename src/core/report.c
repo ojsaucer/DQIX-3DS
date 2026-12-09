@@ -174,6 +174,15 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
                         ? (uint32_t)(((uint64_t)guest->slice_us * 1000u) /
                                      guest->dispatches)
                         : 0u);
+        /* CTR-339: MIPS and the wait split, from the same slice. `insns` over
+         * `slice_us` is millions of instructions per second; the split is the
+         * share of steps that were work, parked or waiting, which the report
+         * already counts separately. */
+        dq_json_u32(&json, "mips_x1000",
+                    guest->slice_us != 0u
+                        ? (uint32_t)(((uint64_t)guest->insns * 1000u) /
+                                     guest->slice_us)
+                        : 0u);
         dq_json_u32(&json, "ns_per_mem_op",
                     mem_ops != 0u ? (uint32_t)(((uint64_t)guest->slice_us * 1000u) /
                                                mem_ops)

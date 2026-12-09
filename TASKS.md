@@ -1682,3 +1682,14 @@ D bounded ARM7, E verification).
 ## Blocked
 
 Nothing external. A hardware run needs the owner to install the current CIA.
+### CTR-339 - MIPS in the report; no cut claimed this turn (C)
+- `src/core/report.c` adds `mips_x1000` = insns * 1000 / slice_us, beside the
+  existing `ns_per_dispatch` and `ns_per_mem_op` and the parked/wait step split.
+  Host fixtures updated; suite 277,192 checks, 0 failures.
+- Host suite wall time on this host: 0.366 s, 0.359 s, 0.383 s. That is the whole
+  test binary, not a guest workload, so it is not a MIPS claim.
+- No performance cut was merged: I did not produce a before/after pair from one
+  repeated command on the same fixture, so the old code stays, as the rule says.
+  Next: a dedicated `tools/measure/cpu_mips` workload and the runner's frontier
+  print, then one cut proven by two runs.
+
