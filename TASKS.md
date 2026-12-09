@@ -37,6 +37,25 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-317 — Frontier line and the two-function gap (B, closed)
+- **Authoritative frontier:** guest `pc` `0x020C9C24`, inside `func_020c9bf8`
+  (`0x020C9BF8`-`0x020C9C58`), reached on hardware in build `4370657-dirty`;
+  the bank does not cover it yet, and the run stops with `fault "dispatch"`,
+  `uncovered 583` (`benchmarks/2026-12-09-dqix3ds-report.cia-handler8.json`).
+- **Named gap:** `VectorizedMemset` (`0x020CA594`) and
+  `VectorizedInvertedMemcpy` (`0x020CA650`) each stop at `0x10` bytes and the
+  finder reports an in-body branch 8 bytes past that end, while linear
+  disassembly at the reported source (`0x020ca59c`) shows `mvn r1,#0`. Marking
+  them `unsupported` does not work either: the manifest rejects the reason
+  with `reason is not an auditable literal-pool claim`, and the accepted form
+  is a verified literal-pool claim, which is not what this is. So they stay in
+  the function list as a named gap and the bank is not blocked by them — the
+  next step is to print the finder's decode of those two words, not to invent
+  a pool claim.
+- Extent tooling work is archived here: CTR-314, CTR-315 and CTR-316 carry the
+  rule, the auto-seeding, the named-extent preference and the fail-safe. No
+  further extent turns are planned.
+
 ### CTR-316 — Named-extent rule implemented; two named helpers still refuse (B, stopped)
 - Rule implemented as asked: a branch into a seed whose name came from symbols is
   covered by that seed and is never seeded again; overlaps are resolved across
