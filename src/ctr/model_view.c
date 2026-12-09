@@ -225,6 +225,9 @@ static bool upload_rgba(const uint8_t *rgba, uint32_t width_in,
         return false;
     }
     C3D_TexSetFilter(tex, GPU_LINEAR, GPU_LINEAR);
+    /* The DS repeats paletted texture coordinates; clamping the edge is what
+     * produced white smears along the UV seams. */
+    C3D_TexSetWrap(tex, GPU_REPEAT, GPU_REPEAT);
     dq_tex_rgba8_tiled(rgba, width_in, height_in, (uint32_t)tex->width,
                        (uint32_t)tex->height, (uint8_t *)tex->data);
     C3D_TexFlush(tex);
@@ -588,6 +591,11 @@ bool dq_model_view_run(void) {
         shaderInstanceGetUniformLocation(program.vertexShader, "projection");
     const int u_modelview =
         shaderInstanceGetUniformLocation(program.vertexShader, "modelView");
+    /* CTR-320: the decoded UVs are in texels, so each draw passes 1/width and
+     * 1/height of the texture it binds. Without this the sampler reads far
+     * outside the texture and the model renders as flat colour blotches. */
+    const int u_uvscale =
+        shaderInstanceGetUniformLocation(program.vertexShader, "uvScale");
 
     C3D_AttrInfo *attr = C3D_GetAttrInfo();
     AttrInfo_Init(attr);
@@ -628,6 +636,12 @@ bool dq_model_view_run(void) {
         for (unsigned d = 0; d < draw_count; ++d) {
             const model_mesh *mesh = &meshes[draws[d].mesh];
             const model_material *mat = &materials[draws[d].material];
+            if (!mat->uploaded || mat->width == 0u || mat->height == 0u) {
+                continue;
+            }
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, u_uvscale,
+                          1.0f / (float)mat->width,
+                          1.0f / (float)mat->height, 0.0f, 0.0f);
             C3D_BufInfo *buf = C3D_GetBufInfo();
             BufInfo_Init(buf);
             /* Attribute 0 reads buffer 0, attribute 1 buffer 1: one

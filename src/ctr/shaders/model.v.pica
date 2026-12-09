@@ -9,6 +9,7 @@
 ; decoded mesh has no material colour yet; TEV modulates the texture with the
 ; vertex colour, which is white while no material is applied.
 .fvec projection[4], modelView[4]
+.fvec uvScale
 
 .constf myconst(0.0, 1.0, -1.0, -0.5)
 .alias ones myconst.yyyy
@@ -36,7 +37,11 @@
 	dp4 outpos.z, projection[2], r1
 	dp4 outpos.w, projection[3], r1
 
-	mov outtc0, intex
+	; NSBMD texture coordinates are signed fixed 1/12 values in TEXELS, not
+	; 0..1: the DS texture matrix is what divides by the texture size. uvScale
+	; carries 1/width and 1/height for the texture this draw binds (CTR-320).
+	mov r2, uvScale
+	mul outtc0.xy, intex, r2
 
 	end
 .end
