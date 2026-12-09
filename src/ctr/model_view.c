@@ -102,6 +102,27 @@ static void append_note(const char *text) {
     fclose(fp);
 }
 
+/* CTR-332: a print that reaches both the console and the card, and that forces
+ * the console onto the LCD straight away. `printf` alone only writes libctru's
+ * console buffer: the top screen still shows the old contents until something
+ * swaps, and once citro3d owns the screen the text is covered by the GPU's own
+ * frame. That is how build ee49254 showed a black screen with no text. */
+static void say(const char *text) {
+    fputs(text, stdout);
+    fflush(stdout);
+    append_note(text);
+    gfxFlushBuffers();
+    gfxSwapBuffers();
+}
+
+/* After citro3d owns the screen the console cannot be swapped back, so the same
+ * text goes to the card; the console copy stays for when the view returns. */
+static void note(const char *text) {
+    fputs(text, stdout);
+    fflush(stdout);
+    append_note(text);
+}
+
 /* FNV-1a 64, the same function `tools/measure/nsbmd_textured.c` prints, so a
  * run's vertex and texel digests can be compared with the host decode. */
 static uint64_t model_digest(const void *bytes, size_t size) {
@@ -327,16 +348,25 @@ static bool upload_rgba(const uint8_t *rgba, uint32_t width_in,
 }
 
 bool dq_model_view_run(void) {
+    /* CTR-332: the first line is the first thing the view does, before any file
+     * read, gfx call or citro3d call that can fail or block, so a view that
+     * starts is always visible on screen and in model-view.txt. */
+    write_note(""); /* a fresh record for this run, then every line appends */
+    say("model view: entered (build " DQIX3DS_BUILD_ID ")\n");
     size_t size = 0;
     uint8_t *bytes = read_whole_file(DQ_MODEL_VIEW_PATH, &size);
     if (bytes == NULL) {
-        return false; /* nothing was staged: keep the ordinary boot */
+        /* Nothing staged: keep the ordinary boot, but say why no model ran. */
+        say("model view: no model staged at " DQ_MODEL_VIEW_PATH "\n");
+        return false;
     }
     printf("model   %s %u bytes\n", DQ_MODEL_VIEW_PATH, (unsigned)size);
+    note("model view: model file read\n");
 
     dq_nsbmd bmd;
     dq_nsbmd_error nerr = DQ_NSBMD_ERR_SHORT;
     if (!dq_nsbmd_parse(bytes, size, &bmd, &nerr)) {
+        note("model view: parse failed\n");
         printf("model   parse failed: %s\n", dq_nsbmd_error_name(nerr));
         free(bytes);
         return true;
@@ -653,7 +683,7 @@ bool dq_model_view_run(void) {
                  material_count, uploaded, draw_count, selector,
                  (double)distance,
                  skipped_mesh + skipped_filter + skipped_texture);
-        write_note(head);
+        append_note(head);
     }
     for (unsigned d = 0; d < draw_count; ++d) {
         const model_mesh *mesh = &meshes[draws[d].mesh];
@@ -698,6 +728,11 @@ bool dq_model_view_run(void) {
            "DEPTH24_STENCIL8", 240u, 400u);
     if (top == NULL) {
         printf("model gpu: no render target; the view cannot draw\n");
+        note("model view: no render target, returning to the menu\n");
+        C3D_Fini();
+        gfxFlushBuffers();
+        gfxSwapBuffers();
+        return true;
     }
     C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT,
                               GX_TRANSFER_FLIP_VERT(0) |
@@ -873,6 +908,13 @@ bool dq_model_view_run(void) {
     }
     printf("model loop done: frames=%u skipped=%u exit=%s\n", loop.frames,
            loop.skipped, dq_model_loop_exit_name(action));
+    {
+        char line[96];
+        snprintf(line, sizeof line, "model loop done: frames=%u skipped=%u "
+                                    "exit=%s\n",
+                 loop.frames, loop.skipped, dq_model_loop_exit_name(action));
+        append_note(line);
+    }
     /* CTR-324: the close path must not wait on a GPU that never finishes. When
      * the loop saw a stall, every citro3d call that syncs with the GPU is
      * skipped: the view frees its own memory and returns to the menu, and the
@@ -917,6 +959,10 @@ bool dq_model_view_run(void) {
 
     printf("model view exited: %u frame(s), %u skipped\n", loop.frames,
            loop.skipped);
+    /* Put the console back on the LCD so the lines above are readable even
+     * though the view owned the screen a moment ago. */
+    gfxFlushBuffers();
+    gfxSwapBuffers();
     {
         char line[96];
         snprintf(line, sizeof line, "frames=%u skipped=%u exit=%s\n",

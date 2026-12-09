@@ -55,6 +55,29 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-332 - The first line cannot be lost, and a failed view says why (C)
+- Cause of the black screen in ee49254: `printf` writes libctru's console buffer
+  only. Nothing swaps it to the LCD before `dq_model_view_run` is called from
+  `src/ctr/main.c:355` (the first `gfxFlushBuffers` in main is at line 451,
+  after the view returns). While the view ran, citro3d owned the top screen and
+  cleared it; the view never returned, so main never flushed and the screen
+  stayed black with no text. The text was drawn into a buffer that was never
+  presented, not lost by the GPU.
+- Fix: `say()` prints, flushes stdout, appends to `model-view.txt`, and calls
+  `gfxFlushBuffers(); gfxSwapBuffers();`. The first line of the view is now
+  `model view: entered (build ...)`, before any file read, gfx or citro3d call.
+  A missing model, a failed parse or a missing render target each print a reason
+  and return to the menu; the exit path flushes the console back onto the LCD.
+- The note file is cleared once at entry and appended thereafter, so the early
+  lines survive the later summary write.
+
+### CTR-333 - Card state for the one-triangle run (C)
+- `dist/dqix3ds-bank.cia` 5,709,248 B, sha256
+  e0180513aa1375f58adc7d1754721f49d73a97696cc804a3c7e3d999135e16bd, uploaded
+  (code 226) and read back with the same digest.
+- `model-mesh.txt` = `0` and `model-debug.txt` = `triangle` are staged, so the
+  first photo answers whether a single triangle can complete a frame.
+
 ### CTR-328..331 - One buffer per attribute, flushed, with the GPU state printed (C)
 - Found: the previous print said `stride=%u` with the bytes of a 20-byte struct
   but my message called it 8 bytes, which was a wrong label, not a wrong value.
