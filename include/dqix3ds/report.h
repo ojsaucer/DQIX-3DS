@@ -86,6 +86,14 @@ typedef struct dq_report_guest {
      * stops after a few slices shows this climbing instead of looking idle
      * (CTR-271). */
     uint32_t uncovered;
+    /* CTR-308: the four buckets of the measured cost. `parked_steps` and
+     * `wait_steps` are steps that only advanced time, so they separate the
+     * poll from the useful work; `reads` and `writes` are guest bus accesses.
+     * Optional: all zero keeps the document byte-identical to an older run. */
+    uint32_t parked_steps;
+    uint32_t wait_steps;
+    uint32_t reads;
+    uint32_t writes;
     /* Where the last step started: the `pc` above is where it ended, and in a
      * long run the two differ (CTR-273). */
     uint32_t last_pc;

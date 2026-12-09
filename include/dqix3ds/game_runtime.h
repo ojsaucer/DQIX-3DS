@@ -321,6 +321,26 @@ typedef struct dq_game_runtime_park {
 } dq_game_runtime_park;
 
 void dq_game_runtime_park_state(dq_game_runtime_park *out);
+
+/* CTR-308: the four measured buckets of the execution cost, so a report can
+ * say where the time went instead of only how many instructions ran.
+ *  - `insns`        guest instructions a banked slice retired (useful work);
+ *  - `parked_steps` steps that only advanced time on a repeated entry PC;
+ *  - `wait_steps`   steps that only advanced time on an IntrWait halt;
+ *  - `dispatches`   bank entries resolved, the dispatch overhead;
+ *  - `reads`/`writes` guest bus accesses, the memory-access overhead. */
+typedef struct dq_game_runtime_profile {
+    uint32_t insns;
+    uint32_t steps;
+    uint32_t parked_steps;
+    uint32_t wait_steps;
+    uint32_t dispatches;
+    uint32_t reads;
+    uint32_t writes;
+    uint32_t faults;
+} dq_game_runtime_profile;
+
+void dq_game_runtime_profile_state(dq_game_runtime_profile *out);
 void dq_game_runtime_park_reset(void);
 
 /* One VBlank tick at a frame boundary: sets DISPSTAT's status flag and raises

@@ -37,6 +37,39 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-308 — The four cost buckets are now in the report (A, items 6-7)
+- New counters, all read-only: `dq_game_runtime_profile`
+  (`include/dqix3ds/game_runtime.h:325`) with `insns`, `steps`,
+  `parked_steps`, `wait_steps`, `dispatches`, `reads`, `writes`, `faults`,
+  filled in `dq_game_runtime_profile_state` (`src/core/game_runtime.c:460`).
+  `parked_steps` and `wait_steps` are incremented where the step advances time
+  and retires nothing; `reads`/`writes` come from the guest bus counters that
+  already existed (`include/dqix3ds/memory.h:88`).
+- Report keys `parked_steps`, `wait_steps`, `mem_reads`, `mem_writes` under
+  `guest` (`src/core/report.c:160`), written by `src/ctr/main.c:713`.
+- Host suite: **277,146 checks, 0 failures** with the real ARM9 image.
+- **Not filled on hardware yet.** The frozen baseline report
+  (`93f0e16`) predates these keys, so the split still needs one console run of
+  the new build. No cost reduction is claimed: a change without a matching
+  before/after pair is exactly what the handoff forbids.
+
+### CTR-309 — Handler 8 is registered by the ARM7's own boot code (B, items 1-3)
+- `0x02386C48` is the register call: `push`, `r4 = id`, `r5 = enabled`,
+  `r1 = [0x02386C90] = 0x0380918C`, then `str r5,[r1, r4, lsl #2]` writes the
+  value into the table at `0x0380918C`, and the second half sets or clears bit
+  `id` of `[0x027FFC00 + 0x38C] = 0x027FF38C` under the lock at `0x02386580`.
+- `0x02386C98` is the query: `tst [0x027FFC00 + peer*4 + 0x388], 1 << id`, so
+  peer 1 reads `0x027FF38C`, the word the register call writes.
+- **Ids the boot path registers** (`arm-none-eabi-objdump`, call sites that set
+  `r0` just before `bl 0x02386C48`): **6** at `0x0238CCF0`, **9** at
+  `0x0238CCFC`, **8** at `0x0238CD08`, **4** at `0x0238CD14`, and **12** at
+  `0x02386618`. Each loads `r1` from the same literal (`0x0238CDA4`), the
+  enable value the earlier HLE peer already models for 12.
+- **So handler 8 is not missing from the firmware**; our HLE peer answers 12 and
+  13 but the ARM7 image registers 8 itself at `0x0238CD08` with enable 1. That
+  is the evidence workstream B needs for the smallest service contract; no
+  interpreter expansion was done and no registration was forced this batch.
+
 ### CTR-305 — Exception-return test restored and passing (E, rebalancing item 5)
 - The skip is gone. The real defect was the fixture, not the decoder: the test
   emitted `0xE8D0F000`, whose register list is r12-r15 (0xF000), so the PC was

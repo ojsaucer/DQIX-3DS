@@ -457,6 +457,30 @@ static struct {
     uint32_t parked_steps;
 } g_park;
 
+/* CTR-308: the counters the report reads, filled by the step below. They are
+ * plain totals: nothing in the execution path reads them, so they cannot
+ * change what the guest does. */
+static struct {
+    uint32_t steps;
+    uint32_t parked_steps;
+    uint32_t wait_steps;
+} g_profile;
+
+void dq_game_runtime_profile_state(dq_game_runtime_profile *out) {
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof *out);
+    out->steps = g_profile.steps;
+    out->parked_steps = g_profile.parked_steps;
+    out->wait_steps = g_profile.wait_steps;
+    out->insns = (uint32_t)g_insn_count[0];
+    out->dispatches = g_game_runtime.dispatches;
+    out->reads = g_game_bus.read_count;
+    out->writes = g_game_bus.write_count;
+    out->faults = g_game_bus.fault_count;
+}
+
 void dq_game_runtime_park_state(dq_game_runtime_park *out) {
     if (out == NULL) {
         return;
@@ -508,6 +532,7 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
      *    IME and returns to the instruction after the SWI. No exception entry
      *    is taken while halted, because the wait is what delivers the wake. */
     if (g_game_runtime.waiting) {
+        g_profile.wait_steps++;
         dq_guest_irq_write_ime(&g_game_io.irq, 0u);
         (void)dq_ds_io_step(&g_game_io, guest_cycles, true);
         const uint32_t matched =
@@ -534,6 +559,7 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     /* 0c. A parked poll: advance time so a scheduled event can arrive, and
      *     retire nothing. Wake on an enabled request (VBlank, timer, FIFO). */
     if (g_park.parked) {
+        g_profile.parked_steps++;
         (void)dq_ds_io_step(&g_game_io, guest_cycles, true);
         dq_game_runtime_irq_gate gate_now;
         dq_game_runtime_irq_gate_state(&gate_now);
@@ -554,6 +580,7 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
      *    budget is the instruction count the runtime has already retired plus
      *    this step's allowance, because the bank's own yield check compares a
      *    cumulative counter. */
+    g_profile.steps++;
     uint32_t advanced = guest_cycles;
     const uint32_t pc = cpu->r[15] & ~1u;
     const unsigned thumb = (cpu->cpsr & DQ_CPSR_T_BIT) != 0u ? 1u : 0u;

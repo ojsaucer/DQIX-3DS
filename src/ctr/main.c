@@ -713,6 +713,13 @@ int main(int argc, char **argv) {
     guest_report.slice_us =
         (uint32_t)((guest_ticks * 1000ull) / env.ticks_per_ms);
     guest_report.uncovered = guest_uncovered;
+    /* CTR-308: the four cost buckets, read from the runtime's own counters. */
+    dq_game_runtime_profile profile;
+    dq_game_runtime_profile_state(&profile);
+    guest_report.parked_steps = profile.parked_steps;
+    guest_report.wait_steps = profile.wait_steps;
+    guest_report.reads = profile.reads;
+    guest_report.writes = profile.writes;
     guest_report.last_pc = guest_last_pc;
     dq_game_runtime_irq_gate gate;
     dq_game_runtime_irq_gate_state(&gate);

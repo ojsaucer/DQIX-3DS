@@ -160,6 +160,11 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "irq", guest->irq_entries);
         dq_json_u32(&json, "slice_us", guest->slice_us);
         dq_json_u32(&json, "uncovered", guest->uncovered);
+        /* CTR-308: where the time went, in the same document as the totals. */
+        dq_json_u32(&json, "parked_steps", guest->parked_steps);
+        dq_json_u32(&json, "wait_steps", guest->wait_steps);
+        dq_json_u32(&json, "mem_reads", guest->reads);
+        dq_json_u32(&json, "mem_writes", guest->writes);
         /* Where the last step started, and the three registers that decide
          * delivery, so "no interrupt in 38 million instructions" reads as a
          * reason instead of a mystery (CTR-273). */
