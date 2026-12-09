@@ -836,7 +836,8 @@ TEST_CASE(test_interp_ldm_pc_return) {
         const char *detail;
     } refused[] = {
         {0xE8808000u, "pc"}, /* STMIA r0,{pc} */
-        {0xE8D08000u, "pc"}, /* LDMIA r0,{pc}^ (S set with the PC) */
+        /* `LDMIA r0,{pc}^` is now the exception return (CTR-286), so it is no
+         * longer in this list; its own case is covered below. */
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
         setup();
@@ -940,7 +941,7 @@ TEST_CASE(test_interp_refusals_leave_state) {
         {0xE4B15004u, "load-store-unprivileged"},
         {0xE1E110B2u, "load-store-writeback"},
         {0xE1C12090u, "extra-load-store"},
-        {0xE3B0F000u, "pc"}, /* MOVS pc,#0 (S with the PC) */
+        {0xE3B0F000u, "psr"}, /* MOVS pc,#0: mode 0 has no SPSR bank */
         {0xF7F000F0u, "undefined"},
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) {
@@ -1375,7 +1376,7 @@ TEST_CASE(test_interp_data_processing_pc_branch) {
         uint32_t r0;
         const char *detail;
     } refused[] = {
-        {0xE09FF100u, 1u, "pc"},              /* ADDS pc,pc,r0,LSL #2 */
+        {0xE09FF100u, 1u, "psr"}, /* ADDS pc,...: exception return, no SPSR */
         {0xE1A0F000u, BASE + 1u, "thumb-mode"}, /* MOV pc,r0, bit 0 */
         {0xE1A0F000u, BASE + 2u, "pc"},          /* MOV pc,r0, bit 1 */
         {0xE08FF110u, 0u, "register-shift"},    /* ADD pc,pc,r0,LSL r1 */

@@ -30,6 +30,9 @@ static uint32_t reg(const dq_guest_cpu *cpu, unsigned index) {
     return cpu->r[index & 0xFu];
 }
 
+static dq_interp_result exception_return(dq_interp *it, uint32_t pc,
+                                         uint32_t target);
+
 static bool cpu_ready(const dq_guest_cpu *cpu) {
     const unsigned mode = cpu->cpsr & DQ_CPSR_MODE_MASK;
     return mode != 0u;
@@ -305,11 +308,7 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
      * UNPREDICTABLE on ARMv5 (it would update the CPSR and branch), so it
      * keeps its named refusal. */
     const bool pc_destination = writes && rd == 15u;
-    if (pc_destination && set_flags) {
-        return refuse(it, pc, dq_interp_unsupported_name(
-                                  DQ_INTERP_UNSUPPORTED_PC),
-                      DQ_INTERP_FAULT_UNIMPLEMENTED);
-    }
+    const bool pc_return = pc_destination && set_flags; /* movs pc / subs pc */
     if ((opcode == OP_MOV || opcode == OP_MVN) && rn != 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_DATA_PROCESSING_OPCODE),
@@ -386,6 +385,10 @@ static dq_interp_result data_processing(dq_interp *it, uint32_t insn,
     }
 
     if (pc_destination) {
+        if (pc_return) {
+            /* Exception return: the CPSR comes from the SPSR. */
+            return exception_return(it, pc, result & ~3u);
+        }
         /* The branch takes its interworking from bit 0: a Thumb target is a
          * state change this interpreter does not execute (refused by name),
          * and bit 0 clear with bit 1 set is an unaligned branch, which is
@@ -462,7 +465,9 @@ static dq_interp_result branch_exchange(dq_interp *it, uint32_t insn,
     }
     const uint32_t target = reg(it->cpu, rm);
     const bool thumb = (target & 1u) != 0u;
-    if ((!thumb && (target & 3u) != 0u) || (thumb && (target & 2u) != 0u)) {
+    /* Thumb address = target & ~1, which is always halfword aligned; only an
+     * ARM target can be misaligned (ARMv5 BX). The BIOS branches to 0x13B7. */
+    if (!thumb && (target & 3u) != 0u) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -1063,7 +1068,7 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
      * is loaded last and the base is written back before the branch. An STM
      * that writes the PC and an LDM that loads it with S set (a CPSR
      * restore) stay outside the subset, by name. */
-    if ((list & 0x8000u) != 0u && (!load || user_bank)) {
+    if ((list & 0x8000u) != 0u && !load) {
         return refuse(it, pc, dq_interp_unsupported_name(
                                   DQ_INTERP_UNSUPPORTED_PC),
                       DQ_INTERP_FAULT_UNIMPLEMENTED);
@@ -1127,6 +1132,11 @@ static dq_interp_result block_transfer(dq_interp *it, uint32_t insn,
                         : reg(cpu, rn) - 4u * count;
     }
     if (pc_loaded) {
+        if (user_bank) {
+            /* `ldm ..., {pc}^` is the exception return: the CPSR comes from
+             * the SPSR of the mode being left. */
+            return exception_return(it, pc, loaded_pc);
+        }
         /* The function return: the writeback is already done and the PC is
          * the last value the transfer loaded, so it becomes the next PC
          * instead of `pc + 4`. It is an even (ARM-state) address, checked
@@ -1188,6 +1198,39 @@ static dq_interp_result coprocessor(dq_interp *it, uint32_t insn,
         it->cpu->r[rd] = value;
     }
     it->cpu->r[15] = pc + 4u;
+    it->executed++;
+    return DQ_INTERP_OK;
+}
+
+/* --- exception return ----------------------------------------------------- */
+
+/* `movs pc, lr`, `subs pc, lr, #4`, `ldm ..., {pc}^` and their S-bit forms
+ * restore the CPSR from the SPSR of the current mode (CTR-286). A return from
+ * User or System has no SPSR bank, so it stays a named `psr` refusal. */
+static dq_interp_result exception_return(dq_interp *it, uint32_t pc,
+                                         uint32_t target) {
+    dq_guest_cpu *cpu = it->cpu;
+    const unsigned mode = cpu->cpsr & DQ_CPSR_MODE_MASK;
+    if (mode == (unsigned)DQ_CPU_MODE_USER ||
+        mode == (unsigned)DQ_CPU_MODE_SYSTEM) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PSR),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    uint32_t spsr = 0u;
+    if (!dq_cpu_get_spsr(cpu, (dq_cpu_mode)mode, &spsr)) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PSR),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    const unsigned next_mode = spsr & DQ_CPSR_MODE_MASK;
+    if (!dq_cpu_set_mode(cpu, (dq_cpu_mode)next_mode)) {
+        return refuse(it, pc, dq_interp_unsupported_name(
+                                  DQ_INTERP_UNSUPPORTED_PSR),
+                      DQ_INTERP_FAULT_UNIMPLEMENTED);
+    }
+    cpu->cpsr = spsr;
+    cpu->r[15] = target;
     it->executed++;
     return DQ_INTERP_OK;
 }

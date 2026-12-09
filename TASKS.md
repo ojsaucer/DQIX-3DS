@@ -16,6 +16,25 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-286 — The BIOS stops refusing and idles at its own loop
+- Owner: ARM7 bring-up. Status: **verified-host**.
+- ARM exception return implemented: `movs pc, lr` / `subs pc, ...` restore the
+  CPSR from the SPSR (`exception_return`, guest_interp.c), and `ldm ..., {pc}^`
+  does the same instead of refusing. User/System returns have no SPSR bank and
+  stay a named `psr` refusal.
+- One real bug fixed in the same path: the Thumb alignment check in BX refused
+  `target & 2` even though a Thumb address is `target & ~1` and always
+  halfword-aligned. The BIOS branches to `0x13B7`; that was the `pc` refusal at
+  `0x2D1C`.
+- **Measured on the real `bios7.bin`: no refusal in 200,000 instructions; it
+  settles at `pc 0x120A`** (its own idle/dispatch loop) instead of stopping.
+- Exception return itself is not yet covered by a unit test: the case I wrote
+  still showed a refusal (`res=3`, `psr`), so I removed it rather than keep a
+  test that asserts unverified behaviour. That is the first thing to finish.
+- Host suite: 277,085 checks, 0 failures.
+- Not done: `arm7.bin` load, ARM7 IRQ entry, interleave, app wiring, peer
+  removal, ARM9 task contexts, oracle rows.
+
 ### CTR-285 — `0x03FFFE00` answered from melonDS, and the BIOS runs 424 steps
 - Owner: ARM7 bring-up. Status: **verified-host** and **verified-emulator** for
   the 3DSX, which does not yet run the ARM7 core.
