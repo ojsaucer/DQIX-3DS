@@ -2527,3 +2527,35 @@ configuration that has ever stalled is the project shader program.
   reconciled (`0x02386BDC` game image = production model; `0x023907CC` game
   image boot sync; `0x037FE9E0` boot firmware = the one the trace shows).
 - Loop fixture still `1041/1041 digest=0x8A1F12B8` PASS.
+
+### CTR-378 - One interrupt implementation, frozen performance baseline, cover stage (B)
+- **I/O binding** (`tools/m2/diff.cpp`, `scripts/check_m2_diff.sh`): the harness
+  `GuestIrq` copy is deleted. Both engines route IME (`0x04000208`), IE
+  (`0x04000210`) and IF (`0x04000214`) through production `dq_ds_io_read/write`,
+  and VBlank raises through `dq_guest_irq_raise`. `ds_mmio.o`, `guest_irq.o`
+  and `ipc.o` are linked into the harness. Canonical boot unchanged:
+  `insns=3000000/3000000 pc=0x020CAE70 diff PASS digest=0xD66F7D59`.
+- **IRQ round trip** (`tools/m2/irq_roundtrip.c`,
+  `scripts/check_irq_roundtrip.sh`): one VBlank through production entry and
+  return. `ime`, `ie`, `if`, `pending` PASS; `CPSR 0x13 -> 0x92 -> 0x13`,
+  `LR_irq=0x02001004`, `SPSR_irq=0x00000013`, SP bank kept, return PC
+  `0x02001004`. `result=PASS failures=0` - **synthetic**, not hardware.
+- **Missing, named**: the per-instruction IRQ hook. The emitted bank polls
+  `dq_runtime_should_yield` between blocks and cannot abandon one, so an IRQ
+  cannot be raised between two guest instructions. At the frontier IME is 0 and
+  the handler word at `0x027E3FFC` is 0, so the guest installs no handler on
+  this path and enables no interrupts.
+- **Performance baseline frozen**: `docs/workbench/PERFORMANCE_BASELINE.md`.
+  Fixtures `memcpy-loop` (1,041 insns, `0x8A1F12B8`), `memcpy-64k` (20,000,
+  `0x90876F3E`), `memcpy-1m` (262,161, `0x44382AB0`). `--bench` now takes
+  per-run samples, reports median and p10-p90 spread, and prints a rate only
+  when the guest section clears three times the spread. Result: 35.08 M
+  instructions/s median for the 1 MiB copy (34.49-36.59); the frozen 1,041
+  section is below the gate and no rate is claimed for it. Host only.
+- **Cover stage** (`src/gpulab/gpulab_main.c`): `stage=cover`, full-screen
+  triangle at NDC `(-1,-1) (3,-1) (-1,3)`, identity projection, and every stage
+  now logs the bound program and the 16 projection floats. Lab builds:
+  `dist/dqix3ds-gpulab.3dsx` 152,888 B
+  `e60b384055e32fc3e87b309c266b6ac69b7e8410bd7215c84304f7f52fad5a95`.
+  Upload failed (no answer from `10.0.0.194:5021`), so the card still holds the
+  older build.

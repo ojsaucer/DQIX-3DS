@@ -1,0 +1,17 @@
+# CTR-378: 1 MiB length, so about 262,000 guest instructions of copy work
+# dominate the harness setup in the timed section.
+# CTR-366: a benchmark fixture with a real loop, found by scanning for a
+# backward branch instead of guessing. 0x020009D8 is a 16-byte-stride copy body
+# whose `bge` at 0x020009E4 jumps back to itself; 0x020009F0 jumps back to
+# 0x020009C0 for the tail. Entry is the loop head with a length in r12.
+limit 400000
+entry 0x020009D8
+r0 0x00000000
+r1 0x00000000
+r2 0x02100000
+r3 0x00000000
+r7 0x00000000
+r12 0x00100000
+r13 0x022FFF00
+r14 0xDEADBEEF
+step

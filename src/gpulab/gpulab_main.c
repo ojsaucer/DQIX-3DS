@@ -89,6 +89,7 @@ enum {
     STAGE_TEXTURE = 1u << 4,
     STAGE_TEXTURED = 1u << 5,
     STAGE_MESH = 1u << 6,
+    STAGE_COVER = 1u << 7,
 };
 
 static u32 g_stage_mask; /* 0 = every stage */
@@ -102,6 +103,9 @@ static const struct {
     {"triangle", STAGE_TRIANGLE}, {"indexed", STAGE_INDEXED},
     {"texture", STAGE_TEXTURE},   {"textured", STAGE_TEXTURED},
     {"mesh", STAGE_MESH},
+    /* CTR-378: a full-screen triangle with identity projection, so the
+     * centre pixel must be covered if the pipeline draws at all. */
+    {"cover", STAGE_COVER},
     /* CTR-372: `stage=model` is the project shader on the static triangle, the
      * one stage that tests the corrected texcoord0 write. It is an alias, so
      * the log still says `stage=triangle ... program=model`. */
@@ -378,6 +382,19 @@ static bool run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
     C3D_Mtx identity;
     Mtx_Identity(&identity);
     const C3D_Mtx *model = g_stage_model != NULL ? g_stage_model : &identity;
+    lab_note("stage=%s bound=program:%s ptr=%p proj=%p", name, lp->name,
+             (const void *)&lp->prog, (const void *)projection);
+    if (projection != NULL) {
+        const float *pm = (const float *)projection;
+        lab_note("stage=%s matrix=%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,"
+                 "%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f", name,
+                 (double)pm[0], (double)pm[1], (double)pm[2],
+                 (double)pm[3], (double)pm[4], (double)pm[5],
+                 (double)pm[6], (double)pm[7], (double)pm[8],
+                 (double)pm[9], (double)pm[10], (double)pm[11],
+                 (double)pm[12], (double)pm[13], (double)pm[14],
+                 (double)pm[15]);
+    }
     if (lp->mv >= 0) {
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, lp->proj, projection);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, lp->mv, model);
@@ -602,6 +619,26 @@ int main(int argc, char **argv) {
     if (vbo != NULL && want_stage(STAGE_TRIANGLE)) {
         run_stage("triangle", top, vbo, NULL, 3, false, NULL, &identity,
                   stage_prog, 0.0f);
+    }
+    /* CTR-378: the test that cannot be fooled by a small triangle. NDC
+     * corners (-1,-1), (3,-1) and (-1,3) cover the whole screen with an
+     * identity projection, so a centre pixel equal to the clear colour
+     * means the draw did not cover it. */
+    if (want_stage(STAGE_COVER)) {
+        static const lab_vertex cover[3] = {
+            {{-1.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
+            {{3.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
+            {{-1.0f, 3.0f, 0.0f}, {0.0f, 0.0f}},
+        };
+        lab_vertex *cv = (lab_vertex *)linearAlloc(sizeof cover);
+        if (cv == NULL) {
+            lab_note("lab: no memory for the cover buffer");
+        } else {
+            memcpy(cv, cover, sizeof cover);
+            GSPGPU_FlushDataCache(cv, sizeof cover);
+            run_stage("cover", top, cv, NULL, 3, false, NULL, &identity,
+                      stage_prog, 0.0f);
+        }
     }
     if (vbo != NULL && want_stage(STAGE_INDEXED)) {
         static const u16 tri_idx[3] = {0, 1, 2};

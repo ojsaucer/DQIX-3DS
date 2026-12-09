@@ -20,7 +20,53 @@ Card path: **`sdmc:/3ds/dqix3ds/gpulab.3dsx`**
 
 | file | bytes | sha256 |
 |---|---|---|
-| `dist/dqix3ds-gpulab.3dsx` | 152,184 | `e21aec090918d40f377458239363fff8ec8d8f6bb316793abf953d678ea7e093` |
+| `dist/dqix3ds-gpulab.3dsx` | 152,888 | `e60b384055e32fc3e87b309c266b6ac69b7e8410bd7215c84304f7f52fad5a95` |
+
+The upload from this host failed on 2026-12-09 (the console did not answer on
+port 5021), so the card still holds the older build. Copy the file, then check
+the first log line: it must read `lab: start build=` with the build id of this
+commit. If the whole file matters, compare the sha256 above after copying.
+
+## CTR-378: the stage that cannot miss the centre
+
+- New stage `cover`: three vertices at NDC `(-1,-1,0)`, `(3,-1,0)`, `(-1,3,0)`
+  with the **identity** projection. Those corners cover the whole screen, so if
+  the pipeline draws at all, the centre pixel is the shader's colour. A centre
+  pixel equal to the clear colour means the draw did not cover it. A small
+  triangle can be missed by eye; this one cannot be missed by a pixel.
+- Every stage now logs the program it bound and the 16 floats it wrote to the
+  projection uniform, so the log says what was drawn with what.
+
+### The one test: cover on top of the control
+
+Config file `sdmc:/3ds/dqix3ds/lab-cfg.txt`, exactly this line:
+
+```
+stage=cover,textured
+```
+
+`textured` is the control: the stage hardware already verified. `cover` is the
+new one. Look for these lines in `sdmc:/3ds/dqix3ds/gpu-lab.txt`:
+
+```
+stage=cover bound=program:model ptr=0x0NNNNNNN proj=0x0NNNNNNN
+stage=cover matrix=1.000000,0.000000,0.000000,0.000000,0.000000,1.000000,0.000000,0.000000,0.000000,0.000000,1.000000,0.000000,0.000000,0.000000,0.000000,1.000000
+stage=cover attrs=1 stride=20 permutation=0x0
+stage=cover result=submitted queue=accepted probes=N centre=#RRGGBB corner=#RRGGBB
+stage=textured result=submitted queue=accepted probes=N centre=#RRGGBB corner=#RRGGBB
+```
+
+How to read them:
+
+- `matrix=` must be the 16 identity floats above. Any other value means the
+  projection path wrote a different matrix, and the cover test then proves
+  something else; send the line as it is.
+- `centre` different from `corner` means the draw covered the centre pixel:
+  the shader and the pipeline work on that geometry.
+- `centre` equal to the clear colour means the same fault as before, now on
+  geometry that cannot be missed. That narrows it to the pipeline state, not
+  the triangle.
+- `result=stalled probes=20` means the draw did not complete; send the log.
 
 The upload from this host timed out twice (the console did not answer on port
 5021), so the card may still hold the older build. Check the first log line:

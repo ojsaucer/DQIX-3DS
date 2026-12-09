@@ -34,12 +34,16 @@
 #include "dqix3ds/guest_cpu.h"
 #include "dqix3ds/memory.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <vector>
+#include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/guest_irq.h"
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -511,14 +515,12 @@ IpcState g_ipc_ref;
 // do, and the walk line reports the model so the number is never implied.
 constexpr uint64_t kGuestCyclesPerFrame = 560186u;
 
-struct GuestIrq {
-    uint32_t ie = 0;
-    uint32_t ime = 0;
-    uint32_t iflags = 0;
-};
-
-GuestIrq g_irq_gen;
-GuestIrq g_irq_ref;
+// CTR-378: one implementation of the interrupt registers. The harness I/O page
+// is mapped to the production dq_ds_io, so IME/IE/IF and the IPC service have a
+// single owner (src/core/ds_mmio.c + guest_irq.c + ipc.c) instead of a copy
+// beside them. `width` is in bytes, as dq_ds_io_read/write document.
+dq_ds_io g_ds_gen;
+dq_ds_io g_ds_ref;
 
 struct GuestTimeline {
     uint64_t cycles = 0;
@@ -533,46 +535,18 @@ constexpr uint32_t kIeAddr = 0x04000210u;
 constexpr uint32_t kIfAddr = 0x04000214u;
 constexpr uint32_t kIrqHandlerPtr = 0x027E3FFCu;  // dq_guest_irq.h
 
+// The harness maps only the interrupt block to dq_ds_io for now; every other
+// register still goes to its shadow, so the binding cannot change behaviour it
+// does not own. Width is in bytes.
 bool irq_addr(uint32_t addr, unsigned width) {
-    return (width == 4u && (addr == kIeAddr || addr == kIfAddr)) ||
-           (width == 2u && addr == kImeAddr) ||
-           (width == 4u && (addr == kImeAddr || addr == kIeAddr + 2u ||
-                            addr == kIfAddr + 2u));
-}
-
-uint32_t irq_read(const GuestIrq &irq, uint32_t addr, unsigned width) {
-    if (addr == kImeAddr || addr == kImeAddr + 2u) {
-        return (irq.ime & 1u) & ((width == 2u) ? 0xFFFFu : 0xFFu);
-    }
-    if (addr == kIeAddr || addr == kIeAddr + 2u) {
-        return irq.ie;
-    }
-    if (addr == kIfAddr || addr == kIfAddr + 2u) {
-        return irq.iflags;
-    }
-    return 0u;
-}
-
-// IME keeps only bit 0 (the guest crt0 writes a full word). IE is a mask. IF is
-// write-one-to-clear, which is what the guest's acknowledge at 0x020C6D30 does.
-void irq_write(GuestIrq &irq, uint32_t addr, unsigned width, uint32_t value) {
-    if (addr == kImeAddr || addr == kImeAddr + 2u) {
-        irq.ime = value & 1u;
-        return;
-    }
-    if (addr == kIeAddr || addr == kIeAddr + 2u) {
-        irq.ie = value;
-        return;
-    }
-    if (addr == kIfAddr || addr == kIfAddr + 2u) {
-        irq.iflags &= ~value;
-        return;
-    }
-    (void)width;
+    return (width == 4u &&
+            (addr == kImeAddr || addr == kIeAddr || addr == kIfAddr)) ||
+           (width == 2u &&
+            (addr == kImeAddr || addr == kIeAddr || addr == kIfAddr));
 }
 
 // VBlank on guest time. Returns how many events fired.
-uint64_t timeline_advance(GuestIrq &irq, uint64_t insns) {
+uint64_t timeline_advance(dq_ds_io &irq, uint64_t insns) {
     g_timeline.cycles += insns;
     const uint64_t fired = g_timeline.cycles / kGuestCyclesPerFrame;
     if (fired == 0u) {
@@ -580,7 +554,7 @@ uint64_t timeline_advance(GuestIrq &irq, uint64_t insns) {
     }
     g_timeline.cycles -= fired * kGuestCyclesPerFrame;
     g_timeline.vblanks += fired;
-    irq.iflags |= 1u;  // DQ_GUEST_IF_VBLANK
+    dq_guest_irq_raise(&irq.irq, DQ_GUEST_IF_VBLANK);
     return fired;
 }
 
@@ -1060,8 +1034,11 @@ void hw_note(char kind, const HwHit &hit, uint32_t addr, uint32_t value,
 // main-RAM mirror. Returns true when the access was served here.
 bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
     if (irq_addr(addr, width / 8u)) {
-        *value = irq_read(g_irq_gen, addr, width / 8u);
-        return true;
+        uint32_t v = 0;
+        if (dq_ds_io_read(&g_ds_gen, addr, width / 8u, &v)) {
+            *value = v;
+            return true;
+        }
     }
     if (ipc_addr(addr)) {
         *value = ipc_read(g_ipc_gen, addr, width, true, g_cpu.R[15]);
@@ -1098,8 +1075,9 @@ bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
 
 bool aux_write_gen(uint32_t addr, unsigned width, uint32_t value) {
     if (irq_addr(addr, width / 8u)) {
-        irq_write(g_irq_gen, addr, width / 8u, value);
-        return true;
+        if (dq_ds_io_write(&g_ds_gen, addr, width / 8u, value)) {
+            return true;
+        }
     }
     if (ipc_addr(addr)) {
         ipc_write(g_ipc_gen, addr, width, value, true, g_cpu.R[15]);
@@ -1681,7 +1659,10 @@ struct RefBus final : armv4t::Bus {
     }
     uint16_t read16(uint32_t addr) override {
         if (irq_addr(addr, 2)) {
-            return (uint16_t)irq_read(g_irq_ref, addr, 2);
+            uint32_t v = 0;
+            if (dq_ds_io_read(&g_ds_ref, addr, 2, &v)) {
+                return (uint16_t)v;
+            }
         }
         if (ipc_addr(addr)) {
             return (uint16_t)ipc_read(g_ipc_ref, addr, 16, true, cpu_pc);
@@ -1692,7 +1673,10 @@ struct RefBus final : armv4t::Bus {
     }
     uint32_t read32(uint32_t addr) override {
         if (irq_addr(addr, 4)) {
-            return irq_read(g_irq_ref, addr, 4);
+            uint32_t v = 0;
+            if (dq_ds_io_read(&g_ds_ref, addr, 4, &v)) {
+                return v;
+            }
         }
         if (ipc_addr(addr)) {
             return ipc_read(g_ipc_ref, addr, 32, true, cpu_pc);
@@ -1710,8 +1694,9 @@ struct RefBus final : armv4t::Bus {
     }
     void write16(uint32_t addr, uint16_t v) override {
         if (irq_addr(addr, 2)) {
-            irq_write(g_irq_ref, addr, 2, v);
-            return;
+            if (dq_ds_io_write(&g_ds_ref, addr, 2, v)) {
+                return;
+            }
         }
         if (ipc_addr(addr)) {
             ipc_write(g_ipc_ref, addr, 16, v, true, cpu_pc);
@@ -1721,8 +1706,9 @@ struct RefBus final : armv4t::Bus {
     }
     void write32(uint32_t addr, uint32_t v) override {
         if (irq_addr(addr, 4)) {
-            irq_write(g_irq_ref, addr, 4, v);
-            return;
+            if (dq_ds_io_write(&g_ds_ref, addr, 4, v)) {
+                return;
+            }
         }
         if (ipc_addr(addr)) {
             ipc_write(g_ipc_ref, addr, 32, v, true, cpu_pc);
@@ -1853,7 +1839,7 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     RefBus bus;
     bus.mem = &mem;
     g_ipc_ref = IpcState{};  // CTR-374: one machine state per run, as in prepare_bridge
-    g_irq_ref = GuestIrq{};
+    dq_ds_io_init(&g_ds_ref);
     bus.cpu_pc = step.entry;
 
     armv4t::CPUState cpu{};
@@ -2167,7 +2153,7 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     g_fault_last_pc = 0;
     g_fault_last_addr = 0;
     g_ipc_gen = IpcState{};
-    g_irq_gen = GuestIrq{};
+    dq_ds_io_init(&g_ds_gen);
     g_timeline = GuestTimeline{};
     const auto t0 = std::chrono::steady_clock::now();
     const Snapshot gen = run_bridge(plan, step);
@@ -2206,9 +2192,9 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     // presented frame. The report names the IRQ state so a masked wait is not
     // read as a fault, and an unmasked wait is not read as delivered.
     {
-        const uint64_t fired = timeline_advance(g_irq_gen, gen.insns);
+        const uint64_t fired = timeline_advance(g_ds_gen, gen.insns);
         const uint32_t pending =
-            g_irq_gen.iflags & g_irq_gen.ie & (g_irq_gen.ime & 1u);
+            g_ds_gen.irq.iflags & g_ds_gen.irq.ie & g_ds_gen.irq.ime;
         uint32_t handler = 0u;
         // 0x027E3FFC is in the ARM9's mirror of main RAM, so mask it the
         // same way the mirror bus does instead of subtracting the base.
@@ -2223,8 +2209,8 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
                     "cpsr=0x%08X irq=%s deliveries=%u frame=%llu\n",
                     index, (unsigned long long)g_timeline.cycles,
                     (unsigned long long)g_timeline.vblanks,
-                    (unsigned long long)fired, g_irq_gen.ime, g_irq_gen.ie,
-                    g_irq_gen.iflags, pending, handler, gen.cpsr, irq_state,
+                    (unsigned long long)fired, g_ds_gen.irq.ime, g_ds_gen.irq.ie,
+                    g_ds_gen.irq.iflags, pending, handler, gen.cpsr, irq_state,
                     g_timeline.deliveries,
                     (unsigned long long)kGuestCyclesPerFrame);
     }
@@ -2264,57 +2250,104 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
 // its own so the guest number is not the cost of building a 4 MiB image. The
 // reference side has no such split: its per-run memory hash is part of its
 // number and is reported as is.
+static double bench_ns(const std::chrono::steady_clock::duration &d) {
+    return static_cast<double>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(d).count());
+}
+
+static double bench_median(std::vector<double> v) {
+    if (v.empty()) {
+        return 0.0;
+    }
+    const size_t mid = v.size() / 2;
+    std::nth_element(v.begin(), v.begin() + mid, v.end());
+    return v[mid];
+}
+
+// Nearest-rank percentile, so the spread comes from samples, not an average.
+static double bench_pct(std::vector<double> v, double q) {
+    if (v.empty()) {
+        return 0.0;
+    }
+    std::sort(v.begin(), v.end());
+    size_t k = static_cast<size_t>(q * static_cast<double>(v.size() - 1) + 0.5);
+    if (k >= v.size()) {
+        k = v.size() - 1;
+    }
+    return v[k];
+}
+
+// CTR-378: the old bench divided two loop totals and printed the difference as
+// guest time. When the guest section is small that difference is noise; it went
+// negative at 5,000 reps. Samples are now per rep, the median is the figure of
+// record, and the rate is reported only when the difference clears three times
+// the p10-p90 spread it came from.
 int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
-    prepare_bridge(plan, step);  // the CPU view must exist before binding
+    prepare_bridge(plan, step);
     if (!bind_runtime()) {
         return 2;
     }
     (void)run_bridge(plan, step);  // warm the pages and the dispatch table
-    // CTR-367: the snapshot hash is evidence about the final memory, not guest
-    // work. It runs once per rep before this change and cost about 5 ms for a
-    // 1,041-instruction fixture, so the old rate measured the hash. Time the
-    // guest with it off, then take one hash outside the timing as the evidence.
+    // The snapshot hash is evidence about memory, not guest work; keep it out
+    // of the timed section and take one hash afterwards (CTR-367).
     g_hash_off = true;
-    // Setup is everything a run needs before the guest executes: the memory
-    // image, the bus and the runtime bind, which rebuilds its dispatch table.
-    const auto a = std::chrono::steady_clock::now();
-    for (unsigned i = 0; i < reps; ++i) {
-        prepare_bridge(plan, step);
-        (void)bind_runtime();
-    }
-    const auto b = std::chrono::steady_clock::now();
 
+    std::vector<double> setup_v, run_v, ref_v;
+    setup_v.reserve(reps);
+    run_v.reserve(reps);
+    ref_v.reserve(reps);
+
+    // Each sample times `inner` consecutive runs, so one sample is long enough
+    // for the OS jitter of the image rebuild to stop being the signal.
+    const unsigned inner = reps >= 20u ? reps / 5u : 1u;
     Snapshot gen{};
-    const auto c = std::chrono::steady_clock::now();
-    for (unsigned i = 0; i < reps; ++i) {
-        gen = run_bridge(plan, step);
-    }
-    const auto d = std::chrono::steady_clock::now();
-
     Snapshot ref{};
-    const auto e = std::chrono::steady_clock::now();
-    for (unsigned i = 0; i < reps; ++i) {
-        ref = run_reference(plan, step);
+    for (unsigned i = 0; i + inner <= reps; i += inner) {
+        const auto a = std::chrono::steady_clock::now();
+        for (unsigned k = 0; k < inner; ++k) {
+            prepare_bridge(plan, step);
+            (void)bind_runtime();
+        }
+        const auto b = std::chrono::steady_clock::now();
+        setup_v.push_back(bench_ns(b - a) / inner);
+
+        const auto c = std::chrono::steady_clock::now();
+        for (unsigned k = 0; k < inner; ++k) {
+            gen = run_bridge(plan, step);
+        }
+        const auto d = std::chrono::steady_clock::now();
+        run_v.push_back(bench_ns(d - c) / inner);
+
+        const auto e = std::chrono::steady_clock::now();
+        for (unsigned k = 0; k < inner; ++k) {
+            ref = run_reference(plan, step);
+        }
+        const auto f = std::chrono::steady_clock::now();
+        ref_v.push_back(bench_ns(f - e) / inner);
     }
-    const auto f = std::chrono::steady_clock::now();
     g_hash_off = false;
     const Snapshot evidence = run_bridge(plan, step);
 
-    const double setup_ns =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count() / reps;
-    const double total_ns =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(d - c).count() / reps;
-    const double ref_ns =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(f - e).count() / reps;
+    const double setup_ns = bench_median(setup_v);
+    const double total_ns = bench_median(run_v);
+    const double ref_ns = bench_median(ref_v);
+    const double setup_spread = bench_pct(setup_v, 0.9) - bench_pct(setup_v, 0.1);
+    const double run_spread = bench_pct(run_v, 0.9) - bench_pct(run_v, 0.1);
+    const double noise_ns = std::max(setup_spread, run_spread);
     const double guest_ns = total_ns - setup_ns;
+    const bool measured = guest_ns > 3.0 * noise_ns && noise_ns > 0.0;
+    const double rate = measured ? gen.insns / (guest_ns / 1e9) : 0.0;
 
-    std::printf("bench entry=0x%08X reps=%u insns=%u/%u setup_ns=%.0f "
-                "total_ns=%.0f guest_ns=%.0f bank_insn_per_s=%.0f "
-                "reference_ns=%.0f reference_insn_per_s=%.0f result=%s\n",
-                step.entry, reps, gen.insns, ref.insns, setup_ns, total_ns,
-                guest_ns, guest_ns > 0.0 ? gen.insns / (guest_ns / 1e9) : 0.0,
-                ref_ns, ref_ns > 0.0 ? ref.insns / (ref_ns / 1e9) : 0.0,
-                gen.completed || gen.failure ? "observed" : "observed");
+    std::printf("bench entry=0x%08X reps=%u inner=%u insns=%u/%u samples=%zu "
+                "setup_ns=%.0f total_ns=%.0f guest_ns=%.0f "
+                "setup_spread_ns=%.0f run_spread_ns=%.0f noise_ns=%.0f "
+                "bank_insn_per_s=%.0f bank_insn_per_s_reported=%s "
+                "reference_ns=%.0f reference_insn_per_s=%.0f "
+                "reference_insn_per_s_reported=host-only result=observed\n",
+                step.entry, reps, inner, gen.insns, ref.insns, run_v.size(), setup_ns,
+                total_ns, guest_ns, setup_spread, run_spread, noise_ns, rate,
+                measured ? "yes" : "no", ref_ns,
+                ref_ns > 0.0 ? ref.insns / (ref_ns / 1e9) : 0.0);
     std::printf("bench hashed=off (timed) mem_hash=0x%08X (one run, untimed)\n",
                 evidence.mem_hash);
     return 0;

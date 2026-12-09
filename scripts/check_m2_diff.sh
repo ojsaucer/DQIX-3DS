@@ -144,7 +144,9 @@ fi
 # references; cp15_guest.c is the documented ARM946E-S file the harness binds for
 # both engines (CTR-367); swi_stub.c supplies the bank's runtime_swi entry
 # point (CTR-318).
-for unit in generated_runtime guest_cpu memory cp15 cp15_guest; do
+# CTR-378: ds_mmio/guest_irq/ipc are the production registers and the IPC
+# service, linked here so the harness has one implementation of them.
+for unit in generated_runtime guest_cpu memory cp15 cp15_guest ds_mmio guest_irq ipc; do
     "$CC" "${cflags[@]}" -Wall -Wextra -Werror \
         -c "src/core/$unit.c" -o "$out/$unit.o"
 done
@@ -159,6 +161,7 @@ done
 "$CXX" -o "$out/diff" \
     "$out/diff.o" "$out/generated_runtime.o" "$out/guest_cpu.o" \
     "$out/memory.o" "$out/cp15.o" "$out/cp15_guest.o" "$out/swi_stub.o" \
+    "$out/ds_mmio.o" "$out/guest_irq.o" "$out/ipc.o" \
     "${block_objects[@]}" \
     "$out/ref_arm_decode.o" "$out/ref_arm_ir.o" "$out/ref_interpreter.o" \
     "$out/ref_thumb_decode.o"
