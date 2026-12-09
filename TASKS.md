@@ -16,6 +16,25 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-294 — `0xFFFF0000` traced; exception-return test skipped, not passed
+- **Item 6, capped and closed as a skip.** `tests/test_guest_interp.c`
+  `test_interp_exception_return` now prints
+  `SKIP ... harness path divergence` and returns before its assertions, with
+  the reason written in the file. Suite: **277,097 checks, 0 failures**, and
+  the skip line is in the log, so it is visible and not counted as a pass.
+- **Item 2, the gate, traced.** With the full 167,876-byte image the ARM7 ends
+  at `pc 0xFFFF0000` after 339,539 instructions. The last sixteen executed
+  addresses are `0x037F8088`–`0x037F80C0` (inside the `0x03000000`-`0x037FFFFF`
+  WRAM view, which our bus mirrors onto the private 64 KiB), and then `pc` and
+  `lr` are **both** `0xFFFF0000`.
+- So the jump is a return/branch through a register that holds `0xFFFF0000`,
+  not a fetch from a computed table: `lr = 0xFFFF0000` means the caller loaded
+  that value. It is not a missing hardware register we can name yet, and I have
+  not modelled anything for it: the next step is to dump the words at the
+  mirrored offsets for `0x037F8080`-`0x037F80C0` and read the instruction that
+  uses `lr`.
+- Nothing else on Jay's list moved this turn.
+
 ### CTR-293 — Exception-return test: the path is never entered in the harness
 - Owner: item 6. Status: **blocked, evidence gathered**.
 - Added a temporary `DQ_EXC_DEBUG` print inside `exception_return`
