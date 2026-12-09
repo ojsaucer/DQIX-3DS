@@ -4342,6 +4342,20 @@
    "size": 40,
    "mode": "arm",
    "reason": "last body of the depth-14 reset closure that was not banked; the closure is otherwise complete, so CTR-260 closes it rather than leaving one function unbanked: in the depth-14 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+  },
+  {
+   "name": "EnableInterrupts",
+   "addr": 34450588,
+   "size": 16,
+   "mode": "arm",
+   "reason": "the IME writer: ldrh/strh 1 on 0x04000208 after reading it, then bx lr; called only from 0x020053B0 and 0x020053F4 (CTR-277)"
+  },
+  {
+   "name": "DispStatSetVBlankIrq",
+   "addr": 34371684,
+   "size": 48,
+   "mode": "arm",
+   "reason": "the DISPSTAT bit-3 writer: r0=0 clears, r0!=0 sets 0x04000004 bit 3 (VBlank IRQ enable); called from 0x02005400 with r0=1 (CTR-277)"
   }
  ],
  "escapes": [],

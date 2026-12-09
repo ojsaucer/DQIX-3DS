@@ -16,6 +16,37 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-278 — The IME and DISPSTAT writers are banked; the init that calls
+### them is not (yet)
+- Owner: bank loop. Status: **verified-host** for the seeds, run pending.
+- The enable path is now named from the image, not guessed: the USA ARM9 at
+  `0x020053F4` calls `0x020DAC9C` (reads `0x04000208`, writes 1, `bx lr` — the
+  IME writer) and then `0x020C7864` with `r0=1` (sets `0x04000004` bit 3 — the
+  VBlank IRQ enable). Both are banked with the walk that follows them.
+- **Honest gap:** the caller is the boot dispatch function at `0x02004C9C`, and
+  it is **not** banked. A first attempt with `size=2300` made the generator
+  refuse it: its own in-body branches leave the extent
+  (`0x020050B8 -> 0x020043B0`, plus the words at `0x02005560`-`0x02005590` that
+  decode as branches into `0x020055AC`/`0x020055B8`), so the exact code/data
+  boundary needs declared escapes rather than a size alone. The seed was
+  withdrawn instead of shipped with a wrong size.
+- `EnableInterrupts` is banked at `size=16`: `0x020DAC9C`-`0x020DACAC`, `bx lr`
+  last. A `size=20` seed ran into the literal at `0x020DACB0` and the generator
+  reported it as a branch to `0x020DAD78`.
+- Emitted and measured: **656 ARM9 functions, 63,172 B = 6.350%** (ITCM 38
+  functions, together 68,768 B = 6.912%; basis
+  `tools/ctr016/emitted_coverage.py --bank build/bank/reset-both`).
+- Run with the new build, emulator, measurement pass (`frames.txt`
+  `100 0 16`): 1600 guest steps, **26,191,826 instructions**, `uncovered 0`,
+  `irq 0`, `ime 0`, `ie 0x40000`, `if 0`; the guest sits in the 16-bit copy at
+  `0x020CE278`-`0x020CE408` (`pc 0x020CE408`). **No interrupt was delivered:**
+  the guest does not reach `0x020053F4` where IME and DISPSTAT bit 3 are set,
+  so the enable sequence has not run yet.
+- Run cost, same build: a presented frame costs about 4 s under Azahar, a
+  measurement step about 50 ms, so 26M instructions now take about 2.5 minutes
+  instead of two hours. The harness needs `--timeout` above the run length:
+  600 frames at 8 steps took about 9 minutes and outlived the 420 s default.
+
 ### CTR-277 — IntrWait is a halt, and the run length is set per launch
 - Owner: bank loop. Status: **verified-host** for the halt, target run pending.
 - **The enable path is banked where it was missing:** `EnableSpecificInterrupts`
