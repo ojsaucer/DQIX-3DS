@@ -27,6 +27,7 @@
 #include <citro3d.h>
 #include <math.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -931,7 +932,82 @@ bool dq_model_view_run(void) {
             GSPGPU_FlushDataCache(uv, sizeof tri_uv);
             GSPGPU_FlushDataCache(inter, sizeof tri_pos + sizeof tri_uv);
 
+            /* CTR-346: the attribute numbers come from the code that builds
+             * them, not from a comment. GL stride must cover all five floats
+             * and the UV offset must be 12. */
+            printf("gpu: attr0 pos fmt=F32x3 stride=%d B offset=0 | attr1 uv "
+                   "fmt=F32x2 stride=%d B offset=%d | vertex_bytes=%d\n",
+                   (int)(5u * sizeof(float)), (int)(5u * sizeof(float)),
+                   (int)offsetof(model_vertex, texcoord),
+                   (int)sizeof(model_vertex));
+            printf("gpu: buffer alignment inter=%u pos=%u uv=%u (GPU reads 0x10)"
+                   "\n",
+                   (unsigned)((uintptr_t)inter & 0xFu),
+                   (unsigned)((uintptr_t)pos & 0xFu),
+                   (unsigned)((uintptr_t)uv & 0xFu));
+
+            /* CTR-346 stage 2a: bind program, uniforms, attributes and both
+             * buffers, then submit a frame with ZERO triangles. A stall here is
+             * binding or buffer setup, not a rasterised draw. */
+            say("stage 2a begin: bind only, zero triangles\n");
+            if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+                note("verdict 2a: NO frame (begin refused)\n");
+            } else {
+                C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x202060FFu, 0);
+                C3D_FrameDrawOn(top);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
+                C3D_BindProgram(&program);
+                C3D_AttrInfo *sa = C3D_GetAttrInfo();
+                AttrInfo_Init(sa);
+                AttrInfo_AddLoader(sa, 0, GPU_FLOAT, 3);
+                AttrInfo_AddLoader(sa, 1, GPU_FLOAT, 2);
+                C3D_BufInfo *sb = C3D_GetBufInfo();
+                BufInfo_Init(sb);
+                BufInfo_Add(sb, inter, 5 * (int)sizeof(float), 2, 0x210);
+                C3D_Mtx identity;
+                Mtx_Identity(&identity);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &identity);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &identity);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, u_uvscale, 1.0f, 1.0f, 0.0f,
+                              0.0f);
+                flat_texenv(0xFF8000FFu);
+                C3D_DrawArrays(GPU_TRIANGLES, 0, 0);
+                C3D_FrameEnd(0);
+                note("verdict 2a: frame submitted, no draw\n");
+            }
+
+            /* CTR-346 stage 2b: three vertices, constant colour, no texture. */
+            say("stage 2b begin: 3 vertices, constant colour, no texture\n");
+            if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+                note("verdict 2b: NO frame (begin refused)\n");
+            } else {
+                C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x101020FFu, 0);
+                C3D_FrameDrawOn(top);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
+                C3D_BindProgram(&program);
+                C3D_AttrInfo *ba = C3D_GetAttrInfo();
+                AttrInfo_Init(ba);
+                AttrInfo_AddLoader(ba, 0, GPU_FLOAT, 3);
+                AttrInfo_AddLoader(ba, 1, GPU_FLOAT, 2);
+                C3D_BufInfo *bb = C3D_GetBufInfo();
+                BufInfo_Init(bb);
+                BufInfo_Add(bb, inter, 5 * (int)sizeof(float), 2, 0x210);
+                C3D_Mtx identity;
+                Mtx_Identity(&identity);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &identity);
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &identity);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, u_uvscale, 1.0f, 1.0f, 0.0f,
+                              0.0f);
+                flat_texenv(0xFF8000FFu);
+                C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
+                C3D_FrameEnd(0);
+                note("verdict 2b: frame submitted (orange triangle)\n");
+            }
+
+            say("stage 2c begin: two attribute permutations\n");
             for (unsigned variant = 0; variant < 2u; ++variant) {
+                say(variant == 0u ? "stage 2c0 begin: permutation 0x210\n"
+                                  : "stage 2c1 begin: permutation 0x0/0x1\n");
                 if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
                     note(variant == 0u
                              ? "verdict 0x210: NO frame (begin refused)\n"

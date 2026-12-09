@@ -1761,3 +1761,21 @@ Nothing external. A hardware run needs the owner to install the current CIA.
   888e75e5809be456856fb172d3ce9f632cb5746d99dcb19a7366dbc69602aa79. Upload
   attempt returned 000; card may still hold 7be49adc until the server answers.
 
+### CTR-346 - Binding and drawing separated; verdict printed before every GPU call (C)
+- The triangle mode now runs: stage 2a (program, uniform, attributes, buffer,
+  then `C3D_DrawArrays(..., 0)` and a submitted frame), stage 2b (3 vertices,
+  constant colour through TEV, no texture bound anywhere), stage 2c0 and 2c1 (the
+  two permutations). No sync between stages, so a stall in one stops the rest and
+  the last printed line names it. Each stage prints `stage ... begin` with
+  `say()`, which flushes to the bottom screen before any GPU call.
+- Jay's run showed purple and nothing else with START dead: the app stalled in
+  the first triangle's draw call after the clear had been submitted and synced.
+  These stages now separate binding from rasterising.
+- The attribute numbers print from the building code: stride 20 B for both
+  attributes, UV offset 12, and the 0x10 alignment remainder of all three
+  buffers.
+- Host 277,192 checks, 0 failures; CTR build warning-free.
+- CIA 5,713,344 B, sha256
+  87dfe9482a32cc4ee72ee0df6ed3413ad2ffea42709d33c976ed1e657bcf65ad, read back
+  from the card with the same digest: the card took it.
+
