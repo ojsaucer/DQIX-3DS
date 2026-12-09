@@ -352,7 +352,8 @@ TEST_CASE(test_report_guest_object) {
                          "\"mode\":\"arm\",\"fault\":\"none\",\"fault_pc\":0,"
                          "\"steps\":600,\"executed\":0,\"insns\":0,"
                          "\"dispatches\":0,\"irq\":0,\"slice_us\":0,"
-                         "\"uncovered\":0}") != NULL);
+                         "\"uncovered\":0,\"last_pc\":0,\"ime\":0,\"ie\":0,"
+                         "\"if\":0,\"irq_handler\":0,\"i_masked\":0}") != NULL);
     CHECK(strchr(buffer, '{') == buffer);
     CHECK(buffer[strlen(buffer) - 1u] == '}');
 
@@ -370,7 +371,9 @@ TEST_CASE(test_report_guest_object) {
     CHECK(strstr(buffer, "\"pc\":33527508,\"mode\":\"arm\","
                          "\"fault\":\"dispatch\",\"fault_pc\":33527508,") != NULL);
     CHECK(strstr(buffer, "\"insns\":385648,\"dispatches\":2411,\"irq\":0,"
-                         "\"slice_us\":200497,\"uncovered\":3}") != NULL);
+                         "\"slice_us\":200497,\"uncovered\":3,"
+                         "\"last_pc\":0,\"ime\":0,\"ie\":0,\"if\":0,"
+                         "\"irq_handler\":0,\"i_masked\":0}") != NULL);
 
     /* Per-bank hit counts: a linked table with 0 hits did not execute, so
      * the document names which banks actually answered (CTR-203). */

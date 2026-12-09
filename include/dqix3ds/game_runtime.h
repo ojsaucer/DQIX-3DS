@@ -293,6 +293,22 @@ bool dq_game_runtime_bios9_attached(void);
 dq_guest_cpu *dq_game_runtime_cpu(void);
 dq_runtime *dq_game_runtime_state(void);
 
+/* The registers that decide whether an IRQ can be delivered, read from the
+ * guest's own I/O window and CPSR (CTR-273). A run that retires millions of
+ * instructions and takes no interrupt could mean the guest did not enable one,
+ * that the CPU masks it, or that nothing is pending; the report prints all
+ * three instead of leaving the reader to guess. Values are the guest's, never a
+ * host default. */
+typedef struct dq_game_runtime_irq_gate {
+    uint32_t ime;      /* 0x04000208 bit 0: global enable */
+    uint32_t ie;       /* 0x04000210: enabled sources */
+    uint32_t iflag;    /* 0x04000214: pending sources */
+    uint32_t handler;  /* the pointer IRQ entry reads, 0 when unset */
+    uint32_t i_masked; /* 1 when CPSR.I is set */
+} dq_game_runtime_irq_gate;
+
+void dq_game_runtime_irq_gate_state(dq_game_runtime_irq_gate *out);
+
 /* The DS I/O register file attached to the bus, or NULL before init. For
  * inspection in tests and diagnostics; guest code reaches it through the bus. */
 dq_ds_io *dq_game_runtime_io(void);

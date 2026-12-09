@@ -30,6 +30,20 @@
  *                  (`src/NitroSDK/Main/func_020d16b0.cpp:126`), so the delay it
  *                  removes is a timing difference, not a state difference.
  *
+ *   0x11 LZ77UnCompWram / 0x12 LZ77UnCompVram  source (R0), destination (R1):
+ *                  a 4-byte header (type 0x10, then the output size in 24
+ *                  bits), then flag bytes whose bits 7..0 say whether the next
+ *                  item is a literal byte (0) or a back reference (1). A back
+ *                  reference is two bytes: length (bits 7-4) + 3 and a 12-bit
+ *                  distance - 1, so the copy reads bytes it already wrote. The
+ *                  Wram form writes 8-bit units; the Vram form writes 16-bit
+ *                  units at the same byte addresses, which is the same stream
+ *                  with a halfword destination. The guest reaches the Wram
+ *                  form (`LZ77UnCompReadNormalWrite8bit`, 0x02000140) on the
+ *                  path the `eb38a91` run stopped on, so the game's own
+ *                  compressed data can be expanded instead of the call
+ *                  silently doing nothing.
+ *
  * A service that is not modelled returns false, and the caller keeps its
  * boundary-stop behaviour: the run records where it stopped instead of
  * executing a fabricated result.
@@ -46,6 +60,11 @@ extern "C" {
 
 #define DQ_BIOS_SWI_CPUSET 0x0Bu
 #define DQ_BIOS_SWI_WAITBYLOOP 0x03u
+#define DQ_BIOS_SWI_LZ77_WRAM 0x11u
+#define DQ_BIOS_SWI_LZ77_VRAM 0x12u
+/* The type byte an LZ77 stream starts with; the next three bytes are the
+ * decompressed size, little endian (GBATEK "LZ77UnComp"). */
+#define DQ_BIOS_LZ77_TYPE 0x10u
 
 /* CpuSet control bits (GBATEK). */
 #define DQ_BIOS_CPUSET_COUNT_MASK 0x001FFFFFu

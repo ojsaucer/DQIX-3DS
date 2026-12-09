@@ -280,6 +280,11 @@ static uint32_t bios_mem_read(void *context, uint32_t address, unsigned width) {
         uint16_t half = 0;
         ok = b && dq_bus_read16(b, address, &half);
         value = half;
+    } else if (width == 1u) {
+        /* The LZ77 stream is read as bytes (guest_bios.h). */
+        uint8_t byte = 0;
+        ok = b && dq_bus_read8(b, address, &byte);
+        value = byte;
     }
     if (!ok) {
         dq_runtime *r = rt();
@@ -299,6 +304,9 @@ static void bios_mem_write(void *context, uint32_t address, unsigned width,
         ok = b && dq_bus_write32(b, address, value);
     } else if (width == 2u) {
         ok = b && dq_bus_write16(b, address, (uint16_t)value);
+    } else if (width == 1u) {
+        /* LZ77UnCompWram writes bytes (guest_bios.h). */
+        ok = b && dq_bus_write8(b, address, (uint8_t)value);
     } else {
         ok = false;
     }

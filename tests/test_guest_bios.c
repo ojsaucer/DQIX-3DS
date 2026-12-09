@@ -135,6 +135,49 @@ TEST_CASE(test_bios_waitbyloop_retires_without_effects) {
     CHECK_EQ_INT(ram.bytes[0], 0);
 }
 
+TEST_CASE(test_bios_lz77_expands_literal_and_back_reference) {
+    test_ram ram;
+    memset(&ram, 0, sizeof ram);
+    const dq_bios_mem mem = ram_ops(&ram);
+
+    /* "AAAA" in GBATEK's LZ77 stream: header type 0x10, size 4, one flags byte
+     * whose bit 7 is a literal (0x41) and bit 6 a back reference of length 3
+     * at distance 1 (both bytes zero). */
+    ram.bytes[0x00] = 0x10u;
+    ram.bytes[0x01] = 0x04u;
+    ram.bytes[0x02] = 0x00u;
+    ram.bytes[0x03] = 0x00u;
+    ram.bytes[0x04] = 0x40u;
+    ram.bytes[0x05] = 0x41u;
+    ram.bytes[0x06] = 0x00u;
+    ram.bytes[0x07] = 0x00u;
+
+    uint32_t regs[16] = {0};
+    regs[0] = RAM_BASE + 0x00u;
+    regs[1] = RAM_BASE + 0x80u;
+    CHECK(dq_bios_swi(DQ_BIOS_SWI_LZ77_WRAM, regs, &mem));
+    for (unsigned i = 0; i < 4; i++) {
+        CHECK_EQ_INT(ram.bytes[0x80u + i], 0x41);
+    }
+    CHECK_EQ_INT(ram.bytes[0x84u], 0); /* the header's size, not more */
+
+    /* The Vram form writes the same bytes in 16-bit units. */
+    memset(&ram.bytes[0x80], 0, 8);
+    regs[1] = RAM_BASE + 0xC0u;
+    CHECK(dq_bios_swi(DQ_BIOS_SWI_LZ77_VRAM, regs, &mem));
+    CHECK_EQ_INT(ram.bytes[0xC0u], 0x41);
+    CHECK_EQ_INT(ram.bytes[0xC1u], 0x41);
+    CHECK_EQ_INT(ram.bytes[0xC2u], 0x41);
+    CHECK_EQ_INT(ram.bytes[0xC3u], 0x41);
+
+    /* A stream of another type is refused instead of decoded as if it were
+     * LZ77, and it writes nothing. */
+    ram.bytes[0x00] = 0x40u;
+    regs[1] = RAM_BASE + 0xE0u;
+    CHECK(!dq_bios_swi(DQ_BIOS_SWI_LZ77_WRAM, regs, &mem));
+    CHECK_EQ_INT(ram.bytes[0xE0u], 0);
+}
+
 TEST_CASE(test_bios_unmodelled_service_is_refused) {
     test_ram ram;
     memset(&ram, 0, sizeof ram);
@@ -159,6 +202,7 @@ void test_guest_bios_all(void);
 void test_guest_bios_all(void) {
     test_bios_cpuset_fills_32bit();
     test_bios_cpuset_copies_and_width();
+    test_bios_lz77_expands_literal_and_back_reference();
     test_bios_waitbyloop_retires_without_effects();
     test_bios_unmodelled_service_is_refused();
 }

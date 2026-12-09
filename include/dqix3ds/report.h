@@ -86,6 +86,16 @@ typedef struct dq_report_guest {
      * stops after a few slices shows this climbing instead of looking idle
      * (CTR-271). */
     uint32_t uncovered;
+    /* Where the last step started: the `pc` above is where it ended, and in a
+     * long run the two differ (CTR-273). */
+    uint32_t last_pc;
+    /* Why an interrupt was or was not delivered, read at report time: the
+     * guest's IME, IE, IF, handler pointer and CPSR.I (CTR-273). */
+    uint32_t ime;
+    uint32_t ie;
+    uint32_t iflag;
+    uint32_t irq_handler;
+    uint32_t i_masked;
     /* Optional: every registered bank and its hit count, in registration
      * order. NULL keeps the document byte-identical to a one-bank run that
      * did not ask for the array. */

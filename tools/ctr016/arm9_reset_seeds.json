@@ -5,6 +5,13 @@
   "size": 994912,
   "functions": [
     {
+      "name": "LZ77UnCompReadNormalWrite8bit",
+      "addr": 33554752,
+      "size": 4,
+      "mode": "thumb",
+      "reason": "the guest's last PC was this Thumb LZ77 BIOS thunk: reached from the 0x02000140 frontier by a depth-1 branch walk (CTR-253)"
+    },
+    {
       "name": "thunk_020001c0",
       "addr": 33554880,
       "size": 4,
@@ -3207,11 +3214,39 @@
       "reason": "NitroSDK boot services cluster (touch, NitroVM, CardReadManager, resource mutex) reached by the reset walk: in the depth-12 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
+      "name": "func_020ce128",
+      "addr": 34398504,
+      "size": 32,
+      "mode": "arm",
+      "reason": "guest step ended at 0x020CE3D0 inside this body in the 7eb52a6 console report: reached from the 0x020ce39c frontier by a depth-2 branch walk (CTR-253)"
+    },
+    {
+      "name": "func_020ce1d8",
+      "addr": 34398680,
+      "size": 92,
+      "mode": "arm",
+      "reason": "guest step ended here (last_pc) with no bank owner in the eb38a91 Azahar run: reached from the 0x020ce1d8 frontier by a depth-3 branch walk (CTR-253)"
+    },
+    {
       "name": "func_020ce270",
       "addr": 34398832,
       "size": 152,
       "mode": "arm",
       "reason": "init closure from func_020c8368; 2 caller(s), 3 callee(s) in the decoded call graph"
+    },
+    {
+      "name": "func_020ce39c",
+      "addr": 34399132,
+      "size": 192,
+      "mode": "arm",
+      "reason": "guest step ended at 0x020CE3D0 inside this body in the 7eb52a6 console report: reached from the 0x020ce39c frontier by a depth-2 branch walk (CTR-253)"
+    },
+    {
+      "name": "func_020ce870",
+      "addr": 34400368,
+      "size": 44,
+      "mode": "arm",
+      "reason": "guest step ended at 0x020CE3D0 inside this body in the 7eb52a6 console report: reached from the 0x020ce39c frontier by a depth-2 branch walk (CTR-253)"
     },
     {
       "name": "func_020cf020",

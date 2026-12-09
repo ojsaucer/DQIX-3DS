@@ -157,6 +157,15 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
         dq_json_u32(&json, "irq", guest->irq_entries);
         dq_json_u32(&json, "slice_us", guest->slice_us);
         dq_json_u32(&json, "uncovered", guest->uncovered);
+        /* Where the last step started, and the three registers that decide
+         * delivery, so "no interrupt in 38 million instructions" reads as a
+         * reason instead of a mystery (CTR-273). */
+        dq_json_u32(&json, "last_pc", guest->last_pc);
+        dq_json_u32(&json, "ime", guest->ime);
+        dq_json_u32(&json, "ie", guest->ie);
+        dq_json_u32(&json, "if", guest->iflag);
+        dq_json_u32(&json, "irq_handler", guest->irq_handler);
+        dq_json_u32(&json, "i_masked", guest->i_masked);
         /* Which banks actually answered a dispatch (CTR-203). A linked table
          * with 0 hits did not execute, so this array is the proof that both
          * banks ran rather than an inference from missing faults. */

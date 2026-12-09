@@ -16,6 +16,41 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-273 — The guest runs 38 million instructions, and the report now says why it waits
+- Owner: bank loop. Status: **verified-host** (Azahar run reproduced the console
+  numbers; no new hardware run).
+- The `7eb52a6` console report said the guest ran **38,266,834 instructions in
+  2,337 steps with 0 uncovered and 0 IRQs** and still reached no new screen.
+  That is not a missing function, so the report now carries the reason:
+  `last_pc` (where the last step started), `ime`, `ie`, `if`, `irq_handler` and
+  `i_masked`, read from the guest's own I/O window and CPSR at report time
+  (`dq_game_runtime_irq_gate_state`).
+- The Azahar run of `eb38a91` (game card and BIOS image present) reproduced the
+  console run: 2,340 steps, 38,315,986 insns, `uncovered 0`, `irq 0`, and the
+  new fields read **`ime 0`, `ie 0x40000`, `if 0`, `irq_handler 0x01FF8000`,
+  `i_masked 0`**. So the guest has one source enabled, has no pending bit and
+  keeps the global enable off: the wait is the guest's own, not a dropped IRQ.
+  Its last step started at `0x020CE1F0` and ended at `0x02000168` (Thumb).
+- That address is in `func_020ce1d8`, which calls `0x020C9754` and `0x020C9760`
+  and loops while the result is 0 or 0x80. Neither callee is banked yet, and the
+  0x02000168 thunk is not either, so both are the next batch.
+- **BIOS LZ77 is modelled** (`SWI 0x11` Wram, `0x12` Vram): the run's last PC
+  was in the guest's `LZ77UnCompReadNormalWrite8bit` thunk, and an unmodelled
+  decompressor retires without expanding anything, which is indistinguishable
+  from progress. The service now expands the GBATEK stream (type byte 0x10,
+  24-bit size, flag bytes, length/back-reference) with byte or halfword
+  destinations, refuses a stream whose type byte is not 0x10, and has a host
+  test for both forms.
+- Banked this turn: `func_020ce39c` + 2 callees (268 B), `func_020ce1d8`
+  (0x5C B), and the Thumb `LZ77UnCompReadNormalWrite8bit` thunk (4 B).
+  Emit: **654 ARM9 functions, 63,108 B = 6.343%**; with ITCM **68,704 B =
+  6.906%**. Host suite 276,900 checks, 0 failures.
+- Azahar is now a usable local check: `sdmc/3ds/dqix3ds/{rom.nds,bios9.bin,
+  boot/arm9.bin}` make it run the same guest path as the console (the first
+  two runs without the boot image stopped at `0xFFFF0000`). The 600-frame run
+  needs a 480 s timeout on the emulator; 240 s ends before the report is
+  written.
+
 ### CTR-272 — The first Thumb frontier is banked, and the seeder can take one
 - Owner: bank loop. Status: **verified-host** (roadmap to hardware run).
 - The frontier from `5b3b537` was `0x02000466` = `WaitByLoop`, a **4-byte Thumb**

@@ -14,11 +14,14 @@ the hosted workspace (see "What exists").
 
 The single status line for the bank loop; everything else here is history.
 
-- **Shipped bank:** 649 ARM9 functions, **62,744 B = 6.306%** of the 994,912 B
+- **Shipped bank:** 654 ARM9 functions, **63,108 B = 6.343%** of the 994,912 B
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
-  **68,340 B = 6.869%**. CTR-271 banked `CartridgeReadContextLoop`
+  **68,704 B = 6.906%**. CTR-271 banked `CartridgeReadContextLoop`
   (`0x020D0F74`); CTR-272 banked the first **Thumb** frontier, `WaitByLoop`
-  (`0x02000466`, `swi #3` / `bx lr`), and taught the seeder to take one. CTR-270 added `func_0208d9e8` and
+  (`0x02000466`, `swi #3` / `bx lr`), and taught the seeder to take one;
+  CTR-273 banked `func_020ce39c` + 2 callees, `func_020ce1d8` and the Thumb
+  LZ77 thunk, added BIOS LZ77 (SWI 0x11/0x12) and the IRQ-gate fields that
+  show the guest waits with `ime 0`, `ie 0x40000`, `if 0`. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
   instruction); Azahar and then the console run that path to its return, 46
   instructions, `fault_pc 0xFFFF0000`.

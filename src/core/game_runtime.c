@@ -578,6 +578,33 @@ dq_runtime *dq_game_runtime_state(void) {
     return g_game_ready ? &g_game_runtime : NULL;
 }
 
+void dq_game_runtime_irq_gate_state(dq_game_runtime_irq_gate *out) {
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof *out);
+    if (!g_game_ready) {
+        return;
+    }
+    uint32_t value = 0u;
+    if (dq_bus_read32(&g_game_bus, DQ_DS_REG_IME, &value)) {
+        out->ime = value & 1u;
+    }
+    value = 0u;
+    if (dq_bus_read32(&g_game_bus, DQ_DS_REG_IE, &value)) {
+        out->ie = value;
+    }
+    value = 0u;
+    if (dq_bus_read32(&g_game_bus, DQ_DS_REG_IF, &value)) {
+        out->iflag = value;
+    }
+    value = 0u;
+    if (dq_bus_read32(&g_game_bus, DQ_GUEST_IRQ_HANDLER_PTR, &value)) {
+        out->handler = value;
+    }
+    out->i_masked = (g_cpu.cpsr & DQ_CPSR_I_BIT) != 0u ? 1u : 0u;
+}
+
 dq_ds_io *dq_game_runtime_io(void) {
     return g_game_ready ? &g_game_io : NULL;
 }

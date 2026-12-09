@@ -417,6 +417,7 @@ int main(int argc, char **argv) {
     uint32_t guest_executed = 0;
     uint32_t guest_insns = 0;
     uint32_t guest_irq_entries = 0;
+    uint32_t guest_last_pc = 0;
     uint64_t guest_ticks = 0;
     bool aborted = false;
     uint64_t last = dq_sys_now_ticks();
@@ -457,6 +458,11 @@ int main(int argc, char **argv) {
              * from frame time (which also contains presentation). */
             const uint64_t guest_start = dq_sys_now_ticks();
             for (uint32_t i = 0; i < steps; ++i) {
+                /* Where the step starts, not only where it ends: a long run
+                 * ends inside a body, and the report needs the entry it was
+                 * executing (CTR-273). */
+                const dq_guest_cpu *before = dq_game_runtime_cpu();
+                guest_last_pc = before != NULL ? (before->r[15] & ~1u) : 0u;
                 dq_game_runtime_step_info step_info;
                 if (dq_game_runtime_step(guest_cycles, &step_info)) {
                     guest_steps++;
@@ -579,6 +585,14 @@ int main(int argc, char **argv) {
     guest_report.slice_us =
         (uint32_t)((guest_ticks * 1000ull) / env.ticks_per_ms);
     guest_report.uncovered = guest_uncovered;
+    guest_report.last_pc = guest_last_pc;
+    dq_game_runtime_irq_gate gate;
+    dq_game_runtime_irq_gate_state(&gate);
+    guest_report.ime = gate.ime;
+    guest_report.ie = gate.ie;
+    guest_report.iflag = gate.iflag;
+    guest_report.irq_handler = gate.handler;
+    guest_report.i_masked = gate.i_masked;
     /* Every registered bank with the dispatches it answered, read from the
      * runtime's own counters after the run (CTR-203). */
     static dq_report_bank s_banks[DQ_RUNTIME_MAX_BANKS];
