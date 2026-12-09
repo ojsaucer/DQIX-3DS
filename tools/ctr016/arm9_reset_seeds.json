@@ -2203,9 +2203,9 @@
   {
    "name": "func_020c3864",
    "addr": 34355300,
-   "size": 32,
+   "size": 48,
    "mode": "arm",
-   "reason": "NitroSDK boot services cluster (touch, NitroVM, CardReadManager, resource mutex) reached by the reset walk: in the depth-12 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
+   "reason": "the DISPSTAT bit-3 writer: r0=0 clears, r0!=0 sets 0x04000004 bit 3 (VBlank IRQ enable); called from 0x02001400 with r0=1 (CTR-279)"
   },
   {
    "name": "func_020c3898",
@@ -4345,17 +4345,10 @@
   },
   {
    "name": "EnableInterrupts",
-   "addr": 34450588,
+   "addr": 34434204,
    "size": 16,
    "mode": "arm",
-   "reason": "the IME writer: ldrh/strh 1 on 0x04000208 after reading it, then bx lr; called only from 0x020053B0 and 0x020053F4 (CTR-277)"
-  },
-  {
-   "name": "DispStatSetVBlankIrq",
-   "addr": 34371684,
-   "size": 48,
-   "mode": "arm",
-   "reason": "the DISPSTAT bit-3 writer: r0=0 clears, r0!=0 sets 0x04000004 bit 3 (VBlank IRQ enable); called from 0x02005400 with r0=1 (CTR-277)"
+   "reason": "the IME writer: ldrh/strh 1 on 0x04000208 after reading it, then bx lr; called only from 0x020013B0 and 0x020013F4 (CTR-279). Address corrected from 0x020DAC9C, which was read with a 0x4000 base offset"
   }
  ],
  "escapes": [],

@@ -22,6 +22,9 @@ bool dq_report_write(char *buf, size_t cap, const dq_report *report) {
     dq_json_str(&json, "test_id", report->test_id);
     dq_json_str(&json, "workload", report->workload);
     dq_json_str(&json, "result", report->result);
+    if (report->skipped != NULL) {
+        dq_json_str(&json, "skipped", report->skipped);
+    }
 
     dq_json_obj_begin(&json, "frame");
     dq_json_u32(&json, "frames", report->frames);

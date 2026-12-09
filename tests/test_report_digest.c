@@ -237,6 +237,7 @@ TEST_CASE(test_report_digests_object) {
 
 static void test_report_entry_object(void);
 static void test_report_guest_object(void);
+static void test_report_skipped_reason(void);
 
 void test_report_digest_all(void) {
     test_cpu_digest_fixture();
@@ -249,6 +250,28 @@ void test_report_digest_all(void) {
     test_report_digests_object();
     test_report_entry_object();
     test_report_guest_object();
+    test_report_skipped_reason();
+}
+
+/* CTR-279: a run that could not apply a check says which one and why, and a
+ * run that applied every check keeps the previous document's exact bytes. */
+TEST_CASE(test_report_skipped_reason) {
+    char without[4096];
+    char skipped[4096];
+    dq_report report;
+    base_report(&report);
+    report.result = "measurement";
+
+    CHECK(dq_report_write(without, sizeof without, &report));
+    CHECK(strstr(without, "\"skipped\"") == NULL);
+
+    report.skipped = "frame-timing: present=0, no frame was drawn";
+    CHECK(dq_report_write(skipped, sizeof skipped, &report));
+    CHECK(strstr(skipped,
+                 "\"skipped\":\"frame-timing: present=0, no frame was drawn\"")
+          != NULL);
+    CHECK(strstr(skipped, "\"result\":\"measurement\"" ) != NULL);
+    CHECK(skipped[strlen(skipped) - 1u] == '}');
 }
 
 /* M2-128: the interpreted reset entry's stop reaches the report, and a run

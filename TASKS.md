@@ -16,9 +16,41 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
-### CTR-278 — The IME and DISPSTAT writers are banked; the init that calls
-### them is not (yet)
-- Owner: bank loop. Status: **verified-host** for the seeds, run pending.
+### CTR-279 — Correction: the enable path was already banked, and the guest
+### waits on the ARM7
+- Owner: bank loop. Status: **verified-emulator** for the stop, seeds corrected.
+- **A base-address error is corrected.** The earlier reads used an ARM9 base of
+  `0x02004000`, but the image's load address is `0x02000000` (offset 0 is the
+  module header, offset `0x800` the entry). Every address in CTR-278 was
+  `0x4000` too high. The real enable sequence is `0x020013F4` in `main`
+  (`0x02000C9C`): `bl 0x020D6C9C` (IME=1) then `bl 0x020C3864` with `r0=1`
+  (DISPSTAT bit 3).
+- **`main` was already banked** at `0x02000C9C` (size 2268) together with its
+  18-word pool as a declared tail, and `func_020c3864` covered the DISPSTAT
+  writer. So there was no unbanked caller: CTR-278's `0x020DAC9C` and
+  `0x020C7864` seeds were code at the wrong address and are now replaced by
+  `0x020D6C9C` (EnableInterrupts, 16 B) and `func_020c3864` extended to 48 B.
+- Run with the corrected seeds (emulator, `frames.txt` `40 0 1`): 40 guest
+  steps, **632,786 instructions**, `uncovered 0`, `irq 0`, `ime 0`,
+  `ie 0x40000`, `if 0`, `pc 0x020CE40C` / `last_pc 0x020CAE7C`. The guest is
+  inside `_Z29IsIPCCommandHandlerRegisteredi7IPCSide`, the wait loop; it does
+  **not** reach `0x020013F4`, and no interrupt is delivered.
+- Cost note: a step in that wait loop costs about 1.25 s (the loop calls
+  `WaitByLoop(100)`), so 1600 steps need about 33 minutes, not the 2.5 minutes
+  of the earlier copy-loop path. The run is not hung; it is waiting.
+- Report shape: a non-drawing pass now writes `"result":"measurement"` plus
+  `"skipped":"frame-timing: present=0, no frame was drawn"`, so the on-time
+  ratio can no longer make it look failed (CTR-279). Host test
+  `test_report_skipped_reason`; suite 276,969 checks, 0 failures.
+- Emitted: **655 ARM9 functions, 63,140 B = 6.346%** (ITCM 38 functions,
+  together 68,736 B = 6.909%).
+- **Where the guest actually stops:** `func_020ce270` calls
+  `_Z37InitializeInterProcessorCommunicationv`, then loops on
+  `_Z29IsIPCCommandHandlerRegisteredi7IPCSide(8, 1)` with `WaitByLoop(100)` at
+  `0x020CE2BC`. The flag it polls is the RAM word `0x021117EC`, which the ARM7
+  must set. The model has no ARM7, so the loop never ends and `main` never
+  reaches `0x020013F4`. That is the missing piece, not a bank gap: `uncovered`
+  is 0, so every step the guest takes is a banked function.
 - The enable path is now named from the image, not guessed: the USA ARM9 at
   `0x020053F4` calls `0x020DAC9C` (reads `0x04000208`, writes 1, `bx lr` — the
   IME writer) and then `0x020C7864` with `r0=1` (sets `0x04000004` bit 3 — the

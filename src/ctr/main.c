@@ -777,8 +777,16 @@ int main(int argc, char **argv) {
 
     const bool complete = !aborted && frames >= s_frame_target;
     const uint32_t on_time_bp = dq_timing_on_time_ratio_bp(&timing);
-    report.result = complete ? (on_time_bp >= 9900u ? "pass" : "fail")
-                             : "incomplete";
+    /* The on-time ratio describes a presented frame. A measurement pass
+     * presents none, so it must not report pass or fail on that check; it says
+     * which check it skipped and why (CTR-279). */
+    report.result = !complete ? "incomplete"
+                    : s_present_frames
+                        ? (on_time_bp >= 9900u ? "pass" : "fail")
+                        : "measurement";
+    report.skipped = (complete && !s_present_frames)
+                         ? "frame-timing: present=0, no frame was drawn"
+                         : NULL;
 
     const bool wrote = dq_report_write(s_report_json, sizeof s_report_json, &report);
     const char *path = wrote

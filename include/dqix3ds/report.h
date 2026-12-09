@@ -133,7 +133,9 @@ typedef struct dq_report_runtime {
 typedef struct dq_report {
     const char *test_id;
     const char *workload;
-    const char *result;         /* "pass", "fail", "incomplete" */
+    /* "pass", "fail", "incomplete", or "measurement" when no frame was
+     * drawn, so the on-time ratio could not be measured (CTR-279). */
+    const char *result;
     uint32_t frames;
     uint32_t sim_steps;
     uint32_t dropped_steps;
@@ -161,6 +163,9 @@ typedef struct dq_report {
     /* Always filled by the console: the runtime's start-up outcome, so a
      * document with no `guest` section still names its cause. */
     const dq_report_runtime *runtime;
+    /* Optional: a check that this run could not apply, with its reason. NULL
+     * keeps the document byte-identical to a run that applied every check. */
+    const char *skipped;
 } dq_report;
 
 /* Writes a complete JSON document. Returns false when the buffer was too small
