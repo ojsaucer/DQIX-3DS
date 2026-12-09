@@ -1,0 +1,42 @@
+; Textured synthetic variant for the graphics lab (CTR-368, addendum item 4).
+;
+; Start from the reference shader that is proven on hardware and change one
+; thing: write the FULL texture-coordinate register instead of two components,
+; and take the vertex colour from a constant white instead of a second vertex
+; attribute. The output table in the compiled SHBIN configures texcoord0 with
+; mask 0x0F, so a program that writes only `.xy` leaves two configured
+; components unwritten; this variant writes all four exactly once.
+;
+; Nothing else differs from example.v.pica: same single projection matrix, no
+; uvScale uniform, no second matrix.
+.fvec projection[4]
+
+.constf myconst(0.0, 1.0, -1.0, 0.0)
+.alias  ones  myconst.yyyy
+.constf white(1.0, 1.0, 1.0, 1.0)
+
+.out outpos position
+.out outclr color
+.out outtc0 texcoord0
+
+.alias inpos v0
+.alias intex v1
+
+.proc main
+	; position with w = 1
+	mov r0.xyz, inpos
+	mov r0.w,   ones
+
+	dp4 outpos.x, projection[0], r0
+	dp4 outpos.y, projection[1], r0
+	dp4 outpos.z, projection[2], r0
+	dp4 outpos.w, projection[3], r0
+
+	; constant white vertex colour, all four components
+	mov outclr, white
+
+	; full texcoord0 register: xy from the attribute, zw from its defaults
+	mov outtc0, intex
+
+	end
+.end

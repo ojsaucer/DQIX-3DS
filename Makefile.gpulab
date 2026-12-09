@@ -5,8 +5,11 @@
 #
 #   make -f Makefile.gpulab
 #
-# The vertex shader is the project's own model.v.pica, compiled by picasso and
-# wrapped into a byte array by the same tracked tool the main build uses.
+# Four vertex shaders are compiled by picasso and wrapped into byte arrays by
+# the same tracked tool the main build uses: the project's model.v.pica, the
+# devkitPro reference example.v.pica, the one-matrix single.v.pica, and the
+# textured.v.pica variant (addendum item 4). LAB_BUILD_ID stamps the executable
+# with the commit, and the lab logs it with every run.
 # GCC needs a writable temporary directory on this host; Windows' default is
 # not writable for this user.
 export TMPDIR ?= $(CURDIR)/build/tmp
@@ -30,9 +33,13 @@ EXAMPLE_SRC := $(ROOTDIR)/src/gpulab/shaders/example.v.pica
 EXAMPLE_H   := $(BUILD)/example_shbin.h
 SINGLE_SRC  := $(ROOTDIR)/src/gpulab/shaders/single.v.pica
 SINGLE_H    := $(BUILD)/single_shbin.h
+TEXTURED_SRC := $(ROOTDIR)/src/gpulab/shaders/textured.v.pica
+TEXTURED_H   := $(BUILD)/textured_shbin.h
+GIT_ID      := $(shell git -C $(ROOTDIR) rev-parse --short=8 HEAD 2>/dev/null || echo unknown)
 
 ARCH        := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS      := -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) \
+               -DLAB_BUILD_ID=\"$(GIT_ID)\" \
                -I$(ROOTDIR)/include -I$(BUILD) -D__3DS__ \
                -I$(DEVKITPRO)/libctru/include -I$(DEVKITPRO)/libctru/include/3ds
 LDFLAGS     := -specs=3dsx.specs $(ARCH) -Wl,--gc-sections
@@ -49,7 +56,7 @@ OBJS        := $(patsubst $(ROOTDIR)/%.c,$(BUILD)/%.o,$(SRCS))
 .PHONY: all clean
 all: $(DIST)/$(TARGET).3dsx
 
-$(BUILD)/%.o: $(ROOTDIR)/%.c $(SHADER_H) $(EXAMPLE_H) $(SINGLE_H)
+$(BUILD)/%.o: $(ROOTDIR)/%.c $(SHADER_H) $(EXAMPLE_H) $(SINGLE_H) $(TEXTURED_H)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -69,6 +76,12 @@ $(SINGLE_H): $(SINGLE_SRC) $(ROOTDIR)/tools/emit_shbin_header.py
 	$(PICASSO) -o $(BUILD)/single.shbin $<
 	$(PYTHON) $(ROOTDIR)/tools/emit_shbin_header.py $(BUILD)/single.shbin $@
 	@sed -i 's/model_shbin/single_shbin/g' $@
+
+$(TEXTURED_H): $(TEXTURED_SRC) $(ROOTDIR)/tools/emit_shbin_header.py
+	@mkdir -p $(BUILD)
+	$(PICASSO) -o $(BUILD)/textured.shbin $<
+	$(PYTHON) $(ROOTDIR)/tools/emit_shbin_header.py $(BUILD)/textured.shbin $@
+	@sed -i 's/model_shbin/textured_shbin/g' $@
 
 $(BUILD)/$(TARGET).elf: $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)

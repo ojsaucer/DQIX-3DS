@@ -2142,3 +2142,46 @@ configuration that has ever stalled is the project shader program.
   `return_target=0`. It now reports `left-generated-bank` at `pc=0x00000000`
   again, and the loop still reports a return to `0xDEADBEEF`.
 - All numbers here are host measurements. None of them is an ARM11 or speed claim.
+
+### CTR-368 - Graphics lab corrective addendum, items 1-11 (C, host only)
+- **Item 3 found the shader fault without hardware.** New `tools/dump_shbin.py`
+  parses the compiled SHBIN (DVLB/DVLP/DVLE, documented layout, `shbin.h` field
+  names) and compares each configured output mask with the components the
+  `.pica` source writes. `model.shbin`: `texcoord0 reg=1 mask=0x0F (xyzw)`,
+  source writes `xx1, yx1` -> **MISMATCH**. `single.shbin` the same.
+  `example.shbin` and the new `textured.shbin` pass. The project shader leaves
+  two of its four configured texcoord0 components unwritten; that is a
+  hardware-free candidate for the stall, not a proven cause.
+- Items 1 and 2: the `matrix=single` branch bound `g_sprog`, wrote its uniforms,
+  and `g_bind_prog` then re-bound the two-matrix program before the draw. Each
+  program now has its own `lab_program {prog, dvle, proj, mv, uv}`; `run_stage`
+  binds one, writes only its uniforms, and logs `program=` and `uniforms=`.
+- Item 4: `src/gpulab/shaders/textured.v.pica` = the reference plus a full
+  texcoord register write (`mov outtc0, intex`) and constant white
+  (`mov outclr, white`). Table: position reg0/0x0F, color reg1/0x0F,
+  texcoord0 reg2/0x0F; constants `(0,1,-1,0)` and `(1,1,1,1)`.
+- Item 5: the variant changes only the texcoord write and the colour source (the
+  staged buffer has no colour attribute); the matrix count and the uniform set
+  stay the reference's. `model.v.pica` and `single.v.pica` are unchanged.
+- Item 6: `read_pixel_rgb` now uses Morton order inside the 8x8 tile
+  (`x` bit n -> offset 2n, `y` bit n -> 2n+1) and the bottom-up framebuffer
+  origin (`fy = height-1-y`), matching Lime3DS `sw_framebuffer.cpp`. A hand
+  table selftest logs `morton8 selftest=PASS`.
+- Item 7: asymmetric checker (`R=x*32, G=y*32, B=200/40`), three texel-centre
+  samples (4,4), (1,6), (6,2) at screen (132,220), (60,300), (180,140), with
+  `got`/`want` and `tex: result=PASS|MISMATCH`. The project texture stage now
+  logs `claim=none`.
+- Item 8: a stalled probe returns before any pixel read (`pixel=not-read`).
+- Item 9: one `gfxSwapBuffers`, before `C3D_Init`; none after. Verified by grep.
+- Item 10: probe reviewed against `c3d/renderqueue.h` (`C3D_FRAME_NONBLOCK`
+  returns false when the GPU is busy; `SYNCDRAW` syncs; `FrameEnd(0)` queues).
+  It is a bounded busy test, now logged as `queue=accepted`, and every stage
+  begins through the same bounded retry so a queued probe frame cannot cause a
+  false `refused`.
+- Item 11: one executable, `stage=` filter, `-DLAB_BUILD_ID=<commit>` logged,
+  plus program/uniforms/output-map/result per stage.
+- Build: `dist/dqix3ds-gpulab.3dsx` 152,168 B, sha256
+  `96f64fac727782c1d85104a228f1a3b27db0b3335225478c38728ff06509eb2c`,
+  warning-free. **Not uploaded, no photo requested.** No stage has run on a
+  console with this build; every lab line above is code on this host.
+- Records: `docs/workbench/GPU_LAB_ADDENDUM.md`. NSBMD decoder untouched.
