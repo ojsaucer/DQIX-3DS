@@ -62,6 +62,9 @@ static void read_cfg(void) {
         } else if (strncmp(line, "perm=10", 7u) == 0) {
             g_perm = 0x10u;
             g_perm_split = false;
+        } else if (strncmp(line, "perm=0", 6u) == 0) {
+            g_perm = 0u;
+            g_perm_split = false;
         }
     }
     fclose(fp);
@@ -106,6 +109,10 @@ typedef struct lab_vertex {
 static const C3D_Mtx *g_stage_model;
 static float g_stage_uv_scale;
 static int g_u_uv = -1;
+/* CTR-354: the stage's program and its projection location, so the reference
+ * shader and the project shader take the same draw path. */
+static shaderProgram_s *g_bind_prog;
+static int g_proj_loc = -1;
 
 static void flat_texenv(u32 colour) {
     C3D_TexEnv *env = C3D_GetTexEnv(0);
@@ -141,6 +148,9 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_proj, projection);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_mv,
                      g_stage_model != NULL ? g_stage_model : &identity);
+    if (g_bind_prog != NULL) {
+        C3D_BindProgram(g_bind_prog);
+    }
     if (g_stage_uv_scale != 0.0f && g_u_uv >= 0) {
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_u_uv, g_stage_uv_scale,
                       g_stage_uv_scale, 0.0f, 0.0f);
@@ -149,14 +159,20 @@ static void run_stage(const char *name, C3D_RenderTarget *top, void *vbo,
         C3D_AttrInfo *attr = C3D_GetAttrInfo();
         AttrInfo_Init(attr);
         AttrInfo_AddLoader(attr, 0, GPU_FLOAT, 3);
-        AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
+        /* CTR-354: perm=0 means one attribute only. The second input is a fixed
+         * value, so a shader that reads v1 still gets one. That separates a
+         * second-attribute fetch failure from a shader failure. */
+        const int attrs = g_perm == 0u ? 1 : 2;
+        if (attrs == 2) {
+            AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
+        } else {
+            AttrInfo_AddFixed(attr, 1);
+        }
         C3D_BufInfo *buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
-        /* Two-attribute interleaved form: 20-byte stride, permutation from the
-         * card configuration so one run tests one value. */
-        BufInfo_Add(buf, vbo, (int)sizeof(lab_vertex), 2, g_perm);
-        lab_note("stage=%s permutation=0x%llX", name,
-                 (unsigned long long)g_perm);
+        BufInfo_Add(buf, vbo, (int)sizeof(lab_vertex), attrs, g_perm);
+        lab_note("stage=%s attrs=%d stride=%d permutation=0x%llX", name, attrs,
+                 (int)sizeof(lab_vertex), (unsigned long long)g_perm);
         if (tex != NULL) {
             texture_texenv();
             C3D_TexBind(0, tex);
@@ -278,16 +294,18 @@ int main(int argc, char **argv) {
         static const float ref_pos[9] = {-0.8f, -0.8f, 0.0f, 0.8f, -0.8f, 0.0f,
                                          0.0f, 0.8f, 0.0f};
         float *rv = (float *)linearAlloc(sizeof ref_pos);
-        DVLB_s *edvlb = DVLB_ParseFile((u32 *)example_shbin,
-                                       (u32)(size_t)example_shbin_size);
-        shaderProgram_s eprog;
+        static DVLB_s *edvlb;
+        static shaderProgram_s eprog;
+        static int e_proj = -1;
+        edvlb = DVLB_ParseFile((u32 *)example_shbin,
+                               (u32)(size_t)example_shbin_size);
         bool ok = rv != NULL && edvlb != NULL;
         if (ok) {
             memcpy(rv, ref_pos, sizeof ref_pos);
             GSPGPU_FlushDataCache(rv, sizeof ref_pos);
             shaderProgramInit(&eprog);
             shaderProgramSetVsh(&eprog, &edvlb->DVLE[0]);
-            const int e_proj =
+            e_proj =
                 shaderInstanceGetUniformLocation(eprog.vertexShader, "projection");
             lab_note("lab: reference program bound u_projection=%d", e_proj);
             lab_note("stage reference: begin");
@@ -314,9 +332,18 @@ int main(int argc, char **argv) {
                          probes);
             }
             C3D_BindProgram(&program);
+            /* The reference program stays available for the attribute-count
+             * test: shader=example + perm=210 draws with two attributes through
+             * a shader that reads only position. */
+            g_bind_prog = &eprog;
+            g_proj_loc = e_proj;
         } else {
             lab_note("lab: reference stage skipped, allocation failed");
         }
+    }
+    if (!g_use_example) {
+        g_bind_prog = &program;
+        g_proj_loc = u_proj;
     }
 
     /* Stage 2: hardcoded triangle, interleaved 20-byte vertices. */

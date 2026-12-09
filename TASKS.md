@@ -1872,3 +1872,26 @@ target, the transfer, the model, the indices or the textures.
 - 3dsx 163,168 B, sha256
   8edf9dffef3f02a58673359344ee6f3995a48803964c79d9e5f56c3749b43597, on the card.
 
+### CTR-354 - Reference shader draws; the project shader's draw stalls (C)
+Photo of build 8edf9dff (cfg shader=example), New 3DS XL, card run:
+- `stage=clear result=submitted probes=1`
+- `stage=reference result=submitted probes=1` **and a triangle is visible on the
+  top screen** -> citro3d draw path, attribute 0 fetch, program bind and the
+  display transfer all work with devkitPro's example shader (position only, one
+  attribute, permutation 0x0, 12-byte stride).
+- `stage=triangle attrs=2 stride=20 permutation=0x10 result=stalled probes=20`
+  -> the project shader with two attributes and permutation 0x10 stalls.
+- Everything after is `refused`, collateral of that stall.
+So the fault is in the project shader, the two-attribute binding, or permission
+0x10 - not the target, the transfer, the frame loop or the buffer memory.
+- Next test is staged: cfg `shader=example` + `perm=210` draws the reference
+  stage (already proven) and then the same 3 vertices through the example shader
+  with two attributes and permutation 0x210. A draw means the binding is fine and
+  the project shader is the fault; a stall means the second attribute or that
+  permutation is the fault.
+- The lab also now accepts `perm=0` (one attribute, `AttrInfo_AddFixed(1)`), which
+  runs the project shader with a single attribute - the other half of the split.
+- 3dsx 163,360 B, sha256
+  3e3fa879cbdada7e75fad5b8e2010455869dad9ee435a121c1df568489697202, uploaded and
+  read back with the same digest; cfg on the card is `shader=example perm=210`.
+
