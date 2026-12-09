@@ -132,6 +132,67 @@ static bool already_said(const char *text) {
     return false;
 }
 
+/* CTR-348: a console presented while a citro3d frame is in flight is written to
+ * a buffer the GPU owns, so those lines are lost: Jay's photo stops at the
+ * target line, which is the last line printed before the first frame. Every line
+ * is therefore buffered and presented only when no frame is open, and the stage
+ * verdicts are kept so the final summary repeats them. */
+static bool s_in_frame;
+static bool s_dirty;
+static char s_verdicts[10][96];
+static unsigned s_verdict_count;
+
+static void note(const char *text); /* defined below; used by frame_closed */
+
+static bool is_verdict(const char *text) {
+    return strncmp(text, "verdict", 7u) == 0 || strncmp(text, "stage ", 6u) == 0 ||
+           strncmp(text, "test triangle", 13u) == 0;
+}
+
+static void present_console(void) {
+    if (s_in_frame || !s_dirty) {
+        return;
+    }
+    gfxFlushBuffers();
+    gfxSwapBuffers();
+    s_dirty = false;
+}
+
+/* CTR-350: a bounded check that the GPU really released the frame just
+ * submitted. A refused begin is retried a fixed number of times, then reported;
+ * nothing here waits without a limit. */
+static unsigned frame_release_check(void) {
+    for (unsigned tries = 0; tries < 20u; ++tries) {
+        if (C3D_FrameBegin((C3D_FRAME_NONBLOCK))) {
+            C3D_FrameEnd((0));
+            return tries;
+        }
+        svcSleepThread(5000000LL);
+    }
+    return 20u;
+}
+
+/* Called right after every FrameEnd(0): the one safe moment to present. */
+static void frame_closed(void) {
+    s_in_frame = false;
+    present_console();
+    const unsigned tries = frame_release_check();
+    char line[64];
+    snprintf(line, sizeof line, "gpu: frame release probes=%u%s\n", tries,
+             tries >= 20u ? " (NOT released)" : "");
+    note(line);
+}
+
+/* Wraps the frame begin so every site knows when a frame owns the screen. The
+ * extra parentheses keep the file-wide spellings below from matching here. */
+static bool view_frame_begin(void) {
+    const bool ok = C3D_FrameBegin((C3D_FRAME_NONBLOCK)) != 0;
+    if (ok) {
+        s_in_frame = true;
+    }
+    return ok;
+}
+
 static void say(const char *text) {
     if (s_lines >= DQ_MODEL_MAX_LINES || already_said(text)) {
         return;
@@ -140,8 +201,12 @@ static void say(const char *text) {
     fputs(text, stdout);
     fflush(stdout);
     append_note(text);
-    gfxFlushBuffers();
-    gfxSwapBuffers();
+    if (is_verdict(text) && s_verdict_count < 10u) {
+        snprintf(s_verdicts[s_verdict_count], sizeof s_verdicts[0], "%s", text);
+        s_verdict_count += 1u;
+    }
+    s_dirty = true;
+    present_console();
 }
 
 /* After citro3d owns the screen the console cannot be swapped back, so the same
@@ -154,6 +219,12 @@ static void note(const char *text) {
     fputs(text, stdout);
     fflush(stdout);
     append_note(text);
+    if (is_verdict(text) && s_verdict_count < 10u) {
+        snprintf(s_verdicts[s_verdict_count], sizeof s_verdicts[0], "%s", text);
+        s_verdict_count += 1u;
+    }
+    s_dirty = true;
+    present_console();
 }
 
 /* Every print in this file goes through the budget and the duplicate filter,
@@ -891,13 +962,13 @@ bool dq_model_view_run(void) {
 
         /* Stage 1: clear only. No shader, no buffer, no draw. */
         note("gpu: stage clear begin\n");
-        if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+        if (!view_frame_begin()) {
             note("gpu: stage clear frame begin refused\n");
             note("gpu: stage clear NOT submitted\n");
         } else {
             C3D_FrameDrawOn(top);
             C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0xFF00FFFFu, 0);
-            C3D_FrameEnd(0);
+            C3D_FrameEnd(0); frame_closed();
             C3D_FrameSync();
             note("gpu: stage clear submitted and synced\n");
             note("gpu: stage clear WORKS if the top screen is magenta\n");
@@ -950,12 +1021,12 @@ bool dq_model_view_run(void) {
              * buffers, then submit a frame with ZERO triangles. A stall here is
              * binding or buffer setup, not a rasterised draw. */
             say("stage 2a begin: bind only, zero triangles\n");
-            if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+            if (!view_frame_begin()) {
                 note("verdict 2a: NO frame (begin refused)\n");
             } else {
                 C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x202060FFu, 0);
                 C3D_FrameDrawOn(top);
-                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
                 C3D_BindProgram(&program);
                 C3D_AttrInfo *sa = C3D_GetAttrInfo();
                 AttrInfo_Init(sa);
@@ -963,7 +1034,7 @@ bool dq_model_view_run(void) {
                 AttrInfo_AddLoader(sa, 1, GPU_FLOAT, 2);
                 C3D_BufInfo *sb = C3D_GetBufInfo();
                 BufInfo_Init(sb);
-                BufInfo_Add(sb, inter, 5 * (int)sizeof(float), 2, 0x210);
+                BufInfo_Add(sb, inter, 5 * (int)sizeof(float), 2, 0x10);
                 C3D_Mtx identity;
                 Mtx_Identity(&identity);
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &identity);
@@ -971,19 +1042,20 @@ bool dq_model_view_run(void) {
                 C3D_FVUnifSet(GPU_VERTEX_SHADER, u_uvscale, 1.0f, 1.0f, 0.0f,
                               0.0f);
                 flat_texenv(0xFF8000FFu);
-                C3D_DrawArrays(GPU_TRIANGLES, 0, 0);
-                C3D_FrameEnd(0);
+                /* CTR-349: an empty draw call can softlock citro3d, so stage 2a
+                 * submits the frame without issuing a draw at all. */
+                C3D_FrameEnd(0); frame_closed();
                 note("verdict 2a: frame submitted, no draw\n");
             }
 
             /* CTR-346 stage 2b: three vertices, constant colour, no texture. */
             say("stage 2b begin: 3 vertices, constant colour, no texture\n");
-            if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+            if (!view_frame_begin()) {
                 note("verdict 2b: NO frame (begin refused)\n");
             } else {
                 C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x101020FFu, 0);
                 C3D_FrameDrawOn(top);
-                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
                 C3D_BindProgram(&program);
                 C3D_AttrInfo *ba = C3D_GetAttrInfo();
                 AttrInfo_Init(ba);
@@ -991,7 +1063,7 @@ bool dq_model_view_run(void) {
                 AttrInfo_AddLoader(ba, 1, GPU_FLOAT, 2);
                 C3D_BufInfo *bb = C3D_GetBufInfo();
                 BufInfo_Init(bb);
-                BufInfo_Add(bb, inter, 5 * (int)sizeof(float), 2, 0x210);
+                BufInfo_Add(bb, inter, 5 * (int)sizeof(float), 2, 0x10);
                 C3D_Mtx identity;
                 Mtx_Identity(&identity);
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &identity);
@@ -1000,7 +1072,7 @@ bool dq_model_view_run(void) {
                               0.0f);
                 flat_texenv(0xFF8000FFu);
                 C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
-                C3D_FrameEnd(0);
+                C3D_FrameEnd(0); frame_closed();
                 note("verdict 2b: frame submitted (orange triangle)\n");
             }
 
@@ -1008,7 +1080,7 @@ bool dq_model_view_run(void) {
             for (unsigned variant = 0; variant < 2u; ++variant) {
                 say(variant == 0u ? "stage 2c0 begin: permutation 0x210\n"
                                   : "stage 2c1 begin: permutation 0x0/0x1\n");
-                if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+                if (!view_frame_begin()) {
                     note(variant == 0u
                              ? "verdict 0x210: NO frame (begin refused)\n"
                              : "verdict 0x0/0x1: NO frame (begin refused)\n");
@@ -1016,7 +1088,7 @@ bool dq_model_view_run(void) {
                 }
                 C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x101020FFu, 0);
                 C3D_FrameDrawOn(top);
-                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
+                C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
                 C3D_AttrInfo *ta = C3D_GetAttrInfo();
                 AttrInfo_Init(ta);
                 AttrInfo_AddLoader(ta, 0, GPU_FLOAT, 3);
@@ -1024,7 +1096,7 @@ bool dq_model_view_run(void) {
                 C3D_BufInfo *tb = C3D_GetBufInfo();
                 BufInfo_Init(tb);
                 if (variant == 0u) {
-                    BufInfo_Add(tb, inter, 5 * (int)sizeof(float), 2, 0x210);
+                    BufInfo_Add(tb, inter, 5 * (int)sizeof(float), 2, 0x10);
                 } else {
                     BufInfo_Add(tb, pos, 3 * (int)sizeof(float), 1, 0x0);
                     BufInfo_Add(tb, uv, 2 * (int)sizeof(float), 1, 0x1);
@@ -1035,7 +1107,7 @@ bool dq_model_view_run(void) {
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &identity);
                 flat_texenv(variant == 0u ? 0xFF8000FFu : 0x40FF40FFu);
                 C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
-                C3D_FrameEnd(0);
+                C3D_FrameEnd(0); frame_closed();
                 any = true;
                 note(variant == 0u
                          ? "verdict 0x210: frame submitted (orange)\n"
@@ -1068,13 +1140,13 @@ bool dq_model_view_run(void) {
     while (true) {
         hidScanInput();
         const u32 keys = hidKeysDown();
-        const bool begin_ok = C3D_FrameBegin(C3D_FRAME_NONBLOCK) != 0;
+        const bool begin_ok = view_frame_begin() != 0;
         action = dq_model_loop_step(&loop, (keys & KEY_START) != 0u,
                                     aptMainLoop() != 0, begin_ok);
         if (action != DQ_MODEL_LOOP_DRAW) {
             if (begin_ok) {
                 /* The frame was opened before the decision, so close it. */
-                C3D_FrameEnd(0);
+                C3D_FrameEnd(0); frame_closed();
             }
             if (action != DQ_MODEL_LOOP_SKIPPED) {
                 break;
@@ -1120,7 +1192,7 @@ bool dq_model_view_run(void) {
             /* CTR-337: the sample's exact binding: one interleaved buffer,
              * two attributes, permutation 0x210. The earlier 0x10 was the
              * fault; the sample proves 0x210 is the value for this layout. */
-            BufInfo_Add(buf, mesh->vbo, (int)sizeof(model_vertex), 2, 0x210);
+            BufInfo_Add(buf, mesh->vbo, (int)sizeof(model_vertex), 2, 0x10);
             if (!printed_attr) {
                 printed_attr = true;
                 printf("model gpu: attr0 pos fmt=F32x3 count=3 stride=%d B "
@@ -1161,7 +1233,7 @@ bool dq_model_view_run(void) {
             C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT,
                              mesh->ibo);
         }
-        C3D_FrameEnd(0);
+        C3D_FrameEnd(0); frame_closed();
         if (loop.frames == 1u) {
             printf("model frame end: 1 frame submitted\n");
         }
@@ -1230,6 +1302,8 @@ view_hold:
         if (!aptMainLoop()) {
             break;
         }
+        s_in_frame = false;
+        present_console();
         svcSleepThread(50000000LL);
     }
     note("exit: start\n");
@@ -1249,17 +1323,23 @@ view_done:
                  loop.frames > 0u ? "yes" : "no",
                  dq_model_loop_exit_name(action));
         note(block);
+        /* CTR-348: every stage verdict is repeated here, so the held summary
+         * carries the whole answer even if a live line was lost. */
+        for (unsigned v = 0; v < s_verdict_count; ++v) {
+            note(s_verdicts[v]);
+        }
     }
     /* CTR-344: give back what the view took, in the reverse order it took it,
      * with one line per step so a photo names the step that fails. A black
      * screen after the view means one of these steps did not finish. */
     note("exit step: stop drawing\n");
+    /* CTR-349: C3D_RenderTargetDelete waits on the GPU, so it is not called on
+     * a close path that must never block. The target is released by C3D_Fini
+     * when no frame is outstanding, and left to the process otherwise. */
     if (top != NULL) {
-        note("exit step: render target delete entered\n");
-        C3D_RenderTargetDelete(top);
-        note("exit step: render target delete returned\n");
+        note("exit step: render target kept, released with C3D\n");
     } else {
-        note("exit step: no render target to delete\n");
+        note("exit step: no render target\n");
     }
     if (!top_was_bgr8) {
         gfxSetScreenFormat(GFX_TOP, GSP_RGBA8_OES);

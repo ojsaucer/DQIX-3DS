@@ -1796,3 +1796,22 @@ Nothing external. A hardware run needs the owner to install the current CIA.
   windows by script. A parking claim would be invented, so none is made.
 - Correction 4: still no before/after pair, so no cut is claimed.
 
+### CTR-348..350 - Console presentation, empty draw, write mask, bounded release check (C)
+- Console: every line sets a dirty flag and is presented only when no citro3d
+  frame is open (`present_console`), instead of `say()` swapping the top screen
+  while a frame is in flight. That is why Jay's photo stopped at the target line.
+  The stage verdicts are kept and repeated inside the held summary.
+- `GPU_WRITE_RED` -> `GPU_WRITE_COLOR` at all three sites (colour writeback was
+  masked to the red channel).
+- The zero-vertex `C3D_DrawArrays` in stage 2a is gone; that stage submits a frame
+  with no draw call.
+- Buffer binding uses 2 attributes, F32x3 + F32x2, 20-byte stride, permutation
+  `0x10`, per the two-attribute interleaved form.
+- `C3D_RenderTargetDelete` removed from the close path (it waits on the GPU); the
+  target is released by `C3D_Fini` only when no frame is outstanding.
+- After each `FrameEnd` a bounded release probe runs: up to 20 non-blocking begin
+  attempts, 5 ms apart, and the count prints as `gpu: frame release probes=N`.
+  This is the queue-completion check; it never waits without a limit.
+- Host 277,192 checks, 0 failures; CTR build warning-free. Not uploaded: the GPU
+  baseline is not established, so no speculative install is requested.
+
