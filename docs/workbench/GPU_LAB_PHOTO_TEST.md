@@ -1,60 +1,112 @@
-# Graphics lab: the one photo test that settles the shader stall
+# Graphics lab: the one photo test for the shader stall
 
-State when this was written: every draw stage works with devkitPro's example
-shader (build `e837ec52`, `stage=triangle`, `indexed`, `texture` and `mesh` all
-`submitted` with real pixel colours), and the project shader still stalls
-(`stage=triangle ... result=stalled probes=20`). Everything else is proven on
-hardware: 20-byte stride, two attributes, permutation `0x210`, index buffer,
-texture upload, model mesh, clear and display transfer.
+State when this was written (CTR-369): the compiled output tables are now
+checked at build time, and the project shaders are fixed.
 
-## How the lab is configured
+- `model.v.pica` configured `texcoord0` with mask `0x0F` but wrote only `.xy`.
+  That is the fault the data shows for every stalled project-shader draw. It now
+  writes the full register (`mov r3, intex` / `mul r3.xy, r3, r2` /
+  `mov outtc0, r3`). `single.v.pica` got the same fix.
+- Matrices, uniforms and the attribute layout are unchanged: `model` still reads
+  `projection`, `modelView`, `uvScale`; `single` still reads `projection` and
+  `uvScale`.
+- `bash scripts/check_shaders.sh` runs inside `make -f Makefile.gpulab` and
+  fails the build on any table/source mismatch. All four shaders pass.
 
-`sdmc:/3ds/dqix3ds/lab-cfg.txt`, one directive per line:
+## What to install
 
-| line | effect |
-|---|---|
-| `shader=model` | use the project shader (`src/ctr/shaders/model.v.pica`) |
-| `shader=example` | use devkitPro's example shader (position only) |
-| `perm=210` / `perm=10` / `perm=0` / `perm=01` | attribute permutation; `perm=0` uses one attribute and a fixed second input |
-| `matrix=single` | use the single-matrix program (`src/gpulab/shaders/single.v.pica`); modelView is folded into the projection on the CPU |
+Card path: **`sdmc:/3ds/dqix3ds/gpulab.3dsx`**
+(FTP: `ftp://10.0.0.194:5021/3ds/dqix3ds/gpulab.3dsx`)
 
-Absent file: `triangle` stage with the project shader and permutation `0x10`.
+| file | bytes | sha256 |
+|---|---|---|
+| `dist/dqix3ds-gpulab.3dsx` | 152,184 | `e21aec090918d40f377458239363fff8ec8d8f6bb316793abf953d678ea7e093` |
 
-## Run 1 - config `shader=model` + `perm=0`
+The upload from this host timed out twice (the console did not answer on port
+5021), so the card may still hold the older build. Check the first log line:
+it must read `lab: start build=` and the build id changes with each commit. If
+the whole file matters, compare the sha256 above after copying.
 
-This tests the fixed uniform write: the lab now writes **every** uniform the
-program reads on every draw, with `uvScale` defaulting to 1.0 and printed.
+## Run 1 - the textured stage
 
-Look for the line starting `stage=triangle attrs=1`:
-
-- `result=submitted` with `centre=#FF8000` -> the stall was the unwritten
-  `uvScale`; the project shader is good and the model path can be re-enabled.
-- `result=stalled probes=20` -> the program's uniform block is the problem, not
-  the instructions and not the attributes.
-
-## Run 2 - config `shader=model` + `perm=0` + `matrix=single`
-
-Only needed if run 1 stalls. The single-matrix program reads one matrix and
-`uvScale`, exactly like the example shader that is proven on hardware, so a
-`submitted` here with `centre=#FF8000` means the two-matrix uniform block was the
-fault and the model path should use the folded matrix.
-
-## How to read a result without a photo
-
-The lab also appends everything to `sdmc:/3ds/dqix3ds/gpu-lab.txt`. That file
-survives a hard reset, so it is enough on its own:
+Config file `sdmc:/3ds/dqix3ds/lab-cfg.txt`, exactly these lines:
 
 ```
-stage=triangle attrs=1 stride=20 permutation=0x0 result=submitted probes=1 centre=#FF8000 corner=#101020
+stage=clear,textured
 ```
 
-`result=submitted` means the GPU accepted and released the frame.
-`centre=` is the colour actually in the middle pixel, read back from the tiled
-colour buffer, so a black frame cannot pass as a success.
+Look for these lines in `sdmc:/3ds/dqix3ds/gpu-lab.txt`:
+
+```
+lab: start build=...
+lab: morton8 selftest=PASS
+lab: program textured output-map position=reg0/mask0x0F,color=reg1/mask0x0F,texcoord0=reg2/mask0x0F
+stage=textured begin program=textured outs=position=reg0/mask0x0F,color=reg1/mask0x0F,texcoord0=reg2/mask0x0F
+stage=textured uniforms=projection
+stage=textured attrs=2 stride=20 permutation=0x10
+stage=textured result=submitted queue=accepted probes=N centre=#808028 corner=#101020
+tex: sample (132,220) texel=(4,4) got=#808028 want=#808028 match
+tex: sample (60,300) texel=(1,6) got=#20C0C8 want=#20C0C8 match
+tex: sample (180,140) texel=(6,2) got=#C04028 want=#C04028 match
+tex: result=PASS matches=3/3
+```
+
+What the outcomes mean:
+
+- `result=submitted` and `tex: result=PASS matches=3/3` - the textured shader
+  runs, the texture coordinates reach the sampler, the Morton readback is right
+  and the checker pattern is where the UVs say it is. The stall is gone for this
+  shader.
+- `result=stalled` or `result=refused` - still no draw. Send the log. Nothing
+  after that line was read from the framebuffer (`pixel=not-read`).
+- `result=submitted` but a sample `MISMATCH` - the draw ran but the sampled
+  texel is not where the UVs predict. A consistent vertical flip (for example
+  `(4,4)` reading as `(4,3)`) is a readback or texture-V finding, not a pass.
+
+## Run 2 - the project shader with one attribute
+
+Replace the config file with exactly these lines:
+
+```
+stage=clear,triangle,indexed
+perm=0
+```
+
+Look for:
+
+```
+lab: cfg shader=model perm=0x0 split=0 matrix=two stages=filtered
+lab: program model output-map position=reg0/mask0x0F,texcoord0=reg1/mask0x0F
+stage=triangle begin program=model outs=position=reg0/mask0x0F,texcoord0=reg1/mask0x0F
+stage=triangle uniforms=projection,modelView
+stage=triangle uniform uvScale=1.0000
+stage=triangle attrs=1 stride=20 permutation=0x0
+stage=triangle result=submitted queue=accepted probes=N centre=#FF8000 corner=#101020
+stage=indexed result=submitted queue=accepted probes=N centre=#FF8000 corner=#101020
+```
+
+What the outcomes mean:
+
+- `result=submitted` on `triangle` with `centre=#FF8000` - the project shader
+  now runs with one attribute. The full texcoord0 write was the fault.
+- `result=stalled probes=20` - the texcoord write was not the cause. Send the
+  log; the next difference to test is the two-matrix uniform block
+  (`matrix=single`).
+- `attrs=1` must be in the log. If it is `attrs=2`, the config file was not
+  read and the test did not run as asked.
+
+## How to read it without a photo
+
+Everything is appended to `sdmc:/3ds/dqix3ds/gpu-lab.txt`, which survives a
+stall. Collecting that file is enough; a photo of the top screen is a bonus,
+not a requirement. Please send the log file, and say which run it came from.
+
+The top screen is never swapped by the lab: the console text on the bottom
+screen stops updating after the first frame, so the log file is the record.
 
 ## What is still unverified
 
-No console has run the new lab build (`b023abd0`, sha256
-`b023abd02ce1543c23dd5158d15baf8bd007219cce4be6c4cf57c8eff7116809`). The
-always-set uniform and the single-matrix path compile and are staged, nothing
-more.
+No console has run this build. The tables, the build gate and the log lines
+above come from this host. Nothing here claims the stall is fixed until a
+console writes `tex: result=PASS` or `stage=triangle result=submitted` into the
+log. The NSBMD decoder was not touched, and the main app was not changed.

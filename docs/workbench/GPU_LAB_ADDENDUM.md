@@ -77,3 +77,42 @@ python tools/dump_shbin.py build/gpulab/textured.shbin \
 
 `dist/dqix3ds-gpulab.3dsx` (152,168 B, sha256 `96f64fac…6509eb2c`) is built on
 this host and not uploaded.
+
+## CTR-369: the two project shaders are fixed, and the table is a build gate
+
+`model.v.pica` and `single.v.pica` now write the texture-coordinate register
+once, in full:
+
+```
+mov r2, uvScale
+mov r3, intex        ; all four components, zw keep the attribute defaults (0, 1)
+mul r3.xy, r3, r2
+mov outtc0, r3
+```
+
+Nothing else changed: `model` still reads `projection`, `modelView` and
+`uvScale` from registers `0x10..0x13`, `0x14..0x17`, `0x18`; `single` still
+reads `projection` and `uvScale` from `0x10..0x13`, `0x14`. Both still output
+`position` (reg 0) and `texcoord0` (reg 1), both mask `0x0F`. The only change in
+the tables is the code size: 13 -> 15 words for `model`, 9 -> 11 for `single`.
+
+All four compiled tables now pass:
+
+```
+model    position reg0/0x0F ok   texcoord0 reg1/0x0F ok
+example  position reg0/0x0F ok   color     reg1/0x0F ok
+single   position reg0/0x0F ok   texcoord0 reg1/0x0F ok
+textured position reg0/0x0F ok   color     reg1/0x0F ok   texcoord0 reg2/0x0F ok
+shader-check: result=PASS shaders=4
+```
+
+`scripts/check_shaders.sh` runs from `make -f Makefile.gpulab` as the
+`check-shaders` target, before the C objects are linked. It failed on the old
+shaders (`shader-check: result=FAIL shaders=4`, make exit 1) and passes on the
+new ones, so the fault that stalled the draw cannot return silently.
+
+Build: `dist/dqix3ds-gpulab.3dsx` 152,184 B, sha256
+`e21aec090918d40f377458239363fff8ec8d8f6bb316793abf953d678ea7e093`.
+The upload to `ftp://10.0.0.194:5021/3ds/dqix3ds/gpulab.3dsx` timed out twice
+(`code=000`, curl exit 28), so the card was not updated from this host. The
+photo test and the hash to check are in `GPU_LAB_PHOTO_TEST.md`.

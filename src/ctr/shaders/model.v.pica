@@ -38,9 +38,15 @@
 	dp4 outpos.z, projection[2], r1
 	dp4 outpos.w, projection[3], r1
 
-	; texel coordinates scaled to 0..1
+	; texel coordinates scaled to 0..1, written once as a full register.
+	; r3 takes all four attribute components; xy is scaled, zw keeps the
+	; attribute defaults (0, 1). The compiled output table configures
+	; texcoord0 with mask 0x0F, so a .xy-only write leaves two of its four
+	; components unwritten (CTR-369).
 	mov r2, uvScale
-	mul outtc0.xy, intex, r2
+	mov r3, intex
+	mul r3.xy, r3, r2
+	mov outtc0, r3
 
 	end
 .end

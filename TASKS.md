@@ -2185,3 +2185,29 @@ configuration that has ever stalled is the project shader program.
   warning-free. **Not uploaded, no photo requested.** No stage has run on a
   console with this build; every lab line above is code on this host.
 - Records: `docs/workbench/GPU_LAB_ADDENDUM.md`. NSBMD decoder untouched.
+
+### CTR-369 - Both project shaders write the full texcoord register; the table is a build gate (C, host only)
+- `src/ctr/shaders/model.v.pica` and `src/gpulab/shaders/single.v.pica`: the
+  `.xy`-only write becomes `mov r3, intex` / `mul r3.xy, r3, r2` /
+  `mov outtc0, r3`. Matrices, uniforms and the attribute layout are unchanged.
+- Re-dumped all four tables (`tools/dump_shbin.py`): `model` 15 code words
+  (was 13), `single` 11 (was 9), `example` 8, `textured` 9. Uniforms and output
+  types/masks are identical to CTR-368; every configured component is now
+  written exactly once in all four, `shader-check: result=PASS shaders=4`.
+- New `scripts/check_shaders.sh`, wired as `check-shaders` before the link step
+  in `Makefile.gpulab`. It failed the build on the old shaders
+  (`shader-check: result=FAIL shaders=4`, make exit 1) and passes now, so this
+  fault class cannot come back silently. The interpreter probe tests
+  `py -3`, `python3`, `py` and `python`, because the Windows Store `python`
+  alias exists and fails.
+- Build: `dist/dqix3ds-gpulab.3dsx` 152,184 B, sha256
+  `e21aec090918d40f377458239363fff8ec8d8f6bb316793abf953d678ea7e093`, no
+  warnings. **Upload tried twice** to
+  `ftp://10.0.0.194:5021/3ds/dqix3ds/gpulab.3dsx`: `code=000`, curl exit 28
+  (connect timeout). The card was not updated, and no read-back hash exists.
+- `docs/workbench/GPU_LAB_PHOTO_TEST.md` rewritten for the one test: the
+  `textured` stage first (`stage=clear,textured`), then the project shader with
+  one attribute (`stage=clear,triangle,indexed` + `perm=0`), with the exact log
+  lines and expected colours.
+- Not run on a console; no hardware claim. NSBMD decoder and the main app are
+  untouched.

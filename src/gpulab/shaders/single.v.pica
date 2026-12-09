@@ -26,8 +26,13 @@
 	dp4 outpos.z, projection[2], r0
 	dp4 outpos.w, projection[3], r0
 
+	; full texcoord0 register write, like textured.v.pica: the compiled table
+	; configures four components, so writing .xy leaves two unwritten
+	; (CTR-369). r3 keeps the attribute's zw defaults (0, 1).
 	mov r2, uvScale
-	mul outtc0.xy, intex, r2
+	mov r3, intex
+	mul r3.xy, r3, r2
+	mov outtc0, r3
 
 	end
 .end

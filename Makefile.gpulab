@@ -53,8 +53,13 @@ SRCS        := $(ROOTDIR)/src/gpulab/gpulab_main.c \
                $(ROOTDIR)/src/core/render_source.c
 OBJS        := $(patsubst $(ROOTDIR)/%.c,$(BUILD)/%.o,$(SRCS))
 
-.PHONY: all clean
-all: $(DIST)/$(TARGET).3dsx
+.PHONY: all clean check-shaders
+# CTR-369: a shader whose compiled output table configures a component the
+# program does not write must fail the build, not the console.
+all: check-shaders $(DIST)/$(TARGET).3dsx
+
+check-shaders: $(SHADER_H) $(EXAMPLE_H) $(SINGLE_H) $(TEXTURED_H)
+	PYTHON="$(PYTHON)" bash ./scripts/check_shaders.sh "$(BUILD)"
 
 $(BUILD)/%.o: $(ROOTDIR)/%.c $(SHADER_H) $(EXAMPLE_H) $(SINGLE_H) $(TEXTURED_H)
 	@mkdir -p $(dir $@)
