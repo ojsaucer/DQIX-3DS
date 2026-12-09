@@ -16,6 +16,34 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-302 — The writer named: `str r7,[r4],#4` at `0x02380154`, twice
+- **Oracle watch, same instruction in both.** With `DQ_TRACE_WRAM8000=1` in the
+  local melonDS core (`build/tmp/melonds-src/src/NDS.cpp`, ARM7 write path) and
+  the same gate in ours (`src/core/arm7.c:169-176`), the writer of
+  `0x037F8000` is one instruction: `str r7,[r4],#4` at **`0x02380154`**,
+  `lr = 0x023800A4`, value `E92D4FF0`, `wramcnt 0`, width 4. melonDS logs
+  `pc=0238015C` (its `R[15]` is 8 ahead); that is the same store.
+- **The routine is a fixup/relocator**, not a plain copy: `0x02380118` reads a
+  descriptor at `0x02380204` (`{0x023A8FAC, 0x023A8FC4, 0x0238021C}`) and walks
+  pairs at `0x023A8FAC` until `0x023A8FC4`. The image holds
+  `(0x037F8000, 0x00010E34)` then `(0x00003F70, 0x027E0000)`
+  (`arm7.bin` `0x28FAC`-`0x28FC0`).
+- **First copy agrees.** Both machines copy `0x0238021C` to `0x037F8000` for
+  `0x10E34` words and both end at `r6 = 0x03808E34`.
+- **The difference is the second pass.** Our port enters the same store again
+  with `r4 = 0x03808000` and `r3 = 0x02390220`; because `0x03808000` and
+  `0x037F8000` alias at private-RAM offset `0x8000`, that pass overwrites the
+  code with `E0B00000 E0B13083 30433001...` (bytes at `arm7.bin 0x10148`).
+  melonDS keeps `E92D4FF0 E24DDF85` there at frames 2, 10 and 60, and its
+  `[0x03808000]` reads zero at frame 2.
+- So the port is not missing a register or a firmware write: it mis-executes
+  one pass of this descriptor walk. The table pair that drives the second pass
+  is `(0x00003F70, 0x027E0000)`, which our port does not reproduce.
+- Next step, named: print the port's own words at `0x023A8FAC`-`0x023A8FC4` and
+  the loop registers (`r1`, `r2`, `r4`, `r5`, `r6`, `r3`) at the *second* hit of
+  `0x02380154`. My last probe dumped `0x027F98C4` by mistake, so that print is
+  still owed; no code was changed on a guess.
+
 ### CTR-301 — Link of the differing value: `arm7.bin` itself, writer not yet named
 - `arm7.bin` literal map around the entry: `[0x100]=023FE904` (IRQ table
   source), `[0x104]=02380204`, `[0x108]=0380FFFC`, `[0x10C]=037FB4BC` (IRQ

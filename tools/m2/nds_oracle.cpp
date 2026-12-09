@@ -698,7 +698,7 @@ int main(int argc, char** argv)
             std::printf("arm7 pc=%08X lr=%08X cpsr=%08X wramcnt=%u\n",
                         g_nds->ARM7.R[15], g_nds->ARM7.R[14], g_nds->ARM7.CPSR,
                         static_cast<unsigned>(g_nds->ARM7Read32(0x04000244u) >> 24) & 3u);
-            for (u32 addr : {0x037F8000u, 0x037F80C0u, 0x03FFFFFCu, 0x0380918Cu})
+            for (u32 addr : {0x037F8000u, 0x037F80C0u, 0x03808000u, 0x03FFFFFCu, 0x0380918Cu})
             {
                 std::printf("  [%08X] %08X %08X\n", addr,
                             g_nds->ARM7Read32(addr), g_nds->ARM7Read32(addr + 4u));

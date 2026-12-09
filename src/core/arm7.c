@@ -1,5 +1,7 @@
 #include "dqix3ds/arm7.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* 0x04000000-0x04000FFF and 0x04100000: the ARM7's own MMIO. Plain storage for
@@ -162,6 +164,14 @@ static uint32_t arm7_wram_mirror_read(void *context, uint32_t address,
 static void arm7_wram_mirror_write(void *context, uint32_t address,
                                    uint32_t value, unsigned width) {
     dq_arm7 *a7 = (dq_arm7 *)context;
+    /* Development aid: DQ_TRACE_WRAM8000=1 names the writer of the word the
+     * melonDS oracle shows as ARM code (TASKS CTR-302). No ROM data. */
+    if (((address - 0x03000000u) & (DQ_ARM7_RAM_SIZE - 1u)) == 0x8000u &&
+        getenv("DQ_TRACE_WRAM8000") != NULL) {
+        fprintf(stderr, "[TRACE] ARM7 write %08X = %08X pc=%08X lr=%08X wramcnt=%u width=%u\n",
+                address, value, a7->cpu.r[15], a7->cpu.r[14],
+                (unsigned)a7->wramcnt, width);
+    }
     uint32_t base = 0u, mask = 0u;
     if (arm7_shared_bank(a7, &base, &mask)) {
         const uint32_t index = address & mask;
