@@ -17,7 +17,8 @@ Build figures are generated, not written here:
 measured build table with the method behind it.
 
 ### CTR-270 — The smoke entry is banked, and the path now runs to its return
-- Owner: bank loop. Status: **verified-emulator** (hardware run pending).
+- Owner: bank loop. Status: **verified-hardware** (report `083b345-dirty`,
+  collected 18:26).
 - The hardware reports from `dcc36de` to `40203a7` all stopped the smoke run with
   `fault: dispatch` at `0x0208D9E8`, before any instruction. That address is
   `func_0208d9e8` in the decomp (`src/Combat/Main/`): a leaf that asks
@@ -35,7 +36,12 @@ measured build table with the method behind it.
   dispatch, 1 push, 1 return, 0 misses, `fault_pc 0xFFFF0000` (the return
   sentinel), 15 checks, 0 failures. Before this batch the same run was a
   dispatch fault with 0 instructions.
-- Hardware confirmation still needed: the emulator cannot stand in for it.
+- **Hardware confirms it:** the installed package reports smoke state
+  `returned`, entry `0x0208D9E8`, 46 instructions, 1 dispatch, 1 push, 1 return,
+  0 misses, `fault_pc 0xFFFF0000`, where the previous package reported
+  `fault-dispatch` at the same entry with 0 instructions. The guest run also
+  moved by one dispatch (`arm9-reset` 1,978 → 1,979, instructions 403,215 →
+  403,261), still with no fault at `pc 0x020D0F74`.
 
 ### CTR-269 — The app carries the owner's icon, and the .cia carries his banner
 - Owner: packaging. Status: **verified-hardware** for the icon and banner; the

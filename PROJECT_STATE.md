@@ -18,7 +18,8 @@ The single status line for the bank loop; everything else here is history.
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
   **68,256 B = 6.861%**. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
-  instruction); the emulator now runs that path to its return, 46 instructions.
+  instruction); Azahar and then the console run that path to its return, 46
+  instructions, `fault_pc 0xFFFF0000`.
    Measured from the emitted TOML by
   `tools/ctr016/emitted_coverage.py`, printed by the emit script itself
   (CTR-251, CTR-256), and it reproduces from `tools/ctr016/arm9_reset_seeds.json`
