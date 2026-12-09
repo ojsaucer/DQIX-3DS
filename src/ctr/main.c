@@ -33,7 +33,12 @@
 #include "dqix3ds/trace.h"
 #include "dqix3ds/version.h"
 
-#define DQ_BENCH_FRAMES 600u
+/* A guest run retires ~3.9 steps × 16,384 instructions per frame, so 600
+ * frames is ~38M and the guest used all of it with no uncovered step
+ * (CTR-274). Three times longer, with a snapshot every 200 frames so a stall
+ * still leaves evidence (CTR-276). */
+#define DQ_BENCH_FRAMES 1800u
+#define DQ_PROGRESS_EVERY 200u
 /* Budget follows the model targets: 60 Hz on New, 30 Hz on Old/2DS. */
 #define DQ_BENCH_BUDGET_US_NEW 16667u
 #define DQ_BENCH_BUDGET_US_OLD 33333u
@@ -442,6 +447,9 @@ int main(int argc, char **argv) {
         (void)alpha;
         if (steps > 0) {
             frames_drawn++;
+            /* One VBlank per presented frame: the status flag and, when the
+             * guest enabled it in DISPSTAT, a pending IRQ (CTR-276). */
+            dq_game_runtime_vblank();
         }
 
         /* Guest time never freezes while the app renders. The frame clock owns
@@ -499,6 +507,30 @@ int main(int argc, char **argv) {
          * simulation steps come from the measured clock. */
         gspWaitForVBlank();
         frames++;
+        /* Snapshot every 200 frames: a long run that stalls still says how far
+         * it got. The report at the end stays the only result (CTR-276). */
+        if ((frames % DQ_PROGRESS_EVERY) == 0u) {
+            char progress[512];
+            const dq_guest_cpu *pcpu = dq_game_runtime_cpu();
+            const uint32_t now_pc = pcpu != NULL ? (pcpu->r[15] & ~1u) : 0u;
+            dq_game_runtime_irq_gate gate_now;
+            dq_game_runtime_irq_gate_state(&gate_now);
+            int n = snprintf(
+                progress, sizeof progress,
+                "{\"schema\":1,\"frames\":%u,\"guest_steps\":%u,"
+                "\"insns\":%u,\"uncovered\":%u,\"irq\":%u,\"last_pc\":%u,"
+                "\"pc\":%u,\"mode\":\"%s\",\"ime\":%u,\"if\":%u}",
+                (unsigned)frames, (unsigned)guest_steps,
+                (unsigned)guest_insns, (unsigned)guest_uncovered,
+                (unsigned)guest_irq_entries, (unsigned)guest_last_pc,
+                (unsigned)now_pc,
+                (pcpu != NULL && (pcpu->cpsr & DQ_CPSR_T_BIT) != 0u) ? "thumb"
+                                                                   : "arm",
+                (unsigned)gate_now.ime, (unsigned)gate_now.iflag);
+            if (n > 0 && (size_t)n < sizeof progress) {
+                (void)dq_sys_write_progress(progress, (size_t)n);
+            }
+        }
         if (frames >= DQ_BENCH_FRAMES) {
             break;
         }

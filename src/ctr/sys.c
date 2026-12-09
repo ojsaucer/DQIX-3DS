@@ -12,6 +12,11 @@
 #define DQ_REPORT_PATH DQ_REPORT_DIR "/dqix3ds-report.json"
 #define DQ_REPORT_TMP DQ_REPORT_DIR "/dqix3ds-report.json.tmp"
 #define DQ_REPORT_PREV DQ_REPORT_DIR "/dqix3ds-report.prev.json"
+/* A long guest run writes this every few hundred frames, so a run that stalls
+ * still leaves evidence of how far it got (CTR-276). It is a snapshot, not a
+ * result: the report above is the only document the gate reads. */
+#define DQ_PROGRESS_PATH DQ_REPORT_DIR "/dqix3ds-progress.json"
+#define DQ_PROGRESS_TMP DQ_REPORT_DIR "/dqix3ds-progress.json.tmp"
 
 static uint32_t s_ticks_per_ms = 268000;
 static bool s_sdmc;
@@ -183,6 +188,19 @@ static bool write_file(const char *path, const char *json, size_t length) {
         return false;
     }
     return ok;
+}
+
+bool dq_sys_write_progress(const char *json, size_t length) {
+    if (!s_sdmc || !json) {
+        return false;
+    }
+    if (!write_file(DQ_PROGRESS_TMP, json, length)) {
+        return false;
+    }
+    if (rename(DQ_PROGRESS_TMP, DQ_PROGRESS_PATH) != 0) {
+        return false;
+    }
+    return true;
 }
 
 const char *dq_sys_write_report(const char *json, size_t length) {

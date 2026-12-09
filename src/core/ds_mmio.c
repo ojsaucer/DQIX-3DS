@@ -67,6 +67,42 @@ static void reg_ime_write(void *context, uint32_t address, uint32_t value,
     }
 }
 
+/* DISPSTAT: the guest's three enables are stored; bit 0 is the status flag the
+ * VBlank tick sets. Writes keep only bits 0-5 (bits 6-7 are unused, 8-15 hold
+ * VCount, which this model does not track), and a read returns the enables plus
+ * the current flag, as hardware does. */
+static uint32_t reg_dispstat_read(void *context, uint32_t address,
+                                  unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->reads++;
+    const uint32_t shift = lane_shift(DQ_DS_REG_DISPSTAT, address);
+    return ((uint32_t)io->dispstat >> shift) & width_mask(width);
+}
+
+static void reg_dispstat_write(void *context, uint32_t address,
+                               uint32_t value, unsigned width) {
+    dq_ds_io *io = (dq_ds_io *)context;
+    io->writes++;
+    const unsigned shift = lane_shift(DQ_DS_REG_DISPSTAT, address);
+    const uint32_t written = (value & width_mask(width)) << shift;
+    /* Only the enables are the guest's; the status flag is hardware's, so it
+     * is never cleared or set by a write. */
+    const uint16_t touched =
+        (uint16_t)(DQ_DS_DISPSTAT_ENABLE_MASK & (width_mask(width) << shift));
+    io->dispstat = (uint16_t)((io->dispstat & (uint16_t)~touched) |
+                              (written & DQ_DS_DISPSTAT_ENABLE_MASK));
+}
+
+void dq_ds_io_vblank(dq_ds_io *io) {
+    if (io == NULL) {
+        return;
+    }
+    io->dispstat = (uint16_t)(io->dispstat | DQ_DS_DISPSTAT_VBLANK_FLAG);
+    if ((io->dispstat & DQ_DS_DISPSTAT_VBLANK_IRQ) != 0u) {
+        dq_guest_irq_raise(&io->irq, DQ_GUEST_IF_VBLANK);
+    }
+}
+
 /* TIMER0's counter and control. Initialize64BitTimer writes the control and
  * the counter, GetCurrentTimestamp reads the counter, and the divider lives in
  * guest_irq: writing the counter sets both the reload and the counter (GBATEK),
@@ -603,6 +639,7 @@ static unsigned build_regions(dq_ds_io *io,
         {DQ_DS_REG_IPCSYNC, DQ_DS_REG_IPC_SIZE, reg_ipc_read, reg_ipc_write, io},
         {DQ_IPC_RECV, 4u, reg_ipc_recv_read, NULL, io},
         {DQ_DS_REG_DISPCNT, 4u, reg_dispcnt_read, reg_dispcnt_write, io},
+        {DQ_DS_REG_DISPSTAT, 2u, reg_dispstat_read, reg_dispstat_write, io},
         {DQ_DS_REG_VCOUNT, 2u, reg_vcount_read, reg_vcount_write, io},
         {DQ_DS_REG_DISPCNTSUB, 4u, reg_dispcntsub_read, reg_dispcntsub_write,
          io},

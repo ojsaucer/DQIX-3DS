@@ -128,6 +128,14 @@ extern "C" {
 
 #define DQ_DS_REG_DISPCNT 0x04000000u
 #define DQ_DS_REG_DISPCNTSUB 0x04001000u
+#define DQ_DS_REG_DISPSTAT 0x04000004u
+/* DISPSTAT bits the model uses (GBATEK, "DISPSTAT"): bit 0 is the VBlank status
+ * flag hardware sets at VBlank start, and bit 3 enables the VBlank interrupt.
+ * Bits 4-5 are the HBlank and VCount enables: stored, never raised, because no
+ * HBlank or VCount source exists yet (CTR-276). */
+#define DQ_DS_DISPSTAT_VBLANK_FLAG (1u << 0)
+#define DQ_DS_DISPSTAT_VBLANK_IRQ (1u << 3)
+#define DQ_DS_DISPSTAT_ENABLE_MASK 0x0038u
 #define DQ_DS_REG_VCOUNT 0x04000006u
 /* GBATEK 2.4.3: bits 0-7 are GBA-slot timing and access right (bit 7:
  * 0=ARM9, 1=ARM7), bit 11 is the NDS-slot access right, bits 8-10 and 12 are
@@ -232,7 +240,7 @@ extern "C" {
 /* One bus region per modeled register or register block. */
 /* 13 with the IPC receive port at 0x04100000, which sits outside the 0x0400xxxx
  * page and is a read-only pop of the FIFO (CTR-213). */
-#define DQ_DS_IO_REGION_COUNT 13u
+#define DQ_DS_IO_REGION_COUNT 14u
 
 /* Guest memory for a DMA transfer. This block does not own memory, so whoever
  * owns the bus supplies these accessors: the production runtime points them at
@@ -263,6 +271,7 @@ typedef enum dq_ds_dma_refusal {
 
 typedef struct dq_ds_io {
     uint32_t dispcnt;    /* stored; no display effect is modeled */
+    uint16_t dispstat;   /* enable bits stored; bit 0 is the VBlank flag */
     uint32_t dispcntsub; /* the sub engine's DISPCNT; same contract */
     uint32_t exmemcnt;   /* slot access rights; stored, reserved bits dropped */
     uint8_t dma_regs[DQ_DS_DMA_SIZE]; /* channels 0-3; enable retires a copy */
@@ -324,6 +333,14 @@ void dq_ds_io_init(dq_ds_io *io);
  * `dq_ds_io_step`; it is separate so a caller that only wants time to pass
  * (no delivery decision) does not have to fabricate a CPSR.I value. */
 void dq_ds_io_advance(dq_ds_io *io, uint32_t guest_cycles);
+
+/* One VBlank tick: sets the DISPSTAT status flag, and raises IF bit 0 when the
+ * guest enabled the VBlank interrupt there (DISPSTAT bit 3). Hardware sets the
+ * flag regardless of the enable and clears it at VBlank end; this model has no
+ * VBlank end, so the flag stays set until the guest writes DISPSTAT again. A
+ * raised bit is a request only: IE, IME and CPSR.I still gate delivery. The
+ * frame loop calls this once per presented frame through the runtime. */
+void dq_ds_io_vblank(dq_ds_io *io);
 
 /* The single delivery point. Advances the timers by `guest_cycles` and returns
  * the gated request, its lowest source and whether CPSR.I allows delivery. A

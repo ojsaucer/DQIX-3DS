@@ -83,9 +83,9 @@ TEST_CASE(test_game_runtime_owns_one_cpu_object) {
     CHECK_EQ_INT(bus->alias_count, DQ_GAME_RAM_MIRROR_ALIASES);
     CHECK_EQ_INT(bus->io_count, (int)(DQ_DS_IO_REGION_COUNT +
                                      DQ_DS_VRAM_REGION_COUNT + 1u));
-    /* The DS I/O block (DMA in M2-204, VRAMCNT in M2-208, POSTFLG, IPCFIFORECV),
-     * two VRAM windows and the divider block (CTR-250). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 1, 16);
+    /* The DS I/O block (DMA in M2-204, VRAMCNT in M2-208, POSTFLG, IPCFIFORECV,
+     * DISPSTAT in CTR-276), two VRAM windows and the divider block (CTR-250). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT + DQ_DS_VRAM_REGION_COUNT + 1, 17);
     CHECK_EQ_INT(DQ_GAME_RAM_SIZE, 0x00400000u);
     CHECK_EQ_INT(DQ_GAME_RAM_BASE, 0x02000000u);
     CHECK_EQ_INT(DQ_GAME_RAM_MIRROR_COUNT, 1u);
@@ -836,6 +836,61 @@ TEST_CASE(test_game_runtime_irq_vector_and_return) {
     CHECK(dq_game_runtime_unregister_bank());
 }
 
+/* CTR-276: VBlank is the second IRQ source. A tick with DISPSTAT's enable set
+ * latches IF bit 0; IME 0 holds it as a request with no delivery. Once IME, IE
+ * and CPSR.I all allow, the handler is entered once (LR_irq = interrupted + 4),
+ * the acknowledge clears the bit, and the next step returns to the interrupted
+ * PC the entry saved. */
+TEST_CASE(test_game_runtime_vblank_irq) {
+    static const uint32_t kInterrupted = 0x02000400u;
+    dq_ds_io *io = dq_game_runtime_io();
+    dq_guest_cpu *cpu = dq_game_runtime_cpu();
+    dq_bus *bus = dq_game_runtime_bus();
+    CHECK(io != NULL);
+    CHECK(cpu != NULL);
+    CHECK(bus != NULL);
+    install_irq_fixture(kTestIrqHandler);
+    CHECK(dq_game_runtime_reset());
+
+    CHECK(dq_bus_write16(bus, DQ_DS_REG_DISPSTAT,
+                         (uint16_t)DQ_DS_DISPSTAT_VBLANK_IRQ));
+    dq_guest_irq_write_ie(&io->irq, DQ_GUEST_IF_VBLANK);
+    dq_guest_irq_write_ime(&io->irq, 0u);
+    CHECK(dq_cpu_set_reg(cpu, 15u, kInterrupted));
+    CHECK(dq_cpu_set_cpsr(cpu, cpu->cpsr & ~DQ_CPSR_I_BIT));
+
+    /* The tick latches the request; IME 0 blocks delivery. */
+    dq_game_runtime_vblank();
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_VBLANK, DQ_GUEST_IF_VBLANK);
+    dq_game_runtime_step_info info = {0};
+    CHECK(dq_game_runtime_step(0u, &info));
+    CHECK(!info.delivered);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 0u);
+
+    /* IME on: the same request is entered exactly once. */
+    dq_guest_irq_write_ime(&io->irq, 1u);
+    CHECK(dq_game_runtime_step(0u, &info));
+    CHECK(info.delivered);
+    CHECK_EQ_INT(info.source, DQ_GUEST_IF_VBLANK);
+    CHECK_EQ_INT(info.vector, kTestIrqHandler);
+    CHECK_EQ_INT(cpu->r[14], kInterrupted + 4u);
+    CHECK_EQ_INT(dq_game_runtime_irq_entries(), 1u);
+
+    /* The handler's acknowledge clears IF. Reaching LR_irq (the return address
+     * entry wrote) then restores the interrupted mode; PC lands on LR_irq, which
+     * the guest's own trampoline turns into interrupted = LR_irq - 4. */
+    CHECK(dq_game_runtime_irq_acknowledge(DQ_GUEST_IF_VBLANK));
+    CHECK_EQ_INT(io->irq.iflags & DQ_GUEST_IF_VBLANK, 0u);
+    CHECK(dq_cpu_set_reg(cpu, 15u, kInterrupted + 4u));
+    CHECK(dq_game_runtime_step(0u, &info));
+    CHECK(!info.delivered);
+    CHECK_EQ_INT(cpu->r[15], kInterrupted + 4u);
+    CHECK_EQ_INT((int)dq_cpu_get_mode(cpu), (int)DQ_CPU_MODE_SUPERVISOR);
+    uint32_t spsr = 0u;
+    CHECK(dq_cpu_get_spsr(cpu, DQ_CPU_MODE_IRQ, &spsr));
+    CHECK_EQ_INT(spsr & DQ_CPSR_MODE_MASK, DQ_CPU_MODE_SUPERVISOR);
+}
+
 void test_game_runtime_all(void);
 void test_game_runtime_all(void) {
     test_game_runtime_rejects_before_init();
@@ -851,6 +906,7 @@ void test_game_runtime_all(void) {
     test_game_runtime_step_executes();
     test_game_runtime_step_loop_contract();
     test_game_runtime_irq_vector_and_return();
+    test_game_runtime_vblank_irq();
     test_game_runtime_math_block_is_on_the_bus();
     /* Last: it fills the shared bus's I/O table to prove a refusal is named. */
     test_game_runtime_names_a_refused_window();

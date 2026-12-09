@@ -16,6 +16,27 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-276 — VBlank is a real IRQ source, and the run is three times longer
+- Owner: bank loop. Status: **verified-host** for the IRQ source; target run
+  pending.
+- **DISPSTAT is modelled** (`0x04000004`, 16-bit): bits 3-5 store the guest's
+  VBlank/HBlank/VCount enables, bits 0-2 stay hardware status, and a write
+  cannot clear the status flag. The I/O region count is 14.
+- **`dq_ds_io_vblank`** is one VBlank tick: it sets the status flag and raises
+  IF bit 0 when DISPSTAT bit 3 is set. `dq_game_runtime_vblank` wraps it for the
+  frame loop, which calls it once per presented frame. Delivery is unchanged:
+  IE & IME & !CPSR.I through the same entry and handler path as a timer.
+- **Tests (host, 276,941 checks, 0 failures):** the tick sets the flag; no
+  request without the enable; a request with IME 0 is not delivered; IME, IE
+  and CPSR.I allowing enter the handler once with `LR_irq = interrupted + 4`;
+  the acknowledge clears IF; reaching `LR_irq` restores supervisor mode and
+  leaves PC on `LR_irq`, which the guest's trampoline reduces to the
+  interrupted PC.
+- **Run length:** `DQ_BENCH_FRAMES` 600 → 1800 (≈115M instructions if the guest
+  keeps retiring its slice), with `dqix3ds-progress.json` written every 200
+  frames (`dq_sys_write_progress`: frames, guest steps, insns, uncovered, irq,
+  last PC, current PC, mode, IME, IF).
+
 ### CTR-275 — The run-length change could not be verified here, and the IRQ model has no VBlank
 - Owner: bank loop. Status: **blocked** on emulator evidence; host facts recorded.
 - **Run length:** `DQ_BENCH_FRAMES` 600 → 1800 with a progress snapshot

@@ -309,6 +309,12 @@ typedef struct dq_game_runtime_irq_gate {
 
 void dq_game_runtime_irq_gate_state(dq_game_runtime_irq_gate *out);
 
+/* One VBlank tick at a frame boundary: sets DISPSTAT's status flag and raises
+ * IF bit 0 when the guest enabled it there. The frame loop calls this once per
+ * presented frame; requests are delivered by the next step, under the same
+ * IE/IME/CPSR.I rule as a timer (CTR-276). */
+void dq_game_runtime_vblank(void);
+
 /* The DS I/O register file attached to the bus, or NULL before init. For
  * inspection in tests and diagnostics; guest code reaches it through the bus. */
 dq_ds_io *dq_game_runtime_io(void);

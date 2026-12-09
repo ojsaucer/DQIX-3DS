@@ -64,9 +64,10 @@ TEST_CASE(test_ds_io_reset_values) {
     dq_ds_io io;
     CHECK(attach_block(&bus, ram, sizeof ram, &io));
     CHECK_EQ_INT(bus.io_count, (int)DQ_DS_IO_REGION_COUNT);
-    /* Nine documented registers, the IPC block, the DMA block and the eight
-     * VRAM bank-control bytes (M2-198/M2-201/M2-204/M2-208). */
-    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 13);
+    /* Nine documented registers, the IPC block, the DMA block, the eight
+     * VRAM bank-control bytes (M2-198/M2-201/M2-204/M2-208) and DISPSTAT
+     * (CTR-276). */
+    CHECK_EQ_INT(DQ_DS_IO_REGION_COUNT, 14);
 
     uint32_t word = 0xFFFFFFFFu;
     uint16_t half = 0xFFFFu;
@@ -809,8 +810,44 @@ TEST_CASE(test_ds_io_ipc_receive_raises_the_fifo_irq) {
     CHECK_EQ_INT(io.ipc.peer_replies, 1u);
 }
 
+/* CTR-276: DISPSTAT stores the guest's VBlank enable, a VBlank tick sets the
+ * status flag, and the tick raises IF bit 0 only when that enable is set. The
+ * status flag is hardware's: a guest write cannot set it or clear it. */
+TEST_CASE(test_ds_io_dispstat_vblank_tick_and_enable) {
+    dq_bus bus;
+    dq_ds_io io;
+    uint8_t ram[0x1000];
+    CHECK(attach_block(&bus, ram, sizeof ram, &io));
+
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_DISPSTAT, 0x0008u));
+    uint16_t value = 0xFFFFu;
+    CHECK(dq_bus_read16(&bus, DQ_DS_REG_DISPSTAT, &value));
+    CHECK_EQ_INT(value, 0x0008u);
+    CHECK_EQ_INT(io.irq.iflags & DQ_GUEST_IF_VBLANK, 0u);
+
+    /* Enabled: the tick sets the flag and leaves a request (no delivery). */
+    dq_ds_io_vblank(&io);
+    CHECK_EQ_INT(io.dispstat & DQ_DS_DISPSTAT_VBLANK_FLAG,
+                 DQ_DS_DISPSTAT_VBLANK_FLAG);
+    CHECK_EQ_INT(io.irq.iflags & DQ_GUEST_IF_VBLANK, DQ_GUEST_IF_VBLANK);
+
+    /* A write does not clear the hardware status flag. */
+    CHECK(dq_bus_write16(&bus, DQ_DS_REG_DISPSTAT, 0u));
+    CHECK_EQ_INT(io.dispstat & DQ_DS_DISPSTAT_VBLANK_FLAG,
+                 DQ_DS_DISPSTAT_VBLANK_FLAG);
+    CHECK_EQ_INT(io.dispstat & DQ_DS_DISPSTAT_VBLANK_IRQ, 0u);
+    dq_guest_irq_acknowledge(&io.irq, DQ_GUEST_IF_VBLANK);
+
+    /* Disabled: the tick still sets the flag, but raises no request. */
+    dq_ds_io_vblank(&io);
+    CHECK_EQ_INT(io.dispstat & DQ_DS_DISPSTAT_VBLANK_FLAG,
+                 DQ_DS_DISPSTAT_VBLANK_FLAG);
+    CHECK_EQ_INT(io.irq.iflags & DQ_GUEST_IF_VBLANK, 0u);
+}
+
 void test_ds_mmio_all(void);
 void test_ds_mmio_all(void) {
+    test_ds_io_dispstat_vblank_tick_and_enable();
     test_ds_io_reset_values();
     test_ds_io_dispcnt_is_stored_and_named();
     test_ds_io_ipc_receive_raises_the_fifo_irq();

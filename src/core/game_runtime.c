@@ -578,6 +578,13 @@ dq_runtime *dq_game_runtime_state(void) {
     return g_game_ready ? &g_game_runtime : NULL;
 }
 
+void dq_game_runtime_vblank(void) {
+    if (!g_game_ready) {
+        return;
+    }
+    dq_ds_io_vblank(&g_game_io);
+}
+
 void dq_game_runtime_irq_gate_state(dq_game_runtime_irq_gate *out) {
     if (out == NULL) {
         return;

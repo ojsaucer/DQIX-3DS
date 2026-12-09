@@ -53,6 +53,10 @@ void dq_sys_sleep_ms(uint32_t milliseconds);
  * run gets dqix3ds-report.json plus a numbered previous copy. */
 const char *dq_sys_write_report(const char *json, size_t length);
 
+/* Snapshot of a run in progress (frames, guest counters, IRQs, PC). Returns
+ * false when sdmc is not mounted or the write failed (CTR-276). */
+bool dq_sys_write_progress(const char *json, size_t length);
+
 /* Fills the report's device block from the probe. */
 void dq_env_fill_report(const dq_env *env, dq_device_info *out);
 
