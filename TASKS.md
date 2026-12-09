@@ -37,6 +37,24 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-319 - Model decodes correctly on the device; the picture is still wrong (C)
+- Device note fetched from the card: build=c7f401e-dirty, shapes=6, materials=6,
+  textures_uploaded=6, draws=6, frames=2177.
+- **Every device digest equals the committed benchmark**: vertex
+  0xB4AE539566532792 (mesh 0), texel 0x6DAD3A9A36733095 (z028b_02, 32x64,
+  format=3, palette=1). So the asset, the PAL16 palette depth, the palette
+  pairing and the vertex data are all correct on the console. A separate
+   is not needed: the model carries its own TEX0 and its digests match.
+- Therefore the green/white blotches and the wrong proportions are in the
+  presentation path, not the asset: the vertex shader's texcoord units
+  ( with no scaling) and the projection or
+  depth state. The next change is to scale UVs by the bound texture size and
+  re-check one shape, not to touch the decoder.
+- The host differential runner cannot answer the frontier question: it compares
+  one call at a time and has no boot loop or I/O, so  proves
+  dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
+  runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
+
 ### CTR-317 — Frontier line and the two-function gap (B, closed)
 - **Authoritative frontier:** guest `pc` `0x020C9C24`, inside `func_020c9bf8`
   (`0x020C9BF8`-`0x020C9C58`), reached on hardware in build `4370657-dirty`;
