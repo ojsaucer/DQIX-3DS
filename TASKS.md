@@ -1709,3 +1709,19 @@ Nothing external. A hardware run needs the owner to install the current CIA.
 - Host suite 277,192 checks, 0 failures. The two variants are CTR-only code, so
   the host run cannot execute them; only the build is proven here.
 
+### CTR-342 - Three GPU stages in one install; buffer lifetime guarded (C)
+- `triangle` (the default) now runs, in order and each with a printed verdict on
+  the bottom screen: stage clear (target, `C3D_FrameBegin`, `FrameDrawOn`,
+  `RenderTargetClear` to magenta, `FrameEnd`, `FrameSync`, two-second hold, no
+  shader/buffer/draw), then the static triangle with permutation 0x210, then the
+  same triangle with position 0x0 and uv 0x1 on separate buffers. The view holds
+  on the last stage until START.
+- The target line (`target=created color=.. depth=..`) is printed before any
+  frame, on the bottom console and in model-view.txt.
+- Correction 2 applied: no vertex or index buffer is freed while frames are
+  outstanding; the teardown says the buffers are kept.
+- CIA 5,711,808 B, sha256
+  7be49adca53d39cc69b2fb423c144c5beb30e76d1c4f3b712e86bbad9ef90f06, uploaded and
+  read back with the same digest.
+- Corrections 3-9 are accepted and not started; no document is written for them.
+

@@ -883,44 +883,96 @@ bool dq_model_view_run(void) {
      * projection. A fixed-colour full-screen triangle is the smallest thing the
      * PICA200 can be asked to draw here. */
     if (mode == VIEW_TRIANGLE) {
-        note("test triangle: begin\n");
-        static const float verts[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f, 0.0f,
-                                       -1.0f, 3.0f, 0.0f};
-        void *tvbo = linearAlloc(sizeof verts);
-        bool drew = false;
-        if (tvbo == NULL) {
-            note("test triangle: no memory for the vertex buffer\n");
+        /* CTR-342: three stages in one install, cheapest first. Each stage says
+         * on the bottom screen whether the GPU took a frame, so one photo
+         * separates target/transfer, shader/draw state, and the attribute
+         * permutation question. */
+
+        /* Stage 1: clear only. No shader, no buffer, no draw. */
+        note("gpu: stage clear begin\n");
+        if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+            note("gpu: stage clear frame begin refused\n");
+            note("gpu: stage clear NOT submitted\n");
         } else {
-            memcpy(tvbo, verts, sizeof verts);
-            GSPGPU_FlushDataCache(tvbo, sizeof verts);
-            if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
-                note("test triangle: frame begin refused by the GPU\n");
-            } else {
+            C3D_FrameDrawOn(top);
+            C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0xFF00FFFFu, 0);
+            C3D_FrameEnd(0);
+            C3D_FrameSync();
+            note("gpu: stage clear submitted and synced\n");
+            note("gpu: stage clear WORKS if the top screen is magenta\n");
+            svcSleepThread(2000000000LL);
+        }
+
+        /* Stages 2 and 3: the same static triangle with the two attribute
+         * permutations under test, 0x210 first, then position 0x0 and uv 0x1
+         * on separate buffers. */
+        static const float tri_pos[9] = {-1.0f, -1.0f, 0.0f, 3.0f, -1.0f, 0.0f,
+                                         -1.0f, 3.0f, 0.0f};
+        static const float tri_uv[6] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+        void *pos = linearAlloc(sizeof tri_pos);
+        void *uv = linearAlloc(sizeof tri_uv);
+        void *inter = linearAlloc(sizeof tri_pos + sizeof tri_uv);
+        bool any = false;
+        if (pos == NULL || uv == NULL || inter == NULL) {
+            note("gpu: no memory for the test vertex buffers\n");
+        } else {
+            memcpy(pos, tri_pos, sizeof tri_pos);
+            memcpy(uv, tri_uv, sizeof tri_uv);
+            /* Interleaved copy for the 0x210 test: position then uv per vertex. */
+            float *v = (float *)inter;
+            for (unsigned i = 0; i < 3u; ++i) {
+                v[i * 5u + 0u] = tri_pos[i * 3u + 0u];
+                v[i * 5u + 1u] = tri_pos[i * 3u + 1u];
+                v[i * 5u + 2u] = tri_pos[i * 3u + 2u];
+                v[i * 5u + 3u] = tri_uv[i * 2u + 0u];
+                v[i * 5u + 4u] = tri_uv[i * 2u + 1u];
+            }
+            GSPGPU_FlushDataCache(pos, sizeof tri_pos);
+            GSPGPU_FlushDataCache(uv, sizeof tri_uv);
+            GSPGPU_FlushDataCache(inter, sizeof tri_pos + sizeof tri_uv);
+
+            for (unsigned variant = 0; variant < 2u; ++variant) {
+                if (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) {
+                    note(variant == 0u
+                             ? "gpu: permutation 0x210 begin refused\n"
+                             : "gpu: permutation 0x0/0x1 begin refused\n");
+                    continue;
+                }
                 C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x101020FFu, 0);
                 C3D_FrameDrawOn(top);
                 C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_RED);
                 C3D_AttrInfo *ta = C3D_GetAttrInfo();
                 AttrInfo_Init(ta);
                 AttrInfo_AddLoader(ta, 0, GPU_FLOAT, 3);
+                AttrInfo_AddLoader(ta, 1, GPU_FLOAT, 2);
                 C3D_BufInfo *tb = C3D_GetBufInfo();
                 BufInfo_Init(tb);
-                BufInfo_Add(tb, tvbo, 3 * (int)sizeof(float), 1, 0x210);
+                if (variant == 0u) {
+                    BufInfo_Add(tb, inter, 5 * (int)sizeof(float), 2, 0x210);
+                } else {
+                    BufInfo_Add(tb, pos, 3 * (int)sizeof(float), 1, 0x0);
+                    BufInfo_Add(tb, uv, 2 * (int)sizeof(float), 1, 0x1);
+                }
                 C3D_Mtx identity;
                 Mtx_Identity(&identity);
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &identity);
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_modelview, &identity);
-                flat_texenv(0xFF8000FFu);
+                flat_texenv(variant == 0u ? 0xFF8000FFu : 0x40FF40FFu);
                 C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
                 C3D_FrameEnd(0);
-                drew = true;
-                note("test triangle: frame submitted\n");
+                any = true;
+                note(variant == 0u ? "gpu: permutation 0x210 frame submitted\n"
+                                   : "gpu: permutation 0x0/0x1 frame submitted\n");
             }
-            linearFree(tvbo);
         }
-        if (!drew) {
-            note("test triangle: no frame was submitted\n");
+        if (!any) {
+            note("gpu: no triangle frame was submitted\n");
         }
-        goto view_done;
+        note("gpu: hold after the last submitted stage\n");
+        /* Buffers stay allocated while the GPU may still read them; freeing now
+         * would be a lifetime bug (correction 2). They are released only after
+         * a sync, and the run holds instead. */
+        goto view_hold;
     }
     printf("model   drawing %u textured pair(s) on the top screen through "
            "PICA200 (START to exit)\n",
@@ -1063,12 +1115,21 @@ bool dq_model_view_run(void) {
     } else {
         note("teardown: frame sync and C3D_Fini skipped (no wait)\n");
     }
+    /* Correction 2: no buffer is freed while submitted commands may still
+     * reference it. With frames outstanding and no sync, the memory is left to
+     * the process and the reason is printed. */
+    const bool gpu_may_read = loop.frames > 0u;
+    if (gpu_may_read) {
+        note("teardown: GPU buffers kept, frames outstanding and no sync\n");
+    }
     for (unsigned m = 0; m < shape_count; ++m) {
-        if (meshes[m].vbo) {
-            linearFree(meshes[m].vbo);
-        }
-        if (meshes[m].ibo) {
-            linearFree(meshes[m].ibo);
+        if (!gpu_may_read) {
+            if (meshes[m].vbo) {
+                linearFree(meshes[m].vbo);
+            }
+            if (meshes[m].ibo) {
+                linearFree(meshes[m].ibo);
+            }
         }
         free(meshes[m].mesh);
     }
@@ -1077,6 +1138,22 @@ bool dq_model_view_run(void) {
     free(set_bytes);
     free(bytes);
     note("teardown: view memory freed\n");
+
+view_hold:
+    /* CTR-342: the view does not exit on its own here; it holds the summary so a
+     * photo can be taken. START leaves at once, with no sync on the way out. */
+    note("gpu: holding, START to exit\n");
+    while (true) {
+        hidScanInput();
+        if ((hidKeysDown() & KEY_START) != 0u) {
+            break;
+        }
+        if (!aptMainLoop()) {
+            break;
+        }
+        svcSleepThread(50000000LL);
+    }
+    note("exit: start\n");
 
 view_done:
     /* CTR-336: the held summary. It is printed last, stays on the screen and
