@@ -460,3 +460,32 @@ The unit at the call target, `0x020C6D1C`
 walks alone in 10 instructions and returns to the sentinel, `insns=10/10
 regs=PASS`. Its caller `0x020CAD24` extends to `0x020CAE24`, so no body is cut
 mid-block. Nothing was added to the bank, because nothing was missing.
+
+# CTR-374: the IPC block, and the ARM7 probe
+
+The service stop at `0x04000184` is gone: the block is modelled.
+
+| Register | Address | Model |
+|---|---|---|
+| `IPCSYNC` | 0x04000180 | 16-bit, own nibble written, other nibble read |
+| `IPCFIFOCNT` | 0x04000184 | enable, error, empty/full from the queues, clear bits 3 and 2 |
+| `IPCFIFOSEND` | 0x04000188 | one word into the other CPU's queue, dropped when full |
+| `IPCFIFORECV` | 0x04100000 | one word out of this CPU's queue, 0 when empty |
+
+One queue of 16 words per direction, one state per run, one state per engine.
+
+The entry run now goes past the old stop and spins in the sync wait:
+`insns=3000000/3000000 regs=PASS cpsr=PASS memory=PASS`, diff PASS. That count
+is the bound, so it is not a new stop.
+
+The ARM7 probe (`--arm7 arm7.bin --arm7-steps N`) loads the SDK runtime at
+0x02380000 and runs it bounded: 131,072 instructions, no IPC word in either
+direction, then a fetch at `0x02400000`, past the end of main RAM. The last PCs
+run up from `0x023FFFE4`, so the cold ARM7 falls out of RAM. The probe lacks the
+boot state the crt0 expects: shared WRAM and the loader's parameters.
+
+The ARM9 waits in `0x020CAD24` after writing `IPCSYNC = 1` and
+`IPCFIFOCNT = 0xC408`. The routine that answers it is the ARM7 boot sync at
+`0x023907CC`: `IPCSYNC = 0x0100` at `0x023907E8`, poll at `0x023907EC`.
+The nibble direction the two routines expect does not yet match the GBATEK
+layout the model uses, so that is the next thing to check against the oracle.

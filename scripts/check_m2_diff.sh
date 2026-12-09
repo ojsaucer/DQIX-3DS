@@ -29,6 +29,8 @@ OBJECTS="${DQIX_BANK_OBJECTS:-}"
 ARM9="${DQIX_ARM9_BIN:-}"
 SCRIPT="${DQIX_DIFF_SCRIPT:-}"
 ITCM="${DQIX_ITCM_BIN:-}"
+ARM7="${DQIX_ARM7_BIN:-}"
+ARM7_STEPS="${DQIX_ARM7_STEPS:-200000}"
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -37,6 +39,8 @@ while [ "$#" -gt 0 ]; do
         --arm9) ARM9=$2; shift 2 ;;
         --script) SCRIPT=$2; shift 2 ;;
         --itcm) ITCM=$2; shift 2 ;;
+        --arm7) ARM7=$2; shift 2 ;;
+        --arm7-steps) ARM7_STEPS=$2; shift 2 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -167,6 +171,12 @@ if [ -n "$ITCM" ]; then
     [ -f "$ITCM" ] || { echo "skip: no ITCM image at $ITCM" >&2; exit 2; }
     itcm_arg=(--itcm "$ITCM")
     echo "itcm image: $ITCM"
+fi
+# CTR-374: the ARM7 probe is research only; it runs after the ARM9 step.
+if [ -n "$ARM7" ]; then
+    [ -f "$ARM7" ] || { echo "skip: no ARM7 image at $ARM7" >&2; exit 2; }
+    itcm_arg+=(--arm7 "$ARM7" --arm7-steps "$ARM7_STEPS")
+    echo "arm7 image: $ARM7"
 fi
 # CTR-362: the walk has an I/O page in the host bus and the reference
 # interpreter does not, so the negative control cannot run on the same fixture.

@@ -2387,3 +2387,41 @@ configuration that has ever stalled is the project shader program.
   bridge stops on the IPC register. The walk now prints `last_fault_pc/addr`
   because `fault_pc` keeps the first fault of the run, and the step note names
   the bus-fault address instead of claiming a bank edge.
+
+### CTR-374 - The IPC block is modelled, and the ARM7 probe is named (C)
+- **IPC model** (`tools/m2/diff.cpp`): `IPCSYNC` 0x04000180, `IPCFIFOCNT`
+  0x04000184, `IPCFIFOSEND` 0x04000188 and `IPCFIFORECV` 0x04100000, on both
+  CPUs, with one 16-word queue per direction and per run. A send queues a word
+  only when bit 15 of the control register is set; a full queue drops the word
+  and sets the error bit; `IPCFIFORECV` pops one word and returns 0 when the
+  queue is empty; the control register rebuilds the empty/full bits from the
+  queues and keeps only the writable bits (0x8003). Clear bits 3 and 2 empty
+  the send and receive queues. No value is invented: every word is one the
+  guest wrote. The block is no longer refused, so the old service stop is gone.
+- **Differential**: the same registers and queues exist on the reference
+  engine, with its own state, so a send and a receive mean the same thing on
+  both sides. Entry run: `insns=3000000/3000000 regs=PASS cpsr=PASS memory=PASS`,
+  diff PASS (`digest=0xB7A3A267`). The count is the bound, not a stop: the guest
+  now spins in the IPC wait. Loop fixture still `1041/1041`
+  `digest=0x8A1F12B8` PASS; `vram-walk` unchanged.
+- **ARM7 probe** (`--arm7 PATH`, `--arm7-steps N`): loads the SDK runtime at
+  0x02380000, gives it main RAM, 64 KiB at 0x03800000 and its own side of the
+  IPC block, and runs it bounded. Result: `insns=131072/200000`, **no IPC word
+  in either direction** (`sent=0 recv=0`), then `stop=address outside the ARM7
+  map r15=0x02400000`. The last PCs show a run up the top of main RAM
+  (`0x023FFFE4 … 0x02400000`), so the cold ARM7 falls out of RAM: it needs the
+  boot state its crt0 expects (shared WRAM contents and the boot parameters the
+  loader writes), which this probe does not model. This is a gap in the probe,
+  not a missing firmware handler.
+- **Who must answer the ARM9's wait**: the ARM7 boot sync routine at
+  `0x023907CC` - `IPCSYNC = 0x0100` at `0x023907E8`, then the poll at
+  `0x023907EC..0x023907F8` (`ldrh`, `and #15`, `cmp #1`). The ARM9 side is the
+  routine at `0x020CAD24`: `IPCSYNC = 1` at `0x020CAD44`, `IPCFIFOCNT = 0xC408`
+  at `0x020CAD78`, then the poll at `0x020CADA4..0x020CADF0`, retried in
+  1000-iteration chunks. With no ARM7 the poll never ends, so the run stops at
+  the instruction bound.
+- **Open question, not guessed**: the ARM7 routine writes `0x0100` and then
+  polls bits 0-3 for 1, while the ARM9 writes 1 and polls bits 0-3 against its
+  own value. The model uses the GBATEK layout (0-3 to send, 8-11 received).
+  Which nibble each side sees must be settled against the melonDS oracle, not
+  by inventing a response.

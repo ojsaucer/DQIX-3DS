@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -466,8 +467,121 @@ constexpr uint32_t kIoEnd = 0x04001000u;
 
 bool io_page(uint32_t addr) { return addr >= kIoBase && addr < kIoEnd; }
 
-bool io_needs_service(uint32_t addr) {
-    return addr >= 0x04000180u && addr <= 0x0400018Fu;  // ARM7 IPC block
+// CTR-374: the ARM7 IPC block, modelled instead of refused. GBATEK:
+//   IPCSYNC     0x04000180  data to the other CPU in bits 0-3, from it in 8-11
+//   IPCFIFOCNT  0x04000184  enable, error, empty/full flags, clear bits
+//   IPCFIFOSEND 0x04000188  write-only, one word into the other CPU's queue
+//   IPCFIFORECV 0x04100000  read-only, one word out of this CPU's queue
+// Each CPU has its own 16-word queue, and the values are only what the queues
+// and the register bits hold: an empty receive returns 0, as the hardware does.
+constexpr uint32_t kIpcSyncAddr = 0x04000180u;
+constexpr uint32_t kIpcCntAddr = 0x04000184u;
+constexpr uint32_t kIpcSendAddr = 0x04000188u;
+constexpr uint32_t kIpcRecvAddr = 0x04100000u;
+constexpr size_t kIpcFifoWords = 16u;
+
+struct IpcState {
+    std::deque<uint32_t> to_arm7;  // sent by the ARM9
+    std::deque<uint32_t> to_arm9;  // sent by the ARM7
+    uint16_t sync_out[2] = {0, 0};  // [0] ARM9, [1] ARM7
+    uint16_t cnt = 0;
+    unsigned sent = 0;
+    unsigned received = 0;
+};
+
+IpcState g_ipc_gen;
+IpcState g_ipc_ref;
+
+bool ipc_addr(uint32_t addr) {
+    return (addr >= kIpcSyncAddr && addr < kIpcSyncAddr + 4u) ||
+           (addr >= kIpcCntAddr && addr < kIpcCntAddr + 4u) ||
+           addr == kIpcSendAddr || addr == kIpcRecvAddr;
+}
+
+uint16_t ipc_cnt_value(const IpcState &ipc, bool is_arm9) {
+    const std::deque<uint32_t> &tx = is_arm9 ? ipc.to_arm7 : ipc.to_arm9;
+    const std::deque<uint32_t> &rx = is_arm9 ? ipc.to_arm9 : ipc.to_arm7;
+    uint16_t value = ipc.cnt & 0x0003u;  // enable and the two IRQ bits
+    value |= ipc.cnt & 0x8000u;
+    if (tx.empty()) value |= 1u << 13;      // send FIFO empty
+    if (tx.size() >= kIpcFifoWords) value |= 1u << 12;  // send FIFO full
+    if (rx.empty()) value |= 1u << 11;      // receive FIFO empty
+    if (rx.size() >= kIpcFifoWords) value |= 1u << 10;  // receive FIFO full
+    return value;
+}
+
+// CTR-374: the ARM7 IPC block is modelled now (ipc_read/ipc_write), so no
+// register in the page is refused any more. The stop path stays for the day a
+// register needs an answer the model cannot give.
+bool io_needs_service(uint32_t) { return false; }
+
+uint32_t ipc_read(IpcState &ipc, uint32_t addr, unsigned width, bool is_arm9,
+                  uint32_t pc) {
+    if (addr == kIpcRecvAddr) {
+        std::deque<uint32_t> &rx = is_arm9 ? ipc.to_arm9 : ipc.to_arm7;
+        if (rx.empty()) {
+            return 0u;
+        }
+        const uint32_t word = rx.front();
+        rx.pop_front();
+        ++ipc.received;
+        std::printf("ipc: recv %s word=0x%08X pc=0x%08X left=%zu\n",
+                    is_arm9 ? "arm9" : "arm7", word, pc, rx.size());
+        return width == 32u ? word : (width == 16u ? (word & 0xFFFFu)
+                                                  : (word & 0xFFu));
+    }
+    if (addr >= kIpcSyncAddr && addr < kIpcSyncAddr + 4u) {
+        const unsigned me = is_arm9 ? 0u : 1u;
+        const uint16_t value = (uint16_t)((ipc.sync_out[me] & 0x000Fu) |
+                                          ((ipc.sync_out[1u - me] & 0x000Fu) << 8));
+        return value & (width == 16u ? 0xFFFFu : 0xFFu);
+    }
+    if (addr >= kIpcCntAddr && addr < kIpcCntAddr + 4u) {
+        return ipc_cnt_value(ipc, is_arm9) & (width == 16u ? 0xFFFFu : 0xFFu);
+    }
+    return 0u;
+}
+
+void ipc_write(IpcState &ipc, uint32_t addr, unsigned width, uint32_t value,
+               bool is_arm9, uint32_t pc) {
+    if (addr == kIpcSendAddr) {
+        if ((ipc.cnt & 0x8000u) == 0u) {
+            std::printf("ipc: send %s refused word=0x%08X pc=0x%08X fifo-off\n",
+                        is_arm9 ? "arm9" : "arm7", value, pc);
+            return;
+        }
+        std::deque<uint32_t> &tx = is_arm9 ? ipc.to_arm7 : ipc.to_arm9;
+        if (tx.size() >= kIpcFifoWords) {
+            ipc.cnt |= 1u << 14;  // error: send FIFO full
+            std::printf("ipc: send %s dropped word=0x%08X pc=0x%08X fifo-full\n",
+                        is_arm9 ? "arm9" : "arm7", value, pc);
+            return;
+        }
+        tx.push_back(value);
+        ++ipc.sent;
+        std::printf("ipc: send %s word=0x%08X pc=0x%08X queued=%zu\n",
+                    is_arm9 ? "arm9" : "arm7", value, pc, tx.size());
+        return;
+    }
+    if (addr >= kIpcSyncAddr && addr < kIpcSyncAddr + 4u) {
+        const unsigned me = is_arm9 ? 0u : 1u;
+        const uint16_t old = ipc.sync_out[me];
+        const uint16_t mask = width == 16u ? 0xFFFFu : 0x00FFu;
+        ipc.sync_out[me] = (uint16_t)((old & ~mask) | (value & mask));
+        return;
+    }
+    if (addr >= kIpcCntAddr && addr < kIpcCntAddr + 4u) {
+        if ((value & (1u << 3)) != 0u) {
+            std::deque<uint32_t> &tx = is_arm9 ? ipc.to_arm7 : ipc.to_arm9;
+            tx.clear();
+        }
+        if ((value & (1u << 2)) != 0u) {
+            std::deque<uint32_t> &rx = is_arm9 ? ipc.to_arm9 : ipc.to_arm7;
+            rx.clear();
+        }
+        ipc.cnt = (uint16_t)(value & 0x8003u);  // status bits are read-only
+        return;
+    }
 }
 
 // Physical access for a DMA transfer: the I/O shadow, then main RAM.
@@ -764,6 +878,10 @@ void hw_note(char kind, const HwHit &hit, uint32_t addr, uint32_t value,
 // Generated-engine memory outside the 4 MiB bus: TCM, palette/VRAM/OAM and the
 // main-RAM mirror. Returns true when the access was served here.
 bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
+    if (ipc_addr(addr)) {
+        *value = ipc_read(g_ipc_gen, addr, width, true, g_cpu.R[15]);
+        return true;
+    }
     const TcmHit t =
         tcm_lookup(g_cp15_bridge, g_dtcm_gen, g_itcm_gen, addr, width);
     if (t.bytes != nullptr) {
@@ -794,6 +912,10 @@ bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
 }
 
 bool aux_write_gen(uint32_t addr, unsigned width, uint32_t value) {
+    if (ipc_addr(addr)) {
+        ipc_write(g_ipc_gen, addr, width, value, true, g_cpu.R[15]);
+        return true;
+    }
     const TcmHit t =
         tcm_lookup(g_cp15_bridge, g_dtcm_gen, g_itcm_gen, addr, width);
     if (t.bytes != nullptr) {
@@ -1159,6 +1281,133 @@ struct OutOfWindow {
     uint32_t addr;
 };
 
+// CTR-374: the ARM7 side, run as a research probe only. The image is the SDK
+// runtime at 0x02380000, so the ARM7 sees the same main RAM as the ARM9 plus
+// its own 64 KiB at 0x03800000, and the IPC registers from the other side.
+// Nothing here is a timing-accurate dual-CPU run: the probe runs after the
+// ARM9 step and is reported as a probe.
+struct Arm7WindowFault {
+    uint32_t addr;
+};
+
+struct Arm7Bus final : armv4t::Bus {
+    std::vector<uint8_t> wram = std::vector<uint8_t>(0x10000u, 0u);
+    uint8_t io7[0x1000] = {};
+    uint32_t pc = 0;
+
+    uint8_t *at(uint32_t addr) {
+        if (addr >= kMainBase && addr - kMainBase < kMainSize) {
+            return g_ram + (addr - kMainBase);
+        }
+        if (addr >= 0x03800000u && addr < 0x03810000u) {
+            return wram.data() + (addr - 0x03800000u);
+        }
+        if (addr >= 0x04000000u && addr < 0x04001000u) {
+            return io7 + (addr - 0x04000000u);
+        }
+        throw Arm7WindowFault{addr};
+    }
+    uint8_t read8(uint32_t addr) override {
+        if (ipc_addr(addr)) return (uint8_t)ipc_read(g_ipc_gen, addr, 8, false, pc);
+        return *at(addr);
+    }
+    uint16_t read16(uint32_t addr) override {
+        if (ipc_addr(addr)) return (uint16_t)ipc_read(g_ipc_gen, addr, 16, false, pc);
+        uint16_t v;
+        std::memcpy(&v, at(addr), 2);
+        return v;
+    }
+    uint32_t read32(uint32_t addr) override {
+        if (ipc_addr(addr)) return ipc_read(g_ipc_gen, addr, 32, false, pc);
+        uint32_t v;
+        std::memcpy(&v, at(addr), 4);
+        return v;
+    }
+    void write8(uint32_t addr, uint8_t v) override {
+        if (ipc_addr(addr)) { ipc_write(g_ipc_gen, addr, 8, v, false, pc); return; }
+        *at(addr) = v;
+    }
+    void write16(uint32_t addr, uint16_t v) override {
+        if (ipc_addr(addr)) { ipc_write(g_ipc_gen, addr, 16, v, false, pc); return; }
+        std::memcpy(at(addr), &v, 2);
+    }
+    void write32(uint32_t addr, uint32_t v) override {
+        if (ipc_addr(addr)) { ipc_write(g_ipc_gen, addr, 32, v, false, pc); return; }
+        std::memcpy(at(addr), &v, 4);
+    }
+};
+
+armv4t::CPUState g_arm7_cpu{};
+bool g_arm7_loaded = false;
+
+bool arm7_load_image(const char *path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    std::vector<uint8_t> image((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+    constexpr uint32_t kArm7Load = 0x02380000u;
+    if (image.empty() || image.size() > kMainSize - (kArm7Load - kMainBase)) {
+        return false;
+    }
+    std::memcpy(g_ram + (kArm7Load - kMainBase), image.data(), image.size());
+    std::printf("arm7: image=%s bytes=%zu load=0x%08X\n", path, image.size(),
+                kArm7Load);
+    g_arm7_loaded = true;
+    return true;
+}
+
+// Bounded run of the ARM7 image from its entry, for research only.
+void arm7_probe(unsigned limit) {
+    g_arm7_cpu = armv4t::CPUState{};
+    g_arm7_cpu.R[13] = 0x0380FF00u;
+    g_arm7_cpu.R[15] = 0x02380000u;
+    g_arm7_cpu.cpsr.mode = 0x13;  // SVC, the mode a CRT0 expects
+    Arm7Bus bus;
+    unsigned steps = 0;
+    const char *stop = "instruction limit";
+    const unsigned sent_before = g_ipc_gen.sent;
+    const unsigned recv_before = g_ipc_gen.received;
+    uint32_t recent[8] = {};
+    unsigned recent_n = 0;
+    while (steps < limit) {
+        const uint32_t pc_now = g_arm7_cpu.R[15];
+        recent[recent_n % 8u] = pc_now;
+        ++recent_n;
+        bus.pc = pc_now;
+        try {
+            const uint32_t word = bus.read32(pc_now);
+            const auto instr = armv4t::ArmDecoder::decode(word, pc_now);
+            uint32_t cycles = 0;
+            const auto res = armv4t::Interpreter::step(g_arm7_cpu, bus, instr, &cycles);
+            if (res != armv4t::Interpreter::Result::Normal &&
+                res != armv4t::Interpreter::Result::Branched) {
+                stop = "interpreter stopped";
+                ++steps;
+                break;
+            }
+        } catch (const Arm7WindowFault &faulted) {
+            std::printf("arm7: fault addr=0x%08X pc=0x%08X\n", faulted.addr,
+                        pc_now);
+            std::printf("arm7: recent_pc");
+            for (unsigned k = 0; k < 8u && k < recent_n; ++k) {
+                const unsigned slot = (recent_n - 1u - k) % 8u;
+                std::printf(" 0x%08X", recent[slot]);
+            }
+            std::printf("\n");
+            stop = "address outside the ARM7 map";
+            break;
+        }
+        ++steps;
+    }
+    std::printf("arm7: entry=0x02380000 insns=%u/%u stop=%s r15=0x%08X "
+                "sp=0x%08X sent=%u recv=%u\n",
+                steps, limit, stop, g_arm7_cpu.R[15], g_arm7_cpu.R[13],
+                g_ipc_gen.sent - sent_before,
+                g_ipc_gen.received - recv_before);
+}
+
 struct RefBus final : armv4t::Bus {
     std::vector<uint8_t> *mem = nullptr;
     // CTR-362: the same I/O shadow the bridge uses, so the two sides model the
@@ -1195,7 +1444,16 @@ struct RefBus final : armv4t::Bus {
         }
         return mem->data() + (addr - kMainBase);
     }
-    uint8_t read8(uint32_t addr) override { return *at(addr); }
+    uint8_t read8(uint32_t addr) override {
+        if (ipc_addr(addr)) {
+            return (uint8_t)ipc_read(g_ipc_ref, addr, 8, true, cpu_pc);
+        }
+        return *at(addr);
+    }
+
+    // CTR-374: the reference engine has the same IPC registers and queues, so a
+    // send, a receive and the FIFO flags have one meaning on both sides.
+    uint32_t cpu_pc = 0;
 
     // CTR-367: the same guest CP15 model the bridge uses, with its own state, so
     // an MRC gets the same answer on both sides.
@@ -1233,20 +1491,40 @@ struct RefBus final : armv4t::Bus {
         }
     }
     uint16_t read16(uint32_t addr) override {
+        if (ipc_addr(addr)) {
+            return (uint16_t)ipc_read(g_ipc_ref, addr, 16, true, cpu_pc);
+        }
         uint16_t v;
         std::memcpy(&v, at(addr), 2);
         return v;
     }
     uint32_t read32(uint32_t addr) override {
+        if (ipc_addr(addr)) {
+            return ipc_read(g_ipc_ref, addr, 32, true, cpu_pc);
+        }
         uint32_t v;
         std::memcpy(&v, at(addr), 4);
         return v;
     }
-    void write8(uint32_t addr, uint8_t v) override { *at(addr) = v; }
+    void write8(uint32_t addr, uint8_t v) override {
+        if (ipc_addr(addr)) {
+            ipc_write(g_ipc_ref, addr, 8, v, true, cpu_pc);
+            return;
+        }
+        *at(addr) = v;
+    }
     void write16(uint32_t addr, uint16_t v) override {
+        if (ipc_addr(addr)) {
+            ipc_write(g_ipc_ref, addr, 16, v, true, cpu_pc);
+            return;
+        }
         std::memcpy(at(addr), &v, 2);
     }
     void write32(uint32_t addr, uint32_t v) override {
+        if (ipc_addr(addr)) {
+            ipc_write(g_ipc_ref, addr, 32, v, true, cpu_pc);
+            return;
+        }
         std::memcpy(at(addr), &v, 4);
     }
 };
@@ -1371,13 +1649,16 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     apply_writes(mem.data(), plan.writes);
     RefBus bus;
     bus.mem = &mem;
+    g_ipc_ref = IpcState{};  // CTR-374: one machine state per run, as in prepare_bridge
+    bus.cpu_pc = step.entry;
 
     armv4t::CPUState cpu{};
     for (unsigned i = 0; i < 15; ++i) {
         cpu.R[i] = step.r[i];
     }
-    cpu.R[15] = step.entry;
+            cpu.R[15] = step.entry;
     cpu.cpsr.mode = 0x10;
+    bus.cpu_pc = step.entry;
     cpu.thumb = false;
 
     const unsigned limit = limit_override != 0 ? limit_override : step.limit;
@@ -1681,6 +1962,7 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
     g_walk_dispatches = 0;
     g_fault_last_pc = 0;
     g_fault_last_addr = 0;
+    g_ipc_gen = IpcState{};
     const auto t0 = std::chrono::steady_clock::now();
     const Snapshot gen = run_bridge(plan, step);
     const auto t1 = std::chrono::steady_clock::now();
@@ -1816,6 +2098,8 @@ int main(int argc, char **argv) {
     bool walk = false;
     bool selfcheck = false;
     const char *itcm_path = nullptr;
+    const char *arm7_path = nullptr;
+    unsigned arm7_steps = 200000u;
     for (int i = 3; i < argc; ++i) {
         if (std::strcmp(argv[i], "--selfcheck") == 0) {
             selfcheck = true;
@@ -1823,9 +2107,17 @@ int main(int argc, char **argv) {
             walk = true;
         } else if (std::strcmp(argv[i], "--itcm") == 0 && i + 1 < argc) {
             itcm_path = argv[++i];
+        } else if (std::strcmp(argv[i], "--arm7") == 0 && i + 1 < argc) {
+            arm7_path = argv[++i];
+        } else if (std::strcmp(argv[i], "--arm7-steps") == 0 && i + 1 < argc) {
+            arm7_steps = (unsigned)std::strtoul(argv[++i], nullptr, 0);
         }
     }
     load_itcm_image(itcm_path);
+    if (arm7_path != nullptr && !arm7_load_image(arm7_path)) {
+        std::fprintf(stderr, "error: cannot load ARM7 image %s\n", arm7_path);
+        return 2;
+    }
 
     Plan plan;
     std::string error;
@@ -1914,6 +2206,13 @@ int main(int argc, char **argv) {
         if (!verdict.pass) {
             ++mismatched;
         }
+    }
+
+    // CTR-374: the ARM7 probe answers the question the ARM9 run leaves open. It
+    // runs after the ARM9 step and is reported as a probe, never as a dual-CPU
+    // timing result.
+    if (g_arm7_loaded) {
+        arm7_probe(arm7_steps);
     }
 
     std::printf(
