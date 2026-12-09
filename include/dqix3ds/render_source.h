@@ -46,6 +46,38 @@ const char *dq_render_source_name(dq_render_source_result result);
 uint8_t *dq_render_guest_copy(dq_bus *bus, uint32_t addr, const uint8_t *bytes,
                               size_t size, dq_render_source_result *result);
 
+/* The one entry point every render-source reader goes through (CTR-311).
+ *
+ * A staged file and a guest buffer differ only in where the bytes live, so a
+ * caller asks this function and gets the same contract: a malloc'd buffer of
+ * `*size` bytes on success, NULL plus a named result on failure. Today the
+ * file path is what the standalone viewer uses; the guest path is the shape a
+ * game-filled buffer takes once workstream C proves the buffer and its filler.
+ * Keeping both here means the viewer is one source of two, not the only one. */
+typedef enum dq_render_source_kind {
+    DQ_RENDER_SOURCE_FILE = 0,
+    DQ_RENDER_SOURCE_GUEST
+} dq_render_source_kind;
+
+typedef struct dq_render_source {
+    dq_render_source_kind kind;
+    const char *path;   /* file source: the path to read, borrowed */
+    dq_bus *bus;        /* guest source: the bus to read through, borrowed */
+    uint32_t addr;      /* guest source: first byte */
+    size_t size;        /* guest source: byte count, capped by max_size */
+} dq_render_source;
+
+bool dq_render_source_file(dq_render_source *source, const char *path);
+bool dq_render_source_guest(dq_render_source *source, dq_bus *bus,
+                            uint32_t addr, size_t size);
+
+/* Reads the whole source. `max_size` bounds a file (0 means no bound). The
+ * guest form returns a verified copy, so a bus that swallows a write cannot
+ * look like a successful read. */
+uint8_t *dq_render_source_read(const dq_render_source *source, size_t max_size,
+                               size_t *size_out,
+                               dq_render_source_result *result);
+
 #ifdef __cplusplus
 }
 #endif

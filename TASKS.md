@@ -37,6 +37,26 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-311 — One render-source entry point for file and guest bytes (C, item 9)
+- `dq_render_source_read` (`src/core/render_source.c:33`) is now the single read
+  path. A source is either `DQ_RENDER_SOURCE_FILE` (path, bounded by
+  `max_size`) or `DQ_RENDER_SOURCE_GUEST` (bus, address, size, read back through
+  the bus). Same contract for both: malloc'd bytes plus a named result.
+- The standalone viewer uses it: `read_whole_file` in `src/ctr/model_view.c:110`
+  is now a two-line wrapper over `dq_render_source_file` +
+  `dq_render_source_read`, so the SD file is one source of two, not the only
+  input. The viewer stays a diagnostic.
+- Host suite: **277,135 checks, 0 failures**.
+- **There is no separate model-view build.** `dq_model_view_run` is compiled
+  into the same application and activates when the staged files exist
+  (`src/ctr/main.c:355`, priority 8), so a second CIA file would carry the same
+  code under another name. The uploaded CIA therefore serves both the counters
+  and the model view, and the size and sha256 below are for that one file.
+- Item 3 (a banked original-game function that fills a model buffer) is **not**
+  done: this host has no `config/usa/arm9/symbols.txt`, so naming the function
+  and the buffer would be a guess. The guest half of the interface is ready for
+  that evidence; no draw call was built.
+
 ### CTR-310 — Handler 8 registered from the firmware's own site (B, gate attempt)
 - `dq_ipc_peer_command_mask()` now supplies bit 8 as well, next to 12 and 13
   (`src/core/ipc.c:19`, `include/dqix3ds/ipc.h:108`). The comment names the

@@ -18,6 +18,7 @@
 
 #include "dqix3ds/nsbmd.h"
 #include "dqix3ds/nsbtx.h"
+#include "dqix3ds/render_source.h"
 #include "dqix3ds/spr.h"
 #include "dqix3ds/tex_upload.h"
 
@@ -105,34 +106,15 @@ static uint64_t model_digest(const void *bytes, size_t size) {
     return hash;
 }
 
+/* CTR-311: the view no longer opens files itself. Both this SD-file source and
+ * a future guest-memory source go through `dq_render_source_read`, so the
+ * standalone viewer is one source of two rather than the only input. */
 static uint8_t *read_whole_file(const char *path, size_t *size_out) {
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
+    dq_render_source source;
+    if (!dq_render_source_file(&source, path)) {
         return NULL;
     }
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return NULL;
-    }
-    const long size = ftell(file);
-    rewind(file);
-    if (size <= 0 || (unsigned long)size > DQ_MODEL_MAX_BYTES) {
-        fclose(file);
-        return NULL;
-    }
-    uint8_t *bytes = (uint8_t *)malloc((size_t)size);
-    if (bytes == NULL) {
-        fclose(file);
-        return NULL;
-    }
-    if (fread(bytes, 1, (size_t)size, file) != (size_t)size) {
-        free(bytes);
-        fclose(file);
-        return NULL;
-    }
-    fclose(file);
-    *size_out = (size_t)size;
-    return bytes;
+    return dq_render_source_read(&source, DQ_MODEL_MAX_BYTES, size_out, NULL);
 }
 
 /* reads model-distance.txt: a decimal number, absent means the default */
