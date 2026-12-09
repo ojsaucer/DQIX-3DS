@@ -59,8 +59,7 @@ typedef struct model_vertex {
  * reads buffer 0 (12 B per vertex), attribute 1 reads buffer 1 (8 B). */
 typedef struct model_mesh {
     dq_mesh *mesh;
-    float *pos; /* vertex_count * 3 floats */
-    float *uv;  /* vertex_count * 2 floats */
+    model_vertex *vbo; /* interleaved, as in devkitPro's textured_cube sample */
     u16 *ibo;
     bool ready;
 } model_mesh;
@@ -606,38 +605,33 @@ bool dq_model_view_run(void) {
             free(mesh);
             continue;
         }
-        float *pos = (float *)linearAlloc(mesh->vertex_count * 3u * sizeof(float));
-        float *uv = (float *)linearAlloc(mesh->vertex_count * 2u * sizeof(float));
+        model_vertex *vbo = (model_vertex *)linearAlloc(
+            mesh->vertex_count * sizeof(model_vertex));
         u16 *ibo = (u16 *)linearAlloc(mesh->index_count * sizeof(uint16_t));
-        if (pos == NULL || uv == NULL || ibo == NULL) {
+        if (vbo == NULL || ibo == NULL) {
             printf("model   shape %u: out of linear memory\n", s);
-            if (pos) linearFree(pos);
-            if (uv) linearFree(uv);
+            if (vbo) linearFree(vbo);
             if (ibo) linearFree(ibo);
             free(mesh);
             continue;
         }
         for (unsigned i = 0; i < mesh->vertex_count; ++i) {
-            pos[i * 3u + 0u] = mesh->vertices[i].x;
-            pos[i * 3u + 1u] = mesh->vertices[i].y;
-            pos[i * 3u + 2u] = mesh->vertices[i].z;
-            uv[i * 2u + 0u] = mesh->vertices[i].u;
-            uv[i * 2u + 1u] = mesh->vertices[i].v;
+            vbo[i].position[0] = mesh->vertices[i].x;
+            vbo[i].position[1] = mesh->vertices[i].y;
+            vbo[i].position[2] = mesh->vertices[i].z;
+            vbo[i].texcoord[0] = mesh->vertices[i].u;
+            vbo[i].texcoord[1] = mesh->vertices[i].v;
         }
         memcpy(ibo, mesh->indices, mesh->index_count * sizeof(uint16_t));
         /* The CPU wrote these through the cache; the GPU reads physical memory,
          * so each range is flushed once here, before any draw (CTR-329). */
-        GSPGPU_FlushDataCache(pos, mesh->vertex_count * 3u * sizeof(float));
-        GSPGPU_FlushDataCache(uv, mesh->vertex_count * 2u * sizeof(float));
+        GSPGPU_FlushDataCache(vbo, mesh->vertex_count * sizeof(model_vertex));
         GSPGPU_FlushDataCache(ibo, mesh->index_count * sizeof(uint16_t));
-        printf("model   shape %u: pos=%p (%u B) uv=%p (%u B) ibo=%p (%u B) "
-               "flushed\n",
-               s, (void *)pos, (unsigned)(mesh->vertex_count * 3u * sizeof(float)),
-               (void *)uv, (unsigned)(mesh->vertex_count * 2u * sizeof(float)),
+        printf("model   shape %u: vbo=%p (%u B) ibo=%p (%u B) flushed\n", s,
+               (void *)vbo, (unsigned)(mesh->vertex_count * sizeof(model_vertex)),
                (void *)ibo, (unsigned)(mesh->index_count * sizeof(uint16_t)));
         meshes[s].mesh = mesh;
-        meshes[s].pos = pos;
-        meshes[s].uv = uv;
+        meshes[s].vbo = vbo;
         meshes[s].ibo = ibo;
         meshes[s].ready = true;
         printf("model   shape %u '%s': %u vertices, %u indices, vertex digest "
@@ -821,7 +815,8 @@ bool dq_model_view_run(void) {
     C3D_Mtx projection;
     Mtx_PerspTilt(&projection, C3D_AngleFromDegrees(60.0f),
                   C3D_AspectRatioTop, 0.01f, 100.0f, false);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &projection);
+    /* CTR-337: the projection is submitted inside each frame, as the sample
+     * does. A uniform written between frames lands in no command buffer. */
 
     /* CTR-329: the texture allocation against the upload: a texture whose data
      * pointer is outside its own allocation reads from nowhere on the GPU. */
@@ -905,6 +900,7 @@ bool dq_model_view_run(void) {
 
         C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x202030FF, 0);
         C3D_FrameDrawOn(top);
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, u_projection, &projection);
         C3D_DepthTest(true, GPU_GEQUAL, GPU_WRITE_ALL);
         for (unsigned d = 0; d < draw_count; ++d) {
             const model_mesh *mesh = &meshes[draws[d].mesh];
@@ -917,17 +913,18 @@ bool dq_model_view_run(void) {
                           1.0f / (float)mat->height, 0.0f, 0.0f);
             C3D_BufInfo *buf = C3D_GetBufInfo();
             BufInfo_Init(buf);
-            /* CTR-328: attribute 0 reads buffer 0, attribute 1 reads buffer 1.
-             * Each buffer holds one attribute, so the stride is that
-             * attribute's own size and its offset inside the buffer is 0. */
-            BufInfo_Add(buf, mesh->pos, 3 * (int)sizeof(float), 1, 0x210);
-            BufInfo_Add(buf, mesh->uv, 2 * (int)sizeof(float), 1, 0x210);
+            /* CTR-337: the sample's exact binding: one interleaved buffer,
+             * two attributes, permutation 0x210. The earlier 0x10 was the
+             * fault; the sample proves 0x210 is the value for this layout. */
+            BufInfo_Add(buf, mesh->vbo, (int)sizeof(model_vertex), 2, 0x210);
             if (!printed_attr) {
                 printed_attr = true;
-                printf("model gpu: attr0 pos fmt=F32x3 count=3 stride=12 B "
-                       "buffer=0 offset=0\n");
-                printf("model gpu: attr1 uv fmt=F32x2 count=2 stride=8 B "
-                       "buffer=1 offset=0\n");
+                printf("model gpu: attr0 pos fmt=F32x3 count=3 stride=%d B "
+                       "buffer=0 offset=0\n",
+                       (int)sizeof(model_vertex));
+                printf("model gpu: attr1 uv fmt=F32x2 count=2 stride=%d B "
+                       "buffer=0 offset=12\n",
+                       (int)sizeof(model_vertex));
             }
             static unsigned reported_mask;
             if ((reported_mask & (1u << draws[d].mesh)) == 0u) {
@@ -936,10 +933,10 @@ bool dq_model_view_run(void) {
                                      &projection);
             }
             if (loop.frames == 1u) {
-                printf("model gpu: draw %u mesh=%u pos=%p uv=%p ibo=%p "
+                printf("model gpu: draw %u mesh=%u vbo=%p ibo=%p "
                        "indices=%u index_type=u16 tex_obj=%p tex_addr=%p "
                        "tex_size=%ux%u uploaded=%u B data_in_alloc=%s\n",
-                       d, draws[d].mesh, (void *)mesh->pos, (void *)mesh->uv,
+                       d, draws[d].mesh, (void *)mesh->vbo,
                        (void *)mesh->ibo, (unsigned)mesh->mesh->index_count,
                        (void *)&mat->tex, (void *)mat->tex.data,
                        (unsigned)mat->tex.width, (unsigned)mat->tex.height,
@@ -989,11 +986,8 @@ bool dq_model_view_run(void) {
         note("teardown: frame sync and C3D_Fini skipped (no wait)\n");
     }
     for (unsigned m = 0; m < shape_count; ++m) {
-        if (meshes[m].pos) {
-            linearFree(meshes[m].pos);
-        }
-        if (meshes[m].uv) {
-            linearFree(meshes[m].uv);
+        if (meshes[m].vbo) {
+            linearFree(meshes[m].vbo);
         }
         if (meshes[m].ibo) {
             linearFree(meshes[m].ibo);

@@ -55,6 +55,33 @@ D bounded ARM7, E verification).
   dispatch at 0x020C9BF8 and nothing beyond it. The boot-level host run is the
   runtime driven with DQIX_ARM9_BIN, which the test binary already uses.
 
+### CTR-337 - The draw state now matches devkitPro's textured_cube sample (C)
+- Comparison against /devkitPro/examples/3ds/graphics/gpu/textured_cube:
+  - Buffer binding: the sample uses ONE interleaved buffer with
+    `BufInfo_Add(bufInfo, vbo_data, sizeof(vertex), 3, 0x210)`. Our two-buffer
+    split from CTR-328 is reverted to one interleaved `model_vertex` buffer with
+    2 attributes and permutation 0x210; stride 20 B, position at offset 0,
+    texcoord at offset 12.
+  - Uniforms: the sample sets projection and modelView INSIDE the frame. Our
+    projection uniform was set once between frames, which lands in no command
+    buffer; it is now set after `C3D_FrameDrawOn` in every frame.
+  - Same as the sample already: target 240x400 RGBA8 + DEPTH24_STENCIL8,
+    DISPLAY_TRANSFER_FLAGS, attribute loaders 0=F32x3 and 1=F32x2.
+  - Differences kept on purpose: TEV is REPLACE with the texture (the sample
+    modulates with a vertex colour we do not have), the texture is bound inside
+    the frame instead of once at init, and the vertex and index ranges are
+    flushed with GSPGPU_FlushDataCache, which the sample does not do.
+- CIA 5,710,272 B, sha256
+  7f90a4e6be1295cd42b8a5573d546de9a51e9270838a817a281ef22c94ba7b6a, on the card
+  (read back with the same digest).
+
+### CTR-338 - Azahar cannot run this title from the command line (C)
+- The installed Azahar is the Qt GUI build (`azahar.exe`, `azahar-room.exe`); no
+  `azahar-cli`. Its `--help` opens the GUI and produces no console output, so a
+  headless boot and capture is not available, and a CIA is an installable title
+  that its GUI install flow must take. No emulator run was made and no screen
+  capture exists. Emulator evidence would not satisfy a hardware gate anyway.
+
 ### CTR-334..336 - Output designed for one photo, and an exit that never waits (C)
 - Budget: every print in src/ctr/model_view.c goes through `note()`/`say()`
   (`printf` is redirected to a budgeted wrapper), capped at 40 lines per run,
