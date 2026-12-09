@@ -523,3 +523,35 @@ detected changes of the received nibble with no timeout between them
 two changes and then leaves for 0x027FFE34. Making up three more toggles would
 be a fabricated answer, so the run stops here until the oracle can show the real
 IPCSYNC sequence.
+
+# CTR-376: the oracle trace, and the real sync sequence
+
+`tools/m2/oracle_ipc_trace.py` patches the ignored melonDS checkout to log every
+IPCSYNC/IPCFIFOCNT access when `DQIX_IPC_TRACE` names a file. Unset: no file, no
+change to any existing oracle output. Rebuilt as `build/tmp/nds_oracle_trace.exe`.
+
+Run: USA ROM, `--bios7 roms/bios7.bin`, 60 vblanks, `insns9=21584384`.
+
+The handshake is with the **ARM7 boot firmware** at `0x037FE9E0`, not with the
+game's ARM7 image:
+
+| ARM7 writes | Count | Meaning |
+|---|---|---|
+| `0x0800` | 1 | own bits 8 |
+| `0x0700` | 7,520 | own bits 7, held while the ARM9 starts |
+| `0x0607` .. `0x0001` | 1 each | own bits 6,5,4,3,2,1,0 - one step per ARM9 echo |
+
+The ARM9 reads `0x0007` at `0x020CADAC`, echoes `0x0700`, and sees 6, 5, 4, 3,
+2, 1, 0 in turn; each change is caught inside the poll at `0x020CADE8` after
+75-83 reads. Eight echoes, seven changes. Then it leaves for `0x020CADFC` and
+reaches the FIFO stage at `0x020CAF48`.
+
+`r5` counts **detected changes of the received nibble**: the early exit at
+`0x020CADD0` skips the reset, so a change adds one; a 1000-read timeout resets it
+to 0 and then to 1. `r5 > 4` plus a received 0 is what the seven changes give.
+
+The service now holds 7 and steps down one value per echo, using exactly the
+trace's values. Result: `insns=3000000/3000000`, `pc=0x020CAE70`,
+`regs=PASS cpsr=PASS memory=PASS`, diff PASS (`digest=0xD66F7D59`), no FIFO
+request id yet. The next boundary is the interrupt controller: `IME` read 3,114
+times, so the guest waits for an IRQ the harness does not deliver.

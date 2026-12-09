@@ -494,8 +494,8 @@ struct IpcState {
     // CTR-375: the ARM7 high-level service. No SDK FIFO command contract has
     // been established, so it answers the boot sync and stops on the first
     // request id instead of inventing a reply.
-    bool service_pending = false;  // the ARM7 is about to write its sync nibble
-    bool service_visible = false;  // the ARM7's nibble is in the register
+    bool service_sync = false;     // the ARM7's boot handshake is running
+    uint8_t service_nibble = 0;    // the value the ARM7 holds right now
     bool service_stopped = false;
     uint32_t service_id = 0;
     unsigned service_words = 0;
@@ -528,17 +528,36 @@ uint16_t ipc_cnt_value(const IpcState &ipc, bool is_arm9) {
     return value;
 }
 
-// CTR-375: the ARM7 boot sync as a service. The value and the address are
-// evidence from the firmware itself: ARM7 0x023907E8 writes 0x0100 to
-// IPCSYNC, which puts its four bits (1) in bits 8-11.
+// CTR-376: the ARM7 boot handshake, from the oracle trace and not from a
+// guess. The ARM7 boot firmware at 0x037FE9E0 writes IPCSYNC 0x0800, then
+// 0x0700, then steps its own four bits down 0x0600, 0x0500 ... 0x0000, one
+// step for each value the ARM9 echoes back. The ARM9 sees 7, 6, 5, 4, 3, 2, 1,
+// 0 and its poll counts the changes. See docs/workbench/M2_WALK.md.
 void ipc_service_boot(IpcState &ipc, uint32_t pc) {
-    if (ipc.service_pending || ipc.service_visible) {
+    if (ipc.service_sync) {
         return;
     }
-    ipc.service_pending = true;
-    std::printf("ipc: service arm7-sync pending reg=0x0100 evidence=0x023907E8 "
-                "pc=0x%08X\n",
+    ipc.service_sync = true;
+    ipc.service_nibble = 7;
+    ipc.sync_sent[1] = ipc.service_nibble;
+    std::printf("ipc: service arm7-sync out=0x7 sequence=0x0700..0x0000 "
+                "evidence=0x037FE9E0 pc=0x%08X\n",
                 pc);
+}
+
+// One step per ARM9 echo: the firmware waits for the ARM9 to copy the value
+// back before it writes the next one.
+void ipc_service_sync_step(IpcState &ipc, uint8_t echoed, uint32_t pc) {
+    if (!ipc.service_sync || ipc.service_nibble == 0) {
+        return;
+    }
+    if (echoed != ipc.service_nibble) {
+        return;
+    }
+    --ipc.service_nibble;
+    ipc.sync_sent[1] = ipc.service_nibble;
+    std::printf("ipc: service arm7-sync out=0x%X after the echo pc=0x%08X\n",
+                (unsigned)ipc.service_nibble, pc);
 }
 
 // A request id with no established contract stops the service. It is never
@@ -585,17 +604,6 @@ uint32_t ipc_read(IpcState &ipc, uint32_t addr, unsigned width, bool is_arm9,
             (uint16_t)((ipc.sync_sent[1u - me] & 0x0Fu) |
                        ((uint16_t)(ipc.sync_sent[me] & 0x0Fu) << 8) |
                        ipc.sync_flags[me]);
-        if (is_arm9 && ipc.service_pending && !ipc.service_visible) {
-            // The ARM7's write lands while the ARM9 is polling, so the read
-            // that arms it still returns the old value and the next one shows
-            // the new nibble. This orders the two CPUs, it does not invent a
-            // value: the value is 1, from 0x023907E8.
-            ipc.service_visible = true;
-            ipc.sync_sent[1] = 1;
-            std::printf("ipc: service arm7-sync out=0x1 after the poll "
-                        "pc=0x%08X\n",
-                        pc);
-        }
         if (width == 8u) {
             return (addr & 1u) != 0u ? ((value >> 8) & 0xFFu) : (value & 0xFFu);
         }
@@ -650,14 +658,8 @@ void ipc_write(IpcState &ipc, uint32_t addr, unsigned width, uint32_t value,
         std::printf("ipc: sync %s out=0x%X reg=0x%04X pc=0x%08X\n",
                     is_arm9 ? "arm9" : "arm7", data,
                     (unsigned)(((unsigned)data << 8) | (irq ? 0x4000u : 0u)), pc);
-        // The ARM7 routine at 0x023907FC clears its nibble once it sees the
-        // ARM9 echo 1 back, and the ARM9 leaves its wait when it reads 0.
-        if (is_arm9 && ipc.service_visible && data == 1u &&
-            ipc.sync_sent[1] == 1u) {
-            ipc.sync_sent[1] = 0;
-            std::printf("ipc: service arm7-sync out=0x0 after the echo "
-                        "evidence=0x023907FC pc=0x%08X\n",
-                        pc);
+        if (is_arm9) {
+            ipc_service_sync_step(ipc, data, pc);
         }
         return;
     }
@@ -2093,7 +2095,7 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         "service_boot=%u service_words=%u service_stop=0x%08X\n",
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
         gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr, g_fault_last_pc,
-        g_fault_last_addr, g_walk_return_target, g_ipc_gen.service_visible ? 1u : 0u,
+        g_fault_last_addr, g_walk_return_target, g_ipc_gen.service_sync ? 1u : 0u,
         g_ipc_gen.service_words, g_ipc_gen.service_id);
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",

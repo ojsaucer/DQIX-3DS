@@ -2459,3 +2459,40 @@ configuration that has ever stalled is the project shader program.
   the loop pass would be an invented answer. Settling this needs the oracle to
   show the IPCSYNC values during boot, which the current oracle protocol does
   not expose (it counts `ipcsync_w`, not values).
+
+### CTR-376 - The oracle trace settles the sync wait (C)
+- **Trace patch** (`tools/m2/oracle_ipc_trace.py`): adds an IPCSYNC/IPCFIFOCNT
+  trace to the ignored `build/tmp/melonds-src` checkout. With `DQIX_IPC_TRACE`
+  unset the oracle opens no file and its outputs are unchanged; with it set,
+  every access on either CPU writes
+  `<cpu> <r|w> addr= val= reg= pc=`. Rebuilt as
+  `build/tmp/nds_oracle_trace.exe`; the original `nds_oracle.exe` is untouched.
+- **Run**: USA ROM, `--bios7 roms/bios7.bin`, 60 vblanks. Counts:
+  `ipcsync_w=7536 fifo9to7=25 fifo7to9=58 insns9=21584384 insns7=5395004`.
+  Trace: 16,134 lines, 583 accesses with an ARM9 `0x020CAxxx` PC.
+- **Who writes what.** The ARM7 **boot firmware** at `0x037FE9E0` (not the game
+  ARM7 image at 0x02380000) writes IPCSYNC `0x0800` once, `0x0700` 7,520 times,
+  then `0x0607`, `0x0506`, `0x0405`, `0x0304`, `0x0203`, `0x0102`, `0x0001`:
+  its own four bits step 8, 7, 6, 5, 4, 3, 2, 1, 0. The low nibble of each
+  write is the value the ARM9 echoed back.
+- **What the ARM9 sees.** First read at `0x020CADAC` = `0x0007` (nibble 7), then
+  it echoes `0x0700` at `0x020CADB8` and reads again. Eight echoes in total:
+  7, 6, 5, 4, 3, 2, 1, 0. Each new value is detected inside the poll at
+  `0x020CADE8` after 75-83 reads, not after the 1000-read timeout. Then the ARM9
+  leaves for `0x020CADFC` and continues to the FIFO stage at `0x020CAF48`.
+- **What `r5` counts.** Changes of the received nibble detected inside the poll
+  window: the inner countdown ends early at `0x020CADD0` when the value changed,
+  and that path skips the `movle r5, r1` reset, so `r5` grows by one per
+  detected change. A 1000-read timeout resets it to 0 and then to 1. The loop
+  leaves when `r5 > 4` and the received value is 0 - which the firmware's seven
+  changes satisfy. It is not a count of poll iterations.
+- **Service, now from the trace**: the ARM7 side holds 7 and steps down one
+  value per ARM9 echo (`ipc_service_sync_step`), values `0x0700..0x0000`, the
+  same ones the trace shows. Nothing invented.
+- **Run past the wait**: `insns=3000000/3000000` (bound), `pc=0x020CAE70`,
+  `regs=PASS cpsr=PASS memory=PASS`, diff PASS (`digest=0xD66F7D59`). Sync
+  values 7..0 seen and echoed. **No FIFO request id**: `service_words=0`, so the
+  service never had to stop. Next boundary: the ARM9 now spins on the interrupt
+  controller (`IME` at 0x04000208 read 3,114 times, `IE` at 0x04000210), i.e. it
+  waits for an IRQ that this harness does not deliver yet.
+- Loop fixture still `1041/1041 digest=0x8A1F12B8` PASS.
