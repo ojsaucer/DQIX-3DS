@@ -1779,3 +1779,20 @@ Nothing external. A hardware run needs the owner to install the current CIA.
   87dfe9482a32cc4ee72ee0df6ed3413ad2ffea42709d33c976ed1e657bcf65ad, read back
   from the card with the same digest: the card took it.
 
+### CTR-347 - The differential runner proves one instruction, not a function (C)
+- Ran the harness this turn:
+  `PATH=build/tmp/py:$PATH bash scripts/check_m2_diff.sh --bank build/bank/reset-both
+  --arm9 build/tmp/extract-usa/arm9/arm9.bin --script tools/m2/scripts/frontier.dqs`
+  (a `python3` -> `py -3` shim was needed; the host has no `python3` on PATH).
+- Output: `step[0]/0x020C9BF8 ... insns=1/1 [executed] PASS`, the same for step[1],
+  then `diff: steps=2 executed=2 ... digest=0x87079B0F result=PASS`.
+- Reading: every script step executes exactly ONE instruction at the entry address
+  (0x020C9BF8). `completion=PASS` therefore means "the one instruction matched the
+  reference", not "the function ran to its return". So the runner cannot yet satisfy
+  correction 5's standard, and no return address or return value exists to report.
+- No coverage change was made: a function is only added when a run needs it, and no
+  run reached past one instruction. Coverage stays 655 functions / 68,336 B.
+- No wait contract was named: the run did not park; it executed two single-instruction
+  windows by script. A parking claim would be invented, so none is made.
+- Correction 4: still no before/after pair, so no cut is claimed.
+
