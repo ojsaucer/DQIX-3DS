@@ -404,6 +404,14 @@ int main(int argc, char** argv)
     // explicitly. This used to be read the other way round from "the
     // frontend never sets NDSArgs::JIT", which was wrong.
     args.JIT = std::nullopt;
+    // DQ_ORACLE_GDB7=<port> arms the ARM7 GDB stub and makes it wait for a
+    // client before the first instruction, so a breakpoint can be set before
+    // the program reaches the address under study. Development only.
+    if (const char* gdbPort = std::getenv("DQ_ORACLE_GDB7"))
+    {
+        args.GDB = GDBArgs{static_cast<u16>(std::atoi(gdbPort)), 0, true, false};
+        std::fprintf(stderr, "[nds_oracle] ARM7 GDB stub on port %s, waiting\n", gdbPort);
+    }
     if (bios7Path)
     {
         std::vector<u8> bios7;
@@ -682,6 +690,19 @@ int main(int argc, char** argv)
             }
             g_nds->SetKeyMask(mask);
             std::fputs("ok\n", stdout);
+        }
+        else if (!std::strcmp(command, "arm7"))
+        {
+            // ARM7 view of the state the native port cannot explain yet:
+            // the registers, WRAMCNT, and the words at the addresses involved.
+            std::printf("arm7 pc=%08X lr=%08X cpsr=%08X wramcnt=%u\n",
+                        g_nds->ARM7.R[15], g_nds->ARM7.R[14], g_nds->ARM7.CPSR,
+                        static_cast<unsigned>(g_nds->ARM7Read32(0x04000244u) >> 24) & 3u);
+            for (u32 addr : {0x037F8000u, 0x037F80C0u, 0x03FFFFFCu, 0x0380918Cu})
+            {
+                std::printf("  [%08X] %08X %08X\n", addr,
+                            g_nds->ARM7Read32(addr), g_nds->ARM7Read32(addr + 4u));
+            }
         }
         else
         {

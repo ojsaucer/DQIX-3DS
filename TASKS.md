@@ -16,6 +16,50 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-301 — Link of the differing value: `arm7.bin` itself, writer not yet named
+- `arm7.bin` literal map around the entry: `[0x100]=023FE904` (IRQ table
+  source), `[0x104]=02380204`, `[0x108]=0380FFFC`, `[0x10C]=037FB4BC` (IRQ
+  handler), `[0x110]=037F8000` (branch target), `[0x114]=FFFF0000` (poison lr).
+- Disassembly `0x02380080`-`0x023800E4`: `0x2380088`-`0x238009C` copies 32
+  bytes to the IRQ table; `0x23800A4`-`0x23800C4` clears the range that
+  `[0x02380204]`'s descriptor gives (`r1=[0x210]=0238021C`, `r2=[0x214]=0238021C`
+  in the file, so the clear is empty there); `0x23800C8` `bl 0x238018C` is the
+  RAM-mirror test; `0x23800CC`-`0x23800D4` writes the IRQ handler pointer;
+  `0x23800D8`-`0x23800E0` jumps to `0x037F8000` through the `0xFFFF0000` the
+  firmware loads into `lr` for the return.
+- **Not yet settled:** which instruction writes `0x037F8000`. The oracle has
+  code there at frame 2 (121,522 ARM7 instructions in), while
+  `[0x03FFFFFC]` is still `0` at that point, so the value arrives early in
+  boot. Next step is a hardware watchpoint on `0x037F8000` in the oracle (the
+  GDB stub implements `Z2`), not another guess.
+
+### CTR-300 — melonDS oracle dump: `0x037F8000` holds real code on the real machine
+- **The oracle now runs headless.** `scripts/m2_oracle.sh` could not build (its
+  core tree was stale and `cmake` resolved to devkitPro's), so
+  `tools/m2/nds_oracle.cpp` was linked by hand against the GDB-enabled core in
+  `build/tmp/melonds-src/build-headless/src/libcore.a`. Two dev-only commands
+  were added to the oracle: `DQ_ORACLE_GDB7=<port>` arms the ARM7 GDB stub
+  (`tools/m2/nds_oracle.cpp:406-414`), and `arm7` prints `pc`, `lr`, `cpsr`,
+  `WRAMCNT` and the words at `0x037F8000`, `0x037F80C0`, `0x03FFFFFC` and
+  `0x0380918C` through `ARM7Read32` (`tools/m2/nds_oracle.cpp:690-703`).
+- **Dump** (`advance 2`, then `arm7`), USA ROM with the owner's `bios7.bin`:
+  - `pc=02380140 lr=023800A4 cpsr=8000001F wramcnt=0`;
+  - `[0x037F8000] = E92D4FF0 E24DDF85` — `push {r4-r11,lr}`, a real
+    prologue;
+  - `[0x037F80C0] = E1500001 1A00001B` — `cmp r0,r1` / `bne`;
+  - `[0x03FFFFFC] = 00000000` at 2 frames, `037FB4BC` from 10 frames on;
+  - `[0x0380918C] = 00000000` (still unregistered at 60 frames).
+- **The value that differs is the memory content.** The oracle's bytes at
+  `0x037F8000` are the ARM7 program's own code: the word pair is byte-for-byte
+  at `arm7.bin` offset `0x21C`. Our port serves `30433001 E0B00000 ...` there.
+- So the program copies its routine to `0x037F8000` before `bx r1`, and in our
+  port that copy does not land where it should. The next step is the copy loop
+  at `0x023800B4`-`0x023800C4` (`str r0,[r1],#4; bcc`): read its source and
+  destination registers, and compare our private RAM at `0x7FC0`-`0x8000` with
+  `arm7.bin[0x21C]` to see whether the block landed shifted or not at all.
+- Nothing was changed for this yet: the fix is in the copy, and guessing it
+  would be the same mistake as before.
+
 ### CTR-299 — melonDS oracle not obtained: its GDB stub never listened
 - Attempted the oracle exactly as asked: melonDS 1.1 at
   `build/tmp/melonds/melonDS.exe`, portable directory
