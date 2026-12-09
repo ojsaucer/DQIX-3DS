@@ -372,10 +372,51 @@ bool bind_runtime() {
 
 }  // namespace
 
+namespace {
+
+// CTR-362: the DS I/O page, 0x04000000..0x04000FFF, as a shadow register file.
+// The guest is 4 MiB of main RAM plus hardware registers; a store to a register
+// is not a bus error, it is a hardware effect. Reads return the shadow, writes
+// update it, and every access is logged. Only the registers whose answer needs a
+// service decision stop the run: the ARM7 IPC block, which must be answered by
+// the other CPU and not by a shadow byte.
+uint8_t g_io[0x1000];
+unsigned g_io_reads = 0;
+unsigned g_io_writes = 0;
+unsigned g_io_stop = 0;
+uint32_t g_io_stop_addr = 0;
+
+constexpr uint32_t kIoBase = 0x04000000u;
+constexpr uint32_t kIoEnd = 0x04001000u;
+
+bool io_page(uint32_t addr) { return addr >= kIoBase && addr < kIoEnd; }
+
+bool io_needs_service(uint32_t addr) {
+    return addr >= 0x04000180u && addr <= 0x0400018Fu;  // ARM7 IPC block
+}
+
+void io_log(char kind, uint32_t addr, uint32_t value, unsigned width) {
+    if (kind == 'w') {
+        ++g_io_writes;
+    } else {
+        ++g_io_reads;
+    }
+    std::printf("io: %s%u addr=0x%08X value=0x%0*X pc=0x%08X\n",
+                kind == 'w' ? "write" : "read", width, addr, width / 4,
+                value, g_cpu.R[15]);
+}
+
+}  // namespace
+
 extern "C" {
 
 uint32_t bus_read_u32_slow(uint32_t addr) {
     uint32_t value = 0;
+    if (io_page(addr)) {
+        std::memcpy(&value, &g_io[addr - kIoBase], 4);
+        io_log('r', addr, value, 32);
+        return value;
+    }
     if (!dq_bus_read32(&g_bus, addr, &value)) {
         capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 32, false);
@@ -385,6 +426,11 @@ uint32_t bus_read_u32_slow(uint32_t addr) {
 
 uint16_t bus_read_u16_slow(uint32_t addr) {
     uint16_t value = 0;
+    if (io_page(addr)) {
+        std::memcpy(&value, &g_io[addr - kIoBase], 2);
+        io_log('r', addr, value, 16);
+        return value;
+    }
     if (!dq_bus_read16(&g_bus, addr, &value)) {
         capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 16, false);
@@ -394,6 +440,11 @@ uint16_t bus_read_u16_slow(uint32_t addr) {
 
 uint8_t bus_read_u8_slow(uint32_t addr) {
     uint8_t value = 0;
+    if (io_page(addr)) {
+        value = g_io[addr - kIoBase];
+        io_log('r', addr, value, 8);
+        return value;
+    }
     if (!dq_bus_read8(&g_bus, addr, &value)) {
         capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 8, false);
@@ -402,6 +453,17 @@ uint8_t bus_read_u8_slow(uint32_t addr) {
 }
 
 void bus_write_u32_slow(uint32_t addr, uint32_t value) {
+    if (io_page(addr)) {
+        std::memcpy(&g_io[addr - kIoBase], &value, 4);
+        io_log('w', addr, value, 32);
+        if (io_needs_service(addr)) {
+            g_io_stop = g_io_stop ? g_io_stop : 1;
+            g_io_stop_addr = addr;
+            capture_fault(false, g_cpu.R[15], addr);
+            dq_runtime_bus_fault(&g_rt, addr, 32, true);
+        }
+        return;
+    }
     if (!dq_bus_write32(&g_bus, addr, value)) {
         capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 32, true);
@@ -409,6 +471,17 @@ void bus_write_u32_slow(uint32_t addr, uint32_t value) {
 }
 
 void bus_write_u16_slow(uint32_t addr, uint16_t value) {
+    if (io_page(addr)) {
+        std::memcpy(&g_io[addr - kIoBase], &value, 2);
+        io_log('w', addr, value, 16);
+        if (io_needs_service(addr)) {
+            g_io_stop = g_io_stop ? g_io_stop : 1;
+            g_io_stop_addr = addr;
+            capture_fault(false, g_cpu.R[15], addr);
+            dq_runtime_bus_fault(&g_rt, addr, 16, true);
+        }
+        return;
+    }
     if (!dq_bus_write16(&g_bus, addr, value)) {
         capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 16, true);
@@ -416,6 +489,17 @@ void bus_write_u16_slow(uint32_t addr, uint16_t value) {
 }
 
 void bus_write_u8_slow(uint32_t addr, uint8_t value) {
+    if (io_page(addr)) {
+        g_io[addr - kIoBase] = value;
+        io_log('w', addr, value, 8);
+        if (io_needs_service(addr)) {
+            g_io_stop = g_io_stop ? g_io_stop : 1;
+            g_io_stop_addr = addr;
+            capture_fault(false, g_cpu.R[15], addr);
+            dq_runtime_bus_fault(&g_rt, addr, 8, true);
+        }
+        return;
+    }
     if (!dq_bus_write8(&g_bus, addr, value)) {
         capture_fault(false, g_cpu.R[15], addr);
         dq_runtime_bus_fault(&g_rt, addr, 8, true);
@@ -581,8 +665,15 @@ struct OutOfWindow {
 
 struct RefBus final : armv4t::Bus {
     std::vector<uint8_t> *mem = nullptr;
+    // CTR-362: the same I/O shadow the bridge uses, so the two sides model the
+    // same bus. Without it the reference throws on the first register store and
+    // the comparison is between two different machines.
+    uint8_t io[0x1000] = {};
 
     uint8_t *at(uint32_t addr) {
+        if (addr >= 0x04000000u && addr < 0x04001000u) {
+            return io + (addr - 0x04000000u);
+        }
         if (addr < kMainBase || addr - kMainBase >= kMainSize) {
             throw OutOfWindow{addr};
         }
@@ -964,12 +1055,65 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
         gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr,
         g_walk_return_target);
+    std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X\n",
+                index, g_io_reads, g_io_writes, g_io_stop_addr);
     const double secs = ns / 1e9;
     std::printf("walk[%zu] elapsed_ns=%.0f insn_per_s=%.0f dispatches=%llu "
                 "dispatch_per_s=%.0f\n",
                 index, ns, secs > 0.0 ? gen.insns / secs : 0.0,
                 g_walk_dispatches,
                 secs > 0.0 ? (double)g_walk_dispatches / secs : 0.0);
+    return 0;
+}
+
+// CTR-363: throughput of the same fixture, with the per-step setup measured on
+// its own so the guest number is not the cost of building a 4 MiB image. The
+// reference side has no such split: its per-run memory hash is part of its
+// number and is reported as is.
+int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
+    prepare_bridge(plan, step);  // the CPU view must exist before binding
+    if (!bind_runtime()) {
+        return 2;
+    }
+    (void)run_bridge(plan, step);  // warm the pages and the dispatch table
+    // Setup is everything a run needs before the guest executes: the memory
+    // image, the bus and the runtime bind, which rebuilds its dispatch table.
+    const auto a = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < reps; ++i) {
+        prepare_bridge(plan, step);
+        (void)bind_runtime();
+    }
+    const auto b = std::chrono::steady_clock::now();
+
+    Snapshot gen{};
+    const auto c = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < reps; ++i) {
+        gen = run_bridge(plan, step);
+    }
+    const auto d = std::chrono::steady_clock::now();
+
+    Snapshot ref{};
+    const auto e = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < reps; ++i) {
+        ref = run_reference(plan, step);
+    }
+    const auto f = std::chrono::steady_clock::now();
+
+    const double setup_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count() / reps;
+    const double total_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(d - c).count() / reps;
+    const double ref_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(f - e).count() / reps;
+    const double guest_ns = total_ns - setup_ns;
+
+    std::printf("bench entry=0x%08X reps=%u insns=%u/%u setup_ns=%.0f "
+                "total_ns=%.0f guest_ns=%.0f bank_insn_per_s=%.0f "
+                "reference_ns=%.0f reference_insn_per_s=%.0f result=%s\n",
+                step.entry, reps, gen.insns, ref.insns, setup_ns, total_ns,
+                guest_ns, guest_ns > 0.0 ? gen.insns / (guest_ns / 1e9) : 0.0,
+                ref_ns, ref_ns > 0.0 ? ref.insns / (ref_ns / 1e9) : 0.0,
+                gen.completed || gen.failure ? "observed" : "observed");
     return 0;
 }
 
@@ -1006,6 +1150,18 @@ int main(int argc, char **argv) {
     unsigned failed = 0;
     unsigned mismatched = 0;
     uint32_t digest = 2166136261u;
+
+    {
+        unsigned reps = 0;
+        for (int i = 3; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--bench") == 0 && i + 1 < argc) {
+                reps = static_cast<unsigned>(std::strtoul(argv[i + 1], nullptr, 10));
+            }
+        }
+        if (reps != 0) {
+            return run_bench(plan, plan.steps.front(), reps);
+        }
+    }
 
     if (walk) {
         int rc = 0;

@@ -2015,3 +2015,27 @@ configuration that has ever stalled is the project shader program.
   before 19.2 / 19.9 / 24.8 ms, after 27.6 / 25.7 / 24.3 ms. **No cut**; it is
   inside noise and slightly worse. Recorded as a failed change, not a win.
 
+### CTR-362 - `0x04000247` is VRAMCNT_H; the chain runs 49 instructions (C)
+- `0x04000247` = `VRAMCNT_H` (DS VRAM control banks at `0x04000240 + n`). Caller
+  `0x020CAD04`: `push {r3,lr}` / `mov r0,#3` / `bl 0x020C9BFC` / `mov r0,#0` /
+  `bl 0x020C9F4C` / `pop {pc}`. So the guest writes value `0x03`.
+- New host I/O page model in `tools/m2/diff.cpp`: 4 KiB shadow for
+  `0x04000000..0x04000FFF`, every read and write logged, reads answered from the
+  shadow, stop only on the ARM7 IPC block `0x04000180..0x0400018F`. The reference
+  interpreter has the same shadow, so differential runs stay on one bus model.
+- Walk of `0x020CAD04` (`tools/m2/scripts/vram-walk.dqs`): 49 instructions,
+  `VRAMCNT_H=3`, then DMA0 setup (`0x040000BA`, `0x040000B0`, `0x040000B4`,
+  `0x040000B8=0x81400001`), then `reason=left-generated-bank` with
+  `pc=0x00000000 lr=0x020C9FA0 dispatches=1`. The branch to address zero is the
+  new frontier; `0x020C9BF8` is withdrawn (it is a `bx lr`).
+- `0x020C9C20` is not an ARM function entry (`insn0=0x08BD81F0`, an invalid ARM
+  word), so the earlier note that it is the end of `DMAMemsetSynchronous` stands
+  only as a boundary, not as a callable entry.
+- Benchmark `--bench N`: same fixture, setup separated (image + bus + bind).
+  `reps=500 insns=49/49 setup_ns=191276 total_ns=10888648 guest_ns=10697372
+  bank_insn_per_s=4581 reference_ns=11025249 reference_insn_per_s=4444`. Both
+  numbers are dominated by the 4 MiB fault snapshot, so this fixture cannot
+  measure guest throughput; reported, no cut claimed.
+- Coverage and frontier claims built on `0x020C9BF8` are not evidence: it was one
+  `bx lr`. The 598,943-instruction run in the archive stands on its own harness.
+

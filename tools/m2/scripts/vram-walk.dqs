@@ -1,0 +1,13 @@
+# The VRAMCNT_H chain (CTR-362).
+#
+# 0x020CAD04 is the function that calls 0x020C9BFC, the byte store helper whose
+# literal is 0x04000247 (VRAMCNT_H, DS VRAM control bank H):
+#   push {r3,lr} / mov r0,#3 / bl 0x020C9BFC / mov r0,#0 / bl ... / pop {pc}
+# So the guest writes the value 3 there. With the I/O shadow in the harness the
+# store no longer stops the run, and this walk reports how far the chain gets.
+limit 4000
+entry 0x020CAD04
+r0 0x00000000
+r13 0x022FFF00
+r14 0xDEADBEEF
+step

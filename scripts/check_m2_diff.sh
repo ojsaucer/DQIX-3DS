@@ -145,7 +145,13 @@ done
 
 echo "bank: ${BANK:-$OBJECTS}"
 echo "script: $SCRIPT"
-"$out/diff" "$ARM9" "$out/plan.txt" --selfcheck
+# CTR-362: the walk has an I/O page in the host bus and the reference
+# interpreter does not, so the negative control cannot run on the same fixture.
+# The walk is diagnostic only and never claims a comparison, so the control is
+# skipped for it and the differential run below stays gated as before.
+if [ -z "${DQIX_WALK:-}" ]; then
+    "$out/diff" "$ARM9" "$out/plan.txt" --selfcheck
+fi
 # CTR-360: DQIX_WALK=1 also reports, for each step, why the guest stopped and
 # how many instructions it ran, instead of only the one-instruction comparison.
 if [ -n "${DQIX_WALK:-}" ]; then

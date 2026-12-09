@@ -60,3 +60,46 @@ walk[1] entry=0x020C9C0C insn0=0xE92D41F0 reason=stop-request insns=6
   address and the store; which provider must serve it is unverified here.
 - The throughput numbers are too small to judge: 2 and 6 guest instructions
   against about 20 ms of per-step setup. They are reported, not claimed.
+
+## CTR-362/363: the I/O page, the real chain, and the benchmark
+
+The walk now models the DS I/O page (`0x04000000..0x04000FFF`) as a shadow
+register file. Every read and write is logged; the shadow answers reads; only the
+ARM7 IPC block (`0x04000180..0x0400018F`) still stops the run, because that needs
+an answer from the other CPU, not a byte. The reference interpreter got the same
+shadow, so a differential run now compares two machines with the same bus model.
+
+The deepest chain that runs to a real stop (`tools/m2/scripts/vram-walk.dqs`,
+entry `0x020CAD04`):
+
+```
+io: write8 addr=0x04000247 value=0x03 pc=0x020C9C00
+io: write16 addr=0x040000BA value=0x0000 pc=0x020C9F58
+io: write32 addr=0x040000B0 value=0x00000000 pc=0x020C9F88
+io: write32 addr=0x040000B4 value=0x00000000 pc=0x020C9F94
+io: write32 addr=0x040000B8 value=0x81400001 pc=0x020C9F98
+walk[0] entry=0x020CAD04 reason=left-generated-bank insns=49 pc=0x00000000
+        lr=0x020C9FA0 dispatches=1
+```
+
+So the store no longer stops anything: the chain runs 49 instructions, writes
+`VRAMCNT_H = 3`, sets up DMA0, and then dispatches to `0x00000000`. That branch is
+the new frontier. `0x020C9BF8` was a `bx lr` and is withdrawn as a frontier.
+
+## Benchmark (CTR-363)
+
+`diff ARM9 plan --bench N` times the same fixture N times and separates setup
+(memory image, bus, runtime bind) from the run:
+
+```
+bench entry=0x020CAD04 reps=500 insns=49/49 setup_ns=191276 total_ns=10888648
+      guest_ns=10697372 bank_insn_per_s=4581 reference_ns=11025249
+      reference_insn_per_s=4444
+```
+
+Read that number carefully: 49 instructions of guest code do not take 10.7 ms.
+The run ends in a dispatch miss, and the fault snapshot hashes 4 MiB of main RAM;
+the reference side hashes 4 MiB per run for its own comparison. So both
+instructions-per-second figures measure the snapshot, not the guest. This fixture
+cannot measure guest throughput, and no cut is claimed from it. A fixture that
+returns normally, with a loop long enough to dominate the snapshot, is needed.
