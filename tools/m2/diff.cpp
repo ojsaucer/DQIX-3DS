@@ -380,6 +380,20 @@ namespace {
 // update it, and every access is logged. Only the registers whose answer needs a
 // service decision stop the run: the ARM7 IPC block, which must be answered by
 // the other CPU and not by a shadow byte.
+// CTR-364: DMA channels 0..3. A write to a channel's control half-word with the
+// enable bit set performs the transfer the control word describes: source and
+// destination control bits choose increment, decrement or fixed, bit 10 chooses
+// 32-bit units, and CNT_L holds the unit count (0 means the maximum).
+struct DmaChannel {
+    uint32_t sad;
+    uint32_t dad;
+    uint32_t cnt_l;
+    uint32_t cnt_h;
+    bool busy;
+    bool done;
+};
+DmaChannel g_dma[4];
+
 uint8_t g_io[0x1000];
 unsigned g_io_reads = 0;
 unsigned g_io_writes = 0;
@@ -393,6 +407,99 @@ bool io_page(uint32_t addr) { return addr >= kIoBase && addr < kIoEnd; }
 
 bool io_needs_service(uint32_t addr) {
     return addr >= 0x04000180u && addr <= 0x0400018Fu;  // ARM7 IPC block
+}
+
+// Physical access for a DMA transfer: the I/O shadow, then main RAM.
+bool io_backed(uint32_t addr) {
+    return io_page(addr) || (addr >= kMainBase && addr - kMainBase < kMainSize);
+}
+
+uint8_t io_read_byte(uint32_t addr) {
+    if (io_page(addr)) {
+        return g_io[addr - kIoBase];
+    }
+    return g_ram[addr - kMainBase];
+}
+
+void io_write_byte(uint32_t addr, uint8_t value) {
+    if (io_page(addr)) {
+        g_io[addr - kIoBase] = value;
+    } else {
+        g_ram[addr - kMainBase] = value;
+    }
+}
+
+// CTR-364: run one DMA channel and log exactly what moved.
+void io_dma_start(unsigned ch) {
+    DmaChannel &c = g_dma[ch];
+    const unsigned width = (c.cnt_h & (1u << 10)) != 0 ? 32u : 16u;
+    const unsigned unit_bytes = width / 8u;
+    unsigned units = c.cnt_l & 0x1FFFu;
+    if (units == 0) {
+        units = width == 32u ? 0x10000u : 0x4000u;
+    }
+    const int src_step = (c.cnt_h >> 7) & 3u;
+    const int dst_step = (c.cnt_h >> 5) & 3u;
+    c.busy = true;
+    unsigned copied = 0;
+    uint32_t sad = c.sad;
+    uint32_t dad = c.dad;
+    for (unsigned i = 0; i < units; ++i) {
+        bool ok = true;
+        for (unsigned b = 0; b < unit_bytes; ++b) {
+            if (!io_backed(sad + b) || !io_backed(dad + b)) {
+                ok = false;
+            }
+        }
+        if (!ok) {
+            break;
+        }
+        for (unsigned b = 0; b < unit_bytes; ++b) {
+            io_write_byte(dad + b, io_read_byte(sad + b));
+        }
+        ++copied;
+        sad += src_step == 1 ? -unit_bytes : (src_step == 0 ? unit_bytes : 0);
+        dad += dst_step == 1 ? -unit_bytes : (dst_step == 0 ? unit_bytes : 0);
+    }
+    c.busy = false;
+    c.done = true;
+    std::printf("dma: ch=%u sad=0x%08X dad=0x%08X units=%u width=%u "
+                "src_step=%d dst_step=%d copied_units=%u copied_bytes=%u\n",
+                ch, c.sad, c.dad, units, width, src_step, dst_step, copied,
+                copied * unit_bytes);
+}
+
+void io_dma_write(uint32_t addr, uint32_t value, unsigned width_bits) {
+    for (unsigned ch = 0; ch < 4; ++ch) {
+        const uint32_t base = 0x040000B0u + ch * 12u;
+        if (addr < base || addr + width_bits / 8u > base + 12u) {
+            continue;
+        }
+        const uint32_t off = addr - base;
+        if (off == 0 && width_bits == 32) {
+            g_dma[ch].sad = value;
+        } else if (off == 4 && width_bits == 32) {
+            g_dma[ch].dad = value;
+        } else if (off == 8 && width_bits == 32) {
+            g_dma[ch].cnt_l = value & 0xFFFFu;
+            g_dma[ch].cnt_h = value >> 16;
+            if ((g_dma[ch].cnt_h & (1u << 15)) != 0) {
+                io_dma_start(ch);
+            }
+        } else if (off == 0) {
+            g_dma[ch].sad = value;
+        } else if (off == 4) {
+            g_dma[ch].dad = value;
+        } else if (off == 2) {
+            g_dma[ch].cnt_l = value;
+        } else if (off == 6) {
+            g_dma[ch].cnt_h = value;
+            if ((value & (1u << 15)) != 0) {
+                io_dma_start(ch);
+            }
+        }
+        return;
+    }
 }
 
 void io_log(char kind, uint32_t addr, uint32_t value, unsigned width) {
@@ -456,6 +563,7 @@ void bus_write_u32_slow(uint32_t addr, uint32_t value) {
     if (io_page(addr)) {
         std::memcpy(&g_io[addr - kIoBase], &value, 4);
         io_log('w', addr, value, 32);
+        io_dma_write(addr, value, 32);
         if (io_needs_service(addr)) {
             g_io_stop = g_io_stop ? g_io_stop : 1;
             g_io_stop_addr = addr;
@@ -474,6 +582,7 @@ void bus_write_u16_slow(uint32_t addr, uint16_t value) {
     if (io_page(addr)) {
         std::memcpy(&g_io[addr - kIoBase], &value, 2);
         io_log('w', addr, value, 16);
+        io_dma_write(addr, value, 16);
         if (io_needs_service(addr)) {
             g_io_stop = g_io_stop ? g_io_stop : 1;
             g_io_stop_addr = addr;
@@ -492,6 +601,7 @@ void bus_write_u8_slow(uint32_t addr, uint8_t value) {
     if (io_page(addr)) {
         g_io[addr - kIoBase] = value;
         io_log('w', addr, value, 8);
+        io_dma_write(addr, value, 8);
         if (io_needs_service(addr)) {
             g_io_stop = g_io_stop ? g_io_stop : 1;
             g_io_stop_addr = addr;
@@ -515,6 +625,17 @@ static bool is_stop_pc(uint32_t pc) {
 // is the address the earlier scripted runs never reached: every step stopped
 // after one instruction at the entry address.
 static bool g_walk_active = false;
+// CTR-364: the last four dispatch requests, with the instruction that made them,
+// so a stop names the branch instead of only its target.
+static uint32_t g_trace_from[4] = {0, 0, 0, 0};
+static uint32_t g_trace_to[4] = {0, 0, 0, 0};
+static unsigned g_trace_n = 0;
+
+static void trace_dispatch(uint32_t pc) {
+    g_trace_from[g_trace_n & 3u] = g_cpu.R[15];
+    g_trace_to[g_trace_n & 3u] = pc;
+    ++g_trace_n;
+}
 static uint32_t g_walk_return_pc = 0;
 static bool g_walk_returned = false;
 static uint32_t g_walk_return_target = 0;
@@ -543,6 +664,7 @@ static void capture_if_unresolved(uint32_t pc) {
 }
 
 void runtime_dispatch(uint32_t pc) {
+    trace_dispatch(pc);
     if (is_stop_pc(pc)) {
         dq_runtime_request_stop(&g_rt);
         return;
@@ -555,6 +677,7 @@ void runtime_dispatch(uint32_t pc) {
 }
 
 void runtime_dispatch_with_exchange(uint32_t pc) {
+    trace_dispatch(pc);
     if (is_stop_pc(pc)) {
         dq_runtime_request_stop(&g_rt);
         return;
@@ -1055,8 +1178,14 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
         gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr,
         g_walk_return_target);
-    std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X\n",
-                index, g_io_reads, g_io_writes, g_io_stop_addr);
+    std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
+                "trace_n=%u\n",
+                index, g_io_reads, g_io_writes, g_io_stop_addr, g_trace_n);
+    for (unsigned t = 0; t < 4 && t < g_trace_n; ++t) {
+        const unsigned slot = (g_trace_n - 1u - t) & 3u;
+        std::printf("walk[%zu] trace[%u] from=0x%08X to=0x%08X\n", index, t,
+                    g_trace_from[slot], g_trace_to[slot]);
+    }
     const double secs = ns / 1e9;
     std::printf("walk[%zu] elapsed_ns=%.0f insn_per_s=%.0f dispatches=%llu "
                 "dispatch_per_s=%.0f\n",

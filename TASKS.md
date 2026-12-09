@@ -2039,3 +2039,23 @@ configuration that has ever stalled is the project shader program.
 - Coverage and frontier claims built on `0x020C9BF8` are not evidence: it was one
   `bx lr`. The 598,943-instruction run in the archive stands on its own harness.
 
+### CTR-364 - DMA0 runs in the I/O model; the zero branch is still unnamed (C)
+- I/O model: DMA channels 0..3 execute on the control write (`CNT_H` bit 15),
+  with source/destination increment, decrement or fixed, 16/32-bit units and
+  `CNT_L` units (`0` = maximum). Every transfer is logged.
+- `0x020CAD04` chain: `dma: ch=0 sad=0x00000000 dad=0x00000000 units=1 width=16
+  src_step=2 dst_step=2 copied_units=0 copied_bytes=0` - a one-unit copy from 0 to
+  0, both fixed, both outside main RAM and the I/O page, so nothing moved.
+- `0x020C9710` is the CPSR mask helper (`mrs`/`bic`/`orr`/`msr cpsr_c`/`bx lr`) and
+  IS in the dispatch table (15,670 entries), so the zero branch is not a missing
+  function.
+- Dispatch trace shows `from=0x00000000 to=0x00000000`: the request arrives with
+  the PC already zero and the runtime path does not carry the caller. **The
+  branching instruction is not named.** Next change: record the link slot and
+  caller PC in `runtime_link_call`/`runtime_link_branch`.
+- Chain still stops at 49 instructions, `reason=left-generated-bank`,
+  `pc=0x00000000`. No loop and no wait reached, so item 4 (a benchmark function
+  with a backward branch) was not found: `0x020C9BF8` = `0xE12FFF1E` (`bx lr`),
+  `0x020C9C20` = `0x08BD81F0` (not a valid ARM word), `0x020CAD04` = `0xE3A00003`
+  (`mov r0,#3`) which ends in the dispatch above.
+

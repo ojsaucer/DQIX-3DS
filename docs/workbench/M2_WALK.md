@@ -103,3 +103,32 @@ the reference side hashes 4 MiB per run for its own comparison. So both
 instructions-per-second figures measure the snapshot, not the guest. This fixture
 cannot measure guest throughput, and no cut is claimed from it. A fixture that
 returns normally, with a loop long enough to dominate the snapshot, is needed.
+
+## CTR-364: DMA0 is real, and the branch to zero is not a missing function
+
+The I/O model now runs DMA channel 0..3 transfers. A write to a channel's control
+half-word with the enable bit performs the move the control word describes:
+source and destination control choose increment, decrement or fixed, bit 10
+chooses 32-bit units, `CNT_L` holds the unit count (`0` means the maximum).
+Observed on the `0x020CAD04` chain:
+
+```
+dma: ch=0 sad=0x00000000 dad=0x00000000 units=1 width=16 src_step=2 dst_step=2
+     copied_units=0 copied_bytes=0
+```
+
+So the guest programs DMA0 to copy **one 16-bit unit from `0x00000000` to
+`0x00000000`**, with source and destination both fixed. Both addresses are
+outside main RAM and outside the I/O page, so nothing was copied: the transfer is
+a no-op write into the vector area. The channel is marked busy and then done.
+
+The branch to zero: `0x020C9F90` loads the control word `0x81400001` from
+`0x020C9FA4`, `0x020C9F9C` calls `0x020C9710` (the CPSR mask helper:
+`mrs`/`bic`/`orr`/`msr cpsr_c`/`bx lr`), and `0x020C9FA0` is `pop {r4,pc}`.
+`0x020C9710` **is** in the dispatch table (15,670 entries), so the stop is not a
+missing function. The dispatch trace reports `from=0x00000000 to=0x00000000`,
+which means the request arrived with the PC already zero and the runtime's
+dispatch path does not carry the calling address. **The instruction that made the
+branch is therefore not named by this run.** Naming it needs the link-slot path
+(`runtime_link_call`/`runtime_link_branch`) to record the slot and the caller,
+which is the next change and is not claimed here.
