@@ -186,6 +186,11 @@ typedef struct dq_game_runtime_step_info {
     uint32_t vector;
     bool executed;
     bool vector_unbanked;
+    /* The guest's PC is in neither bank on this step, so nothing ran. Until
+     * CTR-271 this was silent: a run that stopped after a few slices looked
+     * exactly like one that was still working, with `fault: none` and a PC in
+     * the report but no reason for it. */
+    bool uncovered;
     uint32_t insns;
     uint32_t cycles;
 } dq_game_runtime_step_info;

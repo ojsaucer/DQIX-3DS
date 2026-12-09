@@ -450,6 +450,7 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
         out->vector = 0u;
         out->executed = false;
         out->vector_unbanked = false;
+        out->uncovered = false;
         out->insns = 0u;
         out->cycles = 0u;
     }
@@ -507,6 +508,13 @@ bool dq_game_runtime_step(uint32_t guest_cycles, dq_game_runtime_step_info *out)
     }
     if (out) {
         out->cycles = advanced;
+        /* Nothing ran because no bank owns this PC. Named instead of silent
+         * (CTR-271): an IRQ-mode stop says `vector_unbanked`, a normal stop
+         * says `uncovered`, and a step that ran a slice says neither. */
+        if (!covered && guest_cycles != 0u &&
+            (cpu->cpsr & DQ_CPSR_MODE_MASK) != (uint32_t)DQ_CPU_MODE_IRQ) {
+            out->uncovered = true;
+        }
     }
 
     /* 2. Advance guest time by what elapsed, then 3. the delivery point. CPSR

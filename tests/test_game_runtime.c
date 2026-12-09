@@ -812,6 +812,27 @@ TEST_CASE(test_game_runtime_irq_vector_and_return) {
     CHECK(info.vector_unbanked);
     CHECK_EQ_INT(cpu->r[15], kTestIrqHandler);
 
+    /* A normal-mode stop where no bank owns the PC is named as well (CTR-271).
+     * Before this the run could stop here and still report `fault: none` with
+     * no reason, which read like an idle loop. */
+    dq_guest_irq_write_ime(&io->irq, 0u); /* keep IRQ delivery out of it */
+    /* The previous block left the CPU in IRQ mode on purpose; the flag under
+     * test is the normal-mode one, so restore the interrupted CPSR. */
+    CHECK(dq_cpu_set_cpsr(cpu, supervisor_cpsr));
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x020FF000u));
+    dq_game_runtime_step_info blind = {0};
+    CHECK(dq_game_runtime_step(16u, &blind));
+    CHECK(!blind.executed);
+    CHECK(blind.uncovered);
+    CHECK(!blind.vector_unbanked);
+    CHECK_EQ_INT(blind.insns, 0u);
+
+    /* A covered step clears it: the flag says "nothing ran because of
+     * coverage", not "nothing ran". */
+    CHECK(dq_cpu_set_reg(cpu, 15u, 0x02000200u));
+    CHECK(dq_game_runtime_step(0u, &blind));
+    CHECK(!blind.uncovered);
+
     CHECK(dq_game_runtime_unregister_bank());
 }
 

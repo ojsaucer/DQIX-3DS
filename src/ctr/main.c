@@ -413,6 +413,7 @@ int main(int argc, char **argv) {
     uint32_t frames = 0;
     uint32_t frames_drawn = 0;
     uint32_t guest_steps = 0;
+    uint32_t guest_uncovered = 0;
     uint32_t guest_executed = 0;
     uint32_t guest_insns = 0;
     uint32_t guest_irq_entries = 0;
@@ -462,6 +463,9 @@ int main(int argc, char **argv) {
                     if (step_info.executed) {
                         guest_executed++;
                     }
+                    if (step_info.uncovered) {
+                        guest_uncovered++;
+                    }
                     guest_insns += step_info.insns;
                     if (step_info.delivered) {
                         guest_irq_entries++;
@@ -499,9 +503,10 @@ int main(int argc, char **argv) {
     /* `irq_last` is the entry's own verdict: with an IRQ pending and refused,
      * this says whether IME, IE, CPSR.I, the handler word or the IRQ stack was
      * the reason, instead of leaving the count alone and unexplained. */
-    printf("guest   steps=%u executed=%u insns=%u irq=%u irq_last=%s bank=%s\n",
+    printf("guest   steps=%u executed=%u uncovered=%u insns=%u irq=%u irq_last=%s bank=%s\n",
            (unsigned)guest_steps, (unsigned)guest_executed,
-           (unsigned)guest_insns, (unsigned)guest_irq_entries,
+           (unsigned)guest_uncovered, (unsigned)guest_insns,
+           (unsigned)guest_irq_entries,
            dq_game_runtime_irq_refusal_reason(),
            bank_id != NULL ? bank_id : "none");
 
@@ -573,6 +578,7 @@ int main(int argc, char **argv) {
     guest_report.irq_entries = guest_irq_entries;
     guest_report.slice_us =
         (uint32_t)((guest_ticks * 1000ull) / env.ticks_per_ms);
+    guest_report.uncovered = guest_uncovered;
     /* Every registered bank with the dispatches it answered, read from the
      * runtime's own counters after the run (CTR-203). */
     static dq_report_bank s_banks[DQ_RUNTIME_MAX_BANKS];

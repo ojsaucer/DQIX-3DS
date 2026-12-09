@@ -82,6 +82,10 @@ typedef struct dq_report_guest {
     uint32_t dispatches;
     uint32_t irq_entries;
     uint32_t slice_us;  /* wall time the loop spent inside bank slices */
+    /* Steps that found the guest PC in no bank, so nothing ran. A run that
+     * stops after a few slices shows this climbing instead of looking idle
+     * (CTR-271). */
+    uint32_t uncovered;
     /* Optional: every registered bank and its hit count, in registration
      * order. NULL keeps the document byte-identical to a one-bank run that
      * did not ask for the array. */

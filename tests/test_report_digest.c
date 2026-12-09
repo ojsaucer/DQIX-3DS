@@ -344,13 +344,15 @@ TEST_CASE(test_report_guest_object) {
     guest.dispatches = 0u;
     guest.irq_entries = 0u;
     guest.slice_us = 0u;
+    guest.uncovered = 0u;
     report.guest = &guest;
     char buffer[4096];
     CHECK(dq_report_write(buffer, sizeof buffer, &report));
     CHECK(strstr(buffer, "\"guest\":{\"bank\":\"ctr016-wide\",\"pc\":33556480,"
                          "\"mode\":\"arm\",\"fault\":\"none\",\"fault_pc\":0,"
                          "\"steps\":600,\"executed\":0,\"insns\":0,"
-                         "\"dispatches\":0,\"irq\":0,\"slice_us\":0}") != NULL);
+                         "\"dispatches\":0,\"irq\":0,\"slice_us\":0,"
+                         "\"uncovered\":0}") != NULL);
     CHECK(strchr(buffer, '{') == buffer);
     CHECK(buffer[strlen(buffer) - 1u] == '}');
 
@@ -363,11 +365,12 @@ TEST_CASE(test_report_guest_object) {
     guest.insns = 385648u;
     guest.dispatches = 2411u;
     guest.slice_us = 200497u;
+    guest.uncovered = 3u;
     CHECK(dq_report_write(buffer, sizeof buffer, &report));
     CHECK(strstr(buffer, "\"pc\":33527508,\"mode\":\"arm\","
                          "\"fault\":\"dispatch\",\"fault_pc\":33527508,") != NULL);
     CHECK(strstr(buffer, "\"insns\":385648,\"dispatches\":2411,\"irq\":0,"
-                         "\"slice_us\":200497}") != NULL);
+                         "\"slice_us\":200497,\"uncovered\":3}") != NULL);
 
     /* Per-bank hit counts: a linked table with 0 hits did not execute, so
      * the document names which banks actually answered (CTR-203). */

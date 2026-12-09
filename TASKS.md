@@ -16,6 +16,31 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-271 — The report now names a stop no bank can run, and the guest goes further
+- Owner: runtime report + bank loop. Status: **verified-host** and
+  **verified-emulator**; hardware run pending.
+- **The premise "the slice ends" was wrong.** The guest ran 25 of 604 steps
+  because `dq_game_runtime_step` only executes when the bank owns the current
+  PC, and a PC no bank owned executed nothing *without saying so*: the report
+  showed `fault: none`, a PC and 25 steps, which reads exactly like an idle
+  loop. The PC in the last report, `0x020D0F74`, is
+  `_Z24CartridgeReadContextLoopv` (`CartridgeReadContextLoop`, 0x50 B) in the
+  decomp symbols — a real function start the bank did not have.
+- **New `guest.uncovered` in the report:** `dq_game_runtime_step_info` carries
+  `uncovered`, set when a step had a PC in no bank (the IRQ case keeps its own
+  `vector_unbanked` name), counted in the frame loop and written next to
+  `slice_us`. The console print line gained `uncovered=`.
+- **The frontier is banked:** `seed_batch --from 0x020D0F74` added that function
+  (0x50 B, the walk found no direct callees). Emit: 648 ARM9 functions,
+  **62,740 B = 6.306%**; with ITCM **68,336 B = 6.869%**.
+- The per-step cap (`DQ_GUEST_MAX_SLICE_INSNS`, 16,384) is not what stops the
+  run: it binds per step (ported to ≈16.1k instructions per executed step), and
+  raising it would only make each frame heavier, not reach further. Coverage is
+  what reaches further, so that is where the work went.
+- Host suite 276,887 checks, 0 failures, including a case that stops at
+  `0x020FF000` with no bank and requires `uncovered`, and one that proves the
+  flag clears on a covered step.
+
 ### CTR-270 — The smoke entry is banked, and the path now runs to its return
 - Owner: bank loop. Status: **verified-hardware** (report `083b345-dirty`,
   collected 18:26).

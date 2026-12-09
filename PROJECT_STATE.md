@@ -14,9 +14,10 @@ the hosted workspace (see "What exists").
 
 The single status line for the bank loop; everything else here is history.
 
-- **Shipped bank:** 647 ARM9 functions, **62,660 B = 6.298%** of the 994,912 B
+- **Shipped bank:** 648 ARM9 functions, **62,740 B = 6.306%** of the 994,912 B
   window, plus the ITCM bank's 38 functions / 5,596 B = 0.562%, together
-  **68,256 B = 6.861%**. CTR-270 added `func_0208d9e8` and
+  **68,336 B = 6.869%**. CTR-271 banked `CartridgeReadContextLoop`
+  (`0x020D0F74`), the PC the earlier runs stopped on. CTR-270 added `func_0208d9e8` and
   `func_0208d994` (the smoke entry that faulted on hardware before any
   instruction); Azahar and then the console run that path to its return, 46
   instructions, `fault_pc 0xFFFF0000`.
@@ -64,7 +65,9 @@ The single status line for the bank loop; everything else here is history.
   2026-12-08 18:17, the icon-and-banner build): presentation `pass`, 600 frames,
   3 missed, mean 17,488 µs, max 367,578 µs. Guest `itcm-reset`, `pc 0x020D0F74`, **no fault**, 25 step
   slices / 403,215 instructions / **2,376 dispatches** (`itcm-reset: 397`,
-  `arm9-reset: 1,978`) in an 853,943 µs slice, `irq 0`. The previous report
+  `arm9-reset: 1,978`) in an 853,943 µs slice, `irq 0`. The guest ran only 25
+  of 604 steps because its PC left the bank; `guest.uncovered` now counts those
+  steps instead of hiding them (CTR-271). The previous report
   (`dcc36de`) had 653 dispatches and stopped at `0x020CD5D4`, so the widened
   bank runs about 3.6x the dispatches to the same stop point with no fault. The
   smoke entry `0x0208D9E8` still faults with `dispatch` before any instruction

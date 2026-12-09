@@ -3375,6 +3375,13 @@
       "reason": "init closure from func_020c8368 (degree-1 tail); 1 caller(s), 0 callee(s)"
     },
     {
+      "name": "_Z24CartridgeReadContextLoopv",
+      "addr": 34410356,
+      "size": 80,
+      "mode": "arm",
+      "reason": "guest stop PC from the 083b345 hardware report: CartridgeReadContextLoop, no bank owns it: reached from the 0x020d0f74 frontier by a depth-3 branch walk (CTR-253)"
+    },
+    {
       "name": "func_020d0fc4",
       "addr": 34410436,
       "size": 340,
