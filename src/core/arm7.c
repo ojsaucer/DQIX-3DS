@@ -158,13 +158,9 @@ bool dq_arm7_init(dq_arm7 *a7, const void *bios, uint32_t bios_size,
     if (!dq_bus_init(&a7->bus, a7->ram, sizeof a7->ram, DQ_ARM7_RAM_BASE)) {
         return false;
     }
-    /* The NDS header names 0x02380000 as the ARM7 entry; the BIOS copies the
-     * image there before the ARM7 program runs, so both addresses must be the
-     * same 64 KiB. */
-    if (!dq_bus_attach_ram_alias(&a7->bus, DQ_ARM7_RAM_ALIAS,
-                                 DQ_ARM7_RAM_SIZE, 0u)) {
-        return false;
-    }
+    /* 0x02380000 is main RAM, not the private 64 KiB: crt0 zero-fills
+     * 0x03800000..0x0380FF00 while running from 0x02380000, so the two must
+     * not be the same bytes. The caller attaches main RAM separately. */
     if (bios_size > 0u) {
         /* A RAM window is the only bus view without a device behind it; the
          * BIOS is treated as read-only by convention (nothing writes here). */
@@ -236,6 +232,51 @@ void dq_arm7_run_cycles(dq_arm7 *a7, uint32_t cycles) {
         }
         a7->cycles++;
     }
+}
+
+static uint32_t arm7_main_read(void *context, uint32_t address,
+                               unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    const uint32_t mask = a7->main_ram_size - 1u;
+    const uint32_t offset = (address - DQ_ARM7_MAIN_RAM_BASE) & mask;
+    uint32_t value = 0u;
+    for (unsigned i = 0u; i < width; ++i) {
+        value |= (uint32_t)((const uint8_t *)a7->main_ram)[(offset + i) & mask]
+                 << (8u * i);
+    }
+    return value;
+}
+
+static void arm7_main_write(void *context, uint32_t address, uint32_t value,
+                            unsigned width) {
+    dq_arm7 *a7 = (dq_arm7 *)context;
+    const uint32_t mask = a7->main_ram_size - 1u;
+    const uint32_t offset = (address - DQ_ARM7_MAIN_RAM_BASE) & mask;
+    for (unsigned i = 0u; i < width; ++i) {
+        ((uint8_t *)a7->main_ram)[(offset + i) & mask] =
+            (uint8_t)(value >> (8u * i));
+    }
+}
+
+bool dq_arm7_attach_main_ram(dq_arm7 *a7, void *ram, uint32_t size) {
+    if (a7 == NULL || ram == NULL || size == 0u ||
+        (size & (size - 1u)) != 0u) {
+        return false;
+    }
+    /* melonDS ARM7Write32 (src/NDS.cpp:2641-2648) maps 0x02000000-0x027FFFFF
+     * onto main RAM masked by its size; the ARM7 crt0 copies its IRQ table to
+     * 0x027FFA80, which is that mirror. */
+    const dq_bus_io_region region = {DQ_ARM7_MAIN_RAM_BASE, 0x00800000u,
+                                     arm7_main_read, arm7_main_write, a7};
+    a7->main_ram = ram;
+    a7->main_ram_size = size;
+    if (!dq_bus_attach_io(&a7->bus, &region)) {
+        return false;
+    }
+    /* The program can live anywhere in that window: put the PC where the
+     * caller asked, in main RAM. */
+    a7->cpu.r[15] = a7->entry;
+    return true;
 }
 
 bool dq_arm7_step(dq_arm7 *a7) {

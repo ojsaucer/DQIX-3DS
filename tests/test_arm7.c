@@ -6,6 +6,12 @@
 
 #include "dqix3ds/arm7.h"
 
+/* CTR-290: 0x02380000 is main RAM; the ARM7 private 64 KiB is 0x03800000. */
+static uint8_t g_main_ram[0x400000];
+static void attach_main(dq_arm7 *a7) {
+    CHECK(dq_arm7_attach_main_ram(a7, g_main_ram, sizeof g_main_ram));
+}
+
 static void put_word(dq_arm7 *a7, uint32_t addr, uint32_t word) {
     CHECK(dq_bus_write32(&a7->bus, addr, word));
 }
@@ -13,11 +19,16 @@ static void put_word(dq_arm7 *a7, uint32_t addr, uint32_t word) {
 TEST_CASE(test_arm7_ram_and_alias) {
     static dq_arm7 a7;
     CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
-    /* The header address and the ARM7's own address are the same 64 KiB. */
+    attach_main(&a7);
+    /* 0x02380000 is main RAM and 0x03800000 is the ARM7's own 64 KiB: they are
+     * different memories (CTR-290), so bytes written to one are not the
+     * other's. Each keeps its own value. */
     CHECK(dq_bus_write32(&a7.bus, DQ_ARM7_RAM_ALIAS + 0x10u, 0x1234ABCDu));
     uint32_t back = 0u;
-    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + 0x10u, &back));
+    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_ALIAS + 0x10u, &back));
     CHECK(back == 0x1234ABCDu);
+    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + 0x10u, &back));
+    CHECK(back != 0x1234ABCDu);
     /* 0x03810000 and up is the WRAM mirror (melonDS NDS.cpp:2650-2662), so a
      * genuinely unmapped address is used instead. */
     CHECK(!dq_bus_read32(&a7.bus, 0x05000000u, &back));
@@ -26,7 +37,8 @@ TEST_CASE(test_arm7_ram_and_alias) {
 TEST_CASE(test_arm7_runs_arm_and_stores) {
     static dq_arm7 a7;
     CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
-    /* mov r0,#0x42 ; ldr r1,[pc,#4] ; str r0,[r1] ; b . ; .word 0x03800000 */
+    attach_main(&a7);
+/* mov r0,#0x42 ; ldr r1,[pc,#4] ; str r0,[r1] ; b . ; .word 0x03800000 */
     put_word(&a7, DQ_ARM7_RAM_ALIAS + 0x0u, 0xE3A00042u);
     put_word(&a7, DQ_ARM7_RAM_ALIAS + 0x4u, 0xE59F1004u);
     put_word(&a7, DQ_ARM7_RAM_ALIAS + 0x8u, 0xE5810000u);
@@ -78,6 +90,7 @@ TEST_CASE(test_arm7_real_bios_names_its_first_stop) {
 TEST_CASE(test_arm7_ipc_and_irq_registers) {
     static dq_arm7 a7;
     CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
+    attach_main(&a7);
 
     /* IPCSYNC keeps the send nibble in bits 8-11. */
     CHECK(dq_bus_write16(&a7.bus, 0x04000180u, 0x0A00u));
@@ -115,7 +128,8 @@ TEST_CASE(test_arm7_ipc_and_irq_registers) {
 TEST_CASE(test_arm7_wram_mirror_is_arm7_ram) {
     static dq_arm7 a7;
     CHECK(dq_arm7_init(&a7, NULL, 0u, DQ_ARM7_ENTRY));
-    /* melonDS NDS.cpp:2650-2662: 0x03000000-0x03FFFFFF is ARM7 WRAM masked to
+    attach_main(&a7);
+/* melonDS NDS.cpp:2650-2662: 0x03000000-0x03FFFFFF is ARM7 WRAM masked to
      * 64 KiB when the ARM7 owns no shared-WRAM bank, which is the boot state. */
     CHECK(dq_bus_write32(&a7.bus, 0x03FFFE00u, 0x0BADF00Du));
     uint32_t back = 0u;
@@ -123,8 +137,8 @@ TEST_CASE(test_arm7_wram_mirror_is_arm7_ram) {
     CHECK(back == 0x0BADF00Du);
     CHECK(dq_bus_read32(&a7.bus, 0x03FFFE00u, &back));
     CHECK(back == 0x0BADF00Du);
-    /* The same bytes through the main-RAM view and the BIOS-side alias. */
-    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_ALIAS + 0xFE00u, &back));
+    /* Through the private 64 KiB itself, at the offset the mirror selects. */
+    CHECK(dq_bus_read32(&a7.bus, DQ_ARM7_RAM_BASE + 0xFE00u, &back));
     CHECK(back == 0x0BADF00Du);
 }
 

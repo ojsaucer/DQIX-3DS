@@ -16,6 +16,27 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-290 — Root cause found: 0x02380000 was aliased onto the ARM7's private RAM
+- Owner: ARM7 bring-up. Status: **verified-host**.
+- The "crt0 loop" was not an opcode bug: `0x02380000` (the ARM7 entry, in MAIN
+  RAM) was attached as an alias of the ARM7's private 64 KiB at `0x03800000`,
+  so crt0's zero-fill of `0x03800000`-`0x0380FF00` erased the program it was
+  running from, and it looped for ever. melonDS `src/NDS.cpp:2641-2648` maps
+  `0x02000000`-`0x027FFFFF` onto main RAM masked by its size; the two are
+  different memories.
+- Fixed: the core now takes main RAM through `dq_arm7_attach_main_ram`
+  (masked mirror, exactly as melonDS), and `0x03800000` is the private 64 KiB
+  on its own. `stmia r1!`, `cmp`/`blt` and `msr CPSR_c` were verified correct
+  in isolation before the change and needed no fix.
+- **Measured on the real `arm7.bin`: the zero-fill loop completes; the mode
+  switch runs and CPSR becomes `0x1F` (System); the IRQ table is copied to
+  `0x027FFA80`; 65,753 instructions, then a bus refusal at `0x02380198`.**
+  `IME` is still 0 and IPCSYNC is untouched, so the vblank-9 row has nothing
+  to compare against yet.
+- Host suite: 277,122 checks, 1 known failure (the exception-return PC test).
+- Runtime wiring still not done: the app has no ARM7 image source and no
+  shared main-RAM object to hand the core. That is the remaining work.
+
 ### CTR-289 — The ARM7 loop identified: it is crt0's BSS clear, and it hangs
 - Owner: ARM7 bring-up. Status: **verified-host**, blocker named.
 - `arm7.bin` at `0x02380000` is ARM state. Its first instructions are crt0:

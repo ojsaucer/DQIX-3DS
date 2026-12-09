@@ -35,7 +35,12 @@ extern "C" {
 #define DQ_ARM7_RAM_BASE 0x03800000u
 #define DQ_ARM7_RAM_ALIAS 0x02380000u
 #define DQ_ARM7_BIOS_BASE 0x00000000u
+/* The ARM7 program is loaded into MAIN RAM at 0x02380000 (shared with the
+ * ARM9), while 0x03800000 is the ARM7's own 64 KiB. They are different
+ * memories: crt0 zero-fills 0x03800000..0x0380FF00 and keeps running from
+ * 0x02380000, so aliasing the two erases the program (CTR-290). */
 #define DQ_ARM7_ENTRY 0x02380000u
+#define DQ_ARM7_MAIN_RAM_BASE 0x02000000u
 #define DQ_ARM7_IO_BASE 0x04000000u
 #define DQ_ARM7_IO_SIZE 0x1000u
 #define DQ_ARM7_FIFO_BASE 0x04100000u
@@ -50,6 +55,8 @@ typedef struct dq_arm7 {
     uint8_t ram[DQ_ARM7_RAM_SIZE];
     const uint8_t *bios; /* caller-owned, read-only, not copied */
     uint32_t bios_size;
+    void *main_ram;      /* caller-owned; not copied, may be NULL */
+    uint32_t main_ram_size;
     uint32_t entry;      /* where reset puts the PC */
     uint64_t insns;      /* instructions the interpreter executed */
     uint64_t cycles;     /* ARM7 cycles accounted by the caller */
@@ -79,6 +86,10 @@ typedef struct dq_arm7 {
  * than the 16 KiB window, or a bus that refuses its windows. */
 bool dq_arm7_init(dq_arm7 *a7, const void *bios, uint32_t bios_size,
                   uint32_t entry);
+
+/* Gives the core a window on main RAM at 0x02000000 (the ARM9's memory).
+ * Call before reset/run; the caller keeps the storage alive. */
+bool dq_arm7_attach_main_ram(dq_arm7 *a7, void *ram, uint32_t size);
 
 /* Reset: Supervisor/ARM, I and F set, PC = entry, RAM untouched (the caller
  * owns the loaded image), counters cleared. */
