@@ -37,6 +37,25 @@ D bounded ARM7, E verification).
 | 11 | Archive finished research, keep one execution frontier | E | ARM7 relocation research archived in CTR-302/303/304 |
 | 12 | Next batch must land one of the four gate results | all | not met this batch; see the report |
 
+### CTR-316 — Named-extent rule implemented; two named helpers still refuse (B, stopped)
+- Rule implemented as asked: a branch into a seed whose name came from symbols is
+  covered by that seed and is never seeded again; overlaps are resolved across
+  the whole manifest, and only a heuristic `func_` seed is ever shrunk, to stop
+  at the named routine it covers (`tools/ctr016/fix_seed_extents.py`).
+- Two more structural faults surfaced and were fixed on the way: the walk now
+  runs to the image end instead of clamping at the next seed (a seed can be a
+  slice of the function being derived), and a dropped or resized seed now takes
+  its `unsupported` record with it (name and size are copied, not left stale).
+- **The emit still refuses, on the same two names both times:**
+  `undeclared in-body branches leave their function: VectorizedInvertedMemcpy
+  0x020ca658 -> 0x020ca660, VectorizedMemset 0x020ca59c -> 0x020ca5a4`. Both
+  seeds are 0x10 bytes ending exactly at the reported target, and the image at
+  0x020ca59c is `mvn r1,#0` — not a branch — so the finder is naming a source
+  address its own decode places differently from linear disassembly. The next
+  step is to print that decode, not to change another size.
+- Manifest reverted again under the fail-safe; `build/bank/reset-both` and the
+  uploaded CIA are unchanged.
+
 ### CTR-315 — Auto-seeding works; the remaining case is cross-slice (B, stopped as asked)
 - `fix_seed_extents.py` now extends the derived end to the last in-range branch
   target seen (`end = max(end, last_target + 4)`) and, instead of reporting an

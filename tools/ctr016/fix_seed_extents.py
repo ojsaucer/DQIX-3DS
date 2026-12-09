@@ -164,12 +164,16 @@ def main() -> int:
         for i, f in enumerate(funcs):
             if f.get("mode", "arm") != "arm":
                 continue
-            limit = funcs[i + 1]["addr"] if i + 1 < len(funcs) else base + len(image)
+            # Walk to the image end, not to the next seed's start: the next
+            # seed is often a slice of this function, and clamping the walk to
+            # it would make the extent short forever. The drop pass below is
+            # what removes a seed that turns out to be inside this extent.
+            limit = base + len(image)
             end, notes, escapes = derive(image, base, f["addr"], limit)
             size = end - f["addr"]
             if size <= 0:
                 continue
-            if size != f["size"] and (in_slice(f["addr"]) or not added_total):
+            if size != f["size"] and in_slice(f["addr"]):
                 if args.report:
                     print(f"{f['name']} {f['addr']:#010x}: {f['size']:#x} -> {size:#x}")
                 f["size"] = size
@@ -180,8 +184,17 @@ def main() -> int:
             # Unknown escapes only: a target the slice already covers is
             # somebody's function and needs no new seed.
             known = {g["addr"] for g in manifest["functions"]}
+            # A branch into a routine the symbols name (libgcc, an SDK
+            # helper) is covered by that routine: seeding a function inside it
+            # would split a named routine, which the manifest must never do.
+            named_extents = [(g["addr"], g["addr"] + g["size"], g["name"])
+                             for g in manifest["functions"]
+                             if not g["name"].startswith("func_")]
             for target in escapes:
-                if base <= target < base + len(image) and target not in known:
+                inside_named = any(lo < target < hi
+                                   for lo, hi, _name in named_extents)
+                if (base <= target < base + len(image) and target not in known
+                        and not inside_named):
                     if args.report:
                         print(f"  seed {target:#010x} (branch target of {f['name']})")
                     known.add(target)
@@ -201,23 +214,62 @@ def main() -> int:
     if added_total:
         print(f"auto-seeded {added_total} branch target(s)")
 
-    # Drop seeds that start inside another seed's derived extent: the closure
-    # walk sliced a bigger function into pieces, and a slice is not a function.
+    # Resolve every overlap, across the whole manifest: a seed that starts
+    # inside another seed's derived extent is a slice of a bigger function, not
+    # a function. A named routine always wins: a heuristic `func_` seed that
+    # covers a named one is shrunk to stop at it, and any seed inside a named
+    # routine is dropped. Only heuristic seeds are ever shrunk.
+    funcs = sorted(manifest["functions"], key=lambda f: f["addr"])
+    for _pass in range(4):
+        moved = False
+        for f in funcs:
+            for o in funcs:
+                if o is f or o.get("mode", "arm") != "arm":
+                    continue
+                if not (o["addr"] < f["addr"] < o["addr"] + o["size"]):
+                    continue
+                if o["name"].startswith("func_") and not f["name"].startswith("func_"):
+                    new_size = f["addr"] - o["addr"]
+                    if new_size > 0 and new_size < o["size"]:
+                        if args.report:
+                            print(f"shrink {o['name']} {o['addr']:#010x}: "
+                                  f"{o['size']:#x} -> {new_size:#x} (named {f['name']})")
+                        o["size"] = new_size
+                        moved = True
+        if not moved:
+            break
+
     kept: list[dict] = []
     dropped = 0
-    funcs = sorted(manifest["functions"], key=lambda f: f["addr"])
     for f in funcs:
-        if any(o is not f and o["addr"] < f["addr"] < o["addr"] + o["size"]
-               for o in funcs
-               if o.get("mode", "arm") == "arm" and in_slice(o["addr"])):
+        container = next((o for o in funcs if o is not f
+                          and o["addr"] < f["addr"] < o["addr"] + o["size"]),
+                         None)
+        if container is not None:
             dropped += 1
             if args.report:
-                print(f"drop {f['name']} {f['addr']:#010x} (inside "
-                      f"{next(o['name'] for o in funcs if o['addr'] < f['addr'] < o['addr'] + o['size'])})")
+                print(f"drop {f['name']} {f['addr']:#010x} (inside {container['name']})")
             continue
         kept.append(f)
 
     manifest["functions"] = kept
+    # A dropped seed takes its record with it: a name/size pair in these lists
+    # that no longer has a function is a stale claim the emitter rejects.
+    live = {f["addr"] for f in kept}
+    by_addr = {f["addr"]: f for f in kept}
+    for key in ("unsupported", "escapes"):
+        if isinstance(manifest.get(key), list):
+            kept_records = []
+            for e in manifest[key]:
+                f = by_addr.get(e["addr"])
+                if f is None:
+                    continue
+                # The record must repeat the function it describes, so a
+                # corrected size is copied into the record, not left stale.
+                e["name"] = f["name"]
+                e["size"] = f["size"]
+                kept_records.append(e)
+            manifest[key] = kept_records
     print(f"extents changed {changed}, seeds dropped {dropped}, "
           f"functions {len(funcs)} -> {len(kept)}")
     if not args.dry_run:
