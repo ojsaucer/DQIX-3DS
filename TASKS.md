@@ -16,6 +16,35 @@ Build figures are generated, not written here:
 `build/BUILD_STATS.md`, and `docs/architecture/BUILD_PERFORMANCE.md` holds the
 measured build table with the method behind it.
 
+### CTR-299 — melonDS oracle not obtained: its GDB stub never listened
+- Attempted the oracle exactly as asked: melonDS 1.1 at
+  `build/tmp/melonds/melonDS.exe`, portable directory
+  `build/tmp/melonds/portable` (so the owner's config is untouched), GDB stub
+  table written by hand (`[Instance0.Gdb] Enabled = true`,
+  `[Instance0.Gdb.ARM7] Port = 3334, BreakOnStartup = true`).
+- **No socket ever opened on 3334 or 3333** (`socket.connect` timeouts, no
+  listener in `Get-NetTCPConnection`), no `[GDB]` log line, no breakpoint hit.
+  Results of the attempts:
+  - table named `Instance1` → melonDS boots the ROM but the stub stays silent;
+    `Config.cpp:822-827` shows the instance key is `Instance0`, so the table
+    was ignored.
+  - renamed to `Instance0` → the TOML writer aborts:
+    `toml::serialization_error: an implicit table cannot have non-table value`
+    (`runB.log`), so the emulator dies before it boots.
+  - fresh minimal GDB-only config → same serializer abort.
+  - config deleted → melonDS writes its own 2,510-byte `melonDS.toml` that
+    contains **no `Gdb` section at all**, which means this release does not
+    expose the stub keys it was built against, and the run logs nothing.
+- **I did not guess.** No oracle dump exists, so no value was changed and no
+  entry condition was rewritten. `0x037F8000` still holds no loop when the
+  program branches there, and `0x0380918C` is still empty.
+- Emulator closed after every attempt; nothing ROM-derived was written to git.
+- Next: either enable the stub through melonDS's Debug menu once and capture
+  the resulting `melonDS.toml` (then reuse those exact keys), or use a
+  debugger that does not depend on the Qt frontend (melonDS core linked into a
+  small headless driver). Do not proceed on the `0xFFFF0000` question before
+  one of those gives a dump.
+
 ### CTR-298 — Shared-WRAM split implemented; WRAMCNT is 0, so the run is unchanged
 - `arm7_wram_mirror_read`/`_write` (`src/core/arm7.c:107-160`) now honour
   `WRAMCNT` exactly as `NDS.cpp:1249-1288`: case 0 → ARM7 WRAM `[addr & 0xFFFF]`
