@@ -254,3 +254,46 @@ probe (`entry_3fdc=0`).
 Classification: **missing device** (the ROM window at `0x08000000`), not a
 missing bank entry, not a resolver miss and not a service.
 
+## 12. CTR-385: the game card window, and the next stop
+
+The stop at `0x020D13BC` was a read of the slot-1 ROM window. `0x08000000` is
+now a read-only view of the owner's image, on both engines:
+
+- the bank reads through `rom_read`, before the 4 MiB bus, so a TCM or I/O
+  access is unchanged;
+- the reference reads through `RefBus::rom_bytes`, in front of its memory map;
+- the path comes from `DQIX_ROM`/`--rom`; the image is never copied into a
+  tracked file and no header value is written to the repository.
+
+Logged from the run (raw log only, under `build/tmp`):
+
+```
+rom: image=...nds bytes=268435456 window=0x08000000..0x17FFFFFF (read-only)
+rom: read8 addr=0x080000B2 value=0x00 pc=0x020D13BC
+rom: read16 addr=0x0801FFFE value=0x0DE5 pc=0x020D13F0
+```
+
+The probe returns the image's own byte (`0x00`; the four bytes at `0xB2` are
+`00 00 00 00`), and the boot moves on.
+
+## 13. The next stop: a missing bank entry, one block wide
+
+```
+emit: missing-target 0x020C76B0 mode=arm insns=603204
+walk[0] entry=0x02000800 reason=left-generated-bank insns=603204
+        pc=0x020C76B0
+```
+
+`0x020C76AC` is where the symbol `_Z15PopulateContextP16ProcessorContextjjjjj`
+(0x020C75B4, 248 bytes) ends, so the guest called an address that has no
+symbol of its own. The emitted block covers four bytes and falls through to
+`0x020C76B0`, which no block holds. Seeding four bytes at a time walks the
+function one block per emit pass.
+
+Classification: **missing bank entry**. The next action is to give the absorb
+step the real extent: read `references/dqix-decomp/config/usa/arm9/symbols.txt`
+and seed from the target to the next symbol start, instead of four bytes.
+
+The handler install at `0x020C8A88` is still ahead (`entry_3fdc=0`), so no
+delivery has been taken.
+

@@ -1106,9 +1106,54 @@ void hw_note(char kind, const HwHit &hit, uint32_t addr, uint32_t value,
     }
 }
 
+// CTR-385: the slot-1 ROM window. The guest reads a cartridge header at
+// 0x08000000; the window is a read-only view of the owner's image, so a probe
+// returns the true byte. Nothing derived from it is written to a tracked file.
+constexpr uint32_t kRomBase = 0x08000000u;
+static std::vector<uint8_t> g_rom;
+static unsigned g_rom_logged = 0;
+
+static void rom_load(const char *path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        std::fprintf(stderr, "rom: cannot open %s\n", path);
+        return;
+    }
+    g_rom.assign(std::istreambuf_iterator<char>(file),
+                 std::istreambuf_iterator<char>());
+    std::printf("rom: image=%s bytes=%zu window=0x%08X..0x%08X (read-only)\n",
+                path, g_rom.size(), kRomBase,
+                kRomBase + (g_rom.empty() ? 0u : (uint32_t)g_rom.size() - 1u));
+}
+
+static bool rom_read(uint32_t addr, unsigned width, uint32_t *value) {
+    if (g_rom.empty() || addr < kRomBase) {
+        return false;
+    }
+    const size_t offset = (size_t)(addr - kRomBase);
+    const size_t bytes = (size_t)(width / 8u);
+    if (bytes == 0u || offset + bytes > g_rom.size()) {
+        return false;
+    }
+    uint32_t v = 0u;
+    for (size_t i = 0; i < bytes; ++i) {
+        v |= (uint32_t)g_rom[offset + i] << (8u * i);
+    }
+    *value = v;
+    if (g_rom_logged < 8u) {
+        ++g_rom_logged;
+        std::printf("rom: read%u addr=0x%08X value=0x%0*X pc=0x%08X\n", width,
+                    addr, (int)(width / 4), v, g_cpu.R[15]);
+    }
+    return true;
+}
+
 // Generated-engine memory outside the 4 MiB bus: TCM, palette/VRAM/OAM and the
 // main-RAM mirror. Returns true when the access was served here.
 bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
+    if (rom_read(addr, width, value)) {
+        return true;
+    }
     if (irq_addr(addr, width / 8u)) {
         uint32_t v = 0;
         if (dq_ds_io_read(&g_ds_gen, addr, width / 8u, &v)) {
@@ -1919,6 +1964,24 @@ struct RefBus final : armv4t::Bus {
     // CTR-371: the second I/O page, 0x04001000..0x04001FFF.
     uint8_t io2[0x1000] = {};
 
+    const std::vector<uint8_t> *rom = nullptr;
+
+    bool rom_bytes(uint32_t addr, unsigned bytes, uint32_t *value) const {
+        if (rom == nullptr || rom->empty() || addr < kRomBase) {
+            return false;
+        }
+        const size_t offset = (size_t)(addr - kRomBase);
+        if (offset + bytes > rom->size()) {
+            return false;
+        }
+        uint32_t v = 0u;
+        for (unsigned i = 0; i < bytes; ++i) {
+            v |= (uint32_t)(*rom)[offset + i] << (8u * i);
+        }
+        *value = v;
+        return true;
+    }
+
     uint8_t *at(uint32_t addr) {
         // CTR-370: the same TCM windows the bridge serves, from this engine's
         // own CP15 state and bytes, so both sides are the same machine.
@@ -1947,6 +2010,10 @@ struct RefBus final : armv4t::Bus {
         return mem->data() + (addr - kMainBase);
     }
     uint8_t read8(uint32_t addr) override {
+        uint32_t rom_value = 0u;
+        if (rom_bytes(addr, 1, &rom_value)) {
+            return (uint8_t)rom_value;
+        }
         if (ipc_addr(addr)) {
             return (uint8_t)ipc_read(g_ipc_ref, addr, 8, true, cpu_pc);
         }
@@ -1993,6 +2060,10 @@ struct RefBus final : armv4t::Bus {
         }
     }
     uint16_t read16(uint32_t addr) override {
+        uint32_t rom_value = 0u;
+        if (rom_bytes(addr, 2, &rom_value)) {
+            return (uint16_t)rom_value;
+        }
         if (irq_addr(addr, 2)) {
             uint32_t v = 0;
             if (dq_ds_io_read(&g_ds_ref, addr, 2, &v)) {
@@ -2007,6 +2078,10 @@ struct RefBus final : armv4t::Bus {
         return v;
     }
     uint32_t read32(uint32_t addr) override {
+        uint32_t rom_value = 0u;
+        if (rom_bytes(addr, 4, &rom_value)) {
+            return (uint32_t)rom_value;
+        }
         if (irq_addr(addr, 4)) {
             uint32_t v = 0;
             if (dq_ds_io_read(&g_ds_ref, addr, 4, &v)) {
@@ -2263,6 +2338,7 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     g_service_load32 = [](uint32_t addr) { return g_ref_service_bus->read32(addr); };
     g_ipc_ref = IpcState{};  // CTR-374: one machine state per run, as in prepare_bridge
     dq_ds_io_init(&g_ds_ref);
+    bus.rom = &g_rom;
     bus.cpu_pc = step.entry;
 
     armv4t::CPUState cpu{};
@@ -2942,6 +3018,8 @@ int main(int argc, char **argv) {
             arm7_path = argv[++i];
         } else if (std::strcmp(argv[i], "--arm7-steps") == 0 && i + 1 < argc) {
             arm7_steps = (unsigned)std::strtoul(argv[++i], nullptr, 0);
+        } else if (std::strcmp(argv[i], "--rom") == 0 && i + 1 < argc) {
+            rom_load(argv[++i]);
         }
     }
     for (int i = 3; i < argc; ++i) {

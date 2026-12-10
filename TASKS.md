@@ -2677,3 +2677,19 @@ configuration that has ever stalled is the project shader program.
   That is a **missing device**, not a bank entry, a resolver miss or a service.
 - **Delivery:** not reached (`entry_3fdc=0`), so the game's handler has not run.
 
+### CTR-385 - The game card window, and the next stop (B)
+- **Window:** `0x08000000` is a read-only view of the owner's image on both
+  engines (`rom_read` in the bank path, `RefBus::rom_bytes` in the reference);
+  the path comes from `DQIX_ROM`/`--rom`, and no ROM-derived value is written to
+  a tracked file. The probe at `0x080000B2` returns the image's own byte
+  (`0x00`), then `0x0801FFFE` reads `0x0DE5`.
+- **Result:** the boot passes the probe and reaches instruction 603,203.
+- **Stop:** `emit: missing-target 0x020C76B0 mode=arm insns=603204` — the
+  emitted block for `0x020C76AC` covers four bytes and falls through to
+  `0x020C76B0`, which no block holds. `0x020C76AC` is the end of
+  `_Z15PopulateContextP16ProcessorContextjjjjj` (0x020C75B4, 248 bytes), so the
+  target has no symbol of its own.
+- **Classification:** missing bank entry. The fix is to seed to the next symbol
+  start instead of four bytes.
+- **Delivery:** not reached (`entry_3fdc=0`).
+

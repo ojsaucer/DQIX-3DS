@@ -2415,9 +2415,16 @@
     {
       "name": "_Z15PopulateContextP16ProcessorContextjjjjj",
       "addr": 34370996,
-      "size": 252,
+      "size": 248,
       "mode": "arm",
       "reason": "init closure from func_020c8368; 5 caller(s), 7 callee(s) in the decoded call graph"
+    },
+    {
+      "name": "walk_020c76ac",
+      "addr": 34371244,
+      "size": 4,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603203 and absent from the bank (CTR-381)"
     },
     {
       "name": "_Z19BlockCurrentContextP18BlockedContextList",

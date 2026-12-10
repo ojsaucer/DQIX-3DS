@@ -197,6 +197,11 @@ irq_arg=()
 if [ -n "${DQIX_IRQ_REAL:-}" ]; then
     irq_arg=(--irq-real)
 fi
+# CTR-385: the slot-1 ROM window is a read-only view of the owner's image. The
+# path comes from the environment; nothing derived from it is committed.
+if [ -n "${DQIX_ROM:-}" ]; then
+    irq_arg+=(--rom "$DQIX_ROM")
+fi
 if [ -n "${DQIX_WALK:-}" ]; then
     "$out/diff" "$ARM9" "$out/plan.txt" --walk "${itcm_arg[@]}" "${irq_arg[@]}"
 fi

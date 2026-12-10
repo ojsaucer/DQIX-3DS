@@ -11,7 +11,13 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-384): the mask wait is over. `g_service_ram` is deleted;
+- Frontier run (CTR-385): the slot-1 ROM window `0x08000000` is a read-only
+  view of the owner's image on both engines (`--rom`/`DQIX_ROM`); the header
+  probe at `0x080000B2` returns the image's own byte and the boot moves on to
+  instruction 603,203. The next stop is a missing bank entry at `0x020C76B0`,
+  one block past the end of `_Z15PopulateContextP16ProcessorContextjjjjj`.
+  Details: `docs/workbench/BANK_EMIT_LOOP.md`.
+- Prior run (CTR-384): the mask wait is over. `g_service_ram` is deleted;
   the service stores through the guest's own memory path, the readback agrees,
   and `scripts/check_mask_one_memory.sh` passes both directions. The firmware's
   second store (`0x00003000`, same PC in the oracle trace) is replayed, the
@@ -150,10 +156,13 @@ a computed base. Named blocker, not a guess.
 
 ## Next action per lane
 
-- A: map the slot-1 ROM window. The boot stops at `0x020D13BC` reading
-  `0x080000B2` (base `0x08000000` in r0), a cartridge header probe. Both
-  engines agree on the fault, so the model needs the device, not a fix. The
-  install at `0x020C8A88` is behind it.
+- A: give the absorb step the real function extent. The walk stops at
+  `0x020C76B0`, one block past `_Z15PopulateContextP16ProcessorContextjjjjj`
+  (0x020C75B4, 248 bytes), because the new seed covers four bytes and falls
+  through. Seed from the target to the next symbol start in
+  `references/dqix-decomp/config/usa/arm9/symbols.txt`.
+- A (side): the install at `0x020C8A88` and the VBlank delivery are behind
+  that fix.
 - A (side): the table the ITCM dispatcher indexes is **DTCM+0**
   (`0x027E0000`, 16 KiB); the install at `0x020C8A60` clears its first word and
   stores the handler at `0x027E3FDC` and `0x027FFD9C`. Which subsystem fills
