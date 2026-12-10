@@ -13,9 +13,10 @@ Updated: 2026-12-09. Active status record. History is in
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
 - Frontier run (CTR-386): `scripts/close_walk_gaps.sh` closes bank gaps in one
   run (absorb with symbol extents, re-emit, re-run, cap and per-pass report).
-  Four passes reached 603,232 instructions and absorbed four real symbols
-  (`0x020C76B0`, `0x020C76D0`, `0x020C772C`, `0x020C7764`). The frontier moves
-  8-32 instructions per pass because each target is the end of the previous
+  Four passes absorbed four real symbols; with them in one clean bank the walk
+  reaches 603,262 instructions
+  (`0x020C76B0`, `0x020C76D0`, `0x020C772C`, `0x020C7764`) and the next miss is
+  `0x020C8154` from `0x020C7780`. The frontier moves 8-32 instructions per pass because each target is the end of the previous
   symbol: the guest's call graph does not match the decomp's boundaries. The
   next fix is a reachability pass from the frontier, not one seed per miss.
   Details: `docs/workbench/BANK_EMIT_LOOP.md`.

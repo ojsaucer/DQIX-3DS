@@ -332,5 +332,12 @@ graph that does not match the symbol boundaries. Closing it needs a
 reachability pass from the frontier (`tools/ctr016/reach_closure.py` already
 computes that closure), not one seed per miss.
 
-The handler install at `0x020C8A88` is still ahead; `entry_3fdc=0`; no delivery.
+With those four seeds in one clean bank the walk reaches 603,262 instructions
+and its next miss is `0x020C8154`, called from `0x020C7780` — 0xA00 bytes closer
+to the install than the first miss of the pass. The handler install at
+`0x020C8A88` is still ahead; `entry_3fdc=0`; no delivery.
+
+The stop is a **missing bank entry**, not a service and not a device. The table
+delivery has not run, so there are no table entries, no selecting bit, no
+handler address, no LR_irq, no SPSR_irq and no resume address to report.
 
