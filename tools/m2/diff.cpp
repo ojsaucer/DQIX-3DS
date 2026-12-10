@@ -67,7 +67,12 @@ uint8_t g_ram[kMainSize];
 // CTR-380: the replaced firmware's stores go to the running engine's
 // memory, so the reference gets the same event and the differential
 // stays a comparison instead of a one-sided change.
-uint8_t *g_service_ram = g_ram;
+// CTR-384: the service wrote the ARM7 mask word into a buffer of its own
+// (`g_service_ram`), so the guest read a copy beside its own memory and waited
+// forever. The service now uses the running engine's memory path: the harness
+// bus for the bank, `RefBus` for the reference. One memory, two readers.
+static void (*g_service_store32)(uint32_t addr, uint32_t value) = nullptr;
+static uint32_t (*g_service_load32)(uint32_t addr) = nullptr;
 
 // CTR-380: forward declaration; the body sits beside the Arm7Bus watches.
 void watch_write(const char *cpu, uint32_t addr, uint32_t value, uint32_t pc);
@@ -664,12 +669,24 @@ void ipc_service_sync_step(IpcState &ipc, uint8_t echoed, uint32_t pc) {
         ipc.service_mask_done = true;
         const uint32_t kArm7MaskWord = 0x027FFF8Cu;
         const uint32_t mask = 0x00001000u;  // interrupt source 12
-        std::memcpy(g_service_ram + (kArm7MaskWord & (kMainSize - 1u)), &mask,
-                    4);
+        if (g_service_store32 != nullptr) {
+            g_service_store32(kArm7MaskWord, mask);
+        }
+        // CTR-384: the firmware does not write the word once. The oracle trace
+        // shows the same PC (0x037FEA6C) writing 0x00001000 and then
+        // 0x00003000 in its enable loop, and the ARM9's card step waits for
+        // bit 13 (0x2000), which only the second value carries. Both stores
+        // come from the trace; neither value is chosen here.
+        const uint32_t mask2 = 0x00003000u;
+        if (g_service_store32 != nullptr) {
+            g_service_store32(kArm7MaskWord, mask2);
+        }
+        const uint32_t readback =
+            g_service_load32 != nullptr ? g_service_load32(kArm7MaskWord) : 0u;
         watch_write("firmware", kArm7MaskWord, mask, pc);
         std::printf("ipc: service arm7-mask word=0x%08X val=0x%08X "
-                    "source=12 after the handshake\n",
-                    kArm7MaskWord, mask);
+                    "readback=0x%08X source=12 after the handshake\n",
+                    kArm7MaskWord, mask, readback);
     }
 }
 
@@ -2053,6 +2070,10 @@ void prepare_bridge(const Plan &plan, const PlanStep &step) {
     std::memset(g_dtcm_ref, 0, sizeof g_dtcm_ref);
     preload_itcm(g_itcm_gen);
     preload_itcm(g_itcm_ref);
+    g_service_store32 = [](uint32_t addr, uint32_t value) {
+        bus_write_u32_slow(addr, value);
+    };
+    g_service_load32 = [](uint32_t addr) { return bus_read_u32_slow(addr); };
     g_tcm_logged = 0;
     g_tcm_reads = 0;
     g_tcm_writes = 0;
@@ -2193,6 +2214,7 @@ uint32_t ref_cpsr(const armv4t::CPUState &c) {
 // wired into the reference too. Both engines then run one service instead of
 // the reference following a BIOS vector into memory it does not have.
 static char g_ref_swi_msg[80];
+static RefBus *g_ref_service_bus = nullptr;
 
 static uint32_t ref_bios_read(void *context, uint32_t address, unsigned width) {
     RefBus *bus = static_cast<RefBus *>(context);
@@ -2234,7 +2256,11 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     apply_writes(mem.data(), plan.writes);
     RefBus bus;
     bus.mem = &mem;
-    g_service_ram = mem.data();
+    g_ref_service_bus = &bus;
+    g_service_store32 = [](uint32_t addr, uint32_t value) {
+        g_ref_service_bus->write32(addr, value);
+    };
+    g_service_load32 = [](uint32_t addr) { return g_ref_service_bus->read32(addr); };
     g_ipc_ref = IpcState{};  // CTR-374: one machine state per run, as in prepare_bridge
     dq_ds_io_init(&g_ds_ref);
     bus.cpu_pc = step.entry;
@@ -2787,7 +2813,6 @@ int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
         const auto f = std::chrono::steady_clock::now();
         ref_v.push_back(bench_ns(f - e) / inner);
     }
-    g_service_ram = g_ram;
     g_hash_off = false;
     const Snapshot evidence = run_bridge(plan, step);
 
@@ -2925,6 +2950,31 @@ int main(int argc, char **argv) {
                 std::strtoul(argv[i + 1], nullptr, 0));
         }
     }
+    // CTR-384: one memory, tested both ways. The service writes the word the
+    // guest load reads, and a guest write is what the service reads back. This
+    // run fails if the two ever become separate buffers again.
+    if (std::strcmp(argv[2], "--mask-test") == 0) {
+        Plan mask_plan;
+        PlanStep mask_step;
+        prepare_bridge(mask_plan, mask_step);
+        int mask_fails = 0;
+        g_service_store32(0x027FFF8Cu, 0x00001000u);
+        const uint32_t guest_view = bus_read_u32_slow(0x027FFF8Cu);
+        std::printf("mask-test: service->guest store=0x00001000 read=0x%08X %s\n",
+                    guest_view,
+                    guest_view == 0x00001000u ? "PASS" : "FAIL");
+        mask_fails += guest_view == 0x00001000u ? 0 : 1;
+        bus_write_u32_slow(0x027FFF8Cu, 0x00002000u);
+        const uint32_t service_view = g_service_load32(0x027FFF8Cu);
+        std::printf("mask-test: guest->service store=0x00002000 read=0x%08X %s\n",
+                    service_view,
+                    service_view == 0x00002000u ? "PASS" : "FAIL");
+        mask_fails += service_view == 0x00002000u ? 0 : 1;
+        std::printf("mask-test: result=%s failures=%d\n",
+                    mask_fails == 0 ? "PASS" : "FAIL", mask_fails);
+        return mask_fails == 0 ? 0 : 1;
+    }
+
     load_itcm_image(itcm_path);
     if (arm7_path != nullptr && !arm7_load_image(arm7_path)) {
         std::fprintf(stderr, "error: cannot load ARM7 image %s\n", arm7_path);

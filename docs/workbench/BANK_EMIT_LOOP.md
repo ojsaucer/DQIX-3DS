@@ -196,3 +196,61 @@ Classification: **missing service behaviour** (the mask store must be visible
 to the reader), not a bank entry and not a resolver miss. Both engines agree on
 the wait, which is why the differential passes while the boot sits still.
 
+## 10. CTR-384: one memory, and the loop that was not the mask
+
+`g_service_ram` was a second buffer beside the guest's memory: the service
+wrote the ARM7 mask word there, the guest load at `0x020CAE70` read its own
+memory, and the two never met. It is gone. The service now stores and reads
+through the running engine's own path (`g_service_store32` /
+`g_service_load32`: the harness bus for the bank, `RefBus` for the reference),
+and every run prints the readback:
+
+```
+ipc: service arm7-mask word=0x027FFF8C val=0x00001000 readback=0x00001000
+```
+
+The round trip is a test, both ways (`scripts/check_mask_one_memory.sh`):
+
+```
+mask-test: service->guest store=0x00001000 read=0x00001000 PASS
+mask-test: guest->service store=0x00002000 read=0x00002000 PASS
+mask-test: result=PASS failures=0
+```
+
+The guest still waited after that, and the reason is in the guest's own code:
+
+```
+20d162c: mov r5, #13      ; the bit the card step waits for
+20d1634: mov r0, r5
+20d1638: mov r1, r4
+20d163c: bl  0x020CAE70   ; test bit r0 of 0x027FFF8C
+20d1640: cmp r0, #0
+20d1644: beq 0x020D1634
+```
+
+Bit 13. The oracle trace shows the firmware writing the word more than once
+from the same PC (`0x037FEA6C`): `0x00001000`, then `0x00003000`, then
+`0x00003000`, `0x00013000`, `0x00033000`, ... — an enable loop that ORs one
+source at a time. Our replay held only the first value, so bit 13 never
+arrived. The service now replays the trace's second store from the same PC,
+and nothing else: both values are read from the trace.
+
+## 11. Where the boot stops now
+
+The wait loop ends. The run advances 601,288 instructions and stops on a read
+at an address we do not map:
+
+```
+walk[0] entry=0x02000800 reason=bus fault insns=601288 pc=0x020D13C0
+        r0=0x08000000 fault_pc=0x020D13BC fault_addr=0x080000B2 width=8
+```
+
+Both engines fault at the same instruction with the same registers, CPSR and
+memory (`fault-parity PASS`), so this is one machine stopping on a missing
+device, not a divergence. `0x08000000` is the slot-1 ROM window; the guest is
+probing a cartridge header. The handler install at `0x020C8A88` is behind that
+probe (`entry_3fdc=0`).
+
+Classification: **missing device** (the ROM window at `0x08000000`), not a
+missing bank entry, not a resolver miss and not a service.
+

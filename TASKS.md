@@ -2661,3 +2661,19 @@ configuration that has ever stalled is the project shader program.
   handler install at `0x020C8A88` is behind it, so the game's handler has not
   run and no delivery is proven.
 
+### CTR-384 - One memory for the mask word, and the loop ends (B)
+- **Second truth deleted:** `g_service_ram` was a buffer beside the guest's
+  memory. The service now stores and reads through the running engine's path
+  (`g_service_store32`/`g_service_load32`), and every run prints `readback=`.
+- **Test both ways:** `scripts/check_mask_one_memory.sh` →
+  `service->guest PASS`, `guest->service PASS`, `result=PASS failures=0`.
+- **The wait was bit 13:** the guest loads `r5 = 13` and tests that bit of
+  `0x027FFF8C`. The oracle trace shows the firmware writing the word repeatedly
+  from `0x037FEA6C` (`0x1000`, `0x3000`, `0x3000`, `0x13000`, ...), so our
+  single-value replay was short. The trace's second store is now replayed.
+- **Result:** the loop ends; the run advances to 601,288 instructions and stops
+  on a read at `0x080000B2` (base `0x08000000`, the slot-1 ROM window) from
+  `0x020D13BC`. Both engines fault at the same instruction with equal state.
+  That is a **missing device**, not a bank entry, a resolver miss or a service.
+- **Delivery:** not reached (`entry_3fdc=0`), so the game's handler has not run.
+
