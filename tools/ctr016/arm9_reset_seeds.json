@@ -23,7 +23,7 @@
       "addr": 33554882,
       "size": 2,
       "mode": "thumb",
-      "reason": "reached by the canonical walk at instruction 599583; the bytes there are Thumb 0xDF0B (swi 0x0B), the second halfword of the thunk at 0x020001C0. The walk reported mode=arm because the generated engine's T bit was clear at the miss (CTR-381)"
+      "reason": "reached by the canonical walk at instruction 599583 with CPSR.T clear, which is an illegal ARM state for a 2-mod-4 address; the emitter refuses an ARM seed there for that reason. The bytes are Thumb 0x4770 (bx lr), so the entry is Thumb and the mode defect that put the guest here is open (CTR-382)"
     },
     {
       "name": "WaitByLoop",

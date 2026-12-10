@@ -102,3 +102,46 @@ the frontier (`entry_3fdc=0`).
 
 Raw reports: `build/tmp/walk381e.txt`, `build/tmp/walk381f.txt`,
 `build/tmp/gapc2.txt`, `build/tmp/emit381b.log`.
+
+## 7. CTR-382: one BIOS service for both engines
+
+The asymmetry was the bank side, not only the reference: `tools/m2/swi_stub.c`
+did nothing and counted the call, so on the bank side a SWI was a no-op. Both
+sides now run `dq_bios_swi` from `src/core/guest_bios.c`: the stub calls it
+through the runtime's bus (`dq_runtime_active()->bus`), and `run_reference`
+calls it through `RefBus`. `run_reference` also takes its mode from the entry's
+bit 0 instead of assuming ARM. An unmodelled number is a named FAIL
+(`reference swi 0xNN has no service`) and the bank records the boundary with
+`dq_runtime_note_unimplemented`, so neither engine wanders.
+
+Result on the canonical walk:
+
+```
+ref: swi 0x0B handled x1
+step[0]/0x02000800: regs=PASS cpsr=PASS memory=PASS completion=PASS
+                    insns=599583/599583  result=PASS
+```
+
+The SWI at `0x020001C0` is crossed on both engines and the two agree on
+registers, CPSR and the memory hash at the crossing. No divergence in state.
+
+The run then stops at instruction 599,583 on a call the bank resolves to
+nothing:
+
+```
+jump: kind=call pc=0x01FF9718 lr=0x020E6874 target=0x01FF9718 key=0x00000000 fn=0
+```
+
+`build/bank/ctr381/arm9_itcm_dispatch.c:1397` holds that entry
+(`{0x01FF9718u, 0u, arm9_itcm_func_01ff9718, 0}`), so this is **not** a missing
+seed and **not** a missing service: it is the call resolver failing to find a
+registered ITCM bank for a call made while the ARM9 bank is active. That is the
+next defect to fix, and it sits before the handler install
+(`entry_3fdc=0x00000000`), so delivery is still not proven.
+
+One correction from CTR-381: the bytes at `0x020001C0` are Thumb `swi 0x0B` and
+the bytes at `0x020001C2` are Thumb `bx lr` (the emitted block says so: `T swi
+#0xb` at C0, `T bx r14` at C2). The seed at C2 stays Thumb with that reason
+recorded; the walk reaches it with CPSR.T clear, which an ARM PC at 2 mod 4
+cannot be, and the emitter rightly refuses an ARM seed there.
+

@@ -43,6 +43,7 @@
 #include <deque>
 #include <vector>
 #include "dqix3ds/ds_mmio.h"
+#include "dqix3ds/guest_bios.h"
 #include "dqix3ds/guest_irq.h"
 #include <fstream>
 #include <iterator>
@@ -2086,6 +2087,35 @@ uint32_t ref_cpsr(const armv4t::CPUState &c) {
 // fallback the bridge cannot continue, so the reference is stopped at the same
 // instruction count and the two states are compared there. That keeps the
 // entry step a real comparison instead of a recorded skip.
+// CTR-382: the BIOS service the generated runtime calls (src/core/guest_bios.c),
+// wired into the reference too. Both engines then run one service instead of
+// the reference following a BIOS vector into memory it does not have.
+static char g_ref_swi_msg[80];
+static unsigned g_ref_swi_count[256];
+
+static uint32_t ref_bios_read(void *context, uint32_t address, unsigned width) {
+    RefBus *bus = static_cast<RefBus *>(context);
+    if (width == 4u) {
+        return bus->read32(address);
+    }
+    if (width == 2u) {
+        return bus->read16(address);
+    }
+    return bus->read8(address);
+}
+
+static void ref_bios_write(void *context, uint32_t address, unsigned width,
+                           uint32_t value) {
+    RefBus *bus = static_cast<RefBus *>(context);
+    if (width == 4u) {
+        bus->write32(address, value);
+    } else if (width == 2u) {
+        bus->write16(address, (uint16_t)value);
+    } else {
+        bus->write8(address, (uint8_t)value);
+    }
+}
+
 Snapshot run_reference(const Plan &plan, const PlanStep &step,
                        unsigned limit_override = 0) {
     // CTR-370: the reference starts from the same aux memory as the bridge, from
@@ -2114,8 +2144,10 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     }
             cpu.R[15] = step.entry;
     cpu.cpsr.mode = 0x10;
-    bus.cpu_pc = step.entry;
-    cpu.thumb = false;
+    // CTR-382: the mode is the entry's own, as the runtime takes it from bit 0.
+    cpu.R[15] = step.entry & ~1u;
+    cpu.thumb = (step.entry & 1u) != 0u;
+    std::memset(g_ref_swi_count, 0, sizeof g_ref_swi_count);
 
     const unsigned limit = limit_override != 0 ? limit_override : step.limit;
     unsigned steps = 0;
@@ -2128,13 +2160,49 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
         }
         const armv4t::CPUState pre = cpu;
         try {
-            const uint32_t word = bus.read32(cpu.R[15]);
-            const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
-            uint32_t cycles = 0;
-            const auto res = armv4t::Interpreter::step(cpu, bus, instr, &cycles);
-            if (res != armv4t::Interpreter::Result::Normal &&
-                res != armv4t::Interpreter::Result::Branched) {
-                failure = "reference interpreter stopped";
+            // CTR-382: a BIOS SWI is a service, not a jump into a BIOS image we
+            // do not carry. The number is named when no service exists, so the
+            // run stops on the truth instead of wandering out of the window.
+            uint32_t swi_number = 0xFFFFFFFFu;
+            const uint32_t swi_pc = cpu.R[15] & ~1u;
+            if (cpu.thumb) {
+                const uint32_t half = bus.read16(swi_pc);
+                if ((half & 0xFF00u) == 0xDF00u) {
+                    swi_number = half & 0xFFu;
+                }
+            } else {
+                const uint32_t word = bus.read32(swi_pc);
+                if ((word & 0x0F000000u) == 0x0F000000u) {
+                    swi_number = word & 0xFFFFFFu;
+                }
+            }
+            if (swi_number != 0xFFFFFFFFu) {
+                dq_bios_mem bios{};
+                bios.context = &bus;
+                bios.read = ref_bios_read;
+                bios.write = ref_bios_write;
+                if (dq_bios_swi(swi_number, cpu.R, &bios)) {
+                    if (swi_number < 256u) {
+                        ++g_ref_swi_count[swi_number];
+                    }
+                    cpu.R[15] = swi_pc + (cpu.thumb ? 2u : 4u);
+                    ++steps;
+                    continue;
+                }
+                std::snprintf(g_ref_swi_msg, sizeof g_ref_swi_msg,
+                              "reference swi 0x%02X has no service",
+                              (unsigned)swi_number);
+                failure = g_ref_swi_msg;
+            } else {
+                const uint32_t word = bus.read32(cpu.R[15]);
+                const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
+                uint32_t cycles = 0;
+                const auto res =
+                    armv4t::Interpreter::step(cpu, bus, instr, &cycles);
+                if (res != armv4t::Interpreter::Result::Normal &&
+                    res != armv4t::Interpreter::Result::Branched) {
+                    failure = "reference interpreter stopped";
+                }
             }
         } catch (const OutOfWindow &faulted) {
             failure = "reference address outside 4 MiB window";
@@ -2160,6 +2228,14 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
             break;
         }
         ++steps;
+    }
+
+    // CTR-382: name every service the path took, so a passing step still says
+    // which BIOS boundary it crossed.
+    for (int i = 0; i < 256; ++i) {
+        if (g_ref_swi_count[i] != 0u) {
+            std::printf("ref: swi 0x%02X handled x%u\n", i, g_ref_swi_count[i]);
+        }
     }
 
     Snapshot out{};

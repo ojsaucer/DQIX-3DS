@@ -146,7 +146,7 @@ fi
 # point (CTR-318).
 # CTR-378: ds_mmio/guest_irq/ipc are the production registers and the IPC
 # service, linked here so the harness has one implementation of them.
-for unit in generated_runtime guest_cpu memory cp15 cp15_guest ds_mmio guest_irq ipc; do
+for unit in generated_runtime guest_cpu guest_bios memory cp15 cp15_guest ds_mmio guest_irq ipc; do
     "$CC" "${cflags[@]}" -Wall -Wextra -Werror \
         -c "src/core/$unit.c" -o "$out/$unit.o"
 done
@@ -161,6 +161,7 @@ done
 "$CXX" -o "$out/diff" \
     "$out/diff.o" "$out/generated_runtime.o" "$out/guest_cpu.o" \
     "$out/memory.o" "$out/cp15.o" "$out/cp15_guest.o" "$out/swi_stub.o" \
+    "$out/guest_bios.o" \
     "$out/ds_mmio.o" "$out/guest_irq.o" "$out/ipc.o" \
     "${block_objects[@]}" \
     "$out/ref_arm_decode.o" "$out/ref_arm_ir.o" "$out/ref_interpreter.o" \

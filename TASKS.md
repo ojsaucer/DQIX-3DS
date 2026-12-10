@@ -2626,3 +2626,20 @@ configuration that has ever stalled is the project shader program.
   `0x027E3FDC` (literal `0x027E3000` + `0xFDC`) and to `0x027FFD9C`.
   `--irq-real` reads the table by the lowest pending IF bit and prints eight
   entries; no delivery has run because the install is ahead of the frontier.
+
+### CTR-382 - One BIOS service on both engines, and the ITCM call resolver (B)
+- **Asymmetry found:** `tools/m2/swi_stub.c` did nothing on the bank side, so a
+  SWI was a no-op there while the reference followed a BIOS vector away. Both
+  sides now call `dq_bios_swi` (`0x0B` CpuSet, `0x11`/`0x12` LZ77, `0x03`
+  WaitByLoop) through their own bus, and `run_reference` takes its mode from the
+  entry's bit 0. An unmodelled number is a named FAIL, not a wander.
+- **Result:** the canonical step crosses `swi 0x0B` on both engines
+  (`ref: swi 0x0B handled x1`) and **PASSES** at 599,583 on registers, CPSR and
+  memory. No state divergence there.
+- **Stop:** instruction 599,583, a call from `0x020E6874` to `0x01FF9718`.
+  `arm9_itcm_dispatch.c:1397` holds that entry, but the call resolves to
+  `key=0x00000000 fn=null` and the run bus-faults. Neither a missing seed nor a
+  missing service: the call resolver does not find the registered ITCM bank.
+- **Handler install:** not reached (`entry_3fdc=0x00000000`), so delivery on the
+  real path and the DTCM+0 table contents stay unproven.
+
