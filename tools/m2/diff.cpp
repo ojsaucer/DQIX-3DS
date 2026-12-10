@@ -311,6 +311,11 @@ uint32_t g_irq_sp_before = 0;
 uint32_t g_irq_sp_after = 0;
 uint32_t g_irq_handler = 0;
 const char *g_irq_enter_name = "not-attempted";
+bool g_irq_table_mode = false;  // CTR-381: real path, table at DTCM+0
+unsigned long long g_irq_install_pc = 0;
+uint32_t g_irq_table_bit = 0;
+uint32_t g_irq_table_handler = 0;
+uint32_t g_irq_table_words[8] = {};
 bool g_irq_ack_after_handler = true;
 uint32_t g_irq_cpsr_after = 0;
 uint32_t g_irq_resume_pc = 0;
@@ -1464,6 +1469,18 @@ static bool irq_boundary(void) {
     if (cpu == nullptr) {
         return false;
     }
+    if (g_irq_table_mode) {
+        // The game installs its IRQ entry here; from that instruction on, a
+        // pending, unmasked source is deliverable on the real path.
+        uint32_t installed = 0u;
+        std::memcpy(&installed, g_ram + (kIrqHandlerPtr & kMainMask), 4);
+        if (installed != 0u && g_irq_handler == 0u) {
+            g_irq_handler = installed;
+            g_irq_install_pc = g_insn_count[0];
+            std::printf("irq: install handler=0x%08X insns=%llu\n", installed,
+                        (unsigned long long)g_insn_count[0]);
+        }
+    }
     if (!g_irq_raised && g_insn_count[0] >= g_irq_raise_at) {
         g_irq_raised = true;
         // Between two instructions: the previous one has committed and the next
@@ -1485,6 +1502,15 @@ static bool irq_boundary(void) {
     if (g_irq_in_handler) {
         if (pc != g_irq_return_pc) {
             return false;
+        }
+        if (g_irq_table_mode) {
+            std::printf("irq: table bit=0x%08X sel=0x%08X handler=0x%08X "
+                        "word=0x%08X entries=", g_irq_table_bit, g_irq_table_bit,
+                        g_irq_table_handler, g_irq_handler);
+            for (unsigned i = 0; i < 8u; ++i) {
+                std::printf("%s0x%08X", i ? "," : "", g_irq_table_words[i]);
+            }
+            std::printf("\n");
         }
         // The handler's `bx lr` put PC back on the interrupted instruction. The
         // production leave restores CPSR from SPSR_irq, which is what the
@@ -1528,6 +1554,28 @@ static bool irq_boundary(void) {
 
     const bool eligible = dq_guest_irq_pending(&g_ds_gen.irq) != 0u &&
                           (cpu->cpsr & DQ_CPSR_I_BIT) == 0u;
+    if (eligible && g_irq_table_mode) {
+        // CTR-381: the ITCM dispatcher at 0x01FF8000 does not read a handler
+        // word. It acknowledges the lowest set IF bit and takes the address
+        // from a table at DTCM+0 (0x027E0000) indexed by that bit, so delivery
+        // reads the same table.
+        const uint32_t pending = dq_guest_irq_pending(&g_ds_gen.irq);
+        const uint32_t bit = pending & (0u - pending);
+        unsigned index = 0;
+        while (index < 31u && (bit >> index) != 1u) {
+            ++index;
+        }
+        for (unsigned i = 0; i < 8u; ++i) {
+            std::memcpy(&g_irq_table_words[i],
+                        g_ram + ((0x027E0000u + i * 4u) & (kMainSize - 1u)), 4);
+        }
+        std::memcpy(&g_irq_table_handler,
+                    g_ram + ((0x027E0000u + index * 4u) & (kMainSize - 1u)), 4);
+        g_irq_table_bit = bit;
+        if (g_irq_table_handler != 0u) {
+            g_irq_handler = g_irq_table_handler;
+        }
+    }
     g_irq_ready = eligible;
     g_irq_prev_pc = pc;
     return false;
@@ -1951,20 +1999,60 @@ Snapshot run_bridge(const Plan &plan, const PlanStep &step) {
     }
     dq_runtime_set_instruction_budget(&g_rt, step.limit);
     (void)dq_runtime_enter(&g_rt, step.entry);
-    // CTR-379: an IRQ boundary unwinds the bank on purpose; continue at the PC
-    // the entry or the return left behind.
-    while (g_irq_unwound) {
-        g_irq_unwound = false;
+    // CTR-379/381: a block returns for three reasons -- an IRQ boundary (the
+    // runtime re-enters at the handler), a slice yield, or the emitted block
+    // ending at a point the bank calls "the caller". Only a stop request, a
+    // fault, the sentinel PC or a genuine return-to-caller ends the run; every
+    // other return keeps dispatching at the PC the block left behind. A target
+    // with no block then becomes a dispatch miss, which the report turns into
+    // `emit: missing-target`.
+    g_irq_unwound = false;
+    uint32_t last_pc = 0u;
+    for (;;) {
+        if (g_rt.stop_requested || g_rt.fault != DQ_RUNTIME_FAULT_NONE) {
+            break;
+        }
         dq_guest_cpu *cpu = dq_runtime_active_cpu();
         if (cpu == nullptr) {
             break;
         }
-        (void)dq_runtime_enter(&g_rt, cpu->r[15]);
+        const uint32_t pc = cpu->r[15];
+        if ((pc & ~1u) == (kSentinel & ~1u)) {
+            break;
+        }
+        if (g_walk_active && pc == g_walk_return_pc) {
+            break;
+        }
+        if (g_rt.insn_budget != 0u && g_rt.insns >= g_rt.insn_budget) {
+            break;
+        }
+        if (pc == last_pc) {
+            std::printf("redispatch: stalled at 0x%08X insns=%llu\n", pc,
+                        (unsigned long long)g_insn_count[0]);
+            break;
+        }
+        last_pc = pc;
+        // CTR-381: dq_runtime_enter dispatches with exchange semantics, so it
+        // takes the mode from bit 0 of the address. Pass the guest's own mode
+        // with the 1 that this model uses for Thumb; an even address would
+        // clear the guest's T bit and switch a Thumb run into ARM code.
+        (void)dq_runtime_enter(&g_rt, pc | ((cpu->cpsr & DQ_CPSR_T_BIT) ? 1u : 0u));
     }
 
     const char *failure = nullptr;
     if (g_rt.misses != 0) {
         failure = "dispatch miss";
+        // CTR-381: a target the bank lacks is a request for the next emit pass,
+        // not a verdict. The mode is the CPU's own T bit at the miss, and the
+        // count is where the run stopped, so the line is reproducible.
+        dq_guest_cpu *miss_cpu = dq_runtime_active_cpu();
+        const uint32_t target = g_rt.fault_pc != 0u
+                                    ? g_rt.fault_pc
+                                    : (miss_cpu ? miss_cpu->r[15] : 0u);
+        const bool thumb = miss_cpu && (miss_cpu->cpsr & DQ_CPSR_T_BIT) != 0u;
+        std::printf("emit: missing-target 0x%08X mode=%s insns=%llu\n", target,
+                    thumb ? "thumb" : "arm",
+                    (unsigned long long)g_insn_count[0]);
     } else if (g_rt.overflows != 0) {
         failure = g_rt.fault == DQ_RUNTIME_FAULT_RETURN_STACK
                       ? "return stack overflow"
@@ -2679,6 +2767,9 @@ int main(int argc, char **argv) {
         for (int i = 3; i < argc; ++i) {
             if (std::strcmp(argv[i], "--bench") == 0 && i + 1 < argc) {
                 reps = static_cast<unsigned>(std::strtoul(argv[i + 1], nullptr, 10));
+            }
+            if (std::strcmp(argv[i], "--irq-real") == 0) {
+                g_irq_table_mode = true;
             }
             if (std::strcmp(argv[i], "--irq-test") == 0 && i + 1 < argc) {
                 irq_handler = static_cast<uint32_t>(

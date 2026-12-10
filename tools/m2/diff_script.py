@@ -107,9 +107,17 @@ def _aligned(value: int, width: int, what: str) -> int:
 
 
 def _entry(value: int, what: str) -> int:
+    """An ARM entry is 4-byte aligned; a Thumb entry carries bit 0 (CTR-381).
+
+    The runtime reads the mode from bit 0 of the entry, so `0x...C3` runs Thumb
+    code at `0x...C2`. An address that is 2 mod 4 is neither form.
+    """
     _in_window(value, what)
-    if value % 4:
-        raise ScriptError(f"{what} {value:#x} is not 4-byte aligned")
+    if value & 3 == 2:
+        raise ScriptError(
+            f"{what} {value:#x} is 2 mod 4: use 4-byte alignment for ARM or "
+            "an odd address (bit 0) for Thumb"
+        )
     return value
 
 

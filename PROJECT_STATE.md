@@ -11,12 +11,13 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-380): the channel-12 spin is **gone**. The canonical step
-  runs `insns=599583/599583` and leaves the bank at `0x020001C2`; `r0`, CPSR
-  and the memory hash agree with the reference, `r15` differs by one Thumb
-  halfword (`gen=0x020001C2 ref=0x020001C4`) because the bank has no dispatch
-  entry there. The step is a skip, not a fault. Details:
-  `docs/workbench/IRQ_MASK_WORD.md`.
+- Frontier run (CTR-381): the bank gap at `0x020001C2` is closed (seed
+  `walk_020001c2`, Thumb, 2 bytes) and the canonical step now runs the full
+  `insns=3000000/3000000` with **no dispatch miss**; the engine stops at
+  `0x020CAE8C`. The differential passes on `r0`, CPSR and memory up to the
+  first BIOS SWI, where the **reference engine** leaves the 4 MiB window
+  (`0xFDF352DC` at 599,592) because it does not model `swi 0x0B`. Details:
+  `docs/workbench/BANK_EMIT_LOOP.md`.
 - Graphics: **hardware-verified textured synthetic stage only**, frozen this
   batch. No claim beyond that.
 
@@ -147,10 +148,15 @@ a computed base. Named blocker, not a guess.
 
 ## Next action per lane
 
-- A: emit a bank dispatch entry at `0x020001C2` (the guest now stops there),
-  then follow the boot to the handler install at `0x020C8A88`.
-- A (side): establish what fills the ITCM handler table at `0x027E0000`, since
-  that table, not `0x027E3FDC`, is what the dispatcher calls.
+- A: give the reference engine the same BIOS service the bank has
+  (`dq_bios_swi`: `0x0B` CpuSet, `0x11`/`0x12` LZ77, `0x03` WaitByLoop) and
+  start it from the entry's Thumb bit. That is what stops the differential at
+  the first SWI, and it blocks every later step, including the handler install
+  at `0x020C8A88`.
+- A (side): the table the ITCM dispatcher indexes is **DTCM+0**
+  (`0x027E0000`, 16 KiB); the install at `0x020C8A60` clears its first word and
+  stores the handler at `0x027E3FDC` and `0x027FFD9C`. Which subsystem fills
+  each bit's slot is still open.
 - B: baseline frozen (`docs/workbench/PERFORMANCE_BASELINE.md`); next is to
   re-run it only when the bank or the flags change.
 - C: `cover` stage built and hashed, **not uploaded** (card offline at

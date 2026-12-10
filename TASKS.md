@@ -2603,3 +2603,26 @@ configuration that has ever stalled is the project shader program.
   131,072 instructions into zeroed RAM at `0x02400000` because our runtime has
   no ARM7 boot code (bios7/firmware). The write is produced through the service
   that replaces that firmware, not by our ARM7 run.
+
+### CTR-381 - The gap became an emit request, and the SWI wall (B)
+- **General, not a patch:** `run_bridge` keeps dispatching while control moves
+  (only a stop request, a fault, the sentinel PC or a real return ends the run),
+  and a missing target prints `emit: missing-target 0xADDR mode=arm|thumb
+  insns=N`. `tools/ctr016/absorb_missing_targets.py` adds those targets to the
+  tracked reset seeds and splits the seed that contains one.
+- **Result:** `thunk_020001c0` split at `0x020001C2`; `walk_020001c2`
+  (`swi 0x0B`) seeded; bank `build/bank/ctr381` emitted (203 entries, 6.909%
+  coverage); the canonical walk runs 3,000,000 instructions with **no bank
+  gap** and ends at `0x020CAE8C`.
+- **Two defects fixed:** the redispatch cleared the guest's T bit (the runtime
+  takes the mode from bit 0 of the address); the plan parser refused a Thumb
+  entry.
+- **Blocker named:** the reference engine does not model BIOS SWIs, so it
+  leaves the 4 MiB window at instruction 599,592 (`PC=0xFDF352DC`) and cannot
+  verify the new entry through the SWI. It also starts every run in ARM mode.
+  Both are in `tools/m2/diff.cpp`, not in the bank.
+- **Table:** DTCM is `0x027E0000 + 16 KiB`, so the dispatcher's table is DTCM+0;
+  the install at `0x020C8A60` clears its first word and writes `0x020C8AAC` to
+  `0x027E3FDC` (literal `0x027E3000` + `0xFDC`) and to `0x027FFD9C`.
+  `--irq-real` reads the table by the lowest pending IF bit and prints eight
+  entries; no delivery has run because the install is ahead of the frontier.

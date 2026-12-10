@@ -35,7 +35,7 @@ One directive per line; `#` starts a comment.
 | Directive | Meaning |
 |---|---|
 | `limit <dec>` | instruction budget per step (default 400000) |
-| `entry <hex>` | default entry PC, 4-byte aligned, inside the 4 MiB window |
+| `entry <hex>` | default entry PC: 4-byte aligned for ARM, odd (bit 0) for a Thumb entry, inside the 4 MiB window |
 | `r0`..`r3`, `r13`, `r14` `<hex>` | default register seeds (defaults: 0, 0, 0, 0, `0x022FFF00`, `0xDEADBEEF`) |
 | `mem8`/`mem16`/`mem32 <addr> <value>` | setup write, applied before every step, aligned to its width |
 | `step [entry=…] [r0=…] … [limit=…]` | one call; keys override the defaults |

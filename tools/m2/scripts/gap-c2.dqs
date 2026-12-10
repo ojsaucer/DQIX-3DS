@@ -1,0 +1,12 @@
+# CTR-381: verify the emitted entry at 0x020001C2 against the reference engine.
+# The halfword there is Thumb 0xDF0B (swi 0x0B), so the run starts in Thumb state
+# (CPSR.T = 0x20) at the address the canonical walk reached.
+limit 4096
+entry 0x020001C3
+r0 0x00000000
+r1 0x00000000
+r2 0x00000000
+r3 0x00000000
+r13 0x02280000
+r14 0xDEADBEEF
+step
