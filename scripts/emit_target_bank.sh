@@ -36,6 +36,7 @@ REF="${NDSRECOMP_DIR:-$REPO_ROOT/references/ndsrecomp}"
 GEN_SCRIPT="$REPO_ROOT/tools/ctr016/gen_wide_bank.py"
 ARM9_SEEDS="$REPO_ROOT/tools/ctr016/arm9_reset_seeds.json"
 ITCM_SEEDS="$REPO_ROOT/tools/ctr016/itcm_reset_seeds.json"
+ARM9_SEEDS="$REPO_ROOT/tools/ctr016/arm9_reset_seeds.json"
 WIDE_CONFIG="$REPO_ROOT/tools/ctr016/arm9_wide.toml"
 
 # Same pins as tools/ctr016/check_exact_size_boundary.sh: a bank is only
@@ -70,6 +71,11 @@ while [ "$#" -gt 0 ]; do
         --itcm)
             [ "$#" -ge 2 ] || die "--itcm needs a path"
             ITCM=$2
+            shift 2
+            ;;
+        --seeds)
+            [ "$#" -ge 2 ] || die "--seeds needs a path"
+            ARM9_SEEDS=$2
             shift 2
             ;;
         --profile)

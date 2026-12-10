@@ -41,6 +41,27 @@ void runtime_swi(uint32_t swi_imm) {
     }
 }
 
+/* A privileged-mode LDM or LDR that writes PC restores CPSR from SPSR. The
+ * generated bank calls this. No emitted bank held such a return until the
+ * full-image sweep (CTR-388), which is why the harness never needed it. The
+ * public CPU API does the bank switch, so this is the same transition as any
+ * other mode change and not a private copy of it. */
+void runtime_restore_cpsr_from_spsr(void) {
+    dq_guest_cpu *cpu = dq_runtime_active_cpu();
+    if (cpu == NULL) {
+        return;
+    }
+    const dq_cpu_mode mode = (dq_cpu_mode)(cpu->cpsr & DQ_CPSR_MODE_MASK);
+    if (mode == DQ_CPU_MODE_USER || mode == DQ_CPU_MODE_SYSTEM) {
+        return; /* these modes have no SPSR */
+    }
+    uint32_t spsr = 0;
+    if (!dq_cpu_get_spsr(cpu, mode, &spsr)) {
+        return;
+    }
+    dq_cpu_set_cpsr(cpu, spsr);
+}
+
 uint32_t dq_m2_swi_calls(void) { return g_swi_calls; }
 uint32_t dq_m2_swi_last_imm(void) { return g_swi_last_imm; }
 uint32_t dq_m2_swi_handled(void) { return g_swi_handled; }
