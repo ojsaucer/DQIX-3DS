@@ -282,6 +282,31 @@ uint32_t g_insn_hook_armed = 0;
 uint32_t g_runtime_deep_trace = 1;
 unsigned long long g_runtime_cycles = 0;
 unsigned long long g_nds_fast_limit = 0;
+
+// CTR-379: the per-instruction IRQ boundary. The emitted bank already polls
+// runtime_should_yield() at the top of every instruction, and that poll reaches
+// runtime_should_yield_slow() whenever the cycle deadline has passed. With the
+// deadline at 0 the poll is out of line on every instruction, which is where an
+// interrupt is raised and taken. Nothing here runs unless --irq-test arms it.
+bool g_irq_test_armed = false;
+unsigned g_irq_raise_at = 0;   // instruction index at which IF is raised
+bool g_irq_raised = false;
+bool g_irq_ready = false;      // eligible at the previous boundary
+bool g_irq_in_handler = false;
+bool g_irq_unwound = false;    // the bank returned to hand control back
+uint32_t g_irq_prev_pc = 0;    // boundary PC where eligibility was seen
+uint32_t g_irq_return_pc = 0;  // LR_irq: where the handler returns to
+unsigned g_irq_deliveries = 0;
+unsigned long long g_irq_index = 0;
+uint32_t g_irq_pc = 0;
+uint32_t g_irq_cpsr_before = 0;
+uint32_t g_irq_sp_before = 0;
+uint32_t g_irq_sp_after = 0;
+uint32_t g_irq_handler = 0;
+const char *g_irq_enter_name = "not-attempted";
+bool g_irq_ack_after_handler = true;
+uint32_t g_irq_cpsr_after = 0;
+uint32_t g_irq_resume_pc = 0;
 unsigned char g_nds_unwinding = 0;
 uint32_t g_last_data_addr[2]{};
 uint32_t g_last_code_pc[2]{};
@@ -1394,8 +1419,98 @@ void runtime_call_cancel_return(uint32_t return_pc) {
     dq_runtime_call_cancel(&g_rt, return_pc);
 }
 
+// CTR-379: raise, take and return from an interrupt at an instruction boundary.
+// The rule is exact and it is one instruction long: eligibility is read at one
+// boundary, the instruction there runs and commits, and the interrupt is taken
+// at the next boundary, so LR_irq is that boundary's PC and the handler returns
+// to an instruction that has not executed yet. The bank has already written
+// R[15] and every register the previous instruction produced, and it keeps no
+// live local across instructions, so returning here commits the whole state.
+static bool irq_boundary(void) {
+    if (!g_irq_test_armed) {
+        return false;
+    }
+    dq_guest_cpu *cpu = dq_runtime_active_cpu();
+    if (cpu == nullptr) {
+        return false;
+    }
+    if (!g_irq_raised && g_insn_count[0] >= g_irq_raise_at) {
+        g_irq_raised = true;
+        // Between two instructions: the previous one has committed and the next
+        // one has not started.
+        dq_guest_irq_raise(&g_ds_gen.irq, DQ_GUEST_IF_VBLANK);
+    }
+    if (g_irq_cpsr_before == 0u) {
+        // The synthetic guest's own setup: interrupts unmasked and the IRQ bank
+        // stack in place, because entry refuses an unset stack by name. The
+        // value is the crt0's own operands through the production helper.
+        cpu->cpsr &= ~DQ_CPSR_I_BIT;
+        const dq_cpu_bank ib = dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ);
+        if (cpu->banked_sp[ib] == 0u) {
+            cpu->banked_sp[ib] = dq_guest_irq_stack_from_constants(0x027C0000u);
+        }
+    }
+    const uint32_t pc = cpu->r[15];
+
+    if (g_irq_in_handler) {
+        if (pc != g_irq_return_pc) {
+            return false;
+        }
+        // The handler's `bx lr` put PC back on the interrupted instruction. The
+        // production leave restores CPSR from SPSR_irq, which is what the
+        // guest's own `subs pc, lr, #4` would do.
+        g_irq_in_handler = false;
+        g_irq_sp_after = cpu->banked_sp[dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ)];
+        if (dq_guest_irq_leave(cpu) != DQ_GUEST_IRQ_LEFT) {
+            return false;
+        }
+        g_irq_cpsr_after = cpu->cpsr;
+        g_irq_resume_pc = cpu->r[15];
+        // The handler is the bank's own `bx lr`, so it does not write IF. In a
+        // real guest the handler acknowledges the source; here the harness does
+        // that one write after the handler returns, or the same VBlank would be
+        // delivered again at the next boundary.
+        if (g_irq_ack_after_handler) {
+            dq_ds_io_write(&g_ds_gen, kIfAddr, 4, DQ_GUEST_IF_VBLANK);
+        }
+        g_irq_unwound = true;
+        return true;
+    }
+
+    if (g_irq_ready) {
+        g_irq_ready = false;
+        const dq_guest_irq_entry_result entered =
+            dq_guest_irq_enter(&g_ds_gen.irq, cpu, g_irq_prev_pc, g_irq_handler);
+        g_irq_enter_name = dq_guest_irq_entry_name(entered);
+        if (entered != DQ_GUEST_IRQ_ENTERED) {
+            return false;
+        }
+        g_irq_in_handler = true;
+        g_irq_return_pc = cpu->banked_lr[dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ)];
+        g_irq_index = g_insn_count[0];
+        g_irq_pc = g_irq_prev_pc;
+        g_irq_cpsr_before = cpu->banked_spsr[dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ)];
+        g_irq_sp_before = cpu->banked_sp[dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ)];
+        ++g_irq_deliveries;
+        g_irq_unwound = true;
+        return true;
+    }
+
+    const bool eligible = dq_guest_irq_pending(&g_ds_gen.irq) != 0u &&
+                          (cpu->cpsr & DQ_CPSR_I_BIT) == 0u;
+    g_irq_ready = eligible;
+    g_irq_prev_pc = pc;
+    return false;
+}
+
+unsigned long long g_poll_count = 0;
+
 bool runtime_should_yield_slow(void) {
+    ++g_poll_count;
     g_rt.insns = static_cast<uint32_t>(g_insn_count[0]);
+    if (irq_boundary()) {
+        return true;  // unwind; the harness re-enters at the new PC
+    }
     return dq_runtime_should_yield(&g_rt);
 }
 
@@ -1784,6 +1899,16 @@ Snapshot run_bridge(const Plan &plan, const PlanStep &step) {
     }
     dq_runtime_set_instruction_budget(&g_rt, step.limit);
     (void)dq_runtime_enter(&g_rt, step.entry);
+    // CTR-379: an IRQ boundary unwinds the bank on purpose; continue at the PC
+    // the entry or the return left behind.
+    while (g_irq_unwound) {
+        g_irq_unwound = false;
+        dq_guest_cpu *cpu = dq_runtime_active_cpu();
+        if (cpu == nullptr) {
+            break;
+        }
+        (void)dq_runtime_enter(&g_rt, cpu->r[15]);
+    }
 
     const char *failure = nullptr;
     if (g_rt.misses != 0) {
@@ -2199,6 +2324,12 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         // 0x027E3FFC is in the ARM9's mirror of main RAM, so mask it the
         // same way the mirror bus does instead of subtracting the base.
         std::memcpy(&handler, g_ram + (kIrqHandlerPtr & kMainMask), 4);
+        // CTR-379: the game's own IRQ install writes its entry pointer with
+        // `str r2,[r0,#0xFDC]` from base 0x027E3000, i.e. 0x027E3FDC. Read that
+        // word as well, so the report cannot be right by accident.
+        constexpr uint32_t kIrqEntryWord = 0x027E3FDCu;
+        uint32_t entry_word = 0u;
+        std::memcpy(&entry_word, g_ram + (kIrqEntryWord & kMainMask), 4);
         const bool masked = (gen.cpsr & 0x80u) != 0u;  // CPSR.I
         const char *irq_state = pending == 0u ? "none"
                                 : masked       ? "masked-cpsr-i"
@@ -2206,13 +2337,14 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
                                                 : "deliverable";
         std::printf("walk[%zu] timeline cycles=%llu vblanks=%llu fired=%llu "
                     "ime=%u ie=0x%08X if=0x%08X pending=0x%08X handler=0x%08X "
-                    "cpsr=0x%08X irq=%s deliveries=%u frame=%llu\n",
+                    "cpsr=0x%08X irq=%s deliveries=%u frame=%llu "
+                    "entry_3fdc=0x%08X\n",
                     index, (unsigned long long)g_timeline.cycles,
                     (unsigned long long)g_timeline.vblanks,
                     (unsigned long long)fired, g_ds_gen.irq.ime, g_ds_gen.irq.ie,
                     g_ds_gen.irq.iflags, pending, handler, gen.cpsr, irq_state,
                     g_timeline.deliveries,
-                    (unsigned long long)kGuestCyclesPerFrame);
+                    (unsigned long long)kGuestCyclesPerFrame, entry_word);
     }
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",
@@ -2355,6 +2487,82 @@ int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
 
 }  // namespace
 
+// CTR-379: one synthetic IRQ through the generated bank. The guest is the
+// copy loop from the frozen fixture; the harness plays the role of the guest's
+// init code and writes the handler word, IME and IE through the production
+// registers. The handler is the bank's own `bx lr` at 0x0200096C. This is
+// synthetic: no console ran it and no game init code wrote those registers.
+int run_irq_test(const Plan &plan, const PlanStep &step, uint32_t handler,
+                 unsigned raise_at) {
+    // This test owns the run instead of calling run_bridge, because run_bridge
+    // calls prepare_bridge itself and that clears RAM and the I/O registers.
+    // The handler word, IME and IE must be in place before the first poll.
+    prepare_bridge(plan, step);
+    if (!bind_runtime()) {
+        return 2;
+    }
+    std::memcpy(g_ram + ((kIrqHandlerPtr - kMainBase) & (kMainSize - 1u)),
+                &handler, sizeof handler);
+    dq_ds_io_write(&g_ds_gen, kImeAddr, 2, 1u);
+    dq_ds_io_write(&g_ds_gen, kIeAddr, 4, DQ_GUEST_IF_VBLANK);
+    g_irq_handler = handler;
+    g_irq_cpsr_before = 0;
+    g_irq_sp_before = 0;
+    g_irq_raise_at = raise_at;
+    g_irq_test_armed = true;
+    dq_runtime_set_instruction_budget(&g_rt, step.limit);
+    (void)dq_runtime_enter(&g_rt, step.entry);
+    while (g_irq_unwound) {
+        g_irq_unwound = false;
+        dq_guest_cpu *at = dq_runtime_active_cpu();
+        if (at == nullptr) {
+            break;
+        }
+        (void)dq_runtime_enter(&g_rt, at->r[15]);
+    }
+    g_irq_test_armed = false;
+
+    dq_guest_cpu *cpu = dq_runtime_active_cpu();
+    const dq_cpu_bank irq = dq_cpu_bank_for_mode(DQ_CPU_MODE_IRQ);
+    if (cpu == nullptr) {
+        std::printf("irq-test: result=FAIL no-active-cpu\n");
+        return 1;
+    }
+    int failures = 0;
+    auto check = [&failures](const char *what, bool ok, unsigned long long got,
+                             unsigned long long want) {
+        std::printf("irq-test: %s=%s got=0x%08llX want=0x%08llX\n", what,
+                    ok ? "PASS" : "FAIL", got, want);
+        if (!ok) {
+            ++failures;
+        }
+    };
+    std::printf("irq-test: polls=%llu raised=%d enter=%s\n", g_poll_count,
+                (int)g_irq_raised, g_irq_enter_name);
+    { unsigned a=0,b=0,c=0; dq_ds_io_read(&g_ds_gen, kImeAddr, 2, &a);
+      dq_ds_io_read(&g_ds_gen, kIeAddr, 4, &b); dq_ds_io_read(&g_ds_gen, kIfAddr, 4, &c);
+      std::printf("irq-test: regs ime=%u ie=0x%08X if=0x%08X pending=0x%08X\n",
+                  a, b, c, dq_guest_irq_pending(&g_ds_gen.irq)); }
+    check("deliveries", g_irq_deliveries == 1u, g_irq_deliveries, 1u);
+    std::printf("irq-test: index=%llu pc=0x%08X handler=0x%08X insns=%llu "
+                "cpsr_before=0x%08X\n",
+                g_irq_index, g_irq_pc, g_irq_handler, g_insn_count[0],
+                g_irq_cpsr_before);
+    check("lr", cpu->banked_lr[irq] == g_irq_pc + 4u, cpu->banked_lr[irq],
+          g_irq_pc + 4u);
+    check("spsr", cpu->banked_spsr[irq] == g_irq_cpsr_before,
+          cpu->banked_spsr[irq], g_irq_cpsr_before);
+    check("sp", g_irq_sp_after == g_irq_sp_before, g_irq_sp_after,
+          g_irq_sp_before);
+    check("cpsr", g_irq_cpsr_after == g_irq_cpsr_before, g_irq_cpsr_after,
+          g_irq_cpsr_before);
+    check("resume", g_irq_resume_pc == g_irq_pc + 4u, g_irq_resume_pc,
+          g_irq_pc + 4u);
+    std::printf("irq-test: result=%s failures=%d (synthetic, not hardware)\n",
+                failures == 0 ? "PASS" : "FAIL", failures);
+    return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) {
         std::fprintf(stderr, "usage: %s ARM9.bin PLAN [--selfcheck]\n",
@@ -2403,10 +2611,23 @@ int main(int argc, char **argv) {
 
     {
         unsigned reps = 0;
+        uint32_t irq_handler = 0;
+        unsigned irq_raise = 0;
         for (int i = 3; i < argc; ++i) {
             if (std::strcmp(argv[i], "--bench") == 0 && i + 1 < argc) {
                 reps = static_cast<unsigned>(std::strtoul(argv[i + 1], nullptr, 10));
             }
+            if (std::strcmp(argv[i], "--irq-test") == 0 && i + 1 < argc) {
+                irq_handler = static_cast<uint32_t>(
+                    std::strtoul(argv[i + 1], nullptr, 0));
+            }
+            if (std::strcmp(argv[i], "--irq-raise") == 0 && i + 1 < argc) {
+                irq_raise = static_cast<unsigned>(
+                    std::strtoul(argv[i + 1], nullptr, 10));
+            }
+        }
+        if (irq_handler != 0u) {
+            return run_irq_test(plan, plan.steps.front(), irq_handler, irq_raise);
         }
         if (reps != 0) {
             return run_bench(plan, plan.steps.front(), reps);

@@ -2559,3 +2559,26 @@ configuration that has ever stalled is the project shader program.
   `e60b384055e32fc3e87b309c266b6ac69b7e8410bd7215c84304f7f52fad5a95`.
   Upload failed (no answer from `10.0.0.194:5021`), so the card still holds the
   older build.
+
+### CTR-379 - Interrupt boundary in the bank, and what the guest waits on (B)
+- **Hook** (`tools/m2/diff.cpp`): `irq_boundary()` runs from
+  `runtime_should_yield_slow`, which the emitted bank reaches before every
+  instruction. It raises IF, reads IME/IE/IF and the handler word, calls
+  production `dq_guest_irq_enter/leave`, and returns true so the block returns
+  with all registers committed; `run_bridge` re-enters at the new PC. Delivery
+  is one instruction after eligibility, so `LR_irq = P + 4` and the resume PC is
+  an instruction that has not run.
+- **Test** (`--irq-test 0x0200096C --irq-raise 100`,
+  `scripts/check_irq_boundary.sh`): delivered at index 101, interrupted
+  `0x020009D8`, `LR_irq`/resume `0x020009DC`, `SPSR_irq` and CPSR
+  `0x20000010`, SP `0x027C3F7C` unchanged. `result=PASS`, **synthetic**.
+- **Handler install found**: `0x020C8A88` stores `0x020C8AAC` at `0x027E3FDC`,
+  reached from `0x020C8384` <- init-all `0x020C8368` <- `0x02012C38`. The
+  project constant `0x027E3FFC` is referenced by no instruction in `arm9.bin`
+  or the ITCM image; both words are printed now and the constant is unchanged.
+- **Frontier**: `0x020CAE70` is `IsInterruptEnabled`; the caller spins at
+  `0x020C9864` on bit 12 of `0x027FFF8C`. The only writer in the image,
+  `0x020CAE5C`, writes `0x027FFF88`. A 6,000,000-instruction run ends at
+  `0x020CAE7C` in the same query with `entry_3fdc=0`, `ime=0`. Who sets that bit
+  is the named blocker. The next instruction that advances the subsystem is
+  `0x020C9878`, then `0x020C9880` registers channel 12 with handler `0x020C9890`.

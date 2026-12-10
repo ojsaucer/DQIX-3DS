@@ -11,10 +11,11 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-378, after the I/O binding): `insns=3000000/3000000`,
-  `pc=0x020CAE70`, `regs=PASS cpsr=PASS memory=PASS`, diff **PASS**
-  (`digest=0xD66F7D59`, unchanged by the binding). Stops on the
-  **instruction bound**, not a fault.
+- Frontier run (CTR-379): `insns=3000000/3000000`, `pc=0x020CAE70`,
+  `regs=PASS cpsr=PASS memory=PASS`, diff **PASS** (`digest=0xD66F7D59`).
+  A 6,000,000-instruction run ends at `pc=0x020CAE7C` in the same routine.
+  Both stop on the **instruction bound**, not a fault. The guest is spinning in
+  the channel-12 enable wait at `0x020C9864` (`docs/workbench/IRQ_BOUNDARY.md`).
 - Graphics: **hardware-verified textured synthetic stage only**, frozen this
   batch. No claim beyond that.
 
@@ -45,11 +46,14 @@ and the production model is the `0x02386BDC` game shape; the swap needs a run
 where the production service and the trace agree. (2) **MMIO shadow** —
 `ds_mmio` vs harness `g_io` for registers other than IME/IE/IF.
 
-**Missing, named:** the per-instruction IRQ hook. The bank polls
-`dq_runtime_should_yield` between blocks and cannot abandon a block, so an IRQ
-cannot be raised between two guest instructions yet. This blocks delivery on
-the canonical path, not the registers: `dq_guest_irq_enter/leave` are proved by
-the synthetic round trip below.
+- **The per-instruction hook exists (CTR-379).** The emitted bank polls
+  `runtime_should_yield()` before every instruction, and with the cycle
+  deadline at 0 that reaches `runtime_should_yield_slow()` out of line every
+  time. `irq_boundary()` there raises, takes and returns from an interrupt at
+  that boundary; a delivery returns from the block with every register
+  committed, and `run_bridge` re-enters at the handler. Rule: eligibility is
+  read at one boundary, the instruction there commits, delivery is at the next,
+  so `LR_irq = P + 4` and the handler returns to an instruction that has not run.
 
 ## The sync routines (reconciled)
 
@@ -77,6 +81,11 @@ service and the trace agreeing before the harness copy is removed.
   `build/tmp/ipc-trace.txt`; counts `ipcsync_w=7536 insns9=21584384`.
 - **CPU differential verified**: entry run above, both engines 3,000,000
   instructions, registers/CPSR/memory equal.
+- **Synthetic verified (bank)**: `scripts/check_irq_boundary.sh` takes one
+  VBlank through the generated bank at an instruction boundary: delivered at
+  index 101 (raised at 100), interrupted `pc=0x020009D8`, `LR_irq` and resume
+  `0x020009DC`, `SPSR_irq` and restored CPSR `0x20000010`, IRQ bank SP
+  `0x027C3F7C` unchanged. `irq-test: result=PASS failures=0`.
 - **Synthetic verified**: IRQ round trip through production modules
   (`scripts/check_irq_roundtrip.sh`, `tools/m2/irq_roundtrip.c`): one VBlank
   raised on a VBL bit, IME written 1, IE written bit 0, entry `0x00000000`,
@@ -108,16 +117,31 @@ a loop, not a wait on a pending request.
 
 ## First real divergence
 
-None in the compared state: both engines agree at the bound. The frontier limit
-is the **instruction budget**, and the next discriminating question is what
-`0x020CAE70` is doing at `0x020C9870` (a table walk over interrupt sources),
-not a missing service.
+None in the compared state: both engines agree at the bound. `0x020CAE70` is
+`IsInterruptEnabled(channel, mask)`: it tests a bit in the word at
+`0x027FFF8C`. The caller at `0x020C9864` spins until channel 12 is enabled.
+The setter in the image (`0x020CAE5C`) writes the neighbouring word
+`0x027FFF88`, and no instruction in `arm9.bin` mentions `0x027FFF8C`. So the
+spin cannot end from any ARM9 write in this image, and the next thing to
+establish is what sets it: the ARM7 image, the boot firmware, or a store through
+a computed base. Named blocker, not a guess.
+
+## Handler install (CTR-379)
+
+The ARM9 does install an IRQ entry, at **`0x027E3FDC`, value `0x020C8AAC`**,
+from `0x020C8A88`, reached by `0x020C8A3C` <- `0x020C8384` <- the init-all
+routine `0x020C8368` <- `0x02012C38`. It is **two init stages after the
+frontier**. The project constant `DQ_GUEST_IRQ_HANDLER_PTR = 0x027E3FFC` is
+referenced by **no instruction** in `arm9.bin` or the ITCM image; the
+discrepancy is recorded, both words are printed (`handler=`, `entry_3fdc=`),
+and the constant is not changed yet. Details: `docs/workbench/IRQ_BOUNDARY.md`.
 
 ## Next action per lane
 
-- A: add the per-instruction poll the emitted bank needs (a `dq_runtime_irq_poll`
-  the bank calls at each instruction, or a bank change), then deliver one VBlank
-  to the guest's own handler once it installs one. Blocker is named above.
+- A: find the writer of bit 12 of `0x027FFF8C` (ARM7 image, firmware, or a
+  computed-base store). Until it is set, the guest does not reach the handler
+  install at `0x020C8A88`, and hardware interrupt delivery stays out of reach.
+- A (side): decide whether `DQ_GUEST_IRQ_HANDLER_PTR` should be `0x027E3FDC`.
 - B: baseline frozen (`docs/workbench/PERFORMANCE_BASELINE.md`); next is to
   re-run it only when the bank or the flags change.
 - C: `cover` stage built and hashed, **not uploaded** (card offline at
