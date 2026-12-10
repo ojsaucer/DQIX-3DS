@@ -191,7 +191,13 @@ if [ -z "${DQIX_WALK:-}" ]; then
 fi
 # CTR-360: DQIX_WALK=1 also reports, for each step, why the guest stopped and
 # how many instructions it ran, instead of only the one-instruction comparison.
+# CTR-383: DQIX_IRQ_REAL=1 arms the game's own interrupt path (the install plus
+# the DTCM+0 table) without a separate command line for the canonical walk.
+irq_arg=()
+if [ -n "${DQIX_IRQ_REAL:-}" ]; then
+    irq_arg=(--irq-real)
+fi
 if [ -n "${DQIX_WALK:-}" ]; then
-    "$out/diff" "$ARM9" "$out/plan.txt" --walk "${itcm_arg[@]}"
+    "$out/diff" "$ARM9" "$out/plan.txt" --walk "${itcm_arg[@]}" "${irq_arg[@]}"
 fi
 "$out/diff" "$ARM9" "$out/plan.txt" "${itcm_arg[@]}"

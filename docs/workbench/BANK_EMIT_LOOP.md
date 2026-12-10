@@ -145,3 +145,54 @@ the bytes at `0x020001C2` are Thumb `bx lr` (the emitted block says so: `T swi
 recorded; the walk reaches it with CPSR.T clear, which an ARM PC at 2 mod 4
 cannot be, and the emitter rightly refuses an ARM seed there.
 
+## 8. CTR-383: the bank set resolves, both engines run the same machine
+
+Three defects, all found by the run and all fixed:
+
+1. **The fault check resolved one bank.** `capture_if_unresolved` asked only the
+   ARM9 bank, so a call into the ITCM bank was captured as unresolved while the
+   entry was registered. It now resolves against the registered bank set (the
+   active bank first, then registration order) and prints
+   `resolve: miss 0xADDR banks=<list>` only when no bank holds the address.
+2. **The bank's BIOS service read the wrong bus.** `dq_bios_swi` ran over the
+   plain 4 MiB bus, which has no TCM windows. The guest stack is in DTCM
+   (`0x027E3B10`), so the CpuSet at the swi thunk failed with a read fault at
+   the source address. The service now uses the harness memory path
+   (`bus_read_u32_slow` and friends): TCM, I/O and main RAM.
+3. **The reference decoded every fetch as ARM.** It now decodes with
+   `ThumbDecoder` when the guest's T bit is set, so the first Thumb block on
+   the path is no longer read as four bytes of ARM.
+
+Result — the canonical walk at 20,000,000 instructions:
+
+```
+step[0]/0x02000800: regs=PASS cpsr=PASS memory=PASS completion=PASS
+                    insns=20000000/20000000  result=PASS  digest=0x39D58DE4
+```
+
+Both engines agree for 20 million instructions, across the ITCM call
+(`0x020E6874 -> 0x01FF9718`), the IPC handshake, the mask write, the DMA setup
+and the gamecard init sequence.
+
+## 9. Where the boot waits now
+
+The run ends in a wait loop, not a fault:
+
+```
+20d1634: mov r0, r5
+20d1638: mov r1, r4        ; r4 = 1
+20d163c: bl  0x020CAE70
+20d1640: cmp r0, #0
+20d1644: beq 0x020D1634
+```
+
+`0x020CAE70` loads `0x027FFC00 + (r1 << 2)` and tests `1 << r0` in the word at
+`+0x388`, i.e. it tests bit `r0` of the **ARM7 mask word `0x027FFF8C`**. The
+service writes `0x00001000` into `g_service_ram`, and it does not reach the
+memory this read uses, so the test returns 0 and the loop spins. `entry_3fdc`
+stays 0: the handler install is behind this loop.
+
+Classification: **missing service behaviour** (the mask store must be visible
+to the reader), not a bank entry and not a resolver miss. Both engines agree on
+the wait, which is why the differential passes while the boot sits still.
+

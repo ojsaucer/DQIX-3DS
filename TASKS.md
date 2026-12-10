@@ -2643,3 +2643,21 @@ configuration that has ever stalled is the project shader program.
 - **Handler install:** not reached (`entry_3fdc=0x00000000`), so delivery on the
   real path and the DTCM+0 table contents stay unproven.
 
+### CTR-383 - The bank set resolves, both engines run the same machine (B)
+- **Resolver:** `capture_if_unresolved` asked one bank, so a call into the ITCM
+  bank was captured as unresolved while its entry was registered. It now
+  resolves against the registered bank set (active first, then registration
+  order) and prints `resolve: miss 0xADDR banks=<list>` only on a real miss.
+- **Bank BIOS service:** `dq_bios_swi` ran over the plain 4 MiB bus, which has
+  no TCM windows; the guest stack is in DTCM, so the CpuSet read faulted at
+  `0x027E3B10`. It now uses the harness memory path (TCM, I/O, main RAM).
+- **Reference mode:** it decoded every fetch as ARM. It now uses
+  `ThumbDecoder` when the guest's T bit is set.
+- **Result:** the canonical walk **PASSES at 20,000,000 instructions**
+  (`regs/cpsr/memory PASS`, `digest=0x39D58DE4`), across the ITCM call, the IPC
+  handshake, the mask write, DMA and the gamecard init sequence.
+- **Wait:** the boot sits at `0x020D1638` (`bl 0x020CAE70`), testing a bit of
+  `0x027FFF8C`; the service store does not reach the memory that load uses. The
+  handler install at `0x020C8A88` is behind it, so the game's handler has not
+  run and no delivery is proven.
+

@@ -3,7 +3,7 @@
 # Nothing about the entry is assumed: the walk reports where it stops.
 # CTR-370: the run now gets past the 16 KiB DTCM clear and clears bss
 # (0x020F2E60..0x021536E0), so the limit is raised to reach the next stop.
-limit 3000000
+limit 20000000
 entry 0x02000800
 r0 0x00000000
 r1 0x00000000

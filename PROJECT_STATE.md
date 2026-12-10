@@ -11,12 +11,14 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-382): both engines run `dq_bios_swi`, so the first BIOS
-  call (`swi 0x0B` CpuSet at `0x020001C0`) is crossed on both sides
-  (`ref: swi 0x0B handled x1`) and the differential **PASSES** at 599,583 on
-  registers, CPSR and the memory hash. The run then stops on a call into the
-  ITCM bank at `0x01FF9718` that the resolver cannot find even though the bank
-  holds it. Details: `docs/workbench/BANK_EMIT_LOOP.md`.
+- Frontier run (CTR-383): the differential **PASSES at 20,000,000
+  instructions** (`regs/cpsr/memory PASS`, `digest=0x39D58DE4`) across the ITCM
+  call `0x020E6874 -> 0x01FF9718`, the IPC handshake, the mask write, the DMA
+  setup and the gamecard init sequence. The boot then waits in the mask-test
+  loop at `0x020D1638` (`bl 0x020CAE70`, bit `r0` of `0x027FFF8C`): the service
+  store does not reach the memory that load uses. The handler install at
+  `0x020C8A88` is behind that wait (`entry_3fdc=0`). Details:
+  `docs/workbench/BANK_EMIT_LOOP.md`.
 - Graphics: **hardware-verified textured synthetic stage only**, frozen this
   batch. No claim beyond that.
 
@@ -147,11 +149,10 @@ a computed base. Named blocker, not a guess.
 
 ## Next action per lane
 
-- A: fix the call resolver for a call into the ITCM bank. At instruction
-  599,583 the guest calls `0x01FF9718` from `0x020E6874`; the ITCM bank holds
-  that entry (`arm9_itcm_dispatch.c:1397`) but the resolver answers
-  `key=0x00000000 fn=null` and the run bus-faults. The install at `0x020C8A88`
-  is behind this.
+- A: make the ARM7 mask store visible to the reader that tests it. The boot
+  waits at `0x020D1638` for a bit of `0x027FFF8C`; the service writes that word
+  into `g_service_ram`, which is not the memory the load uses. Nothing else
+  blocks the install at `0x020C8A88`.
 - A (side): the table the ITCM dispatcher indexes is **DTCM+0**
   (`0x027E0000`, 16 KiB); the install at `0x020C8A60` clears its first word and
   stores the handler at `0x027E3FDC` and `0x027FFD9C`. Which subsystem fills

@@ -25,6 +25,7 @@
 #include "runtime_arm.h"
 
 #include "arm_decode.h"
+#include "thumb_decode.h"
 #include "interpreter.h"
 
 #include "dqix3ds/cp15.h"
@@ -1369,9 +1370,62 @@ static bool walk_take(uint32_t pc) {
     return false;
 }
 
+// CTR-383: resolve against the registered bank set, not one bank. The runtime
+// already searches every bank in `dq_runtime_dispatch`; the fault check did not,
+// so a call into the ITCM bank was captured as unresolved while the entry the
+// bank holds was right there. Order is the runtime's: the active bank first,
+// then registration order. A real miss names the address and the banks.
+static void resolve_print_miss(uint32_t addr) {
+    char list[256];
+    list[0] = '\0';
+    size_t used = 0;
+    for (unsigned i = 0; i < g_rt.bank_count; ++i) {
+        const dq_generated_bank *bank = g_rt.banks[i];
+        if (bank == nullptr || bank->id == nullptr) {
+            continue;
+        }
+        const int wrote = std::snprintf(list + used, sizeof list - used, "%s%s",
+                                        used ? "," : "", bank->id);
+        if (wrote <= 0) {
+            break;
+        }
+        used += (size_t)wrote;
+        if (used >= sizeof list) {
+            break;
+        }
+    }
+    std::printf("resolve: miss 0x%08X banks=%s\n", addr,
+                used ? list : "none");
+}
+
+static bool resolve_any(uint32_t pc, void (**out_fn)(void)) {
+    const uint32_t addr = pc & ~1u;
+    const unsigned thumb = pc & 1u;
+    void (*fn)(void) = nullptr;
+    if (g_rt.bank != nullptr && g_rt.bank->lookup != nullptr &&
+        g_rt.bank->lookup(g_rt.bank->context, addr, thumb, &fn) && fn != nullptr) {
+        *out_fn = fn;
+        return true;
+    }
+    for (unsigned i = 0; i < g_rt.bank_count; ++i) {
+        const dq_generated_bank *bank = g_rt.banks[i];
+        if (bank == nullptr || bank == g_rt.bank || bank->lookup == nullptr) {
+            continue;
+        }
+        if (bank->lookup(bank->context, addr, thumb, &fn) && fn != nullptr) {
+            *out_fn = fn;
+            return true;
+        }
+    }
+    return false;
+}
+
 static void capture_if_unresolved(uint32_t pc) {
     void (*fn)(void) = nullptr;
-    if (!bank_lookup(nullptr, pc & ~1u, pc & 1u, &fn)) {
+    if (!resolve_any(pc, &fn)) {
+        if (g_walk_active) {
+            resolve_print_miss(pc & ~1u);
+        }
         capture_fault(true, g_cpu.R[15], pc & ~1u);
     }
 }
@@ -1414,6 +1468,54 @@ void runtime_dispatch_miss(uint32_t pc) {
     log_jump("miss", pc, nullptr);
     capture_fault(true, pc, pc & ~1u);
     dq_runtime_dispatch_fault(&g_rt, pc);
+}
+
+// CTR-383: the bank's BIOS service reads and writes the memory the generated
+// code sees, so the harness supplies its own path (TCM, I/O, main RAM) instead
+// of the plain bus that has no TCM windows. The guest stack lives in DTCM, so a
+// CpuSet from the stack is a TCM read, not a bus read.
+static unsigned g_bank_swi_count[256];
+static unsigned g_ref_swi_count[256];
+
+static uint32_t m2_bios_read(void *context, uint32_t address, unsigned width) {
+    (void)context;
+    if (width == 4u) {
+        return bus_read_u32_slow(address);
+    }
+    if (width == 2u) {
+        return bus_read_u16_slow(address);
+    }
+    return bus_read_u8_slow(address);
+}
+
+static void m2_bios_write(void *context, uint32_t address, unsigned width,
+                          uint32_t value) {
+    (void)context;
+    if (width == 4u) {
+        bus_write_u32_slow(address, value);
+    } else if (width == 2u) {
+        bus_write_u16_slow(address, (uint16_t)value);
+    } else {
+        bus_write_u8_slow(address, (uint8_t)value);
+    }
+}
+
+extern "C" int dq_m2_swi_service(uint32_t number) {
+    dq_guest_cpu *cpu = dq_runtime_active_cpu();
+    if (cpu == nullptr) {
+        return 0;
+    }
+    dq_bios_mem mem;
+    mem.context = nullptr;
+    mem.read = m2_bios_read;
+    mem.write = m2_bios_write;
+    if (!dq_bios_swi(number, cpu->r, &mem)) {
+        return 0;
+    }
+    if (number < 256u) {
+        ++g_bank_swi_count[number];
+    }
+    return 1;
 }
 
 void runtime_link_call(NdsLinkSlot *slot) {
@@ -2091,7 +2193,6 @@ uint32_t ref_cpsr(const armv4t::CPUState &c) {
 // wired into the reference too. Both engines then run one service instead of
 // the reference following a BIOS vector into memory it does not have.
 static char g_ref_swi_msg[80];
-static unsigned g_ref_swi_count[256];
 
 static uint32_t ref_bios_read(void *context, uint32_t address, unsigned width) {
     RefBus *bus = static_cast<RefBus *>(context);
@@ -2194,8 +2295,15 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
                               (unsigned)swi_number);
                 failure = g_ref_swi_msg;
             } else {
-                const uint32_t word = bus.read32(cpu.R[15]);
-                const auto instr = armv4t::ArmDecoder::decode(word, cpu.R[15]);
+                // CTR-383: decode by the guest's own mode. The reference used
+                // the ARM decoder for every fetch, so the first Thumb block on
+                // the path was read as four bytes of ARM and branched away.
+                const uint32_t fetch_pc = cpu.R[15];
+                const auto instr =
+                    cpu.thumb
+                        ? armv4t::ThumbDecoder::decode(
+                              (uint16_t)bus.read16(fetch_pc), fetch_pc)
+                        : armv4t::ArmDecoder::decode(bus.read32(fetch_pc), fetch_pc);
                 uint32_t cycles = 0;
                 const auto res =
                     armv4t::Interpreter::step(cpu, bus, instr, &cycles);
@@ -2525,11 +2633,13 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         "walk[%zu] entry=0x%08X insn0=0x%08X reason=%s insns=%u pc=0x%08X "
         "lr=0x%08X r0=0x%08X sp=0x%08X fault_pc=0x%08X fault_addr=0x%08X "
         "last_fault_pc=0x%08X last_fault_addr=0x%08X return_target=0x%08X "
-        "service_sync=%u service_words=%u service_stop=0x%08X\n",
+        "service_sync=%u service_words=%u service_stop=0x%08X "
+        "rt_fault_pc=0x%08X rt_addr=0x%08X rt_width=%u rt_write=%u\n",
         index, step.entry, first, reason, gen.insns, gen.r[15], gen.r[14],
         gen.r[0], gen.r[13], gen.fault.pc, gen.fault.addr, g_fault_last_pc,
         g_fault_last_addr, g_walk_return_target, g_ipc_gen.service_sync ? 1u : 0u,
-        g_ipc_gen.service_words, g_ipc_gen.service_id);
+        g_ipc_gen.service_words, g_ipc_gen.service_id, g_rt.fault_pc,
+        g_rt.fault_addr, g_rt.fault_width, g_rt.fault_write ? 1u : 0u);
     // CTR-377: guest time moves only with executed instructions, never with a
     // presented frame. The report names the IRQ state so a masked wait is not
     // read as a fault, and an unmasked wait is not read as delivered.
@@ -2845,7 +2955,10 @@ int main(int argc, char **argv) {
                 reps = static_cast<unsigned>(std::strtoul(argv[i + 1], nullptr, 10));
             }
             if (std::strcmp(argv[i], "--irq-real") == 0) {
+                // The real path is armed without a handler: the game installs
+                // its own entry and the DTCM+0 table selects it.
                 g_irq_table_mode = true;
+                g_irq_test_armed = true;
             }
             if (std::strcmp(argv[i], "--irq-test") == 0 && i + 1 < argc) {
                 irq_handler = static_cast<uint32_t>(
