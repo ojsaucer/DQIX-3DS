@@ -11,7 +11,15 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-385): the slot-1 ROM window `0x08000000` is a read-only
+- Frontier run (CTR-386): `scripts/close_walk_gaps.sh` closes bank gaps in one
+  run (absorb with symbol extents, re-emit, re-run, cap and per-pass report).
+  Four passes reached 603,232 instructions and absorbed four real symbols
+  (`0x020C76B0`, `0x020C76D0`, `0x020C772C`, `0x020C7764`). The frontier moves
+  8-32 instructions per pass because each target is the end of the previous
+  symbol: the guest's call graph does not match the decomp's boundaries. The
+  next fix is a reachability pass from the frontier, not one seed per miss.
+  Details: `docs/workbench/BANK_EMIT_LOOP.md`.
+- Prior run (CTR-385): the slot-1 ROM window `0x08000000` is a read-only
   view of the owner's image on both engines (`--rom`/`DQIX_ROM`); the header
   probe at `0x080000B2` returns the image's own byte and the boot moves on to
   instruction 603,203. The next stop is a missing bank entry at `0x020C76B0`,
@@ -156,7 +164,10 @@ a computed base. Named blocker, not a guess.
 
 ## Next action per lane
 
-- A: give the absorb step the real function extent. The walk stops at
+- A: close the frontier with a reachability pass. `tools/ctr016/reach_closure.py`
+  from `0x020C7764` gives every callee in one go; seeding one miss at a time
+  moves the boot 8-32 instructions per emit pass.
+- Prior: give the absorb step the real function extent. The walk stops at
   `0x020C76B0`, one block past `_Z15PopulateContextP16ProcessorContextjjjjj`
   (0x020C75B4, 248 bytes), because the new seed covers four bytes and falls
   through. Seed from the target to the next symbol start in

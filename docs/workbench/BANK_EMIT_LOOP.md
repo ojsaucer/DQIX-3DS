@@ -297,3 +297,40 @@ and seed from the target to the next symbol start, instead of four bytes.
 The handler install at `0x020C8A88` is still ahead (`entry_3fdc=0`), so no
 delivery has been taken.
 
+## 14. CTR-386: the gap loop, and what it hit
+
+`scripts/close_walk_gaps.sh` now does absorb, re-emit and re-run in one run,
+with a cap and a report per pass:
+
+- `tools/ctr016/absorb_missing_targets.py` reads `symbols.txt` and gives every
+  target a real extent: the symbol's own name, mode and size when the target is
+  a symbol; otherwise the distance to the next symbol start; otherwise one
+  instruction. Every extent is clamped to the next seed already in the list, and
+  a target inside a seed splits that seed first.
+- `--batch-bytes N` also seeds every symbol that starts inside `N` bytes after
+  the furthest miss, so one emit can cover many calls.
+- The loop stops only when a pass reports no missing target; the pass line
+  carries the stop reason, the instruction count and the fault fields.
+
+Result over four passes (raw: `build/tmp/gap-loop.txt`):
+
+| pass | target | symbol | size | insns |
+| --- | --- | --- | --- | --- |
+| 1 | `0x020C76B0` | `_Z26ContextExecutionReturnProcv` | `0x20` | 603,204 |
+| 2 | `0x020C76D0` | `_Z11ExitContextP16ProcessorContexti` | `0x5C` | 603,215 |
+| 3 | `0x020C772C` | `_Z18ExitCurrentContexti` | `0x38` | 603,224 |
+| 4 | `0x020C7764` | `_Z22ShutdownCurrentContextv` | `0x5C` | 603,232 |
+
+Every target has a symbol of its own, so extents are real. But the frontier
+moves 8 to 32 instructions per pass, because each target is the **end of the
+previous symbol** in the decomp's numbering: the guest calls
+`ExitContext` at the address where the decomp ends `ContextExecutionReturn`.
+The batch window adds nothing there, because no symbol *starts* in the gap.
+
+That is the answer to why the loop is slow: not missing extents, but a call
+graph that does not match the symbol boundaries. Closing it needs a
+reachability pass from the frontier (`tools/ctr016/reach_closure.py` already
+computes that closure), not one seed per miss.
+
+The handler install at `0x020C8A88` is still ahead; `entry_3fdc=0`; no delivery.
+

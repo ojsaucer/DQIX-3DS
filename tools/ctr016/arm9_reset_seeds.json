@@ -2427,6 +2427,34 @@
       "reason": "reached by the canonical walk at instruction 603203 and absent from the bank (CTR-381)"
     },
     {
+      "name": "_Z26ContextExecutionReturnProcv",
+      "addr": 34371248,
+      "size": 32,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603204; extent from symbols.txt (CTR-386)"
+    },
+    {
+      "name": "_Z11ExitContextP16ProcessorContexti",
+      "addr": 34371280,
+      "size": 92,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603215; extent from symbols.txt (CTR-386)"
+    },
+    {
+      "name": "_Z18ExitCurrentContexti",
+      "addr": 34371372,
+      "size": 56,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603224; extent from symbols.txt (CTR-386)"
+    },
+    {
+      "name": "_Z22ShutdownCurrentContextv",
+      "addr": 34371428,
+      "size": 92,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603232; extent from symbols.txt (CTR-386)"
+    },
+    {
       "name": "_Z19BlockCurrentContextP18BlockedContextList",
       "addr": 34371736,
       "size": 76,
@@ -2481,6 +2509,13 @@
       "size": 40,
       "mode": "arm",
       "reason": "init closure from func_020c8368; 1 caller(s), 2 callee(s) in the decoded call graph"
+    },
+    {
+      "name": "_Z20AddContextSwitchLockv",
+      "addr": 34372672,
+      "size": 52,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603237; extent from symbols.txt (CTR-386)"
     },
     {
       "name": "_Z17SetContextEndProcP16ProcessorContextPFviE",

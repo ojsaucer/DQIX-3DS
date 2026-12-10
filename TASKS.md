@@ -2693,3 +2693,20 @@ configuration that has ever stalled is the project shader program.
   start instead of four bytes.
 - **Delivery:** not reached (`entry_3fdc=0`).
 
+### CTR-386 - The gap loop closes its own gaps (B)
+- **One run:** `scripts/close_walk_gaps.sh` runs walk, absorb, re-emit and walk
+  again, capped, with a per-pass report (`build/tmp/gap-loop.txt`). It stops
+  only when a pass reports no missing target.
+- **Real extents:** the absorb step reads `symbols.txt` and seeds a target as
+  its own symbol, otherwise to the next symbol start, otherwise one
+  instruction, always clamped to the next seed. `--batch-bytes` also seeds
+  symbols inside a window after the miss.
+- **Result:** four passes, four real symbols absorbed, 603,232 instructions.
+- **Why it is slow:** each target is the **end of the previous symbol** in the
+  decomp (`ContextExecutionReturn` ends where the guest calls `ExitContext`), so
+  the frontier moves 8-32 instructions per emit. Symbol extents are right; the
+  call graph does not match the symbol boundaries.
+- **Next:** a reachability pass from `0x020C7764` with
+  `tools/ctr016/reach_closure.py`, instead of one seed per miss.
+- **Delivery:** not reached (`entry_3fdc=0`).
+
