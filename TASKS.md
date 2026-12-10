@@ -2582,3 +2582,24 @@ configuration that has ever stalled is the project shader program.
   `0x020CAE7C` in the same query with `entry_3fdc=0`, `ime=0`. Who sets that bit
   is the named blocker. The next instruction that advances the subsystem is
   `0x020C9878`, then `0x020C9880` registers channel 12 with handler `0x020C9890`.
+
+### CTR-380 - Who writes bit 12 of 0x027FFF8C, and the handler word (B)
+- **Answer:** the boot firmware on the ARM7, at `0x037FEA6C`, value
+  `0x00001000` (bit 12), after clearing the word at `0x037FE96C`. It is inside
+  the same handshake routine whose IPCSYNC values our service already replays.
+  Evidence: `tools/m2/oracle_word_trace.py` + melonDS 1.1 interpreter, raw
+  `build/tmp/word-trace.txt` and `build/tmp/word-boot.txt`.
+- **Production path:** `ipc_service_sync_step` performs the firmware's two
+  stores when the handshake reaches 0, into `g_service_ram`, so both engines get
+  the event. Log line `ipc: service arm7-mask word=0x027FFF8C val=0x00001000`.
+- **Result:** the spin at `0x020C9874` ends. The canonical step runs 599,583
+  instructions and stops at the bank's missing entry for `0x020001C2`
+  (`r0`, CPSR and memory agree; `r15` differs by one Thumb halfword).
+- **Handler word:** `DQ_GUEST_IRQ_HANDLER_PTR` is now `0x027E3FDC` (written at
+  `0x020C8A88`, value `0x020C8AAC`); `0x027E3FFC` is kept only as a legacy
+  diagnostic. The ITCM dispatcher reads a table at `0x027E0000` instead, which
+  is recorded as open.
+- **Not shown:** our ARM7 probe still cannot reach `0x037FEA6C`; it derails at
+  131,072 instructions into zeroed RAM at `0x02400000` because our runtime has
+  no ARM7 boot code (bios7/firmware). The write is produced through the service
+  that replaces that firmware, not by our ARM7 run.

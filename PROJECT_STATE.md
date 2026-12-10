@@ -11,11 +11,12 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-379): `insns=3000000/3000000`, `pc=0x020CAE70`,
-  `regs=PASS cpsr=PASS memory=PASS`, diff **PASS** (`digest=0xD66F7D59`).
-  A 6,000,000-instruction run ends at `pc=0x020CAE7C` in the same routine.
-  Both stop on the **instruction bound**, not a fault. The guest is spinning in
-  the channel-12 enable wait at `0x020C9864` (`docs/workbench/IRQ_BOUNDARY.md`).
+- Frontier run (CTR-380): the channel-12 spin is **gone**. The canonical step
+  runs `insns=599583/599583` and leaves the bank at `0x020001C2`; `r0`, CPSR
+  and the memory hash agree with the reference, `r15` differs by one Thumb
+  halfword (`gen=0x020001C2 ref=0x020001C4`) because the bank has no dispatch
+  entry there. The step is a skip, not a fault. Details:
+  `docs/workbench/IRQ_MASK_WORD.md`.
 - Graphics: **hardware-verified textured synthetic stage only**, frozen this
   batch. No claim beyond that.
 
@@ -126,22 +127,30 @@ spin cannot end from any ARM9 write in this image, and the next thing to
 establish is what sets it: the ARM7 image, the boot firmware, or a store through
 a computed base. Named blocker, not a guess.
 
-## Handler install (CTR-379)
+## Handler install and the interrupt mask (CTR-379/380)
 
-The ARM9 does install an IRQ entry, at **`0x027E3FDC`, value `0x020C8AAC`**,
-from `0x020C8A88`, reached by `0x020C8A3C` <- `0x020C8384` <- the init-all
-routine `0x020C8368` <- `0x02012C38`. It is **two init stages after the
-frontier**. The project constant `DQ_GUEST_IRQ_HANDLER_PTR = 0x027E3FFC` is
-referenced by **no instruction** in `arm9.bin` or the ITCM image; the
-discrepancy is recorded, both words are printed (`handler=`, `entry_3fdc=`),
-and the constant is not changed yet. Details: `docs/workbench/IRQ_BOUNDARY.md`.
+- The ARM9 installs its IRQ entry at **`0x027E3FDC`, value `0x020C8AAC`**, from
+  `0x020C8A88` (`0x020C8A3C` <- `0x020C8384` <- init-all `0x020C8368` <-
+  `0x02012C38`). `DQ_GUEST_IRQ_HANDLER_PTR` is now that word;
+  `0x027E3FFC` survives only as `DQ_GUEST_IRQ_HANDLER_PTR_LEGACY` and a printed
+  diagnostic (`handler_3ffc=`), because no image we hold writes it.
+- **The mask bit:** the boot firmware on the ARM7 writes bit 12 of
+  `0x027FFF8C` at `0x037FEA6C` (value `0x00001000`), after its IPCSYNC
+  handshake; it clears the word at `0x037FE96C`. The ARM9 mirrors the value into
+  its own word `0x027FFF88` at `0x020CAE5C`. Evidence: melonDS word trace,
+  `docs/workbench/IRQ_MASK_WORD.md`. Our service now performs that same store at
+  that point in the handshake, into the running engine's memory, so the
+  reference sees the same event.
+- **Open:** the ITCM IRQ dispatcher at `0x01FF8000` takes the handler from a
+  table at `0x027E0000` indexed by the IF bit, not from a single word. What
+  fills that table is not established.
 
 ## Next action per lane
 
-- A: find the writer of bit 12 of `0x027FFF8C` (ARM7 image, firmware, or a
-  computed-base store). Until it is set, the guest does not reach the handler
-  install at `0x020C8A88`, and hardware interrupt delivery stays out of reach.
-- A (side): decide whether `DQ_GUEST_IRQ_HANDLER_PTR` should be `0x027E3FDC`.
+- A: emit a bank dispatch entry at `0x020001C2` (the guest now stops there),
+  then follow the boot to the handler install at `0x020C8A88`.
+- A (side): establish what fills the ITCM handler table at `0x027E0000`, since
+  that table, not `0x027E3FDC`, is what the dispatcher calls.
 - B: baseline frozen (`docs/workbench/PERFORMANCE_BASELINE.md`); next is to
   re-run it only when the bank or the flags change.
 - C: `cover` stage built and hashed, **not uploaded** (card offline at

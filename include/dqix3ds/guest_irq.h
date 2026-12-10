@@ -69,11 +69,20 @@ extern "C" {
 #define DQ_GUEST_IRQ_VECTOR 0x00000018u
 #define DQ_GUEST_IRQ_ENTRY_CPSR 0x00000092u
 
-/* Where the guest installs the address the BIOS IRQ trampoline calls: the word
- * at DTCM + 0x3FFC (`DTCMData.interruptJumpAddress`, 0x027E3FFC; the crt0
- * stores 0x01FF8000 there, the ITCM interrupt dispatcher func_01ff8000). The
- * caller reads it; the model never assumes a value. */
-#define DQ_GUEST_IRQ_HANDLER_PTR 0x027E3FFCu
+/* Where the guest installs its IRQ entry. Evidence, CTR-380: the ARM9 image
+ * stores the address of its own dispatcher there at 0x020C8A88 --
+ *     ldr r2,=0x020C8AAC ; str r2,[r0,#0xFDC] with r0 = 0x027E3000
+ * -- so the word is 0x027E3FDC, reached from 0x020C8A3C <- 0x020C84xx init-all.
+ * A full disassembly of arm9.bin, the ITCM image, arm7.bin and bios7/bios9
+ * contains no reference to 0x027E3FFC, which the earlier record claimed. The
+ * old word is kept only as a printed diagnostic; nothing writes it.
+ *
+ * Open: the ITCM IRQ dispatcher at 0x01FF8000 takes the handler from a *table*
+ * at 0x027E0000 indexed by the IRQ bit (`ldr r0,[r1,r0,lsl#2]`), not from this
+ * word. What fills that table is not established yet. */
+#define DQ_GUEST_IRQ_HANDLER_PTR 0x027E3FDCu
+/* The word the record used before CTR-380. No writer in any image we hold. */
+#define DQ_GUEST_IRQ_HANDLER_PTR_LEGACY 0x027E3FFCu
 
 /* IE/IF bit assignment (GBATEK, "DS Interrupts"). Only the timer bits are
  * raised by this module today. */

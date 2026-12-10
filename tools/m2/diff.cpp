@@ -62,6 +62,13 @@ constexpr unsigned kMaxSteps = 4096u;
 const char *g_arm9_image = nullptr;
 
 uint8_t g_ram[kMainSize];
+// CTR-380: the replaced firmware's stores go to the running engine's
+// memory, so the reference gets the same event and the differential
+// stays a comparison instead of a one-sided change.
+uint8_t *g_service_ram = g_ram;
+
+// CTR-380: forward declaration; the body sits beside the Arm7Bus watches.
+void watch_write(const char *cpu, uint32_t addr, uint32_t value, uint32_t pc);
 dq_bus g_bus;
 dq_runtime g_rt;
 
@@ -526,6 +533,7 @@ struct IpcState {
     bool service_sync = false;     // the ARM7's boot handshake is running
     uint8_t service_nibble = 0;    // the value the ARM7 holds right now
     bool service_stopped = false;
+    bool service_mask_done = false;  // the firmware's mask write
     uint32_t service_id = 0;
     unsigned service_words = 0;
 };
@@ -558,7 +566,8 @@ GuestTimeline g_timeline;
 constexpr uint32_t kImeAddr = 0x04000208u;
 constexpr uint32_t kIeAddr = 0x04000210u;
 constexpr uint32_t kIfAddr = 0x04000214u;
-constexpr uint32_t kIrqHandlerPtr = 0x027E3FFCu;  // dq_guest_irq.h
+constexpr uint32_t kIrqHandlerPtr = 0x027E3FDCu;  // dq_guest_irq.h
+constexpr uint32_t kIrqHandlerLegacy = 0x027E3FFCu;  // no writer found
 
 // The harness maps only the interrupt block to dq_ds_io for now; every other
 // register still goes to its shadow, so the binding cannot change behaviour it
@@ -637,6 +646,24 @@ void ipc_service_sync_step(IpcState &ipc, uint8_t echoed, uint32_t pc) {
     ipc.sync_sent[1] = ipc.service_nibble;
     std::printf("ipc: service arm7-sync out=0x%X after the echo pc=0x%08X\n",
                 (unsigned)ipc.service_nibble, pc);
+    if (ipc.service_nibble == 0u && !ipc.service_mask_done) {
+        // CTR-380: the oracle trace shows the boot firmware doing exactly two
+        // stores to the ARM7 interrupt mask at the end of this handshake:
+        //   arm7 w32 addr=0x027FFF8C val=0x00000000 pc=0x037FE96C  (clear)
+        //   arm7 w32 addr=0x027FFF8C val=0x00001000 pc=0x037FEA6C  (bit 12)
+        // The ARM9 then copies that value into its own word at 0x020CAE5C.
+        // This is the replaced firmware's own write, replayed at the same point
+        // in the same handshake, not a flag the test sets.
+        ipc.service_mask_done = true;
+        const uint32_t kArm7MaskWord = 0x027FFF8Cu;
+        const uint32_t mask = 0x00001000u;  // interrupt source 12
+        std::memcpy(g_service_ram + (kArm7MaskWord & (kMainSize - 1u)), &mask,
+                    4);
+        watch_write("firmware", kArm7MaskWord, mask, pc);
+        std::printf("ipc: service arm7-mask word=0x%08X val=0x%08X "
+                    "source=12 after the handshake\n",
+                    kArm7MaskWord, mask);
+    }
 }
 
 // A request id with no established contract stops the service. It is never
@@ -1099,6 +1126,9 @@ bool aux_read_gen(uint32_t addr, unsigned width, uint32_t *value) {
 }
 
 bool aux_write_gen(uint32_t addr, unsigned width, uint32_t value) {
+    watch_write("arm9", addr, value, dq_runtime_active_cpu()
+                                              ? dq_runtime_active_cpu()->r[15]
+                                              : 0u);
     if (irq_addr(addr, width / 8u)) {
         if (dq_ds_io_write(&g_ds_gen, addr, width / 8u, value)) {
             return true;
@@ -1572,6 +1602,26 @@ struct Arm7WindowFault {
     uint32_t addr;
 };
 
+// CTR-380: one address watch, so a question about a word is answered by the
+// run that touches it instead of by inspection. Masked to 4 MiB, so the ARM9
+// mirror 0x027FFF8C and the RAM address 0x023FFF8C are the same watch.
+uint32_t g_watch_word = 0xFFFFFFFFu;
+unsigned g_watch_hits = 0;
+
+void watch_write(const char *cpu, uint32_t addr, uint32_t value, uint32_t pc) {
+    if (g_watch_word == 0xFFFFFFFFu) {
+        return;
+    }
+    if ((addr & (kMainSize - 1u)) != (g_watch_word & (kMainSize - 1u))) {
+        return;
+    }
+    ++g_watch_hits;
+    if (g_watch_hits <= 32u) {
+        std::printf("watch: %s w addr=0x%08X val=0x%08X pc=0x%08X\n", cpu,
+                    addr, value, pc);
+    }
+}
+
 struct Arm7Bus final : armv4t::Bus {
     std::vector<uint8_t> wram = std::vector<uint8_t>(0x10000u, 0u);
     uint8_t io7[0x1000] = {};
@@ -1611,10 +1661,12 @@ struct Arm7Bus final : armv4t::Bus {
     }
     void write16(uint32_t addr, uint16_t v) override {
         if (ipc_addr(addr)) { ipc_write(g_ipc_gen, addr, 16, v, false, pc); return; }
+        watch_write("arm7", addr, v, pc);
         std::memcpy(at(addr), &v, 2);
     }
     void write32(uint32_t addr, uint32_t v) override {
         if (ipc_addr(addr)) { ipc_write(g_ipc_gen, addr, 32, v, false, pc); return; }
+        watch_write("arm7", addr, v, pc);
         std::memcpy(at(addr), &v, 4);
     }
 };
@@ -1963,6 +2015,7 @@ Snapshot run_reference(const Plan &plan, const PlanStep &step,
     apply_writes(mem.data(), plan.writes);
     RefBus bus;
     bus.mem = &mem;
+    g_service_ram = mem.data();
     g_ipc_ref = IpcState{};  // CTR-374: one machine state per run, as in prepare_bridge
     dq_ds_io_init(&g_ds_ref);
     bus.cpu_pc = step.entry;
@@ -2321,9 +2374,11 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         const uint32_t pending =
             g_ds_gen.irq.iflags & g_ds_gen.irq.ie & g_ds_gen.irq.ime;
         uint32_t handler = 0u;
-        // 0x027E3FFC is in the ARM9's mirror of main RAM, so mask it the
+        uint32_t handler_legacy = 0u;
+        // Both words are in the ARM9's mirror of main RAM, so mask them the
         // same way the mirror bus does instead of subtracting the base.
         std::memcpy(&handler, g_ram + (kIrqHandlerPtr & kMainMask), 4);
+        std::memcpy(&handler_legacy, g_ram + (kIrqHandlerLegacy & kMainMask), 4);
         // CTR-379: the game's own IRQ install writes its entry pointer with
         // `str r2,[r0,#0xFDC]` from base 0x027E3000, i.e. 0x027E3FDC. Read that
         // word as well, so the report cannot be right by accident.
@@ -2338,13 +2393,14 @@ int run_walk(const Plan &plan, const PlanStep &step, size_t index) {
         std::printf("walk[%zu] timeline cycles=%llu vblanks=%llu fired=%llu "
                     "ime=%u ie=0x%08X if=0x%08X pending=0x%08X handler=0x%08X "
                     "cpsr=0x%08X irq=%s deliveries=%u frame=%llu "
-                    "entry_3fdc=0x%08X\n",
+                    "entry_3fdc=0x%08X handler_3ffc=0x%08X\n",
                     index, (unsigned long long)g_timeline.cycles,
                     (unsigned long long)g_timeline.vblanks,
                     (unsigned long long)fired, g_ds_gen.irq.ime, g_ds_gen.irq.ie,
                     g_ds_gen.irq.iflags, pending, handler, gen.cpsr, irq_state,
                     g_timeline.deliveries,
-                    (unsigned long long)kGuestCyclesPerFrame, entry_word);
+                    (unsigned long long)kGuestCyclesPerFrame, entry_word,
+                    handler_legacy);
     }
     std::printf("walk[%zu] io_reads=%u io_writes=%u io_service_stop=0x%08X "
                 "trace_n=%u\n",
@@ -2457,6 +2513,7 @@ int run_bench(const Plan &plan, const PlanStep &step, unsigned reps) {
         const auto f = std::chrono::steady_clock::now();
         ref_v.push_back(bench_ns(f - e) / inner);
     }
+    g_service_ram = g_ram;
     g_hash_off = false;
     const Snapshot evidence = run_bridge(plan, step);
 
@@ -2588,6 +2645,12 @@ int main(int argc, char **argv) {
             arm7_steps = (unsigned)std::strtoul(argv[++i], nullptr, 0);
         }
     }
+    for (int i = 3; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--watch") == 0 && i + 1 < argc) {
+            g_watch_word = static_cast<uint32_t>(
+                std::strtoul(argv[i + 1], nullptr, 0));
+        }
+    }
     load_itcm_image(itcm_path);
     if (arm7_path != nullptr && !arm7_load_image(arm7_path)) {
         std::fprintf(stderr, "error: cannot load ARM7 image %s\n", arm7_path);
@@ -2619,6 +2682,10 @@ int main(int argc, char **argv) {
             }
             if (std::strcmp(argv[i], "--irq-test") == 0 && i + 1 < argc) {
                 irq_handler = static_cast<uint32_t>(
+                    std::strtoul(argv[i + 1], nullptr, 0));
+            }
+            if (std::strcmp(argv[i], "--watch") == 0 && i + 1 < argc) {
+                g_watch_word = static_cast<uint32_t>(
                     std::strtoul(argv[i + 1], nullptr, 0));
             }
             if (std::strcmp(argv[i], "--irq-raise") == 0 && i + 1 < argc) {
