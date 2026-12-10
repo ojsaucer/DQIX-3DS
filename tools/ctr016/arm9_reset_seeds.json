@@ -2560,6 +2560,13 @@
       "reason": "NitroSDK boot services cluster (touch, NitroVM, CardReadManager, resource mutex) reached by the reset walk: in the depth-12 reset closure nearest the 0x020cd5d4 frontier (CTR-253)"
     },
     {
+      "name": "_Z31UnlockAllMutexesLockedByContextP16ProcessorContext",
+      "addr": 34373972,
+      "size": 60,
+      "mode": "arm",
+      "reason": "reached by the canonical walk at instruction 603262; extent from symbols.txt (CTR-386)"
+    },
+    {
       "name": "_Z24CleanInvalidateDataCachev",
       "addr": 34374276,
       "size": 52,

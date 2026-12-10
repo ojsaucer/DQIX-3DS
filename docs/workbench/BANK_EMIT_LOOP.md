@@ -341,3 +341,47 @@ The stop is a **missing bank entry**, not a service and not a device. The table
 delivery has not run, so there are no table entries, no selecting bit, no
 handler address, no LR_irq, no SPSR_irq and no resume address to report.
 
+## 15. CTR-387: closure seeding, and why it did not move the frontier
+
+`tools/ctr016/seed_closure.py` seeds a whole reachability closure in one emit
+pass. Every extent is the closure's own size (a real instruction decode), the
+mode comes from `symbols.txt`, a start inside a seed splits it, an overlapping
+function is skipped and counted, and a size that disagrees with the symbol is
+reported as a straddle.
+
+Closure from `0x020C8154` (`reach_closure.py --roots 0x020C8154`):
+
+```
+587 functions, 12901 instructions, max depth 9, indirect 1, constructors 42,
+symbol clamp 6205, function pointers 113, roots 1
+```
+
+Seeding it added **0** functions: every function the closure reached was
+already in the seed list. So the gap was not coverage of that closure. The
+missing block was `0x020C8154` itself, which no seed held because earlier emits
+had left a shard and a dispatch table out of step. Seeding that one address and
+emitting clean moved the walk from 603,262 to 603,272 instructions, and the
+next miss is `0x020C734C`, called from `0x020C779C`.
+
+**The finding:** `0x020C734C` is not in the closure of `0x020C8154`, so a
+closure from one target does not contain the peer calls the guest makes from a
+shared parent. The closure walks symbol extents, and the guest's calls land on
+addresses the decomp marks as the *end* of another function. Closure seeding is
+implemented and correct per function; it needs the closure of the **caller** as
+well as the target, or a closure rooted at the whole frontier set.
+
+Straddle reported (the rule the task asked for):
+
+```
+0x020C8154 _Z31UnlockAllMutexesLockedByContextP16ProcessorContext
+           symbol=0x3C decode=0x14
+```
+
+An earlier emit refused some seeds (`_fdiv` branches leaving the image) because
+a seeds file carried sizes that a decode does not support; the tracked file was
+returned to its committed state and the bank emits clean again.
+
+The handler install at `0x020C8A88` is still ahead (`entry_3fdc=0`), so there
+are no table entries, no selecting bit, no handler address, no LR_irq, no
+SPSR_irq and no resume address.
+

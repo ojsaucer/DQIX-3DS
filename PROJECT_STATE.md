@@ -11,7 +11,16 @@ Updated: 2026-12-09. Active status record. History is in
 - Canonical headless boot: entry `0x02000800`, redirected bank
   `build/bank/ctr370`, `itcm.bin` preloaded, script
   `tools/m2/scripts/entry-walk.dqs` (limit 3,000,000).
-- Frontier run (CTR-386): `scripts/close_walk_gaps.sh` closes bank gaps in one
+- Frontier run (CTR-387): `tools/ctr016/seed_closure.py` seeds a whole
+  reachability closure in one emit. The closure from `0x020C8154` is 587
+  functions / 12,901 instructions and added **0** new seeds, so that closure was
+  already covered; the block itself was missing because a shard and a dispatch
+  table were out of step. Seeding `0x020C8154` and emitting clean reaches
+  603,272 instructions; the next miss `0x020C734C` is **not** in that closure,
+  so a closure must be rooted at the caller/frontier set, not at one target.
+  Straddle: `0x020C8154` symbol `0x3C`, decode `0x14`. Details:
+  `docs/workbench/BANK_EMIT_LOOP.md`.
+- Prior run (CTR-386): `scripts/close_walk_gaps.sh` closes bank gaps in one
   run (absorb with symbol extents, re-emit, re-run, cap and per-pass report).
   Four passes absorbed four real symbols; with them in one clean bank the walk
   reaches 603,262 instructions
@@ -165,9 +174,9 @@ a computed base. Named blocker, not a guess.
 
 ## Next action per lane
 
-- A: close the frontier with a reachability pass. `tools/ctr016/reach_closure.py`
-  from `0x020C7764` gives every callee in one go; seeding one miss at a time
-  moves the boot 8-32 instructions per emit pass.
+- A: root the closure at the whole frontier set (every caller on the stack
+  that contributed the miss), not at one target: `0x020C734C` is missing and is
+  absent from the closure of `0x020C8154`. Then re-emit and re-run.
 - Prior: give the absorb step the real function extent. The walk stops at
   `0x020C76B0`, one block past `_Z15PopulateContextP16ProcessorContextjjjjj`
   (0x020C75B4, 248 bytes), because the new seed covers four bytes and falls

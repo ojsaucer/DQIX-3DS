@@ -2710,3 +2710,20 @@ configuration that has ever stalled is the project shader program.
   `tools/ctr016/reach_closure.py`, instead of one seed per miss.
 - **Delivery:** not reached (`entry_3fdc=0`).
 
+### CTR-387 - Closure seeding, and the frontier's real shape (B)
+- **Tool:** `tools/ctr016/seed_closure.py` adds a whole closure in one pass.
+  Extents are the closure's decode sizes, modes come from `symbols.txt`, a start
+  inside a seed splits it, overlaps are skipped and counted, and a size that
+  disagrees with its symbol is reported as a straddle.
+- **Closure from `0x020C8154`:** 587 functions, 12,901 instructions, 42
+  constructors; **0 new seeds**, so that closure was already covered.
+- **Real cause of the miss:** the block at `0x020C8154` was absent while its
+  shard existed; a shard and a dispatch table were out of step from earlier
+  emits. Seeding it and emitting clean reaches 603,272 instructions.
+- **Next miss:** `0x020C734C` from `0x020C779C`, which is **not** in the
+  closure of `0x020C8154`: a closure must be rooted at the caller or the whole
+  frontier set, not at one target.
+- **Straddle:** `0x020C8154` `_Z31UnlockAllMutexesLockedByContext…` symbol
+  `0x3C`, decode `0x14`.
+- **Delivery:** not reached (`entry_3fdc=0`).
+
